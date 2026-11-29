@@ -1,5 +1,5 @@
 import { domainByProject } from "@amicited/cloud-client/domainModel";
-import { CloudPage } from "./rpc/amicitedCloud";
+import { TrialOffersRow } from "./rpc/amicitedCloud";
 import {
   WorkspaceAttention,
   WorkspaceSwitcher,
@@ -28,7 +28,7 @@ import { AppSidebarLayout, SidebarControl } from "./components/AppSidebarLayout"
 import { isElectron } from "./env";
 import { ToggleGroup, Toggle } from "./components/ui/toggle-group";
 import { SettingsGroup } from "./components/settings/SettingsGroup";
-import { SettingsRow } from "./components/settings/settingsLayout";
+import { SettingsRow, SettingsSection } from "./components/settings/settingsLayout";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "./components/ui/collapsible";
 import { ChevronRight, PlugZap } from "lucide-react";
 import { ActivityShimmerOverlay } from "./components/chat/TimelineRowParts";
@@ -38,7 +38,7 @@ import {
   WorkspaceBreadcrumbText,
   WorkspaceBreadcrumbSeparator,
 } from "./components/WorkspaceBreadcrumb";
-import { Settings, FileText } from "lucide-react";
+import { Settings } from "lucide-react";
 import { WorkLogButton, WorkLogDetails } from "./components/chat/WorkLog";
 import { Hammer } from "lucide-react";
 import { SidebarChromeHeader } from "./components/sidebar/SidebarChrome";
@@ -83,7 +83,6 @@ import {
   describeComposerEffort,
 } from "./components/chat/ComposerModelEffort";
 import type { TraitsSelectionInput } from "./components/chat/TraitsPicker";
-import { Switch } from "./components/ui/switch";
 import { Link } from "@tanstack/react-router";
 /* oxlint-disable shadcn/no-unknown-classes -- Marketing classes are supplied by @amicited/ui-marketing, independent of the upstream Tailwind theme. */
 import { ConnectionsHub } from "./amicited/amicitedConnections";
@@ -91,11 +90,7 @@ import { ConnectionsHub } from "./amicited/amicitedConnections";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { ConnectedAgentsStep } from "./components/onboarding/WelcomeWizard";
 import { getOnboardingProviderState } from "./onboarding/providerReadiness.logic";
-import {
-  MarketingSettings as MarketingSettingsView,
-  MarketingShell,
-  useWorkspaceMode,
-} from "@amicited/ui-marketing";
+import { MarketingShell, useWorkspaceMode } from "@amicited/ui-marketing";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -335,7 +330,6 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                 <SidebarMenu className="flex-row items-center">
                   {[
                     ["Settings", "/settings/general", Settings],
-                    ["Reports", "/reports", FileText],
                     ["Connections", "/marketing-settings", PlugZap],
                   ].map(([label, href, Icon]) => (
                     <SidebarMenuItem key={String(label)} className="shrink-0">
@@ -367,11 +361,9 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                 ? "Archived chats"
                 : path === "/marketing-settings"
                   ? "Connections"
-                  : path.startsWith("/reports")
-                    ? "Reports"
-                    : path.startsWith("/visibility") || path.startsWith("/prompts")
-                      ? "AI Visibility"
-                      : undefined
+                  : path.startsWith("/visibility") || path.startsWith("/prompts")
+                    ? "AI Visibility"
+                    : undefined
             }
             mode={mode}
             taskView={taskTarget !== null}
@@ -392,8 +384,6 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
               <>
                 <ConnectionsHub />
               </>
-            ) : path === "/settings/general" ? (
-              <MarketingSettings />
             ) : path.startsWith("/settings") ? (
               <MarketingSettings />
             ) : path === "/usage" ? (
@@ -474,38 +464,30 @@ export function MarketingHome() {
   return error ? <p role="alert">{error}</p> : <p role="status">Opening your chat…</p>;
 }
 
-const renderModeSwitch = (checked: boolean, onChange: (checked: boolean) => void) => (
-  <Switch aria-label="Developer features" checked={checked} onCheckedChange={onChange} />
-);
 export function MarketingSettings() {
-  const navigate = useNavigate();
   const [newDomainOpen, setNewDomainOpen] = useState(false);
   return (
-    <>
+    <div className="flex flex-col gap-8 pb-10">
       <NewDomainDialog open={newDomainOpen} onOpenChange={setNewDomainOpen} />
-      <div className="flex gap-2 p-4">
-        <Button onClick={() => setNewDomainOpen(true)}>Add domain</Button>
-        <Button
-          variant="outline"
-          onClick={() => window.dispatchEvent(new Event("amicited-run-setup"))}
-        >
-          Run setup again
-        </Button>
-      </div>
-      <div className="am-page">
-        <AccountSettings />
-      </div>
-      <CloudPage />
-      <MarketingSettingsView
-        modeControl={(checked, change) =>
-          renderModeSwitch(checked, (next) => {
-            change(next);
-            if (next) void navigate({ to: "/" });
-          })
-        }
-        domains={<DomainsSettings />}
-      />
-    </>
+      <AccountSettings />
+      <DomainsSettings onAdd={() => setNewDomainOpen(true)} />
+      <SettingsSection title="General">
+        <TrialOffersRow />
+        <SettingsRow
+          title="Setup guide"
+          description="Go through website, assistant and tracking setup again."
+          control={
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => window.dispatchEvent(new Event("amicited-run-setup"))}
+            >
+              Run setup again
+            </Button>
+          }
+        />
+      </SettingsSection>
+    </div>
   );
 }
 

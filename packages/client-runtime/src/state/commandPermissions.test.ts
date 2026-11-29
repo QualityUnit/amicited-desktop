@@ -237,15 +237,6 @@ describe("command permissions", () => {
   );
 
   it.effect.each([
-    "amicited.reports.create",
-    "amicited.reports.update",
-    "amicited.reports.archive",
-    "amicited.reports.restore",
-    "amicited.reports.delete",
-    "amicited.reports.duplicate",
-    "amicited.reports.run",
-    "amicited.reports.deleteSnapshot",
-    "amicited.reports.edit",
     WS_METHODS.scheduledTasksDelete,
     ORCHESTRATION_V2_WS_METHODS.stopWorkflow,
   ] as const)("uses the target grant for both availability and execution of %s", (method) =>

@@ -1,8 +1,5 @@
 import * as AmicitedTracking from "./amicited/Tracking.ts";
 import * as AmicitedConnections from "./amicited/Connections.ts";
-import * as AmicitedReports from "./amicited/Reports.ts";
-import * as ReportsEditing from "./amicited/ReportsEditing.ts";
-import { templates as reportTemplates } from "@amicited/reports/templates";
 import { inspectSiteFiles } from "@amicited/cloud-client/siteFiles";
 import { configureDomain } from "./amicited/ConfigureDomain.ts";
 import { CloudDomainError } from "@amicited/cloud-client/domains";
@@ -2018,8 +2015,6 @@ export const layerWsRpc = (
         return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
       });
 
-      const reports = yield* AmicitedReports.Reports;
-      const reportsEditing = yield* ReportsEditing.ReportsEditing;
       const connections = yield* AmicitedConnections.Connections;
       const tracking = yield* AmicitedTracking.Tracking;
       const cloud = yield* AmicitedCloud.AmicitedCloud;
@@ -2042,27 +2037,6 @@ export const layerWsRpc = (
         Effect.provide(MarketingToolsLive.layer),
       );
       const handlers = ServerWsRpcGroup.of({
-        "amicited.reports.list": ({ projectId, archived }) => reports.list(projectId, archived),
-        "amicited.reports.get": ({ id }) => reports.get(id),
-        "amicited.reports.create": (input) => reports.create(input),
-        "amicited.reports.update": (input) => reports.update(input),
-        "amicited.reports.archive": ({ id }) =>
-          DateTime.now.pipe(
-            Effect.flatMap((now) => reports.update({ id, archivedAt: DateTime.formatIso(now) })),
-          ),
-        "amicited.reports.restore": ({ id }) => reports.update({ id, archivedAt: null }),
-        "amicited.reports.delete": ({ id }) => reports.remove(id),
-        "amicited.reports.duplicate": ({ id, targetProjectId }) =>
-          reports.duplicate(id, targetProjectId),
-        "amicited.reports.run": ({ id }) =>
-          reportsEditing.run(id).pipe(Effect.flatMap((s) => reports.snapshotSummary(s.id))),
-        "amicited.reports.snapshots": ({ reportId }) => reports.snapshotSummaries(reportId),
-        "amicited.reports.deleteSnapshot": ({ id }) => reports.deleteSnapshot(id),
-        "amicited.reports.edit": ({ id, request }) => reportsEditing.edit(id, request),
-        "amicited.reports.links": (input) => reportsEditing.links(input),
-        "amicited.reports.templates": () => Effect.succeed(reportTemplates),
-        "amicited.reports.subscribe": () => reports.changes,
-
         "amicited.tracking.detail": ({ runId, threadId }) =>
           tracking.detail(runId ?? threadId ?? ""),
         "amicited.tracking.subscribe": () => tracking.subscribe(),

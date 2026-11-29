@@ -46,12 +46,12 @@ it.each(["developer", "marketer"] as const)(
   "a new %s draft does not load its reserved thread before the server lists it",
   async (mode) => {
     using _mode = (() => {
-      const previous = localStorage.getItem("amicited.workspace-mode");
-      localStorage.setItem("amicited.workspace-mode", mode);
+      const previous = localStorage.getItem("amicited.developer-surface");
+      localStorage.setItem("amicited.developer-surface", mode);
       return {
         [Symbol.dispose]() {
-          if (previous === null) localStorage.removeItem("amicited.workspace-mode");
-          else localStorage.setItem("amicited.workspace-mode", previous);
+          if (previous === null) localStorage.removeItem("amicited.developer-surface");
+          else localStorage.setItem("amicited.developer-surface", previous);
         },
       };
     })();
@@ -106,12 +106,12 @@ it.each(["developer", "marketer"] as const)(
 
 it.each([false, true])("shows marketer thread location with site files=%s", async (siteFiles) => {
   await page.viewport(1344, 1016);
-  const previous = localStorage.getItem("amicited.workspace-mode");
-  localStorage.setItem("amicited.workspace-mode", "marketer");
+  const previous = localStorage.getItem("amicited.developer-surface");
+  localStorage.setItem("amicited.developer-surface", "marketer");
   using _mode = {
     [Symbol.dispose]() {
-      if (previous === null) localStorage.removeItem("amicited.workspace-mode");
-      else localStorage.setItem("amicited.workspace-mode", previous);
+      if (previous === null) localStorage.removeItem("amicited.developer-surface");
+      else localStorage.setItem("amicited.developer-surface", previous);
       publish(ENVIRONMENT_ID, []);
     },
   };
@@ -203,12 +203,12 @@ it.each([
   ["developer", "resume"],
   ["developer", "queue"],
 ] as const)("dispatches the effective saved access mode in %s mode via %s", async (mode, path) => {
-  const previous = localStorage.getItem("amicited.workspace-mode");
-  localStorage.setItem("amicited.workspace-mode", mode);
+  const previous = localStorage.getItem("amicited.developer-surface");
+  localStorage.setItem("amicited.developer-surface", mode);
   using _mode = {
     [Symbol.dispose]() {
-      if (previous === null) localStorage.removeItem("amicited.workspace-mode");
-      else localStorage.setItem("amicited.workspace-mode", previous);
+      if (previous === null) localStorage.removeItem("amicited.developer-surface");
+      else localStorage.setItem("amicited.developer-surface", previous);
     },
   };
   for (const savedMode of [

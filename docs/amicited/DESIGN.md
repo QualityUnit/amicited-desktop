@@ -3,7 +3,30 @@
 The marketer UI follows T3 Code’s design system. AmICited supplies the name and
 mark; it does not supply a second theme. Fonts, colours, control variants, radii,
 spacing and light/dark surfaces come from T3, including its near-black dark theme.
-Developer mode retains the upstream presentation.
+The product has no developer mode and no switch for one. The upstream T3
+presentation stays in the code so weekly merges and upstream tests keep working;
+tests and capture scripts select it with the `amicited.developer-surface` local
+storage key. This narrows the specification, which hides developer features by
+role instead of removing the way in.
+
+## One look
+
+A marketer screen answers one question at a glance. The rules that keep it so:
+
+- Show the current value, hide the editor. A choice the user rarely changes is a
+  collapsed row that names its value (`Platform · WordPress`); the option grid,
+  picker or form opens in place, one section at a time.
+- A dialog shows at most a handful of controls when it opens. If it scrolls
+  before the user has touched anything, split it into sections behind the side
+  navigation described below.
+- Settings are one column of titled `SettingsSection` groups made of
+  `SettingsRow`s: title, one line of description, one control. No free-floating
+  buttons, paragraphs or cards inside cards, and nothing listed twice.
+- Read-only facts are text, never a disabled or read-only input.
+- Secondary and destructive actions live in the row's `⋯` menu. Explanations of
+  consequences belong in the confirmation dialog, not on the page.
+- A hint appears only when it tells the user something the field does not
+  already show.
 
 Marketer navigation reuses T3’s sidebar brand chrome and search row. Chat history
 uses shell summaries, preserving rename, archive, restore and confirmed deletion
@@ -25,7 +48,12 @@ use the interface font with tabular numerals. The inline AmICited offer keeps
 the existing first-win gate, session frequency, snooze and hiding preferences;
 local tools never require an account.
 
-New domain and Edit domain use the native dialog and CMS logo radio grid. Git-based,
+New domain and Edit domain use the native dialog laid out like T3's Settings
+window: a side navigation built from the same sidebar menu rows, a breadcrumb
+title bar, and one section per pane (General, Platform with the CMS logo radio
+grid, Site files and, when editing, Chat defaults). Any new dialog with sections
+uses this layout. The onboarding form has no room for it and keeps Platform and
+Site files as collapsed rows that show their current value. Git-based,
 headless and unknown sites offer optional site files. Folder selection reports
 framework detection and explains missing Git history without blocking use.
 CMS and folder status appear in domain headers and Settings → Domains. The
