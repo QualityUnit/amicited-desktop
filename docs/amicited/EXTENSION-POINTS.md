@@ -654,6 +654,7 @@ shares the same domain editor across setup, New domain and Edit domain.
 - `apps/web/src/components/settings/ProjectDefaultsSettings.tsx`: optional `showWorkspace` lets the marketer Edit domain dialog reuse the project model defaults without the Local/New worktree row for domains with no site folder.
 - `apps/web/src/components/Sidebar.tsx`: in marketer mode each domain folder and its chats render inside one panel `li` so membership is visible.
 - `apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx`: optional `keepChevron` stops the hover actions from covering the collapse chevron; marketer domain headers set it.
+- `apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx`: optional `icon` replaces the project favicon; marketer domain headers pass the site's favicon.
 - New chat discovery in marketer mode: `SidebarProjectFolderHeader.tsx` takes an optional `pinNewThread` that keeps the New chat button visible at rest (domain headers set it), `SidebarThreadHeader.tsx` takes an optional `hideNewThread` that drops the header pen, and `Sidebar.tsx` shows a "Start a chat" row in an expanded domain panel with no chats.
 
 - `apps/web/src/hooks/useHandleNewThread.ts`: marketer new chats resolve domain, environment and recommended assistant defaults before carry-over.

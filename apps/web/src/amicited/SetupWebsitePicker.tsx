@@ -18,6 +18,7 @@ import { Input } from "../components/ui/input";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useWorkspaceSearch } from "./workspaceSearch";
+import { DomainLogo } from "./DomainLogo";
 
 const listCloud = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.domains.listCloud",
@@ -198,9 +199,16 @@ export function WebsiteGroup({
           <ul className="am-website-list">
             {result.websites.map((website) => (
               <li className="am-website-row" key={`${workspace.id}:${website.hostname}`}>
-                <span className="am-brand-avatar" aria-hidden="true">
-                  {(website.brand ?? website.hostname)[0]?.toUpperCase()}
-                </span>
+                <DomainLogo
+                  key={website.hostname}
+                  hostname={website.hostname}
+                  className="am-brand-logo"
+                  fallback={
+                    <span className="am-brand-avatar" aria-hidden="true">
+                      {(website.brand ?? website.hostname)[0]?.toUpperCase()}
+                    </span>
+                  }
+                />
                 <span className="am-website-label">
                   {website.brand ? (
                     <>

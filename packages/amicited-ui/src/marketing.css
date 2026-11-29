@@ -1156,6 +1156,22 @@
   height: 32px;
   font-size: 14px;
 }
+.am-brand-logo {
+  flex: none;
+  box-sizing: border-box;
+  border-radius: 6px;
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  background: var(--secondary);
+  box-shadow: inset 0 0 0 1px var(--border);
+  object-fit: contain;
+}
+.am-prompt-row > .am-brand-logo {
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+}
 .am-website-label {
   flex: 1;
   min-width: 0;

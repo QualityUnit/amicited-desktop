@@ -51,6 +51,7 @@ const stream = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime,
 });
 import type * as Schema from "effect/Schema";
 import type { AccountStatus } from "@amicited/cloud-client/rpc";
+import { DomainLogo } from "./DomainLogo";
 const absent = Atom.make<
   AsyncResult.AsyncResult<Schema.Schema.Type<typeof AccountStatus>, unknown>
 >(AsyncResult.initial());
@@ -636,9 +637,16 @@ export function OlderWebsites({
             className={onboarding ? "am-website-row" : "am-prompt-row"}
             key={`local:${row.hostname}`}
           >
-            <span className="am-brand-avatar" aria-hidden="true">
-              {row.brand[0]?.toUpperCase()}
-            </span>
+            <DomainLogo
+              key={row.hostname}
+              hostname={row.hostname}
+              className="am-brand-logo"
+              fallback={
+                <span className="am-brand-avatar" aria-hidden="true">
+                  {row.brand[0]?.toUpperCase()}
+                </span>
+              }
+            />
             <span className={onboarding ? "am-website-label" : undefined}>
               <strong>{row.hostname}</strong>
               <small className="block text-muted-foreground">

@@ -37,7 +37,16 @@ import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "./components/ui/menu";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { ChevronRight, FolderOpen, GitBranch, MoreHorizontal, SkipForward } from "lucide-react";
+import {
+  ChevronRight,
+  FolderOpen,
+  GitBranch,
+  Globe,
+  MoreHorizontal,
+  SkipForward,
+} from "lucide-react";
+import { ProjectFavicon } from "./components/ProjectFavicon";
+import { DomainLogo } from "./amicited/DomainLogo";
 import { Button } from "./components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./components/ui/collapsible";
 import { AlreadyElsewhereNotice } from "./amicited/SetupWebsitePicker";
@@ -1202,7 +1211,17 @@ export function DomainsSettings() {
           .map((domain) => (
             <SettingsRow
               key={domain.projectId}
-              title={domain.hostname}
+              title={
+                <span className="flex min-w-0 items-center gap-2">
+                  <DomainLogo
+                    key={domain.hostname}
+                    hostname={domain.hostname}
+                    className="size-4 shrink-0 rounded-[25%] object-contain"
+                    fallback={<Globe className="size-4 shrink-0 text-muted-foreground" />}
+                  />
+                  <span className="truncate">{domain.hostname}</span>
+                </span>
+              }
               description={
                 <span className="block min-w-0">
                   <span>
@@ -1424,6 +1443,14 @@ export function DomainFolderHeader({
     <SidebarProjectFolderHeader
       {...props}
       group={{ ...props.group, displayName: domain.hostname }}
+      icon={
+        <DomainLogo
+          key={domain.hostname}
+          hostname={domain.hostname}
+          className="size-4 shrink-0 rounded-[25%] object-contain"
+          fallback={<ProjectFavicon project={props.group} className="size-4 shrink-0" />}
+        />
+      }
       newThreadLabel="New chat"
       keepChevron
       pinNewThread
