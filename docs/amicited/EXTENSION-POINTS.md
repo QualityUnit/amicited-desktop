@@ -234,7 +234,7 @@ a recorded migration id whose name differs from its own.
 - `packages/contracts/src/scheduledTask.ts`, `apps/server/src/scheduledTasks/Schedule.ts`: optional `catchUp` on fixed-time schedules runs a time missed while the machine was off or asleep once, instead of skipping it.
 - `packages/contracts/src/{rpc,clientRpcPermissions}.ts`, `apps/server/src/auth/RpcAuthorization.ts`, `apps/server/src/observability/RpcInstrumentation.ts`, `packages/client-runtime/src/rpc/client.ts`: register `amicited.issues.*`.
 - `apps/server/src/ws.ts`: thin issue handlers; connecting or disconnecting a domain turns its daily audit on or off.
-- `apps/server/src/server.ts`: provides the issues service and starts its settlement worker on the shared orchestration event sink. Explicit settlement completes linked open issues, while automatic settlement can move inactive threads out of the sidebar without completing their issues.
+- `apps/server/src/server.ts`: provides the issues service and starts its settlement worker on the shared orchestration event sink. Explicit settlement completes linked open issues. Explicit unsettlement reopens issues completed by the settlement it reverses. The worker reads command receipts so recovery also works after event pruning.
 - `apps/server/src/mcp/McpHttpServer.ts`: registers `issues_list`, `issue_upsert` and `issue_set_status`; `agentContextBudget.json` records them.
 - `apps/web/src/components/chat/ChatComposer.tsx`: mounts the top issues and starter prompts under a new chat and the issue strip in an issue's thread.
 - `apps/web/src/components/CommandPalette.tsx`: Open issues replaces Open Tools.

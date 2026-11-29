@@ -19,7 +19,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
-import { TestClock } from "effect/testing";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as OrchestrationRuntime from "../orchestration-v2/runtimeLayer.ts";
@@ -108,24 +107,31 @@ const createIssueThread = Effect.fn("IssuesTest.createIssueThread")(function* (n
   return { issue, thread };
 });
 
-const settleIssueThread = Effect.fn("IssuesTest.settleIssueThread")(function* (
+const changeThreadSettlement = Effect.fn("IssuesTest.changeThreadSettlement")(function* (
   thread: OrchestrationV2AppThread,
-  commandType: "thread.settle" | "thread.auto-settle" = "thread.settle",
+  commandType: "thread.settle" | "thread.auto-settle" | "thread.unsettle" = "thread.settle",
+  commandId = `${thread.id}:${commandType}`,
 ) {
   const sink = yield* EventSink.EventSinkV2;
   const now = yield* DateTime.now;
+  const settling = commandType !== "thread.unsettle";
   yield* sink.commitCommand({
-    commandId: CommandId.make(`${thread.id}:${commandType}`),
+    commandId: CommandId.make(commandId),
     threadId: thread.id,
     commandType,
     acceptedAt: now,
     events: [
       {
-        id: EventId.make(`${thread.id}:settled`),
-        type: "thread.settled",
+        id: EventId.make(commandId),
+        type: settling ? "thread.settled" : "thread.unsettled",
         threadId: thread.id,
         occurredAt: now,
-        payload: { ...thread, settledOverride: "settled", settledAt: now, updatedAt: now },
+        payload: {
+          ...thread,
+          settledOverride: settling ? "settled" : "active",
+          settledAt: settling ? now : null,
+          updatedAt: now,
+        },
       },
     ],
     effects: [],
@@ -134,46 +140,73 @@ const settleIssueThread = Effect.fn("IssuesTest.settleIssueThread")(function* (
 
 const settlementLayer = Layer.merge(
   layer,
-  OrchestrationRuntime.layerEventSink.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+  OrchestrationRuntime.layerEventSink.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
 );
 
-it.effect("completes linked issues for new and previously committed explicit settlements", () =>
-  Effect.gen(function* () {
-    const issues = yield* Issues.AmicitedIssues;
-    const previous = yield* createIssueThread("previously-settled");
-    const reopened = yield* createIssueThread("reopened");
-    const automatic = yield* createIssueThread("automatic");
-    const dismissed = yield* createIssueThread("dismissed");
-    const live = yield* createIssueThread("live");
-    yield* issues.update({ id: dismissed.issue.id, status: "dismissed" });
-    yield* issues.update({ id: reopened.issue.id, status: "done" });
-    yield* settleIssueThread(previous.thread);
-    yield* settleIssueThread(reopened.thread);
-    yield* TestClock.adjust("1 second");
-    yield* issues.update({ id: reopened.issue.id, status: "open" });
-
-    const waitForDone = (id: string) =>
-      issues.subscribe().pipe(
-        Stream.filter(({ issues }) =>
-          issues.some((issue) => issue.id === id && issue.status === "done"),
-        ),
-        Stream.take(1),
-        Stream.runDrain,
+it.effect(
+  "reconciles linked issues with explicit settlement and undo, including pruned history",
+  () =>
+    Effect.gen(function* () {
+      const issues = yield* Issues.AmicitedIssues;
+      const sql = yield* SqlClient.SqlClient;
+      const previous = yield* createIssueThread("previously-settled");
+      const duplicateLink = yield* createIssueThread("duplicate-link");
+      const reopened = yield* createIssueThread("reopened");
+      const automatic = yield* createIssueThread("automatic");
+      const dismissed = yield* createIssueThread("dismissed");
+      const live = yield* createIssueThread("live");
+      const manuallyDone = yield* issues.upsert("domain", {
+        ...problem,
+        fingerprint: "manually-done",
+      });
+      yield* issues.update({ id: manuallyDone.id, threadId: live.thread.id, status: "done" });
+      yield* issues.update({ id: dismissed.issue.id, status: "dismissed" });
+      yield* issues.update({ id: reopened.issue.id, status: "done" });
+      const beforeSettlement = DateTime.formatIso(
+        DateTime.subtract(yield* DateTime.now, { seconds: 1 }),
       );
-    yield* Effect.gen(function* () {
-      yield* waitForDone(previous.issue.id);
-      yield* settleIssueThread(automatic.thread, "thread.auto-settle");
-      yield* settleIssueThread(dismissed.thread);
-      yield* settleIssueThread(live.thread);
-      yield* waitForDone(live.issue.id);
-      const completed = yield* issues.forThread(live.thread.id);
-      assert.strictEqual(completed?.resolution, "user");
-      assert.strictEqual(completed?.resolvedAt, DateTime.formatIso(yield* DateTime.now));
-      assert.strictEqual((yield* issues.forThread(automatic.thread.id))?.status, "open");
-      assert.strictEqual((yield* issues.forThread(dismissed.thread.id))?.status, "dismissed");
-      assert.strictEqual((yield* issues.forThread(reopened.thread.id))?.status, "open");
-    }).pipe(Effect.provide(Issues.layerSettlementWorker));
-  }).pipe(Effect.provide(settlementLayer)),
+      yield* sql`UPDATE amicited_issues SET last_edit_sequence = NULL, updated_at = ${beforeSettlement} WHERE issue_id = ${previous.issue.id}`;
+      yield* changeThreadSettlement(previous.thread);
+      yield* changeThreadSettlement(duplicateLink.thread);
+      yield* issues.update({ id: duplicateLink.issue.id, threadId: duplicateLink.thread.id });
+      yield* changeThreadSettlement(reopened.thread);
+      yield* sql`DELETE FROM orchestration_events WHERE event_id = ${`${previous.thread.id}:thread.settle`}`;
+      yield* issues.update({ id: reopened.issue.id, status: "open" });
+
+      const waitForStatus = (id: string, status: "open" | "done") =>
+        issues.subscribe().pipe(
+          Stream.filter(({ issues }) =>
+            issues.some((issue) => issue.id === id && issue.status === status),
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+      yield* Effect.gen(function* () {
+        yield* waitForStatus(previous.issue.id, "done");
+        assert.strictEqual((yield* issues.forThread(duplicateLink.thread.id))?.status, "done");
+        yield* changeThreadSettlement(automatic.thread, "thread.auto-settle");
+        yield* changeThreadSettlement(dismissed.thread);
+        yield* changeThreadSettlement(live.thread);
+        yield* waitForStatus(live.issue.id, "done");
+        const completed = (yield* issues.snapshot()).issues.find(
+          (issue) => issue.id === live.issue.id,
+        );
+        assert.strictEqual(completed?.resolution, "user");
+        assert.strictEqual(completed?.resolvedAt, DateTime.formatIso(yield* DateTime.now));
+        assert.strictEqual((yield* issues.forThread(automatic.thread.id))?.status, "open");
+        assert.strictEqual((yield* issues.forThread(dismissed.thread.id))?.status, "dismissed");
+        assert.strictEqual((yield* issues.forThread(reopened.thread.id))?.status, "open");
+        yield* changeThreadSettlement(live.thread, "thread.unsettle");
+        yield* waitForStatus(live.issue.id, "open");
+        const { issues: rows } = yield* issues.snapshot();
+        assert.strictEqual(rows.find((issue) => issue.id === live.issue.id)?.resolvedAt, null);
+        assert.strictEqual(rows.find((issue) => issue.id === manuallyDone.id)?.status, "done");
+        yield* changeThreadSettlement(duplicateLink.thread, "thread.settle", "repeated-settlement");
+        yield* changeThreadSettlement(duplicateLink.thread, "thread.unsettle");
+        yield* issues.reconcileThreadSettlement(duplicateLink.thread.id);
+        assert.strictEqual((yield* issues.forThread(duplicateLink.thread.id))?.status, "done");
+      }).pipe(Effect.provide(Issues.layerSettlementWorker));
+    }).pipe(Effect.provide(settlementLayer)),
 );
 
 it.effect(

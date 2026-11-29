@@ -77,7 +77,7 @@ export class AmicitedIssues extends Context.Service<
     readonly forThread: (threadId: string) => Effect.Effect<Issue | null, IssueFailure>;
     readonly upsert: (projectId: string, input: IssueUpsert) => Effect.Effect<Issue, IssueFailure>;
     readonly update: (input: IssueUpdate) => Effect.Effect<Issue, IssueFailure>;
-    readonly completeSettledIssues: (threadId?: ThreadId) => Effect.Effect<void, IssueFailure>;
+    readonly reconcileThreadSettlement: (threadId?: ThreadId) => Effect.Effect<void, IssueFailure>;
     readonly configureAudit: (input: AuditConfig) => Effect.Effect<IssueAudit, IssueFailure>;
     readonly runAudit: (projectId: string) => Effect.Effect<IssueAudit, IssueFailure>;
     /** Turns the daily audit on when a domain connects and off when it disconnects. */
@@ -138,6 +138,15 @@ const migrations: ReadonlyArray<
     (sql) => sql`ALTER TABLE amicited_issue_audits ADD COLUMN model_set INTEGER NOT NULL DEFAULT 0`,
   ],
   [3, "Issue evidence", (sql) => sql`ALTER TABLE amicited_issues ADD COLUMN evidence TEXT`],
+  [
+    4,
+    "Issue settlement history",
+    (sql) =>
+      Effect.all([
+        sql`ALTER TABLE amicited_issues ADD COLUMN last_edit_sequence INTEGER`,
+        sql`ALTER TABLE amicited_issues ADD COLUMN completed_by_settlement_sequence INTEGER`,
+      ]),
+  ],
 ];
 
 // Audits read every report and rank the fixes, so they need a flagship model, never a fast one.
@@ -274,6 +283,7 @@ const make = Effect.gen(function* () {
   }
 
   const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
+  const eventHighWater = sql`COALESCE((SELECT MAX(sequence) FROM orchestration_events), 0)`;
 
   const issueRows = (where: Effect.Effect<ReadonlyArray<IssueRow>, SqlError.SqlError>) =>
     where.pipe(
@@ -386,7 +396,8 @@ const make = Effect.gen(function* () {
             last_seen_at = ${now}, updated_at = ${now},
             status = ${reopen ? "open" : existing.status},
             resolution = ${reopen ? null : existing.resolution},
-            resolved_at = ${reopen ? null : existing.resolvedAt}
+            resolved_at = ${reopen ? null : existing.resolvedAt},
+            last_edit_sequence = ${eventHighWater}, completed_by_settlement_sequence = NULL
         WHERE issue_id = ${id}
       `.pipe(Effect.mapError(fail("Could not save the issue.")));
       }
@@ -407,6 +418,13 @@ const make = Effect.gen(function* () {
   const update = Effect.fn("AmicitedIssues.update")(
     function* (input: IssueUpdate) {
       const issue = yield* findIssue(input.id);
+      const threadId = input.threadId === undefined ? issue.threadId : input.threadId;
+      if (
+        input.status === undefined &&
+        input.resolution === undefined &&
+        threadId === issue.threadId
+      )
+        return issue.id;
       const now = yield* nowIso;
       const status = input.status ?? issue.status;
       const closing = status !== "open";
@@ -418,11 +436,11 @@ const make = Effect.gen(function* () {
             ? "user"
             : (input.resolution ?? (statusChanged ? "user" : issue.resolution));
       const resolvedAt = !closing ? null : statusChanged ? now : issue.resolvedAt;
-      const threadId = input.threadId === undefined ? issue.threadId : input.threadId;
       yield* sql`
       UPDATE amicited_issues
       SET status = ${status}, resolution = ${resolution}, resolved_at = ${resolvedAt},
-          thread_id = ${threadId}, updated_at = ${now}
+          thread_id = ${threadId}, updated_at = ${now}, last_edit_sequence = ${eventHighWater},
+          completed_by_settlement_sequence = NULL
       WHERE issue_id = ${issue.id}
     `.pipe(Effect.mapError(fail("Could not update the issue.")));
       return issue.id;
@@ -431,33 +449,47 @@ const make = Effect.gen(function* () {
     Effect.flatMap(findIssue),
   );
 
-  const completeSettledIssues = Effect.fn("AmicitedIssues.completeSettledIssues")(function* (
-    threadId?: ThreadId,
-  ) {
-    // A thread may have been resumed or the issue reopened before this worker catches up.
-    const completed = yield* sql<{ readonly issue_id: string }>`
+  const reconcileThreadSettlement = Effect.fn("AmicitedIssues.reconcileThreadSettlement")(
+    function* (threadId?: ThreadId) {
+      // Command receipts survive event pruning and distinguish explicit actions from automatic ones.
+      const changed = yield* sql<{ readonly issue_id: string }>`
       UPDATE amicited_issues AS issue
-      SET status = 'done', resolution = 'user',
-          resolved_at = settlement.occurred_at, updated_at = settlement.occurred_at
+      SET status = CASE WHEN action.command_type = 'thread.settle' THEN 'done' ELSE 'open' END,
+          resolution = CASE WHEN action.command_type = 'thread.settle' THEN 'user' END,
+          resolved_at = CASE WHEN action.command_type = 'thread.settle' THEN action.accepted_at END,
+          updated_at = action.accepted_at,
+          completed_by_settlement_sequence = CASE WHEN action.command_type = 'thread.settle'
+            THEN action.result_sequence END
       FROM orchestration_v2_projection_threads AS thread
-      JOIN orchestration_events AS settlement ON settlement.sequence = (
-        SELECT event.sequence
-        FROM orchestration_events AS event
-        WHERE event.stream_id = thread.thread_id
-          AND event.aggregate_kind = 'thread' AND event.application_event_version = 2
-          AND event.event_type = 'thread.settled'
-        ORDER BY event.sequence DESC LIMIT 1
+      JOIN orchestration_command_receipts AS action ON action.command_id = (
+        SELECT command.command_id FROM orchestration_command_receipts AS command
+        WHERE command.aggregate_kind = 'thread' AND command.aggregate_id = thread.thread_id
+          AND command.status = 'accepted'
+          AND command.command_type IN ('thread.settle', 'thread.auto-settle', 'thread.unsettle')
+        ORDER BY command.result_sequence DESC, command.rowid DESC LIMIT 1
       )
-      JOIN orchestration_command_receipts AS command ON command.command_id = settlement.command_id
       WHERE issue.thread_id = thread.thread_id AND issue.project_id = thread.project_id
-        AND issue.status = 'open' AND issue.updated_at <= settlement.occurred_at
-        AND thread.deleted_at IS NULL AND json_extract(thread.payload_json, '$.settledOverride') = 'settled'
-        AND command.command_type = 'thread.settle'
+        AND thread.deleted_at IS NULL
         ${threadId === undefined ? sql`` : sql`AND issue.thread_id = ${threadId}`}
+        AND (
+          (issue.status = 'open' AND action.command_type = 'thread.settle'
+            AND json_extract(thread.payload_json, '$.settledOverride') = 'settled'
+            AND CASE WHEN issue.last_edit_sequence IS NULL THEN issue.updated_at < action.accepted_at
+              ELSE issue.last_edit_sequence < action.result_sequence END)
+          OR (issue.status = 'done' AND action.command_type = 'thread.unsettle'
+            AND json_extract(thread.payload_json, '$.settledOverride') IS NOT 'settled'
+            AND issue.completed_by_settlement_sequence = (
+              SELECT MAX(settle.result_sequence) FROM orchestration_command_receipts AS settle
+              WHERE settle.aggregate_kind = 'thread' AND settle.aggregate_id = thread.thread_id
+                AND settle.status = 'accepted' AND settle.command_type IN ('thread.settle', 'thread.auto-settle')
+                AND settle.result_sequence < action.result_sequence
+            ))
+        )
       RETURNING issue_id
-    `.pipe(Effect.mapError(fail("Could not complete issues for settled threads.")));
-    if (completed.length > 0) yield* notify;
-  });
+    `.pipe(Effect.mapError(fail("Could not reconcile issues with thread settlement.")));
+      if (changed.length > 0) yield* notify;
+    },
+  );
 
   const auditRow = (projectId: string) =>
     sql<AuditRow>`SELECT * FROM amicited_issue_audits WHERE project_id = ${projectId}`.pipe(
@@ -656,7 +688,7 @@ const make = Effect.gen(function* () {
     forThread,
     upsert,
     update,
-    completeSettledIssues,
+    reconcileThreadSettlement,
     configureAudit,
     runAudit,
     setConnected,
@@ -673,10 +705,11 @@ export const layerSettlementWorker = Layer.effectDiscard(
     yield* forkParked(
       Effect.gen(function* () {
         const afterSequence = yield* events.latestSequence();
-        yield* issues.completeSettledIssues();
-        yield* events
-          .stream({ afterSequence, eventType: "thread.settled" })
-          .pipe(Stream.runForEach(({ event }) => issues.completeSettledIssues(event.threadId)));
+        yield* issues.reconcileThreadSettlement();
+        yield* Stream.merge(
+          events.stream({ afterSequence, eventType: "thread.settled" }),
+          events.stream({ afterSequence, eventType: "thread.unsettled" }),
+        ).pipe(Stream.runForEach(({ event }) => issues.reconcileThreadSettlement(event.threadId)));
       }).pipe(
         Effect.tapError((cause) => Effect.logWarning("Issue settlement worker failed", { cause })),
         Effect.retry(Schedule.spaced("5 seconds")),
