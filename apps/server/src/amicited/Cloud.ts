@@ -4,6 +4,7 @@ import {
   createAccountDomain,
   readAccountDomains,
   readAccountUserinfo,
+  readAccountWorkspacePlan,
   readAccountWorkspaces,
 } from "@amicited/cloud-client/account";
 import { keyringSecrets } from "@amicited/cloud-client/keyring";
@@ -185,6 +186,8 @@ export const layer = Layer.effect(
                 createAccountDomain(token, restUrl, workspaceId, hostname, brand),
               listDomains: (token: string, workspaceId: string) =>
                 readAccountDomains(token, restUrl, workspaceId),
+              workspacePlan: (token: string, workspaceId: string) =>
+                readAccountWorkspacePlan(token, restUrl, workspaceId),
             },
           }
         : {}),

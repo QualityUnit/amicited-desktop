@@ -5,6 +5,7 @@ import {
   accountSignInEnabled,
   createAccountDomain,
   readAccountDomains,
+  readAccountWorkspacePlan,
   readAccountWorkspaces,
   workspaceName,
 } from "./account.ts";
@@ -29,8 +30,10 @@ it("formats confirmed plans and only disambiguates clashing workspace labels", (
   expect(workspaceName(first, [first])).toBe("Personal workspace");
   expect(workspaceName(first, [first, second])).toBe("Personal workspace");
   expect(workspaceName(second, [first, second])).toBe("Personal workspace (2)");
-  expect(formatPlanLabel("unknown", "Pro")).toBe("Free");
+  expect(formatPlanLabel("unknown", "Pro")).toBe("Pro");
+  expect(formatPlanLabel("full", "Paid")).toBe("Unknown");
   expect(formatPlanLabel("full", "Pro")).toBe("Pro");
+  expect(formatPlanLabel("full", "Agency")).toBe("Premium");
   expect(pluralize(1, "website")).toBe("1 website");
   expect(pluralize(2, "website")).toBe("2 websites");
   expect(detectCountry("en", "Asia/Calcutta")).toBe("IN");
@@ -143,6 +146,7 @@ it("reads scoped paid cloud evidence and rejects write tools and free domains", 
       mcpUrl: "https://flowhunt.test/mcp/amicited",
       workspaces: async () => [],
       listDomains: async () => [],
+      workspacePlan: async () => undefined,
     },
   });
   await expect(accountWide.cloudSummary("project")).resolves.toMatchObject({
@@ -157,8 +161,10 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
     { workspace_id: "two", workspace_name: "Side project", role: "G" },
     { workspace_id: "three", workspace_name: "Far client", role: "A" },
     { workspace_id: "four", workspace_name: "Far away", role: "A" },
+    { workspace_id: "five", workspace_name: "Another member workspace", role: "M" },
   ];
   const requests: unknown[] = [];
+  let adminPlan = "E";
   const stored = new Map<string, string>();
   const targets: Array<{ endpoint?: string; account?: boolean }> = [];
   const first = { ...workspace("one"), name: "Acme" };
@@ -177,11 +183,11 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   const fartherWebsite = { ...localWebsite, projectId: "far", workspaceId: "three" };
   let finished!: () => void;
   const signedIn = new Promise<void>((resolve) => (finished = resolve));
-  const account = new AccountConnections({
+  const options: ConstructorParameters<typeof AccountConnections>[0] = {
     read: async () => saved,
     write: async (value) => {
       saved = value;
-      if (value.workspaces.length) finished();
+      if (value.workspaces.some((w) => w.id === "one" && w.plan === "Trial")) finished();
     },
     secrets: (id) => ({
       read: async () => stored.get(id),
@@ -197,6 +203,19 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
         },
         status: async () => ({ state: "connected" }),
         accountAccessToken: async () => JSON.parse((await secrets.read())!).tokens.access_token,
+        call: async () => {
+          if (!(await secrets.read())) throw new Error("Authentication required");
+          return {
+            structuredContent: {
+              workspaces: [
+                { workspace_id: "one", plan: "trial", access: "full" },
+                { workspace_id: "two", plan: "starter", access: "free" },
+                { workspace_id: "three", plan: null, access: "free" },
+                { workspace_id: "five", plan: "pro", access: "full" },
+              ],
+            },
+          };
+        },
         close: async () => {},
       } as unknown as CloudClient;
     },
@@ -228,8 +247,17 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
         expect(token).toBe("token");
         return [{ workspaceId, hostname: "cloud.example" }];
       },
+      workspacePlan: (token, id) =>
+        readAccountWorkspacePlan(token, "https://flowhunt.test", id, async (url, init) => {
+          expect(String(url)).toBe(
+            "https://flowhunt.test/v2/billing/plans/me?workspace_id=four&product=M",
+          );
+          expect(init?.headers).toEqual({ Authorization: "Bearer token" });
+          return Response.json({ subscription_plans: { M: adminPlan, A: "S" } });
+        }),
     },
-  });
+  };
+  const account = new AccountConnections(options);
   expect((await account.status()).state).toBe("session_ended");
   await account.addWorkspace();
   await signedIn;
@@ -241,6 +269,7 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
     ["three", "Far client"],
   ]);
   expect(status.workspaces.map((w) => w.canCreateDomains)).toEqual([true, false, true]);
+  expect(status.workspaces.map((w) => w.plan)).toEqual(["Trial", "Starter", "Free"]);
   expect(status.workspaces[0]).toMatchObject({ id: "one", websites: ["acme.example"] });
   expect(localWebsite.workspaceId).toBe("one");
   expect(await account.listCloudDomains("two")).toEqual([
@@ -261,6 +290,7 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   const switched = await account.switchWorkspace("four");
   expect(switched.currentWorkspaceId).toBe("four");
   expect(switched.workspaces.map((w) => w.id)).toEqual(["one", "two", "three", "four"]);
+  expect(switched.workspaces.at(-1)).toMatchObject({ plan: "Enterprise", access: "full" });
   await expect(account.switchWorkspace("missing")).rejects.toThrow("Workspace not found");
   expect(requests).toEqual([
     { limit: 10 },
@@ -269,6 +299,35 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
     { limit: 10, workspace_id: "four" },
     { limit: 10, workspace_id: "missing" },
   ]);
+  const reopened = new AccountConnections({
+    ...options,
+    read: async () => ({
+      ...saved,
+      workspaces: saved.workspaces.map((w) =>
+        w.id === "four" ? { ...w, plan: "Paid", access: "full" } : w,
+      ),
+    }),
+    write: async () => {},
+  });
+  const refreshed = new Promise<void>((resolve) => {
+    const unsubscribe = reopened.subscribe(() => {
+      unsubscribe();
+      resolve();
+    });
+  });
+  await reopened.status();
+  await refreshed;
+  expect((await reopened.status()).workspaces.at(-1)?.plan).toBe("Enterprise");
+  await account.switchWorkspace("one");
+  adminPlan = "S";
+  expect((await account.switchWorkspace("four")).workspaces.at(-1)).toMatchObject({
+    plan: "Starter",
+    access: "free",
+  });
+  expect((await account.switchWorkspace("five")).workspaces.at(-1)).toMatchObject({
+    plan: "Pro",
+    access: "full",
+  });
   await account.switchWorkspace("one");
   await account.removeWorkspace("one");
   expect(stored.has("account")).toBe(true);

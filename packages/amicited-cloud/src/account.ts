@@ -80,6 +80,7 @@ export class AccountConnections {
   private loaded?: Promise<void>;
   private listeners = new Set<() => void>();
   private clients = new Map<string, CloudClient>();
+  private catalogPlans = new Set<string>();
   private pending: CloudClient | undefined;
   private signInUrl: string | undefined;
   private error: string | undefined;
@@ -109,6 +110,10 @@ export class AccountConnections {
         brand: string,
       ): ReturnType<typeof createAccountDomain>;
       listDomains(token: string, workspaceId: string): ReturnType<typeof readAccountDomains>;
+      workspacePlan(
+        token: string,
+        workspaceId: string,
+      ): ReturnType<typeof readAccountWorkspacePlan>;
     };
     openExternal(url: string): Promise<void>;
     userinfo(token: string): Promise<{ email: string; name: string }>;
@@ -119,10 +124,17 @@ export class AccountConnections {
   }
   private async load() {
     await (this.loaded ??= this.options.read().then((value) => {
-      this.saved = value;
+      this.saved = {
+        ...value,
+        workspaces: value.workspaces.map((workspace) =>
+          workspace.plan === "Free" && workspace.access === "unknown"
+            ? { ...workspace, plan: "Unknown" }
+            : workspace,
+        ),
+      };
       // Plans change in FlowHunt, so an account sign-in rereads them once per launch.
-      const first = value.workspaces[0];
-      if (this.options.accountSignIn && first) void this.refreshPlans(first.id);
+      const selected = value.currentWorkspaceId ?? value.workspaces[0]?.id;
+      if (this.options.accountSignIn && selected) void this.refreshPlans(selected);
     }));
   }
   private serial<T>(action: () => Promise<T>) {
@@ -145,15 +157,9 @@ export class AccountConnections {
         if (connection?.state !== "connected") return w;
         const access =
           connection.access && connection.access !== "unknown" ? connection.access : w.access;
-        const plan =
-          connection.plan ??
-          (access === w.access
-            ? w.plan
-            : access === "full"
-              ? "Paid"
-              : access === "free"
-                ? "Free"
-                : w.plan);
+        const plan = this.options.accountSignIn
+          ? w.plan
+          : (connection.plan ?? (access === w.access ? w.plan : formatPlanLabel(access)));
         if (access === w.access && plan === w.plan) return w;
         modified = true;
         return { ...w, access, plan };
@@ -231,7 +237,7 @@ export class AccountConnections {
     const usable = checked.flatMap((workspace) => {
       const saved = this.saved.workspaces.find((w) => w.id === workspace.id);
       return saved
-        ? [{ ...workspace, sessionEnded: workspace.sessionEnded || saved.sessionEnded }]
+        ? [{ ...saved, sessionEnded: workspace.sessionEnded || saved.sessionEnded }]
         : [];
     });
     const current = usable.find((w) => w.id === this.currentId());
@@ -241,10 +247,7 @@ export class AccountConnections {
       workspaces: usable.map((w) => ({
         ...w,
         name: workspaceName(w, usable),
-        plan:
-          this.options.accountSignIn && w.access !== "unknown"
-            ? w.plan
-            : formatPlanLabel(w.access, w.plan),
+        plan: formatPlanLabel(w.access, w.plan),
         websites: rows.filter((d) => d.workspaceId === w.id).map((d) => d.hostname),
         projectIds: rows.filter((d) => d.workspaceId === w.id).map((d) => d.projectId),
       })),
@@ -360,46 +363,77 @@ export class AccountConnections {
         )
       ).flat(),
     ];
-    await this.serial(async () => {
+    const selected = await this.serial(async () => {
       if (generation !== this.generation) return;
       await Promise.all([...this.clients.values()].map((c) => c.close()));
       this.clients.clear();
+      this.catalogPlans.clear();
       await this.options.secrets(ACCOUNT_SECRET).write(raw);
       const previous = new Map(this.saved.workspaces.map((w) => [w.id, w]));
       const workspaces = listed.map((w) => accountWorkspace(w, user, previous.get(w.id)));
       const current = this.saved.currentWorkspaceId;
-      await this.save({
-        workspaces,
-        currentWorkspaceId: workspaces.some((w) => w.id === current) ? current! : workspaces[0]!.id,
-      });
+      const selected = workspaces.find((w) => w.id === current) ?? workspaces[0]!;
+      await this.save({ workspaces, currentWorkspaceId: selected.id });
+      return selected.id;
     });
-    await this.refreshPlans(listed[0]!.id);
+    if (selected) await this.refreshPlans(selected);
   }
   private async refreshPlans(id: string) {
-    try {
-      const data = toolData(await this.client(id).call("list_workspaces", {}));
-      const rows = (data as { workspaces?: unknown } | undefined)?.workspaces;
-      if (!Array.isArray(rows)) return;
-      const plans = new Map<string, Pick<Workspace, "access" | "plan" | "canCreateDomains">>();
+    const account = this.options.accountSignIn;
+    if (!account) return;
+    const generation = this.generation;
+    const client = this.client(id);
+    const plans = new Map<
+      string,
+      Partial<Pick<Workspace, "access" | "plan" | "canCreateDomains">>
+    >();
+    const catalogPlans = new Set<string>();
+    const data = toolData(await client.call("list_workspaces", {}).catch(() => undefined));
+    const rows = (data as { workspaces?: unknown } | undefined)?.workspaces;
+    if (Array.isArray(rows)) {
       for (const row of rows as Array<Record<string, unknown>>) {
-        if (typeof row.workspace_id !== "string") continue;
-        const access = row.access === "full" ? "full" : "free";
-        const plan = typeof row.plan === "string" && row.plan ? row.plan : "";
+        if (typeof row?.workspace_id !== "string") continue;
+        const access = row.access === "full" || row.access === "free" ? row.access : undefined;
+        const name = typeof row.plan === "string" ? row.plan.trim() : "";
+        const plan = name
+          ? name[0]!.toUpperCase() + name.slice(1)
+          : row.plan === null
+            ? "Free"
+            : undefined;
         const canCreate = canCreateDomains(row.role);
+        if (plan) catalogPlans.add(row.workspace_id);
         plans.set(row.workspace_id, {
-          access,
-          plan: plan ? plan[0]!.toUpperCase() + plan.slice(1) : formatPlanLabel(access),
+          ...(access === undefined ? {} : { access }),
+          ...(plan === undefined ? {} : { plan }),
           ...(canCreate === undefined ? {} : { canCreateDomains: canCreate }),
         });
       }
+    }
+    // Admin search can find workspaces outside the memberships returned by MCP.
+    if (!plans.get(id)?.plan) {
+      const catalogEntry = plans.get(id);
+      const plan = await (async () => {
+        const token = await client.accountAccessToken();
+        return account.workspacePlan(token, id);
+      })().catch(() => undefined);
+      if (plan) plans.set(id, { ...catalogEntry, ...plan });
+    }
+    try {
       await this.serial(async () => {
+        if (generation !== this.generation) return;
+        if (Array.isArray(rows)) {
+          this.catalogPlans = new Set(
+            this.saved.workspaces.filter((w) => catalogPlans.has(w.id)).map((w) => w.id),
+          );
+        }
+        if (plans.size === 0) return;
         await this.save({
           ...this.saved,
           workspaces: this.saved.workspaces.map((w) => ({ ...w, ...plans.get(w.id) })),
         });
       });
     } catch {
-      /* Plans fill in from each workspace's own status when this lookup fails. */
+      /* A plan refresh is optional for an active sign-in. */
     }
   }
   async cancelSignIn() {
@@ -426,31 +460,29 @@ export class AccountConnections {
     return rows.map((w) => ({ ...w, name: w.name || workspaceLabel(current.email) }));
   }
   async switchWorkspace(id: string) {
-    let added = false;
-    await this.serial(async () => {
+    const refreshPlan = await this.serial(async () => {
       await this.load();
       let workspaces = this.saved.workspaces;
-      if (!workspaces.some((w) => w.id === id)) {
+      let selected = workspaces.find((w) => w.id === id);
+      if (!selected) {
         const account = this.options.accountSignIn;
         const current = workspaces.find((w) => w.id === this.currentId());
         if (!account || !current) throw new Error("Workspace not found.");
         const token = await this.client(current.id).accountAccessToken();
         const [found] = await account.workspaces(token, { workspaceId: id });
         if (found?.id !== id) throw new Error("Workspace not found.");
-        workspaces = [
-          ...workspaces,
-          accountWorkspace(found, { email: current.email, name: current.userName }),
-        ];
-        added = true;
+        selected = accountWorkspace(found, { email: current.email, name: current.userName });
+        workspaces = [...workspaces, selected];
       }
       await this.save({ workspaces, currentWorkspaceId: id });
+      return this.options.accountSignIn && !this.catalogPlans.has(id);
     });
-    if (added) await this.refreshPlans(id);
+    if (refreshPlan) await this.refreshPlans(id);
     return this.status();
   }
   async removeWorkspace(id: string) {
     await this.cancelSignIn();
-    await this.serial(async () => {
+    const switchedTo = await this.serial(async () => {
       await this.load();
       if (this.options.accountSignIn) await this.clients.get(id)?.close();
       else {
@@ -459,9 +491,18 @@ export class AccountConnections {
       }
       this.clients.delete(id);
       const workspaces = this.saved.workspaces.filter((w) => w.id !== id);
-      const currentWorkspaceId = this.currentId() === id ? workspaces[0]?.id : this.currentId();
+      const removedCurrent = this.currentId() === id;
+      const currentWorkspaceId = removedCurrent ? workspaces[0]?.id : this.currentId();
       await this.save({ workspaces, ...(currentWorkspaceId ? { currentWorkspaceId } : {}) });
+      if (
+        removedCurrent &&
+        currentWorkspaceId &&
+        this.options.accountSignIn &&
+        !this.catalogPlans.has(currentWorkspaceId)
+      )
+        return currentWorkspaceId;
     });
+    if (switchedTo) await this.refreshPlans(switchedTo);
     return this.status();
   }
   async signOut() {
@@ -674,7 +715,7 @@ function accountWorkspace(
   return {
     email: user.email,
     userName: user.name,
-    plan: previous?.plan ?? "Free",
+    plan: previous?.plan ?? "Unknown",
     access: previous?.access ?? "unknown",
     attentionCount: 0,
     websites: [],
@@ -682,6 +723,46 @@ function accountWorkspace(
     name: row.name || workspaceLabel(user.email),
     sessionEnded: false,
   };
+}
+
+const billingPlanLabels = new Map([
+  ["S", "Starter"],
+  ["P", "Pro"],
+  ["A", "Premium"],
+  ["T", "Trial"],
+  ["C", "Cancelled"],
+  ["E", "Enterprise"],
+]);
+
+export async function readAccountWorkspacePlan(
+  token: string,
+  restUrl: string,
+  workspaceId: string,
+  fetchPlan = fetch,
+): Promise<Pick<Workspace, "plan" | "access"> | undefined> {
+  const url = new URL("/v2/billing/plans/me", restUrl);
+  url.searchParams.set("workspace_id", workspaceId);
+  url.searchParams.set("product", "M");
+  const response = await fetchPlan(url, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) return undefined;
+  const data = (await response.json()) as {
+    subscription_plans?: Record<string, unknown>;
+    current_period_starts?: Record<string, unknown>;
+  } | null;
+  const subscriptions = data?.subscription_plans;
+  if (!subscriptions || typeof subscriptions !== "object" || Array.isArray(subscriptions))
+    return undefined;
+  const code = subscriptions.M;
+  const periods = data?.current_period_starts;
+  if (code == null || (code === "C" && periods && !Object.hasOwn(periods, "M")))
+    return { plan: "Free", access: "free" };
+  const plan = typeof code === "string" ? billingPlanLabels.get(code) : undefined;
+  if (!plan) return undefined;
+  const access = code === "S" || code === "C" ? "free" : "full";
+  return { plan, access };
 }
 
 export async function readAccountWorkspaces(

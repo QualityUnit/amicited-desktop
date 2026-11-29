@@ -614,6 +614,7 @@ Wave 39 site-file corrections:
 - `apps/web/src/components/chat/ComposerPermissionsSection.browser.test.tsx`: verifies the two labelled marketer access choices.
 - `apps/server/src/mcp/toolkits/marketing/handlers.test.ts`: covers both access modes and read-only clients.
 - `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts`: confirms app MCP tools are pre-allowed in both access modes.
+- `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts`: pre-approves the built-in marketing and cloud MCP tool names in Codex, with cloud confirmations owned by the app.
 
 - `apps/web/src/components/chat/useComposerSend.ts`: uses the shared effective composer mode before persisting thread settings and dispatching turns; developer policies remain unchanged.
 
