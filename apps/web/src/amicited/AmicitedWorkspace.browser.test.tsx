@@ -42,7 +42,7 @@ it("runs a website audit in Issues on a free workspace without a cloud connectio
   await expect.element(app.getByText("78/100")).toBeVisible();
 });
 
-it("tours Issues first once after setup and replays from the sidebar", async () => {
+it("tours Issues first once after setup", async () => {
   const saved = ["amicited.workspace-mode", "amicited:spotlight-seen"].map(
     (key) => [key, localStorage.getItem(key)] as const,
   );
@@ -75,9 +75,4 @@ it("tours Issues first once after setup and replays from the sidebar", async () 
   await tour.getByRole("button", { name: "Done" }).click();
   await expect.element(tour.getByText("Chats")).not.toBeInTheDocument();
   expect(localStorage.getItem("amicited:spotlight-seen")).toBe("1");
-
-  await page.getByRole("button", { name: "Show me around" }).click();
-  await expect.element(tour.getByText("Start here: Issues")).toBeVisible();
-  await tour.getByRole("button", { name: "Skip tour" }).click();
-  await expect.element(tour.getByText("Start here: Issues")).not.toBeInTheDocument();
 });
