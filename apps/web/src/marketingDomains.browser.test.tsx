@@ -327,11 +327,9 @@ it("normalizes a new cloud domain and preserves the draft when a save fails", as
   await expect
     .element(page.getByRole("textbox", { name: "Brand name", exact: true }))
     .toHaveValue("Our brand");
-  await page.getByRole("button", { name: /^More options/ }).click();
+  await page.getByRole("button", { name: /^Platform/ }).click();
   await page.getByRole("radio", { name: "WordPress", exact: true }).click();
-  await expect
-    .element(page.getByRole("group", { name: "Site files (optional)" }))
-    .not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: /^Site files/ })).not.toBeInTheDocument();
   await userEvent.keyboard("{ArrowRight}");
   await expect.element(page.getByRole("radio", { name: "Webflow", exact: true })).toBeChecked();
   await page.getByRole("button", { name: "Create domain", exact: true }).click();
@@ -425,11 +423,12 @@ it("uses the chosen site folder as the T3 project workspaceRoot", async () => {
     <NewDomainDialog open onOpenChange={() => {}} destination={EnvironmentId.make("local")} />,
   );
   await userEvent.fill(screen.getByLabelText("Website", { exact: true }), "site.example");
-  const moreOptions = screen.getByRole("button", { name: /^More options/ });
-  await moreOptions.click();
+  await screen.getByRole("button", { name: /^Platform/ }).click();
   await userEvent.click(screen.getByRole("radio", { name: /^Git-based site/ }));
+  const siteFiles = screen.getByRole("button", { name: /^Site files/ });
+  await siteFiles.click();
   await userEvent.click(page.getByRole("radio", { name: "Folder on this computer" }));
-  await expect.element(moreOptions).toHaveAttribute("aria-expanded", "true");
+  await expect.element(siteFiles).toHaveAttribute("aria-current", "page");
   await userEvent.click(screen.getByRole("button", { name: "Choose folder" }));
   await expect.element(screen.getByText(/Detected Next.js/)).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Create domain", exact: true }));
@@ -462,8 +461,8 @@ it.each([
   const props = { open: true, onOpenChange: () => {}, destination: EnvironmentId.make("local") };
   await using screen = await render(<NewDomainDialog {...props} />);
   await userEvent.fill(screen.getByLabelText("Website", { exact: true }), "first.example");
-  const moreOptions = screen.getByRole("button", { name: /^More options/ });
-  await moreOptions.click();
+  const siteFiles = screen.getByRole("button", { name: /^Site files/ });
+  await siteFiles.click();
   await userEvent.click(page.getByRole("radio", { name: "Copy from GitHub or Git" }));
   await userEvent.fill(screen.getByRole("textbox", { name: "Git URL" }), "/fixture/bare.git");
   await userEvent.click(screen.getByRole("button", { name: "Clone site files", exact: true }));
@@ -479,9 +478,9 @@ it.each([
       .toBeEnabled();
   } else if (transition === "close") {
     await userEvent.click(screen.getByRole("button", { name: "Cancel", exact: true }));
-    await moreOptions.click();
-    await expect.element(screen.getByText("Reuse previously copied site files")).toBeVisible();
     await expect.element(screen.getByLabelText("Website", { exact: true })).toHaveValue("");
+    await siteFiles.click();
+    await expect.element(screen.getByText("Reuse previously copied site files")).toBeVisible();
     return;
   } else if (transition === "existing-destination") {
     expect(state.requests.find((r) => r.remoteUrl)?.destinationPath).toBe(
@@ -496,7 +495,9 @@ it.each([
       .toBeEnabled();
     return;
   } else if (transition === "website") {
+    await screen.getByRole("button", { name: "General", exact: true }).click();
     await userEvent.fill(screen.getByLabelText("Website", { exact: true }), "second.example");
+    await siteFiles.click();
     await expect
       .element(screen.getByRole("button", { name: "Clone site files", exact: true }))
       .toBeEnabled();
@@ -529,7 +530,7 @@ it.each([
       }),
     );
   await expect.element(screen.getByLabelText("Website", { exact: true })).toHaveValue("");
-  await moreOptions.click();
+  await siteFiles.click();
   await expect.element(screen.getByRole("radio", { name: "Skip for now" })).toBeChecked();
   state.emptyDomains = false;
 });
@@ -545,7 +546,7 @@ it.each(["folder", "clone"])(
     );
     for (const hostname of ["first.example", "second.example"]) {
       await userEvent.fill(screen.getByLabelText("Website", { exact: true }), hostname);
-      await screen.getByRole("button", { name: /^More options/ }).click();
+      await screen.getByRole("button", { name: /^Site files/ }).click();
       await userEvent.click(
         page.getByRole("radio", {
           name: source === "folder" ? "Folder on this computer" : "Copy from GitHub or Git",
@@ -606,8 +607,8 @@ it.each(["failed-save", "reused-copy"])(
     state.clonePhase = "done";
     await using screen = await render(<NewDomainDialog open onOpenChange={() => {}} />);
     await screen.getByLabelText("Website", { exact: true }).fill("first.example");
-    const moreOptions = screen.getByRole("button", { name: /^More options/ });
-    await moreOptions.click();
+    const siteFiles = screen.getByRole("button", { name: /^Site files/ });
+    await siteFiles.click();
     await page
       .getByRole("radio", {
         name: source === "failed-save" ? "Folder on this computer" : "Copy from GitHub or Git",
@@ -619,7 +620,7 @@ it.each(["failed-save", "reused-copy"])(
       await expect.element(screen.getByText(/^Copied to/)).toBeVisible();
       await screen.getByRole("button", { name: "Cancel", exact: true }).click();
       await screen.getByLabelText("Website", { exact: true }).fill("second.example");
-      await moreOptions.click();
+      await siteFiles.click();
       await screen.getByText("Reuse previously copied site files").click();
       await screen.getByRole("button", { name: "Use this copy", exact: true }).click();
     } else {
@@ -648,26 +649,26 @@ it("consumes a reused copy after saving and preserves the first domain on reopen
   const props = { open: true, onOpenChange: () => {} };
   await using screen = await render(<NewDomainDialog {...props} />);
   await screen.getByLabelText("Website", { exact: true }).fill("first.example");
-  const moreOptions = screen.getByRole("button", { name: /^More options/ });
-  await moreOptions.click();
+  const siteFiles = screen.getByRole("button", { name: /^Site files/ });
+  await siteFiles.click();
   await page.getByRole("radio", { name: "Copy from GitHub or Git" }).click();
   await screen.getByRole("textbox", { name: "Git URL" }).fill("/fixture/bare.git");
   await screen.getByRole("button", { name: "Clone site files", exact: true }).click();
   await expect.element(screen.getByText(/^Copied to/)).toBeVisible();
   await screen.getByRole("button", { name: "Cancel", exact: true }).click();
   await screen.getByLabelText("Website", { exact: true }).fill("first.example");
-  await moreOptions.click();
+  await siteFiles.click();
   await screen.getByText("Reuse previously copied site files").click();
   await screen.getByRole("button", { name: "Use this copy", exact: true }).click();
   await screen.getByRole("button", { name: "Create domain", exact: true }).click();
   await expect.element(screen.getByLabelText("Website", { exact: true })).toHaveValue("");
   await screen.rerender(<NewDomainDialog {...props} open={false} />);
   await screen.rerender(<NewDomainDialog {...props} />);
-  await moreOptions.click();
+  await siteFiles.click();
   await expect
     .element(screen.getByText("Reuse previously copied site files"))
     .not.toBeInTheDocument();
-  await moreOptions.click();
+  await screen.getByRole("button", { name: "General", exact: true }).click();
   await screen.getByLabelText("Website", { exact: true }).fill("second.example");
   await screen.getByRole("button", { name: "Create domain", exact: true }).click();
   await expect.element(screen.getByLabelText("Website", { exact: true })).toHaveValue("");
@@ -697,7 +698,7 @@ it("ignores a folder inspection that completes after a newer choice", async () =
   try {
     await using screen = await render(<NewDomainDialog open onOpenChange={() => {}} />);
     await screen.getByLabelText("Website", { exact: true }).fill("site.example");
-    await screen.getByRole("button", { name: /^More options/ }).click();
+    await screen.getByRole("button", { name: /^Site files/ }).click();
     await page.getByRole("radio", { name: "Folder on this computer" }).click();
     const path = screen.getByRole("textbox", { name: "Folder path" });
     await path.fill("/fixture/first");
@@ -743,7 +744,10 @@ it.each(["new", "existing"])("sets up the assistant and AI apps (website: %s)", 
     await expect.element(next).toBeDisabled();
     if (website === "new") {
       await expect
-        .element(screen.getByRole("button", { name: /More options.*Not sure.*none/ }))
+        .element(screen.getByRole("button", { name: /^Platform.*Not sure/ }))
+        .toHaveAttribute("aria-expanded", "false");
+      await expect
+        .element(screen.getByRole("button", { name: /^Site files.*None/ }))
         .toHaveAttribute("aria-expanded", "false");
       await screen.getByRole("textbox", { name: "Website", exact: true }).fill("flowhunt.io");
       await screen.getByRole("textbox", { name: "Brand name", exact: true }).fill("");
@@ -967,10 +971,8 @@ it("switches to the picked website's workspace, imports there after remount, and
   state.cloudPrompts = ["Which products should I compare?"];
   await using screen = await render(<MarketingSetupHost />);
   await screen.getByRole("button", { name: "Switch and pick", exact: true }).click();
-  await expect
-    .element(screen.getByRole("textbox", { name: "AmICited workspace" }))
-    .toHaveValue("Side project");
-  await screen.getByRole("button", { name: /^More options/ }).click();
+  await expect.element(screen.getByText(/AmICited workspace\s*Side project/)).toBeVisible();
+  await screen.getByRole("button", { name: /^Site files/ }).click();
   await screen.getByRole("radio", { name: "Folder on this computer" }).click();
   await screen.getByRole("button", { name: "Choose folder" }).click();
   await expect.element(screen.getByText(/Detected Next.js/)).toBeVisible();
@@ -1066,7 +1068,7 @@ it("links an existing cloud domain when the active workspace has reached its lim
     value: [{ ...ownWebsite, brand: "Acme Cloud" }],
   });
   await using screen = await render(<NewDomainDialog open onOpenChange={() => {}} />);
-  await expect.element(screen.getByLabelText("AmICited workspace")).toHaveValue("Acme");
+  await expect.element(screen.getByText(/AmICited workspace\s*Acme/)).toBeVisible();
   await expect.element(screen.getByText(/plan has no room/)).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Create domain", exact: true }))
@@ -1110,13 +1112,14 @@ it("changes the site folder on a connected domain", async () => {
       }}
     />,
   );
-  await expect.element(screen.getByText("Current site folder", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("/old/site", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "General", exact: true }))
+    .toHaveAttribute("aria-current", "page");
+  await screen.getByRole("button", { name: "Site files", exact: true }).click();
   await expect.element(screen.getByLabelText("Folder path")).toHaveValue("/old/site");
   await screen.getByRole("button", { name: "Change folder" }).click();
   await expect.element(screen.getByLabelText("Folder path")).toHaveValue("/fixture/site");
   await expect.element(screen.getByText("/old/site", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("/fixture/site", { exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Save domain" }).click();
   await vi.waitFor(() => expect(saved).toHaveBeenCalledWith("original"));
   expect(state.requests).toContainEqual(

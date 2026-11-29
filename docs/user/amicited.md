@@ -19,8 +19,8 @@ from a paid tool leaves local and free tools available.
 
 ### CMS and site files
 
-After choosing a website during onboarding, open **More options** to connect
-its site files. **New domain** and **Edit domain** offer the same folder and Git
+After choosing a website during onboarding, open **Site files** to connect
+them. **New domain** and **Edit domain** offer the same folder and Git
 options. Pick a folder in Desktop, enter a path on the connected computer from
 the browser, or copy a repository from a Git URL. You can also continue without
 site files. Folders without Git history are supported.
@@ -31,7 +31,8 @@ commit, push, and publish. If you close **New domain** after copying a repositor
 reopen it to reuse that copy. Without connected files, the assistant can guide
 you through edits in your CMS.
 
-To change or detach the folder, open **Edit domain** from the domain menu.
+To change or detach the folder, open **Edit domain** from the domain menu, then
+**Site files**.
 New chats use the folder you save. Existing chats keep their original working
 directories and history. **Settings → Domains** shows the folder for new chats.
 

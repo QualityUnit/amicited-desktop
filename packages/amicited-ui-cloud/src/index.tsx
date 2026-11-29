@@ -151,7 +151,6 @@ function ConnectionError({
 export function AmicitedConnectPanel({
   connection,
   inline = false,
-  apiKeyOnly = false,
   connectLabel = "Connect with AmICited",
   actions,
   onChange,
@@ -160,7 +159,6 @@ export function AmicitedConnectPanel({
 }: {
   connection: Connection;
   inline?: boolean;
-  apiKeyOnly?: boolean;
   connectLabel?: string;
   actions: CloudActions;
   onChange(connection: Connection): void;
@@ -190,7 +188,7 @@ export function AmicitedConnectPanel({
   return (
     <section aria-label="AmICited connection" className="am-cloud-stack">
       <Group>
-        {connection.state === "connected" && !apiKeyOnly ? (
+        {connection.state === "connected" ? (
           <>
             <Row
               title={`Connected to ${connection.workspace}${connection.plan ? ` · ${connection.plan}` : ""}`}
@@ -263,18 +261,10 @@ export function AmicitedConnectPanel({
               </div>
             )}
             <Row
-              title={
-                inline ? null : apiKeyOnly ? "Report connection" : "Connection · Not connected"
-              }
-              description={
-                inline
-                  ? undefined
-                  : apiKeyOnly
-                    ? "Use an AmICited workspace API key to run reports."
-                    : "Your local tools always work without an account."
-              }
+              title={inline ? null : "Connection · Not connected"}
+              description={inline ? undefined : "Your local tools always work without an account."}
               control={
-                pending || apiKeyOnly ? null : (
+                pending ? null : (
                   <Button
                     variant="default"
                     disabled={pending}
@@ -293,7 +283,7 @@ export function AmicitedConnectPanel({
                 </Button>
               </div>
             )}
-            <Disclosure label={apiKeyOnly ? "Paste an API key" : "Use an API key instead"}>
+            <Disclosure label="Use an API key instead">
               <p>Find your workspace key in AmICited settings.</p>
               <Button onClick={() => openExternal(DOCS_URL)}>Create API key</Button>
               <label>

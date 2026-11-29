@@ -590,7 +590,6 @@ export class CloudClient {
     return {
       state: "connected",
       workspace: "your AmICited workspace",
-      auth: credential.apiKey ? "apiKey" : "oauth",
       access: this.current.state === "connected" ? (this.current.access ?? "unknown") : "unknown",
       scopes: credential.apiKey
         ? [...SCOPES]
@@ -609,10 +608,6 @@ export class CloudClient {
     } finally {
       release();
     }
-  }
-  async restHeaders(): Promise<{ "Api-Key"?: string }> {
-    const credential = await this.credential();
-    return credential?.apiKey ? { "Api-Key": credential.apiKey } : {};
   }
   async status(): Promise<Connection> {
     if (
@@ -749,7 +744,7 @@ export class CloudClient {
       });
       // An account token has no workspace yet, so the account checks each workspace after sign-in.
       const connected: Connection = this.options.account
-        ? { state: "connected", workspace: "", auth: "oauth", access: "unknown", scopes: [] }
+        ? { state: "connected", workspace: "", access: "unknown", scopes: [] }
         : await this.validate(credential, { signal: controller.signal, generation, fetchFn });
       await this.serial(async () => {
         if (generation !== this.generation) return;

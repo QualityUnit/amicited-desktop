@@ -10,7 +10,6 @@ export type Connection =
   | { state: "connecting" }
   | {
       state: "connected";
-      auth?: "apiKey" | "oauth";
       workspace: string;
       plan?: string;
       access?: "free" | "full" | "unknown";

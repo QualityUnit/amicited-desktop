@@ -119,7 +119,7 @@ try {
       });
     });
     await page.evaluate(() => {
-      localStorage.setItem("amicited.workspace-mode", "developer");
+      localStorage.setItem("amicited.developer-surface", "developer");
     });
     await page.reload();
     step = `finding "${THREAD_TITLE}" in the sidebar`;

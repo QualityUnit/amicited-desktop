@@ -343,7 +343,7 @@ try {
   await page.keyboard.press("Meta+b");
   await page.getByRole("button", { name: "Collapse sidebar", exact: true }).waitFor();
   await capture("expanded-after-shortcut");
-  await page.evaluate(() => localStorage.setItem("amicited.workspace-mode", "developer"));
+  await page.evaluate(() => localStorage.setItem("amicited.developer-surface", "developer"));
   await page.reload();
   await page.getByRole("link", { name: "AmICited Desktop home", exact: true }).waitFor();
   const developerInset = await page.evaluate(() => {
@@ -375,7 +375,7 @@ try {
     marketerInset.drag !== "drag"
   )
     throw new Error("Native titlebar inset differs from developer mode");
-  await page.evaluate(() => localStorage.setItem("amicited.workspace-mode", "marketer"));
+  await page.evaluate(() => localStorage.setItem("amicited.developer-surface", "marketer"));
   await page.reload();
   await page.locator("[data-amicited-shell]").waitFor();
 
@@ -424,7 +424,7 @@ try {
   await page.getByRole("heading", { name: "Issues", exact: true }).waitFor();
   await capture("issues");
   await page.getByRole("link", { name: "Settings", exact: true }).click();
-  await page.getByRole("switch", { name: "Developer features" }).waitFor();
+  await page.getByRole("heading", { name: "Account", exact: true }).waitFor();
   await capture("settings");
   await page.getByRole("link", { name: "AmICited", exact: true }).click();
   await page.getByRole("button", { name: "Connection details" }).first().click();
@@ -528,7 +528,7 @@ try {
   }
   await page.goto(marketingTurnUrl);
   await page.getByTestId("composer-editor").waitFor();
-  await page.evaluate(() => localStorage.setItem("amicited.workspace-mode", "developer"));
+  await page.evaluate(() => localStorage.setItem("amicited.developer-surface", "developer"));
   await page.reload();
   await page.getByRole("link", { name: "AmICited Desktop home", exact: true }).waitFor();
   await page.evaluate(() => window.t3dev.replay("showcase"));
@@ -575,7 +575,7 @@ try {
   );
   if (process.env.AMICITED_CAPTURE_OAUTH === "1") {
     await page.evaluate(() => {
-      localStorage.setItem("amicited.workspace-mode", "marketer");
+      localStorage.setItem("amicited.developer-surface", "marketer");
       window.location.hash = "/marketing-settings";
     });
     await page.reload();
