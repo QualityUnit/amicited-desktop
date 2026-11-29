@@ -37,8 +37,7 @@ Android emulator video also needs `ffmpeg` with the libx264 encoder on the devic
 host's PATH, or an executable selected by `SERVE_EMU_FFMPEG` on that host. If
 opening an emulator reports an ffmpeg problem, install or fix the executable
 and retry opening it. After changing PATH or `SERVE_EMU_FFMPEG`, restart the
-environment server for local devices, or turn device support off and on for SSH
-devices, so the running tools inherit the new environment. Physical Android
+environment server so the running tools inherit the new environment. Physical Android
 devices and iOS do not need ffmpeg.
 
 The screen is interactive: click and drag to touch, type while the screen is
@@ -71,10 +70,7 @@ back from the device after a change.
 When an agent opens a device, it floats over the chat in web and desktop clients
 connected to the thread, the same way an agent-driven browser does. Turn off
 **Auto-show floating preview** in **Settings → Browser** to open a
-right-panel tab instead. In the mobile app, open the agent's thread and tap the
-device button above the composer to watch the live screen and control it.
-On iOS layouts with an inspector, the device opens beside the thread. Maximize
-it to fill the screen; closing the full-screen view returns to the inspector.
+right-panel tab instead.
 If the thread has several devices open, choose one in the viewer. Closing the
 viewer stops streaming and leaves the device available to the agent. Device
 activity also appears in the thread timeline.
@@ -88,37 +84,6 @@ receives the device CLI environment.
 To keep agents away from simulators, turn off **Agents can use devices** in
 **Settings → Devices**. This hides the device tools from agents
 started from then on; your own Device panel is unaffected.
-
-## Remote connections
-
-The device stream goes through the environment server, so it works over the
-local network, Tailscale, and AmICited Link. Live video needs a secure page
-(HTTPS or localhost); on a plain-HTTP remote origin iOS falls back to a slower
-still-image stream and Android cannot show video, except on EAS Simulator.
-
-## SSH device hosts
-
-In Settings → Devices, choose the environments that should use
-the host and choose **Add source → Machine over SSH**. Enter an SSH alias or `user@host`, with
-an optional identity file and port. These resolve on the environment server,
-so use the SSH configuration and keys available there. Password prompts are
-not supported.
-
-**Test connection**, in the host's menu, checks SSH, Node, npm, and platform tools without installing
-anything, with a result for each selected environment. Targets that resolve to
-the environment’s own machine are skipped, since its devices are already local.
-The first device listing installs pinned device tools on the host.
-SSH device hosts currently need macOS or Linux. To use devices on a Windows
-machine, run AmICited Desktop on that machine and connect to its environment.
-Node 22 or newer and npm must be available to non-interactive SSH commands.
-AmICited Desktop checks common Homebrew and Android SDK locations; custom installations need
-the appropriate PATH and ANDROID_HOME on the host. Android emulator video needs
-`ffmpeg` with libx264 on that host; physical Android devices use scrcpy and do
-not need ffmpeg.
-
-The picker identifies devices by host when several hosts are configured.
-Connections recover after interruptions. Removing a host closes its device
-sessions and stops its AmICited Desktop helpers when reachable; simulators keep running.
 
 AmICited Desktop provides discovery, streaming, and control. Arrange app builds,
 installation, and connectivity to development servers such as Metro separately.
@@ -164,6 +129,6 @@ localhost; use an address its worker can reach.
 
 ## Device tool updates
 
-The connected AmICited Desktop server manages the device hub and agent tools on its own machine and configured SSH hosts. Required versions install automatically the next time those tools are used. In Settings → Devices, select a version and choose **Check versions** to read installed versions without installing tools or starting devices.
+The connected AmICited Desktop server manages the device hub and agent tools on its own machine. Required versions install automatically the next time those tools are used. In Settings → Devices, select a version and choose **Check versions** to read installed versions without installing tools or starting devices.
 
-To receive newer tool versions on a remote environment, update that environment's AmICited Desktop server. Updating only the browser or mobile app does not update the remote server. An offline host keeps its installed files, but an update needs network access before device support can start; AmICited Desktop does not fall back to an older version. Reconnect the host and use Retry if installation fails. Existing device and agent-access settings are preserved.
+To receive newer tool versions, update the AmICited Desktop server. An offline host keeps its installed files, but an update needs network access before device support can start; AmICited Desktop does not fall back to an older version. Reconnect the host and use Retry if installation fails. Existing device and agent-access settings are preserved.

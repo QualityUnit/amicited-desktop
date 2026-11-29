@@ -185,7 +185,7 @@ export function useDesktopFolderBackend(environmentId: EnvironmentId | null | un
   return environment && window.desktopBridge
     ? (desktopLocalBackendId(environment.entry.target) ??
         (environment.entry.target._tag === "PrimaryConnectionTarget" &&
-        readPrimaryEnvironmentTarget()?.source === "desktop-managed"
+        readPrimaryEnvironmentTarget().source === "desktop-managed"
           ? PRIMARY_LOCAL_ENVIRONMENT_ID
           : null))
     : null;

@@ -1,6 +1,5 @@
 import type { ScheduledTaskWebhookEndpoint } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
-import { REMOTE_ACCESS_NAME } from "@amicited/identity";
 
 export interface WebhookAddress {
   readonly address: string;
@@ -19,7 +18,7 @@ export function webhookAddress(
     return {
       address: endpoint.path,
       copyable: false,
-      note: `Link this environment to ${REMOTE_ACCESS_NAME} for a public URL.`,
+      note: "Connect to this environment to see its full address.",
     };
   }
   const url = new URL(endpoint.path, httpBaseUrl);
@@ -27,7 +26,7 @@ export function webhookAddress(
     address: url.href,
     copyable: true,
     note: isLocalLoopbackHost(url.hostname)
-      ? `Only this computer can call this address. Link ${REMOTE_ACCESS_NAME} for a public URL.`
-      : `Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link ${REMOTE_ACCESS_NAME} for a public URL.`,
+      ? "Only this computer can call this address."
+      : "Works wherever this environment's address is reachable, for example through your own proxy.",
   };
 }

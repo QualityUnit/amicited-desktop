@@ -182,23 +182,6 @@ async function write(relativePath: string, contents: Buffer) {
   console.log(`wrote ${relativePath}`);
 }
 
-// Flat white silhouette of the mark for Android's monochrome and notification icons.
-async function renderSilhouette(size: number, widthFraction: number) {
-  const text = await NodeFSP.readFile(
-    NodePath.join(ROOT, BRAND_ASSET_PATHS.productionIconComposerProject, "Assets", "text.svg"),
-    "utf8",
-  );
-  const paths = (text.match(/<path[^>]*\/>/g) ?? []).map((path) =>
-    path.replace(/fill="[^"]*"/, 'fill="white"'),
-  );
-  const mark = { x: 29.98, y: 37, width: 68.04, height: 54 };
-  const scale = (size * widthFraction) / mark.width;
-  const tx = (size - mark.width * scale) / 2 - mark.x * scale;
-  const ty = (size - mark.height * scale) / 2 - mark.y * scale;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><g transform="translate(${tx} ${ty}) scale(${scale})">${paths.join("")}</g></svg>`;
-  return sharp(Buffer.from(svg)).png().toBuffer();
-}
-
 for (const variant of VARIANTS) {
   const fullBleed = await renderFullBleed(NodePath.join(ROOT, variant.source));
   const ios = await maskToSquircle(fullBleed, CANVAS);
@@ -225,6 +208,3 @@ for (const override of DEVELOPMENT_PUBLIC_ICON_OVERRIDES) {
     await NodeFSP.readFile(NodePath.join(ROOT, override.sourceRelativePath)),
   );
 }
-
-await write("apps/mobile/assets/android-icon-mark.png", await renderSilhouette(432, 0.5));
-await write("apps/mobile/assets/android-notification-icon.png", await renderSilhouette(96, 0.66));

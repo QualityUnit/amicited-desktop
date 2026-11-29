@@ -6,7 +6,6 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { assertLiveCaller } from "../mcp/threadAccess.ts";
-import { assertNotLinked } from "../mcp/linkOrigin.ts";
 import { readCaller } from "../mcp/threadAccess.ts";
 import { Tracking } from "./Tracking.ts";
 import { jsonToolResult } from "./toolResult.ts";
@@ -46,7 +45,6 @@ const call = Effect.fn("Tracking.mcp")(
           message: "This client has read-only access.",
         });
       yield* assertLiveCaller(caller);
-      yield* assertNotLinked(caller, "run local tracking");
       return { runId: yield* tracking.runNow(projectId) };
     }
     const s = yield* tracking.snapshot();

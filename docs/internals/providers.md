@@ -62,7 +62,8 @@ loopback listener may be on another machine. Forward only the callback for the o
 a successful callback HTTP request is not proof that provider authentication finished. The native
 process owns token exchange and storage.
 
-Managed ChatGPT sign-in for a remote environment can finish on a local primary. The
+Managed ChatGPT sign-in for another environment on this machine, such as WSL, can finish on the
+local primary. The
 [primary handoff](../../apps/server/src/provider/CodexChatGptHandoff.ts) uses an ephemeral
 credential store and the destination's environment ID. It exchanges and verifies the code before
 transferring the issued client registration and tokens. Only the destination persists and refreshes
@@ -110,7 +111,7 @@ Codex async questions arrive as notifications and are answered with a new user m
 no pending RPC response to send. The
 [adapter](../../apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts) persists them as
 `user_input_request` turn items and runtime requests with `responseCapability: { type: "message" }`.
-Their execution nodes do not block the run. Web, desktop, and mobile use their normal question
+Their execution nodes do not block the run. Web and desktop use their normal question
 panels, and requests remain pending after a turn finishes, a provider exits, or the server restarts.
 
 `runtime-request.respond` reads the persisted request and question item, validates required

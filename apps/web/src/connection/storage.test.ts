@@ -3,74 +3,23 @@ import {
   PrimaryConnectionTarget,
 } from "@t3tools/client-runtime/connection";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { ConnectionCatalogDocument, Persistence } from "@t3tools/client-runtime/platform";
+import { Persistence } from "@t3tools/client-runtime/platform";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { afterEach, vi } from "vite-plus/test";
 
 import * as ConnectionStorage from "./storage";
-
-const emptyCatalog = {
-  schemaVersion: 1,
-  targets: [],
-  profiles: [],
-  credentials: [],
-  remoteDpopTokens: [],
-  disabledEnvironmentIds: [],
-} as const;
-const decodeCatalog = Schema.decodeUnknownSync(Schema.fromJsonString(ConnectionCatalogDocument));
-const encodeCatalog = Schema.encodeSync(Schema.fromJsonString(ConnectionCatalogDocument));
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
-describe("ConnectionStorage.makeCatalogStore", () => {
-  it.effect("quarantines malformed catalogs and starts from an empty document", () =>
-    Effect.gen(function* () {
-      const writes: string[] = [];
-      const quarantined: string[] = [];
-      const store = yield* ConnectionStorage.makeCatalogStore({
-        read: Effect.succeed("{not-json"),
-        write: (raw) => Effect.sync(() => writes.push(raw)),
-        quarantine: (raw) => Effect.sync(() => quarantined.push(raw)),
-      });
-
-      expect(yield* store.read).toEqual(emptyCatalog);
-      expect(quarantined).toEqual(["{not-json"]);
-      expect(writes).toHaveLength(1);
-      expect(decodeCatalog(writes[0]!)).toEqual(emptyCatalog);
-    }),
-  );
-
-  it.effect("does not hide catalog read failures", () =>
-    Effect.gen(function* () {
-      const failure = new ConnectionTransientError({
-        reason: "remote-unavailable",
-        detail: "permission denied",
-      });
-      const store = yield* ConnectionStorage.makeCatalogStore({
-        read: Effect.fail(failure),
-        write: () => Effect.void,
-      });
-
-      expect(yield* Effect.flip(store.read)).toBe(failure);
-    }),
-  );
-});
-
-const fixedHandle = (database: IDBDatabase) => ({
-  get: Effect.succeed(database),
-  invalidate: () => Effect.void,
-});
-
-describe("ConnectionStorage.makeCatalogBackend", () => {
-  it.effect("fails IndexedDB writes whose commit aborts", () =>
+describe("IndexedDB writes", () => {
+  it.effect("fail when the commit aborts", () =>
     Effect.gen(function* () {
       vi.stubGlobal("window", {});
       const transaction = Object.assign(new EventTarget(), {
@@ -85,11 +34,30 @@ describe("ConnectionStorage.makeCatalogBackend", () => {
           },
         }),
       });
-      const backend = ConnectionStorage.makeCatalogBackend(
-        fixedHandle({ transaction: () => transaction } as unknown as IDBDatabase),
-      );
+      const database = Object.assign(new EventTarget(), {
+        close: vi.fn(),
+        transaction: () => transaction,
+      }) as unknown as IDBDatabase;
+      vi.stubGlobal("indexedDB", {
+        open: () => {
+          const request = Object.assign(new EventTarget(), { result: database, error: null });
+          queueMicrotask(() => request.dispatchEvent(new Event("success")));
+          return request;
+        },
+      });
 
-      const error = yield* backend.write("{}").pipe(Effect.flip);
+      const error = yield* Effect.gen(function* () {
+        const cache = yield* Persistence.EnvironmentCacheStore;
+        return yield* cache
+          .saveVcsRefs(EnvironmentId.make("env"), "/repo", {
+            refs: [],
+            isRepo: true,
+            hasPrimaryRemote: false,
+            nextCursor: null,
+            totalCount: 0,
+          })
+          .pipe(Effect.flip);
+      }).pipe(Effect.provide(ConnectionStorage.layer));
 
       expect(error.message).toContain("QuotaExceededError");
     }),
@@ -198,7 +166,7 @@ describe("IndexedDB connection closed without a close event", () => {
 });
 
 describe("browser GitHub routing permissions", () => {
-  it.effect("revokes across runtimes before storage events and resists stale catalog writes", () =>
+  it.effect("revokes across runtimes before storage events", () =>
     Effect.gen(function* () {
       const values = new Map<string, string>();
       const localStorage: Storage = {
@@ -241,14 +209,6 @@ describe("browser GitHub routing permissions", () => {
       expect(yield* first.get(entry)).toBe("off");
       yield* first.set(entry, "read-write");
       expect(yield* second.get(entry)).toBe("read-write");
-      const oldPermissions = Option.getOrThrow(yield* Stream.runHead(first.changes));
-      const staleCatalog = yield* ConnectionStorage.makeCatalogStore({
-        read: Effect.succeed(
-          encodeCatalog({ ...emptyCatalog, githubRoutingPermissions: oldPermissions }),
-        ),
-        write: () => Effect.void,
-      });
-      yield* staleCatalog.read;
       const listening = yield* Deferred.make<void>();
       const revoked = yield* Deferred.make<void>();
       yield* second.changes.pipe(
@@ -264,7 +224,6 @@ describe("browser GitHub routing permissions", () => {
       secondBrowser.dispatchEvent(Object.assign(new Event("storage"), { key: null }));
       yield* Deferred.await(revoked);
       yield* second.set(other, "read");
-      yield* staleCatalog.update((document) => ({ ...document, accountId: "updated" }));
       expect(yield* second.get(entry)).toBe("off");
       expect(yield* first.get(other)).toBe("read");
       expect(
