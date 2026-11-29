@@ -1,6 +1,5 @@
 import { trackingRpcs } from "@amicited/cloud-client/tracking";
 import { issueRpcs } from "@amicited/cloud-client/issues";
-import { reportRpcs } from "@amicited/reports/rpc";
 import { cloudRpcs } from "@amicited/cloud-client/rpc";
 import { marketingRpcs } from "@amicited/tools-core/rpc";
 import {
@@ -2004,7 +2003,6 @@ export const WsRpcGroup = RpcGroup.make(
   ...cloudRpcs,
   ...issueRpcs,
   ...trackingRpcs,
-  ...reportRpcs,
   ...marketingRpcs,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,

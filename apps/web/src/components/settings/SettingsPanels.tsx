@@ -787,9 +787,7 @@ export function LegacyFeaturesSection() {
   );
 }
 
-export function GeneralSettingsPanel({
-  workspaceModeControl,
-}: { workspaceModeControl?: React.ReactNode } = {}) {
+export function GeneralSettingsPanel() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const lastEnabledProjectGroupingMode = useRef<SidebarProjectGroupingMode>(
@@ -798,7 +796,6 @@ export function GeneralSettingsPanel({
 
   return (
     <SettingsPageContainer>
-      {workspaceModeControl}
       <SettingsSection id="notifications" title="Notifications">
         <NotificationSettings />
         <SettingsRow

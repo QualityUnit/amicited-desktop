@@ -1,5 +1,6 @@
 import { defaultDomain } from "@amicited/cloud-client/setup";
 import type { Domain } from "@amicited/cloud-client/domains";
+import { domainByProject } from "@amicited/cloud-client/domainModel";
 export const cache =
   (import.meta.hot?.data.domainCache as Map<string, readonly Domain[]> | undefined) ??
   new Map<string, readonly Domain[]>();
@@ -21,8 +22,16 @@ export function publish(environmentId: string, rows: readonly Domain[]) {
   cache.set(environmentId, rows);
   listeners.forEach((listener) => listener());
 }
+export function domainForChatProject(domains: readonly Domain[], projectId: string | undefined) {
+  const domain = domainByProject(domains, projectId);
+  const project = domain?.chatProjects?.find((item) => item.projectId === projectId);
+  return domain && project
+    ? { ...domain, siteFiles: project.siteFiles, framework: project.framework }
+    : domain;
+}
+
 export function readDomain(environmentId: string, projectId: string | undefined) {
-  return cache.get(environmentId)?.find((domain) => domain.projectId === projectId);
+  return domainForChatProject(cache.get(environmentId) ?? [], projectId);
 }
 
 if (import.meta.hot)

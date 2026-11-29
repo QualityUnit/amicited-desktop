@@ -1,8 +1,14 @@
+import { domainByProject } from "./domainModel.ts";
 import { formatPlanLabel } from "./formatting.ts";
 import { CloudClient, toolData, type SecretStorage } from "./index.ts";
-import type { DomainConnections } from "./domains.ts";
+import { CloudDomainError, type DomainConnections } from "./domains.ts";
 import * as Schema from "effect/Schema";
-import { cloudSetupPrompts, cloudSetupWebsites } from "./setup.ts";
+import {
+  cloudSetupPrompts,
+  cloudSetupWebsites,
+  domainCreationBlock,
+  domainCreationMessage,
+} from "./setup.ts";
 import type { AccountStatus, AccountWorkspace } from "./rpc.ts";
 
 type Workspace = Schema.Schema.Type<typeof AccountWorkspace>;
@@ -97,6 +103,12 @@ export class AccountConnections {
         token: string,
         filter?: { name?: string; workspaceId?: string },
       ): Promise<ReadonlyArray<WorkspaceRow>>;
+      createDomain?(
+        token: string,
+        workspaceId: string,
+        website: string,
+        brand: string,
+      ): ReturnType<typeof createAccountDomain>;
       listDomains(token: string, workspaceId: string): ReturnType<typeof readAccountDomains>;
       workspacePlan(
         token: string,
@@ -511,16 +523,59 @@ export class AccountConnections {
       throw new Error("Workspace not available.");
     return id;
   }
-  async listCloudDomains(workspaceId?: string) {
+  async listCloudDomains(workspaceId?: string, refreshPlan = false) {
     const id = await this.websiteWorkspace(workspaceId);
     const account = this.options.accountSignIn;
     if (account) {
+      if (refreshPlan && id === this.currentId()) await this.refreshPlans(id);
       const token = await this.client(this.currentId() ?? id).accountAccessToken();
       return account.listDomains(token, id);
     }
     const result = await this.client(id).call("list_domains", {});
     if (result.isError) throw new Error("Could not read this workspace's websites.");
     return cloudSetupWebsites(toolData(result), id);
+  }
+  async resolveCloudDomain(
+    workspaceId: string,
+    hostname: string,
+    brand: string,
+    domainId?: string,
+  ) {
+    if (workspaceId !== this.currentId())
+      throw new CloudDomainError("The active workspace changed. Reopen the domain form.");
+    const websites = await this.listCloudDomains(workspaceId);
+    const existing = websites.find((website) => website.hostname === hostname && website.domainId);
+    if (domainId) {
+      if (existing?.domainId !== domainId)
+        throw new CloudDomainError("This domain is no longer available in the active workspace.");
+      return domainId;
+    }
+    // A previous attempt may have created the domain before the local project was saved.
+    if (existing?.domainId) return existing.domainId;
+    const workspace = this.saved.workspaces.find((row) => row.id === workspaceId);
+    if (!workspace || workspaceId !== this.currentId())
+      throw new CloudDomainError("The active workspace changed. Reopen the domain form.");
+    const block = domainCreationBlock(workspace, websites.length);
+    if (block) throw new CloudDomainError(domainCreationMessage[block]);
+    const account = this.options.accountSignIn;
+    const client = this.client(workspaceId);
+    const token = account?.createDomain ? await client.accountAccessToken() : undefined;
+    if (workspaceId !== this.currentId())
+      throw new CloudDomainError("The active workspace changed. Reopen the domain form.");
+    const created =
+      account?.createDomain && token
+        ? await account.createDomain(token, workspaceId, hostname, brand)
+        : toolData(
+            await client.call("create_domain", {
+              create_request: { homepage_url: `https://${hostname}`, brand_name: brand },
+            }),
+          );
+    const [website] = cloudSetupWebsites([created], workspaceId);
+    if (!website?.domainId || website.hostname !== hostname)
+      throw new CloudDomainError(
+        "Could not confirm the cloud domain. Refresh the website list and try again.",
+      );
+    return website.domainId;
   }
   async listCloudPrompts(workspaceId: string, domainId: string) {
     const id = await this.websiteWorkspace(workspaceId);
@@ -532,9 +587,7 @@ export class AccountConnections {
     }
   }
   async cloudEvidence(projectId: string, tool: string, args: Record<string, unknown>) {
-    const domain = (await this.options.domains()?.metadata())?.find(
-      (d) => d.projectId === projectId,
-    );
+    const domain = domainByProject((await this.options.domains()?.metadata()) ?? [], projectId);
     const status = await this.status();
     const workspace = status.workspaces.find((w) => w.id === domain?.workspaceId);
     if (!domain?.domainId || !workspace || workspace.access !== "full" || workspace.sessionEnded)
@@ -547,9 +600,7 @@ export class AccountConnections {
   }
   async cloudSummary(projectId: string) {
     await this.load();
-    const domain = (await this.options.domains()?.metadata())?.find(
-      (d) => d.projectId === projectId,
-    );
+    const domain = domainByProject((await this.options.domains()?.metadata()) ?? [], projectId);
     if (!domain?.domainId || !domain.workspaceId || domain.workspaceId !== this.currentId())
       return null;
     try {
@@ -595,23 +646,65 @@ const decodeAccountDomainList = Schema.decodeUnknownSync(
   ),
 );
 
-export async function readAccountDomains(
+function requestAccountDomains(
   token: string,
   restUrl: string,
   workspaceId: string,
+  request: { method?: string; headers?: Record<string, string>; body?: string },
   fetchDomains = fetch,
 ) {
   const url = new URL("/v2/amicited/domains", restUrl);
   url.searchParams.set("workspace_id", workspaceId);
-  const response = await fetchDomains(url, {
-    headers: { Authorization: `Bearer ${token}` },
+  return fetchDomains(url, {
+    ...request,
+    headers: { Authorization: `Bearer ${token}`, ...request.headers },
     signal: AbortSignal.timeout(15_000),
   });
+}
+
+export async function readAccountDomains(
+  token: string,
+  restUrl: string,
+  workspaceId: string,
+  fetchDomains?: typeof fetch,
+) {
+  const response = await requestAccountDomains(token, restUrl, workspaceId, {}, fetchDomains);
   if (!response.ok) throw new Error("Could not read this workspace's websites.");
   const rows = decodeAccountDomainList(await response.json());
   if (rows.some((row) => row.workspace_id !== workspaceId))
     throw new Error("AmICited returned websites from a different workspace.");
   return cloudSetupWebsites(rows, workspaceId);
+}
+
+export async function createAccountDomain(
+  token: string,
+  restUrl: string,
+  workspaceId: string,
+  hostname: string,
+  brand: string,
+  fetchDomains?: typeof fetch,
+) {
+  const response = await requestAccountDomains(
+    token,
+    restUrl,
+    workspaceId,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ homepage_url: `https://${hostname}`, brand_name: brand }),
+    },
+    fetchDomains,
+  );
+  if (response.status === 402) throw new CloudDomainError(domainCreationMessage.limit);
+  if (response.status === 403) throw new CloudDomainError(domainCreationMessage.role);
+  if (!response.ok)
+    throw new CloudDomainError(
+      "AmICited could not create this domain. Check the website and try again.",
+    );
+  const [row] = decodeAccountDomainList([await response.json()]);
+  if (row?.workspace_id !== workspaceId)
+    throw new CloudDomainError("AmICited returned a domain from a different workspace.");
+  return row;
 }
 
 function accountWorkspace(

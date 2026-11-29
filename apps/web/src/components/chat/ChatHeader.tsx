@@ -1,3 +1,4 @@
+import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { useDomains } from "../../marketingDomains";
 import { useWorkspaceMode } from "@amicited/ui-marketing";
 import {
@@ -88,7 +89,7 @@ export const ChatHeader = memo(function ChatHeader({
 }: ChatHeaderProps) {
   const marketer = useWorkspaceMode() === "marketer";
   const { rows: domains } = useDomains(activeThreadEnvironmentId);
-  const domain = domains.find((row) => row.projectId === activeProject?.id);
+  const domain = domainByProject(domains, activeProject?.id);
   const shownTitle =
     marketer && activeThreadTitle === "New thread" ? "New chat" : activeThreadTitle;
   const activeProjectName = activeProject?.isScratch

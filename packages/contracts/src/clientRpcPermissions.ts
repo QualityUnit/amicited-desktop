@@ -15,16 +15,6 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
-  "amicited.reports.create": AuthOrchestrationOperateScope,
-  "amicited.reports.update": AuthOrchestrationOperateScope,
-  "amicited.reports.archive": AuthOrchestrationOperateScope,
-  "amicited.reports.restore": AuthOrchestrationOperateScope,
-  "amicited.reports.delete": AuthOrchestrationOperateScope,
-  "amicited.reports.duplicate": AuthOrchestrationOperateScope,
-  "amicited.reports.run": AuthOrchestrationOperateScope,
-  "amicited.reports.deleteSnapshot": AuthOrchestrationOperateScope,
-  "amicited.reports.edit": AuthOrchestrationOperateScope,
-
   "amicited.account.addWorkspace": AuthSettingsWriteScope,
   "amicited.account.cancelSignIn": AuthSettingsWriteScope,
   "amicited.tracking.save": AuthSettingsWriteScope,
@@ -46,6 +36,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   "amicited.domains.reuse": AuthSettingsWriteScope,
   "amicited.domains.inspect": AuthSettingsWriteScope,
   "amicited.domains.save": AuthSettingsWriteScope,
+  "amicited.domains.configure": AuthSettingsWriteScope,
   "amicited.domains.connection": AuthSettingsWriteScope,
   "amicited.cloud.connectOAuth": AuthSettingsWriteScope,
   "amicited.cloud.connectApiKey": AuthSettingsWriteScope,
@@ -121,6 +112,8 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === "amicited.domains.configure")
+    return [AuthSettingsWriteScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)

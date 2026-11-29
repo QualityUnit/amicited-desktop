@@ -1,5 +1,5 @@
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited marketing styles own these classes. */
-import { projectEnvironment } from "./state/projects";
+import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { useNavigate } from "@tanstack/react-router";
 import { availableEngines } from "@amicited/cloud-client/tracking";
 import { ConnectAiAppsGrid, useConnections } from "./amicited/amicitedConnections";
@@ -30,7 +30,7 @@ import { useComposerDraftStore } from "./composerDraftStore";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { ChevronLeft } from "lucide-react";
-import type { EnvironmentId, ModelSelection, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
 import type { CloudWebsite } from "@amicited/cloud-client/rpc";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import { shouldShowSetup, setupAfterWebsite } from "@amicited/cloud-client/setup";
@@ -53,9 +53,9 @@ import {
   DialogPanel,
 } from "./components/ui/dialog";
 import { Button } from "./components/ui/button";
-const importDomain = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  tag: "amicited.domains.save",
-  label: "setup:import-domain",
+const configureDomain = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  tag: "amicited.domains.configure",
+  label: "setup:configure-domain",
 });
 const cloudSummary = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.domains.cloudSummary",
@@ -117,13 +117,11 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
   const domains = useDomains();
   const { account, current } = useAmicitedAccount();
   const connections = useConnections();
-  const createProject = useAtomCommand(projectEnvironment.createNew);
-  const registerDomain = useAtomCommand(importDomain);
   const switchWorkspace = useAtomCommand(switchCommand);
   const readPrompts = useAtomCommand(listCloudPrompts);
   const [importing, setImporting] = useState(false);
   const importPending = useRef(false);
-  const createdProject = useRef<{ website: string; projectId: ProjectId } | null>(null);
+  const [selectedWebsite, setSelectedWebsite] = useState<CloudWebsite | undefined>();
   const [domainReady, setDomainReady] = useState(false);
   const [addingWebsite, setAddingWebsite] = useState(false);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(() =>
@@ -141,8 +139,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
   const currentWorkspaceId = current?.id;
   const environmentId = usePrimaryEnvironmentId();
   const canSwitch = useAtomValue(switchCommand.permissionAtom(environmentId));
-  const canCreate = useAtomValue(projectEnvironment.createNew.permissionAtom(environmentId));
-  const canRegister = useAtomValue(importDomain.permissionAtom(environmentId));
+  const canRegister = useAtomValue(configureDomain.permissionAtom(environmentId));
   const providers = useEnvironmentProviders();
   const settings = usePrimarySettings();
   const [selectedModel, setSelectedModel] = useState<ModelSelection | null>(null);
@@ -200,17 +197,12 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
   const saveSetup = useEffectEvent(save);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist the last viewed domain in the environment so New chat survives client profile resets.
   useEffect(() => {
-    if (
-      !environmentId ||
-      finished === null ||
-      !activeProject ||
-      !domains.rows.some((d) => d.projectId === activeProject)
-    )
-      return;
-    lastDomains.set(environmentId, activeProject);
+    const activeDomain = domainByProject(domains.rows, activeProject);
+    if (!environmentId || finished === null || !activeDomain) return;
+    lastDomains.set(environmentId, activeDomain.projectId);
     void saveSetup({
       environmentId,
-      input: { finished, trackingOffered: finished, lastDomain: activeProject },
+      input: { finished, trackingOffered: finished, lastDomain: activeDomain.projectId },
     });
   }, [environmentId, finished, activeProject, domains.rows]);
   const [setupDomainId, setSetupDomainId] = useState<string | null>(null);
@@ -250,69 +242,12 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
       const result = lists.get(workspace.id);
       return result?.state === "loaded" && result.websites.length === 0;
     });
-  const showAddWebsite =
-    current?.canCreateDomains !== false && (addingWebsite || (allEmpty && olderCount === 0));
-
+  const showAddWebsite = Boolean(
+    selectedWebsite || addingWebsite || (allEmpty && olderCount === 0),
+  );
   const importWebsite = (website: CloudWebsite) => {
-    if (!environmentId || website.workspaceId !== currentWorkspaceId || importPending.current)
-      return;
-    importPending.current = true;
-    setImporting(true);
     setError("");
-    void (async () => {
-      let projectId = domains.rows.find((row) => row.hostname === website.hostname)?.projectId;
-      if (!projectId) {
-        const savedProject = createdProject.current;
-        if (savedProject?.website === website.hostname) projectId = savedProject.projectId;
-        else {
-          const created = await createProject({ environmentId, input: { name: website.hostname } });
-          if (created._tag !== "Success") {
-            setError("Could not open this website. Try again.");
-            return;
-          }
-          projectId = created.value.projectId;
-          createdProject.current = {
-            website: website.hostname,
-            projectId: created.value.projectId,
-          };
-        }
-        const saved = await registerDomain({
-          environmentId,
-          input: {
-            projectId,
-            website: website.hostname,
-            brand: website.brand ?? website.hostname,
-            cms: "unknown",
-            siteFiles: null,
-            framework: null,
-            expectedWorkspaceId: website.workspaceId,
-            ...(website.domainId ? { domainId: website.domainId } : {}),
-          },
-        });
-        if (saved._tag !== "Success") {
-          setError("Could not import this website. Try again.");
-          return;
-        }
-        createdProject.current = null;
-        await domains.refresh();
-      }
-      const prompts = website.domainId
-        ? await readPrompts({
-            environmentId,
-            input: { workspaceId: website.workspaceId, domainId: website.domainId },
-          }).catch(() => undefined)
-        : undefined;
-      setInitialPrompts(prompts?._tag === "Success" ? prompts.value : []);
-      setSetupDomainId(projectId);
-      setStep(setupAfterWebsite(currentWorkspaceAccess));
-    })()
-      .catch(() => {
-        setError("Could not import this website. Try again.");
-      })
-      .finally(() => {
-        importPending.current = false;
-        setImporting(false);
-      });
+    setSelectedWebsite(website);
   };
   const switchForWebsite = async (handoff: WebsiteHandoff) => {
     if (!environmentId || !canSwitch || importPending.current) return;
@@ -355,6 +290,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     if (!handoff || handoff.workspaceId !== currentWorkspaceId) return false;
     pendingWebsites.delete(environmentId);
     setStep("website");
+    setSelectedWorkspaceId(handoff.workspaceId);
     if ("website" in handoff) importWebsite(handoff.website);
     else {
       setInheritedMatches(handoff.matches);
@@ -415,9 +351,22 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     void switchForWebsite({ workspaceId, matches: otherMatches });
   };
   const completeWebsite = (projectId: string) => {
+    const website = selectedWebsite;
+    setSelectedWebsite(undefined);
+    setAddingWebsite(false);
     setInitialPrompts([]);
     setSetupDomainId(projectId);
     setStep(setupAfterWebsite(currentWorkspaceAccess));
+    if (website?.domainId && environmentId) {
+      void readPrompts({
+        environmentId,
+        input: { workspaceId: website.workspaceId, domainId: website.domainId },
+      })
+        .then((result) => {
+          if (result._tag === "Success") setInitialPrompts(result.value);
+        })
+        .catch(() => {});
+    }
   };
   const finish = async (config?: import("@amicited/cloud-client/tracking").TrackingConfig) => {
     if (!environmentId || !domain || !current || current.sessionEnded) return;
@@ -474,11 +423,13 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     );
   const titles = {
     assistant: "Choose your AI assistant",
-    website: showAddWebsite
-      ? "Add your website"
-      : showWorkspacePicker
-        ? "Pick a workspace"
-        : "Pick a website",
+    website: selectedWebsite
+      ? `Set up ${selectedWebsite.hostname}`
+      : showAddWebsite
+        ? "Add your website"
+        : showWorkspacePicker
+          ? "Pick a workspace"
+          : "Pick a website",
     cloud: `${domain?.hostname ?? "Your website"} is already tracked`,
     apps: "Connect your AI apps",
     prompts: "Choose prompts to track",
@@ -574,10 +525,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
                     grouped={grouped}
                     busy={importing}
                     pickDisabled={
-                      importing ||
-                      !canCreate ||
-                      !canRegister ||
-                      (workspace.id !== current.id && !canSwitch)
+                      importing || !canRegister || (workspace.id !== current.id && !canSwitch)
                     }
                     onPick={pickWebsite}
                     onRetry={() => void retry(workspace.id)}
@@ -593,12 +541,27 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
                   value={{
                     matches,
                     onPick: pickWebsite,
-                    disabled: importing || !canSwitch || !canCreate || !canRegister,
+                    disabled: importing || !canSwitch || !canRegister,
                   }}
                 >
                   <NewDomainDialog
+                    key={selectedWebsite?.hostname ?? "new"}
                     open
                     inline
+                    cloudDomain={selectedWebsite}
+                    {...(selectedWebsite
+                      ? {
+                          editing: domains.rows.find(
+                            (row) =>
+                              row.hostname === selectedWebsite.hostname &&
+                              row.domainId === selectedWebsite.domainId,
+                          )!,
+                          onBack: () => {
+                            setSelectedWebsite(undefined);
+                            setDomainReady(false);
+                          },
+                        }
+                      : {})}
                     onOpenChange={() => {}}
                     onReadyChange={setDomainReady}
                     onCreated={completeWebsite}
@@ -610,7 +573,6 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
                   <AddWebsiteButton
                     disabled={
                       importing ||
-                      !canCreate ||
                       !canRegister ||
                       Boolean(
                         selectedWorkspace && selectedWorkspace.id !== current.id && !canSwitch,
@@ -620,7 +582,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
                   />
                 )
               )}
-              {showAddWebsite && domains.rows.length > 0 && (
+              {showAddWebsite && !selectedWebsite && domains.rows.length > 0 && (
                 <section>
                   <h2>Pick a website</h2>
                   {domains.rows.map((row) => (
