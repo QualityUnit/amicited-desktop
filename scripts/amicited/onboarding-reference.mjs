@@ -22,7 +22,7 @@ try {
   await page.evaluate(async () => {
     const { completeOnboarding } = await import("/src/onboarding/firstRun.ts");
     await completeOnboarding();
-    localStorage.setItem("amicited.workspace-mode", "developer");
+    localStorage.setItem("amicited.developer-surface", "developer");
     window.dispatchEvent(new Event("amicited-mode"));
     window.location.hash = "/welcome";
   });
@@ -46,7 +46,7 @@ try {
     });
   }
   await page.evaluate(() => {
-    localStorage.setItem("amicited.workspace-mode", "marketer");
+    localStorage.setItem("amicited.developer-surface", "marketer");
     window.dispatchEvent(new Event("amicited-mode"));
     window.location.hash = "/home";
   });

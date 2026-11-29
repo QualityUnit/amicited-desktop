@@ -54,7 +54,6 @@ export type EnvironmentSubscriptionRpcTag =
   | "amicited.account.subscribe"
   | "amicited.cloud.subscribeApprovals"
   | "amicited.issues.subscribe"
-  | "amicited.reports.subscribe"
   | typeof WS_METHODS.providerAuthSubscribe
   | typeof WS_METHODS.providerInstallSubscribe
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeShell

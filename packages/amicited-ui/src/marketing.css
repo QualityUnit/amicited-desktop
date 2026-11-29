@@ -395,17 +395,20 @@
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+.am-domain-options > * + * {
+  border-top: 1px solid var(--border);
+}
 .am-domain-options [data-slot="collapsible-trigger"] {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto auto minmax(0, 1fr);
   align-items: baseline;
   gap: 8px;
   width: 100%;
   min-height: 40px;
   padding: 10px 12px;
-  border-radius: inherit;
   text-align: left;
   font-size: 14px;
+  font-weight: 500;
 }
 .am-domain-options [data-slot="collapsible-trigger"]:enabled:hover {
   background: var(--accent);
@@ -429,7 +432,28 @@
 }
 .am-domain-options-summary {
   color: var(--muted-foreground);
+  font-weight: 400;
+  text-align: right;
   overflow-wrap: anywhere;
+}
+.am-domain-options-body .am-cms > legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.am-domain-options-body .am-cms-grid {
+  margin-top: 0;
+}
+.am-domain-options-body .am-cms-grid .am-cms-tile,
+.am-domain-pane .am-cms-grid .am-cms-tile {
+  height: 56px;
+  padding: 6px 12px;
+  row-gap: 0;
+}
+.am-domain-pane [data-settings-scroll-target]:has(h2) {
+  display: none;
 }
 .am-domain-options-body {
   display: grid;
@@ -490,7 +514,9 @@
 .am-source-grid .am-cms-tile:nth-child(n) {
   grid-column: auto;
   height: auto;
-  align-content: flex-start;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
 }
 .am-source-grid .am-cms-tile small {
   white-space: normal;

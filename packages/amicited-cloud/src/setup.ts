@@ -60,3 +60,34 @@ export function cloudSetupPrompts(data: unknown): string[] {
     return typeof text === "string" ? [text] : [];
   });
 }
+
+// FlowHunt's AMICITED_DOMAIN allowances are per workspace.
+const domainLimits = new Map([
+  ["free", 0],
+  ["cancelled", 0],
+  ["trial", 1],
+  ["starter", 1],
+  ["pro", 5],
+  ["agency", 50],
+  ["premium", 50],
+  ["enterprise", Infinity],
+]);
+
+export function domainCreationBlock(
+  workspace: { plan: string; access: string; canCreateDomains?: boolean; sessionEnded?: boolean },
+  count: number,
+) {
+  if (workspace.sessionEnded) return "session";
+  if (workspace.canCreateDomains === false) return "role";
+  const limit = domainLimits.get(workspace.plan.trim().toLowerCase());
+  if (limit === undefined || workspace.access === "unknown") return "unknown";
+  if (count >= limit) return "limit";
+  return null;
+}
+
+export const domainCreationMessage = {
+  session: "Sign in again to add a cloud domain.",
+  role: "Ask a workspace owner or admin to create a cloud domain.",
+  unknown: "Could not verify this workspace’s domain allowance.",
+  limit: "This workspace’s plan has no room for another cloud domain.",
+};

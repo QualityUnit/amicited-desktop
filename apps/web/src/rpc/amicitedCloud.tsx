@@ -1,9 +1,5 @@
-import {
-  DomainsSettings,
-  NewDomainDialog,
-  useDomains,
-  useDomainConnection,
-} from "../marketingDomains";
+import { domainByProject } from "@amicited/cloud-client/domainModel";
+import { NewDomainDialog, useDomains, useDomainConnection } from "../marketingDomains";
 import { useThreadRouteRef } from "../hooks/useThreadRouteTarget";
 import { useThreadShell } from "../state/entities";
 export { CloudPendingApprovals, CloudUnclaimedApprovals } from "./amicitedApprovals";
@@ -11,8 +7,8 @@ import { CloudDisclosure } from "./amicitedApprovals";
 
 import { Switch } from "../components/ui/switch";
 import { SettingsRow } from "../components/settings/settingsLayout";
-
 import { SettingsGroup } from "../components/settings/SettingsGroup";
+
 import { marketingNavigate } from "@amicited/ui-marketing";
 /* oxlint-disable shadcn/no-unknown-classes -- Marketing classes belong to @amicited/ui-marketing. */
 import {
@@ -201,7 +197,7 @@ export function CloudFooter({
             });
         }}
         onConnect={() => {
-          if (!projectId || !domains.rows.some((row) => row.projectId === projectId)) {
+          if (!projectId || !domainByProject(domains.rows, projectId)) {
             setDomainSetupOpen(true);
             return;
           }
@@ -210,9 +206,6 @@ export function CloudFooter({
       />
     </>
   );
-}
-function CloudSettings() {
-  return <DomainsSettings />;
 }
 function promotionsAllowed(connection: Connection | null) {
   try {
@@ -298,46 +291,37 @@ export function CloudToolPromotions({ connection }: { connection: Connection | n
   );
 }
 
-export function CloudPage() {
-  const [hideMessage, setHideMessage] = useState("");
+export function TrialOffersRow() {
+  const [message, setMessage] = useState("");
   const [offersHidden, setOffersHidden] = useState(() =>
     createUpsellGate(localStorage, sessionStorage).hidden(),
   );
   return (
-    <section className="am-card am-cloud-page">
-      <p className="am-hint">
-        Connect AmICited for checks using workspace credits: brand visibility across AI assistants,
-        query fan-out, llms.txt, site health and watermark detection. A 7-day trial or Pro adds
-        daily prompt and citation tracking, competitors, SEO reports and audits.
-      </p>
-      <CloudSettings />
-      <SettingsGroup>
-        <SettingsRow
-          title="Hide trial offers"
-          control={
-            <Switch
-              checked={offersHidden}
-              onCheckedChange={() => {
-                if (offersHidden) {
-                  createUpsellGate(localStorage, sessionStorage).restore();
-                  setOffersHidden(false);
-                  setHideMessage("Trial offers are enabled.");
-                  return;
-                }
-                const saved = createUpsellGate(localStorage, sessionStorage).dismiss();
-                if (saved) setOffersHidden(true);
-                setHideMessage(
-                  saved
-                    ? "Trial offers are permanently hidden."
-                    : "Could not save your choice. Please try again.",
-                );
-              }}
-            />
-          }
+    <SettingsRow
+      title="Hide trial offers"
+      description={<span role="status">{message || "Stop showing AmICited plan offers."}</span>}
+      control={
+        <Switch
+          aria-label="Hide trial offers"
+          checked={offersHidden}
+          onCheckedChange={() => {
+            if (offersHidden) {
+              createUpsellGate(localStorage, sessionStorage).restore();
+              setOffersHidden(false);
+              setMessage("Trial offers are enabled.");
+              return;
+            }
+            const saved = createUpsellGate(localStorage, sessionStorage).dismiss();
+            if (saved) setOffersHidden(true);
+            setMessage(
+              saved
+                ? "Trial offers are permanently hidden."
+                : "Could not save your choice. Please try again.",
+            );
+          }}
         />
-      </SettingsGroup>
-      <p role="status">{hideMessage}</p>
-    </section>
+      }
+    />
   );
 }
 

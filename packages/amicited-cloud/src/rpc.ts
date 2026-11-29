@@ -5,7 +5,6 @@ export const CloudConnection = Schema.Union([
   Schema.Struct({ state: Schema.Literal("connecting") }),
   Schema.Struct({
     state: Schema.Literal("connected"),
-    auth: Schema.optionalKey(Schema.Literals(["apiKey", "oauth"])),
     workspace: Schema.String,
     plan: Schema.optionalKey(Schema.String),
     access: Schema.optionalKey(Schema.Literals(["free", "full", "unknown"])),
@@ -53,11 +52,28 @@ const SiteMetadata = {
   siteFiles: Schema.optionalKey(Schema.NullOr(Schema.String)),
   framework: Schema.optionalKey(Schema.NullOr(Schema.String)),
 };
+const DomainChatProject = Schema.Struct({
+  projectId: Schema.String,
+  siteFiles: Schema.NullOr(Schema.String),
+  framework: Schema.NullOr(Schema.String),
+});
+export const ConfigureDomain = Schema.Struct({
+  workspaceId: Schema.String,
+  website: Schema.String,
+  brand: Schema.String,
+  projectId: Schema.optionalKey(Schema.String),
+  copiedProjectId: Schema.optionalKey(Schema.String),
+  domainId: Schema.optionalKey(Schema.String),
+  mode: Schema.Literals(["cloud", "local", "edit"]),
+  ...SiteMetadata,
+});
 export const DomainRecord = Schema.Struct({
   projectId: Schema.String,
   hostname: Schema.String,
   brand: Schema.String,
   connectionRef: Schema.String,
+  chatProjectId: Schema.optionalKey(Schema.String),
+  chatProjects: Schema.optionalKey(Schema.Array(DomainChatProject)),
   ...SiteMetadata,
   domainId: Schema.optionalKey(Schema.String),
   workspaceId: Schema.optionalKey(Schema.String),
@@ -149,7 +165,10 @@ export const cloudRpcs = [
     error: DomainFailure,
   }),
   Rpc.make("amicited.domains.listCloud", {
-    payload: { workspaceId: Schema.optionalKey(Schema.String) },
+    payload: {
+      workspaceId: Schema.optionalKey(Schema.String),
+      refreshPlan: Schema.optionalKey(Schema.Boolean),
+    },
     success: Schema.Array(CloudWebsite),
     error: DomainFailure,
   }),
@@ -179,6 +198,11 @@ export const cloudRpcs = [
       ...SiteMetadata,
       brand: Schema.optionalKey(Schema.String),
     },
+    success: DomainRecord,
+    error: DomainFailure,
+  }),
+  Rpc.make("amicited.domains.configure", {
+    payload: ConfigureDomain,
     success: DomainRecord,
     error: DomainFailure,
   }),

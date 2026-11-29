@@ -62,12 +62,12 @@ describe("sidebar header new thread", () => {
     { mode: "legacy", count: 2, shift: false, picker: false },
   ] as const)("$mode sidebar, $count projects, shift=$shift: picker=$picker", async (scenario) => {
     using stack = new DisposableStack();
-    const mode = localStorage.getItem("amicited.workspace-mode");
-    localStorage.setItem("amicited.workspace-mode", "developer");
+    const mode = localStorage.getItem("amicited.developer-surface");
+    localStorage.setItem("amicited.developer-surface", "developer");
     stack.defer(() =>
       mode === null
-        ? localStorage.removeItem("amicited.workspace-mode")
-        : localStorage.setItem("amicited.workspace-mode", mode),
+        ? localStorage.removeItem("amicited.developer-surface")
+        : localStorage.setItem("amicited.developer-surface", mode),
     );
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
@@ -114,12 +114,12 @@ describe("sidebar header new thread", () => {
 
 it("offers to add a website when the marketer workspace only has an unlisted project", async () => {
   using stack = new DisposableStack();
-  const previousMode = localStorage.getItem("amicited.workspace-mode");
-  localStorage.setItem("amicited.workspace-mode", "marketer");
+  const previousMode = localStorage.getItem("amicited.developer-surface");
+  localStorage.setItem("amicited.developer-surface", "marketer");
   stack.defer(() =>
     previousMode === null
-      ? localStorage.removeItem("amicited.workspace-mode")
-      : localStorage.setItem("amicited.workspace-mode", previousMode),
+      ? localStorage.removeItem("amicited.developer-surface")
+      : localStorage.setItem("amicited.developer-surface", previousMode),
   );
   vi.mocked(useProjects).mockReturnValue([project("scratch")]);
   vi.mocked(useQuietThreadShells).mockReturnValue([]);
@@ -154,12 +154,12 @@ it.each([
   const previousSettings = getClientSettings();
   stack.defer(() => __setClientSettingsForTests(previousSettings));
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: true });
-  const previousMode = localStorage.getItem("amicited.workspace-mode");
-  localStorage.setItem("amicited.workspace-mode", "marketer");
+  const previousMode = localStorage.getItem("amicited.developer-surface");
+  localStorage.setItem("amicited.developer-surface", "marketer");
   stack.defer(() =>
     previousMode === null
-      ? localStorage.removeItem("amicited.workspace-mode")
-      : localStorage.setItem("amicited.workspace-mode", previousMode),
+      ? localStorage.removeItem("amicited.developer-surface")
+      : localStorage.setItem("amicited.developer-surface", previousMode),
   );
   vi.mocked(readEnvironmentScope).mockReturnValue(true);
   vi.mocked(useEnvironmentScope).mockReturnValue(true);

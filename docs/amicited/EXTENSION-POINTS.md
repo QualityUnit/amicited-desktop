@@ -4,6 +4,7 @@ Upstream files change only at small, self-contained extension points listed here
 No patch files are required; this supersedes section 2 of the specification.
 
 - `apps/web/src/components/chat/ChatHeader.browser.test.tsx`: explicitly selects and restores developer mode for both rename cases.
+- `apps/web/src/components/ui/sidebar.tsx`: exports `sidebarMenuButtonVariants` so the domain dialog's side navigation uses the Settings navigation row style outside a `SidebarProvider`.
 - `apps/web/src/components/ChatView.browser.test.tsx`: verifies reserved drafts and marketer thread location, branch, PR and machine/provider metadata through the normal app root.
 
 - `packages/client-runtime/src/state/commandPermissions.test.ts`: extends existing grant coverage to marketing runs.
@@ -17,7 +18,6 @@ No patch files are required; this supersedes section 2 of the specification.
 - `apps/web/package.json`: dependencies on marketing UI and tool types.
 - `apps/web/src/branding.ts`: sources the marketer-facing product name from one package constant.
 - `apps/web/src/components/ChatView.tsx`: reads the shared workspace mode to hide branch controls (except for domains with a git site folder), terminal drawer, and developer panel launchers and mounts marketer composer context in the existing ContextStrip outside Host. On a new chat it mounts the marketer header inside Host, above the composer form, and moves the branch controls into it.
-- `apps/web/src/routes/_chat.settings.general.tsx`: provides the reverse switch from developer to marketer mode.
 - `apps/web/src/routeTree.gen.ts`: generated route registration for the marketing mounts.
 - `knip.jsonc`: declares the scripted screenshot entry points.
 - `scripts/lib/third-party-licenses.ts`: treats the fork’s @amicited packages as first-party while retaining their dependency notices.
@@ -98,10 +98,12 @@ in the snapshot's safety rails for that profile only.
 
 The fenced role boundary in `apps/web/src/marketing.tsx` owns marketer navigation
 and settings routing. It replaces the developer settings surface as a whole;
-upstream settings and navigation remain available through Developer features.
+the product has no developer mode. The upstream surface stays in the code for
+weekly merges and is selected only by tests and capture scripts (see
+`docs/amicited/DESIGN.md`).
 
 - `apps/web/src/routes/__root.tsx`: routes fresh local launches through website setup, returning launches to Home, and suppresses developer onboarding in marketer mode.
-- `apps/web/src/routes/_chat.index.tsx`: prevents draft creation on the marketer landing path and shows loading feedback while Developer features opens the workspace.
+- `apps/web/src/routes/_chat.index.tsx`: prevents draft creation on the marketer landing path and shows loading feedback while developer mode opens the workspace.
 - `apps/web/src/routes/_chat.new.tsx`: empty links open a task composer and invalid links offer recovery.
 - `apps/web/src/components/onboarding/WelcomeWizard.tsx`: exports a provider-filtered connection step for direct marketer sign-in.
 - `apps/web/src/components/chat/ChatComposer.tsx`: provides the marketer composer prompt and portals website and connection controls to the composer header on a new chat, or to that context strip in a thread; disconnected assistants disable sending.
@@ -288,8 +290,6 @@ connection primitives inherit T3’s tokens. No upstream UI-kit variants remain.
 - `apps/web/src/marketingNavigation.tsx`: routes standalone marketing UI events through TanStack Router.
 - `apps/web/src/routes/__root.tsx`: mounts the navigation bridge for both onboarding and the marketer shell.
 - `apps/web/src/components/onboarding/WelcomeWizard.tsx`: marketer-only connection progress and readiness copy, suppressing developer setup details.
-
-- `apps/web/src/components/settings/SettingsPanels.tsx`: accepts the marketer/developer switch inside the existing General settings content column.
 
 ## Last verified
 
@@ -560,11 +560,12 @@ from a user-approved `list_domains` result, without an extra paid status probe.
 - `apps/web/src/components/chat/TimelineAssistantRows.tsx`: marketer changed-files row opens the existing turn diff.
 - `evals/mcp-tool-use/run.ts`: CMS fixtures import the production domain instruction rather than copying it.
 
-Folder replacement creates a new domain project. Although ProjectService.update
-accepts a root, existing thread working directories and provider sessions may keep
-the old path; changing the label alone would misrepresent where agents run.
-The Edit domain dialog explains this and the domain menu offers a new domain.
-Existing chats, checkpoints, credentials and files stay with the original project.
+The domain keeps its original project ID for tracking, Cloud and settings. Site
+folder changes record a separate project for new chats, so existing chats and
+their checkpoints can resolve their original project root. The marketer
+sidebar groups those projects under the same domain. Configure validates the
+active workspace and checks the cloud catalog and allowance before provisioning
+the local project.
 
 - `apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`: plain-language marketer edit/command headings alongside the unchanged native approval details and decisions.
 
@@ -772,7 +773,7 @@ Names come from `@amicited/identity` (`index.ts`) and `@amicited/identity/cli` (
 - `apps/server/src/provider/providerCompatibility.ts`: advisories match `UPSTREAM_T3_CODE_VERSION`, the T3 Code release this build is merged from. Update it with each weekly merge.
 - `apps/server/src/triage/*`, `.github/triage/PLAYBOOK.md`: no remote playbook; source from our repository; reports go to support by email.
 - `knip.jsonc`: the identity package keeps its shared manifest as written.
-- `scripts/lib/cli-external-packages.ts`: `zod` stays staged for `@cursor/sdk` but is bundled, because the bundled MCP SDK imports it as ESM. `apps/server/vite.config.ts`: server bundles use `vega-canvas`'s browser build. Its Node build top-level-awaits an optional `canvas`, which turns Vega's importers into async module inits whose import cycle deadlocks the bundled server at startup. AmICited server code loads `undici` and `@napi-rs/keyring` through `createRequire`, as upstream does.
+- `scripts/lib/cli-external-packages.ts`: `zod` stays staged for `@cursor/sdk` but is bundled, because the bundled MCP SDK imports it as ESM. AmICited server code loads `undici` and `@napi-rs/keyring` through `createRequire`, as upstream does.
 - `scripts/build-desktop-artifact.ts`: a signed macOS build without Clerk configuration signs without the associated-domains entitlement instead of failing.
 
 ## Agent and provider identity
@@ -826,35 +827,6 @@ on the changed line only.
 - `apps/web/public/manifest.webmanifest`, `apps/web/index.html`: PWA name and the head comment.
 - `scripts/amicited/electron-screenshots.mjs`: selects the sidebar brand by its new label.
 
-## Reports
-
-- `apps/web/package.json`: workspace dependency for report RPC types.
-- `apps/web/src/marketing.tsx`: marketer Reports navigation and page heading.
-- `apps/web/src/marketingDomains.tsx`: report connection controls reuse the existing API-key panel and account reuse command.
-- `apps/web/src/components/CommandPalette.tsx`: marketer Open reports action.
-- `apps/web/src/routes/_chat.reports.index.tsx` and `_chat.reports.$reportId.tsx`: route adapters for the AmICited reports screens.
-- `apps/web/src/routeTree.gen.ts`: generated Reports route registration.
-- `apps/web/src/rpc/amicitedReports.ts` and `marketingReports.tsx`: environment commands and native UI adapters for report management.
-- `packages/client-runtime/src/rpc/client.ts`: registers the Reports change stream with the shared environment subscription bridge.
-
-- `apps/server/package.json`, `packages/contracts/package.json`, and `pnpm-lock.yaml`: consume the isolated `@amicited/reports` package.
-- `third-party-licenses.config.json`: generated ISC notice for `https@1.0.0`, an empty placeholder package `pptxgenjs` depends on that ships no license file.
-- `packages/contracts/src/rpc.ts` and `clientRpcPermissions.ts`: add report RPC contracts and mutation permission guards.
-- `apps/server/src/ws.ts`, `auth/RpcAuthorization.ts`, and `observability/RpcInstrumentation.ts`: thin report handlers, read/operate scopes and the AmICited metrics namespace.
-- `apps/server/src/server.ts` and `mcp/McpHttpServer.ts`: provide report services, authenticated export routes and project-scoped agent tools.
-- `apps/server/src/htmlRender/headlessChrome.ts`: expose CSS-page-size PDF printing through the existing isolated Chrome transport.
-- `apps/server/src/ws.test.ts`, `auth/RpcAuthorization.test.ts`, `provider/AgentContextBudget.test.ts`, `provider/agentContextBudget.json`, and `packages/client-runtime/src/state/commandPermissions.test.ts`: extend existing service fixtures, scope checks and advertised-tool accounting.
-- `evals/mcp-tool-use/run.ts` and `cases/reports.ndjson`: include report tool descriptions and schemas in the existing model-facing eval harness.
-- `apps/web/src/marketingReports.logic.ts` and its focused test: API-key gating and reusable key-source selection for Reports.
-- `apps/web/src/reportResources.ts` and its focused test: signed report resource loading, environment URL resolution, expired-token retry and export failures.
-
-- `apps/server/src/preview/Manager.ts`, `preview/Manager.test.ts`, `preview/ServerBrowser.ts`, and `preview/ServerBrowser.test.ts`: reuse and reveal an existing report tab while navigating it to a fresh signed URL.
-- `apps/server/src/htmlRender/publicProxy.ts`: share the existing public-address guard with report logo fetching.
-
-- `apps/server/src/htmlRender/HtmlRender.ts`: report PDF printing shares browser permits and launch-failure diagnosis with html_render.
-- `apps/web/src/reportEditing.ts` and its focused test: reveal the returned report preview tab on the destination thread before navigation, including new threads.
-- `apps/web/src/reportChangeAtom.ts` and its focused test: retain only the selected report's change notifications so unrelated reports do not invalidate HTML resources.
-
 ## Rebrand: server, desktop and package copy
 
 - User-visible copy in `apps/server/src/**`, `apps/desktop/src/**` and `packages/*/src/**` (error messages, notifications, provider status, connection diagnosis, recovery page, Codex sign-in callback pages): string literals read `PRODUCT_NAME` (and `CLI_NAME` for command hints) from `@amicited/identity` instead of hard-coding T3 Code. Each touched package lists `@amicited/identity` in its `package.json`. Desktop screen-capture messages say "screen capture" instead of "SnapShot".
@@ -897,5 +869,5 @@ on the changed line only.
 
 - `components/chat/MessagesTimeline.tsx` mounts the persisted tracking activity card in marketer chats; provider turns remain on the normal thread path.
 - `routeTree.gen.ts` registers the AmICited prompts and results route.
-- Existing marketing setup, domain, report, command palette and account RPC extension points assemble the account-first onboarding journey and its tracking offer marker.
+- Existing marketing setup, domain, command palette and account RPC extension points assemble the account-first onboarding journey and its tracking offer marker.
 - `apps/web/src/amicited/SetupWebsitePicker.tsx` groups workspace catalogs and supplies the shared domain editor's cross-workspace notice. The existing cloud RPC, authorization, and instrumentation extension points also carry the picked website's prompt lookup.

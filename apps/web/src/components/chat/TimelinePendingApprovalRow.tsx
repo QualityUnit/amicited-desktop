@@ -1,3 +1,4 @@
+import { domainForChatProject } from "../../marketingDomainStore";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { useDomains } from "../../marketingDomains";
 import { useThreadShell } from "../../state/entities";
@@ -47,7 +48,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
   const siteEdit = marketer && approval.requestKind === "file-change";
   const thread = useThreadShell(threadRef);
   const { rows: domains } = useDomains(threadRef?.environmentId);
-  const siteFolder = domains.find((domain) => domain.projectId === thread?.projectId)?.siteFiles;
+  const siteFolder = domainForChatProject(domains, thread?.projectId)?.siteFiles;
   const files = approval.files?.map((path) =>
     formatWorkspaceRelativePath(path, workspaceRoot, marketer),
   );

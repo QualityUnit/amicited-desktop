@@ -676,13 +676,13 @@ try {
         .getByRole("dialog", { name: "New domain", exact: true })
         .waitFor({ state: "hidden" });
       await capture("45-managed-domain-location");
-      await page.evaluate(() => localStorage.setItem("amicited.workspace-mode", "developer"));
+      await page.evaluate(() => localStorage.setItem("amicited.developer-surface", "developer"));
       await page.reload();
       await capture("reference-t3-empty-chat");
       await page.goto(siteThreadRoute);
       await page.getByTestId("composer-editor").waitFor();
       await capture("reference-t3-showcase");
-      await page.evaluate(() => localStorage.setItem("amicited.workspace-mode", "marketer"));
+      await page.evaluate(() => localStorage.setItem("amicited.developer-surface", "marketer"));
       await page.reload();
       let fixtureActive = true;
       const inject = (value: unknown): void => {
@@ -784,7 +784,7 @@ try {
       await capture("45-thread-menu-settle-snooze");
       await page.keyboard.press("Escape");
       freezeFixture = false;
-      await page.evaluate(() => localStorage.setItem("amicited.workspace-mode", "developer"));
+      await page.evaluate(() => localStorage.setItem("amicited.developer-surface", "developer"));
       await page.reload();
       await page
         .locator("[data-sidebar-row]")
@@ -794,7 +794,7 @@ try {
       freezeFixture = true;
       await capture("reference-t3-thread-row-full");
       freezeFixture = false;
-      await page.evaluate(() => localStorage.setItem("amicited.workspace-mode", "marketer"));
+      await page.evaluate(() => localStorage.setItem("amicited.developer-surface", "marketer"));
       fixtureActive = false;
       const fixturePage = page;
       page = await fixturePage.context().newPage();
@@ -820,7 +820,10 @@ try {
     await page.mouse.move(800, 400);
 
     await page.goto(url + "/settings/general");
-    await page.getByText("Folder:", { exact: false }).first().waitFor();
+    await page
+      .getByRole("button", { name: /^Domain actions for/ })
+      .first()
+      .waitFor();
     await capture("38-settings-domains");
     await page.goto(url + "/marketing-settings");
     await page.getByRole("button", { name: "Connection details", exact: true }).first().click();
@@ -1548,7 +1551,7 @@ try {
     await page.getByRole("button", { name: "New domain", exact: true }).first().click();
     await page.getByRole("dialog", { name: "New domain" }).waitFor();
     await page.screenshot({ path: NodePath.join(out, "13-fresh-dark-1344.png") });
-    await page.evaluate(() => localStorage.setItem("amicited.workspace-mode", "developer"));
+    await page.evaluate(() => localStorage.setItem("amicited.developer-surface", "developer"));
     await page.goto(url + "/");
     await page.getByTestId("composer-editor").waitFor();
     await capture("reference-t3-empty-chat");
