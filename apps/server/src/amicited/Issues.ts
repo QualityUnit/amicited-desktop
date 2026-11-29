@@ -15,6 +15,7 @@ import {
   ScheduledTaskId,
   type ModelSelection,
   type ScheduledTask,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -24,15 +25,18 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
+import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { AmicitedCloud } from "./Cloud.ts";
 
@@ -73,6 +77,7 @@ export class AmicitedIssues extends Context.Service<
     readonly forThread: (threadId: string) => Effect.Effect<Issue | null, IssueFailure>;
     readonly upsert: (projectId: string, input: IssueUpsert) => Effect.Effect<Issue, IssueFailure>;
     readonly update: (input: IssueUpdate) => Effect.Effect<Issue, IssueFailure>;
+    readonly completeSettledIssues: (threadId?: ThreadId) => Effect.Effect<void, IssueFailure>;
     readonly configureAudit: (input: AuditConfig) => Effect.Effect<IssueAudit, IssueFailure>;
     readonly runAudit: (projectId: string) => Effect.Effect<IssueAudit, IssueFailure>;
     /** Turns the daily audit on when a domain connects and off when it disconnects. */
@@ -238,6 +243,11 @@ const make = Effect.gen(function* () {
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const changes = yield* PubSub.sliding<void>(1);
   const notify = PubSub.publish(changes, undefined);
+  const saveIssue = (write: Effect.Effect<string, IssueFailure>) =>
+    sql.withTransaction(write).pipe(
+      Effect.catchTags({ SqlError: fail("Could not save the issue.") }),
+      Effect.tap(() => notify),
+    );
 
   yield* sql`
     CREATE TABLE IF NOT EXISTS amicited_migrations (
@@ -346,19 +356,17 @@ const make = Effect.gen(function* () {
     return issue ?? null;
   });
 
-  const upsert = Effect.fn("AmicitedIssues.upsert")(function* (
-    projectId: string,
-    input: IssueUpsert,
-  ) {
-    const now = yield* nowIso;
-    const [existing] = yield* issueRows(
-      sql<IssueRow>`SELECT * FROM amicited_issues WHERE fingerprint = ${input.fingerprint} AND (project_id = ${projectId} OR ${input.fingerprint.startsWith("tracking:connection:")}) LIMIT 1`,
-    );
-    const effort = input.effort ?? null;
-    let id: string;
-    if (existing === undefined) {
-      id = `issue:${yield* random.uuidV4().pipe(Effect.mapError(fail("Could not create the issue.")))}`;
-      yield* sql`
+  const upsert = Effect.fn("AmicitedIssues.upsert")(
+    function* (projectId: string, input: IssueUpsert) {
+      const now = yield* nowIso;
+      const [existing] = yield* issueRows(
+        sql<IssueRow>`SELECT * FROM amicited_issues WHERE fingerprint = ${input.fingerprint} AND (project_id = ${projectId} OR ${input.fingerprint.startsWith("tracking:connection:")}) LIMIT 1`,
+      );
+      const effort = input.effort ?? null;
+      let id: string;
+      if (existing === undefined) {
+        id = `issue:${yield* random.uuidV4().pipe(Effect.mapError(fail("Could not create the issue.")))}`;
+        yield* sql`
         INSERT INTO amicited_issues (
           issue_id, project_id, fingerprint, kind, title, body, report, priority, effort,
           status, resolution, thread_id, first_seen_at, last_seen_at, resolved_at, updated_at
@@ -367,11 +375,11 @@ const make = Effect.gen(function* () {
           ${input.report}, ${input.priority}, ${effort}, 'open', NULL, NULL, ${now}, ${now}, NULL, ${now}
         )
       `.pipe(Effect.mapError(fail("Could not save the issue.")));
-    } else {
-      id = existing.id;
-      // A problem seen again is not fixed, but a dismissal is the user's call.
-      const reopen = existing.status === "done";
-      yield* sql`
+      } else {
+        id = existing.id;
+        // A problem seen again is not fixed, but a dismissal is the user's call.
+        const reopen = existing.status === "done";
+        yield* sql`
         UPDATE amicited_issues
         SET kind = ${input.kind}, title = ${input.title}, body = ${input.body},
             report = ${input.report}, priority = ${input.priority}, effort = ${effort},
@@ -381,41 +389,74 @@ const make = Effect.gen(function* () {
             resolved_at = ${reopen ? null : existing.resolvedAt}
         WHERE issue_id = ${id}
       `.pipe(Effect.mapError(fail("Could not save the issue.")));
-    }
-    if (input.evidence) {
-      const evidence = yield* encodeEvidence(input.evidence).pipe(
-        Effect.mapError(fail("Could not encode issue evidence.")),
-      );
-      yield* sql`UPDATE amicited_issues SET evidence=${evidence} WHERE issue_id=${id}`.pipe(
-        Effect.mapError(fail("Could not save issue evidence.")),
-      );
-    }
-    yield* notify;
-    return yield* findIssue(id);
-  });
+      }
+      if (input.evidence) {
+        const evidence = yield* encodeEvidence(input.evidence).pipe(
+          Effect.mapError(fail("Could not encode issue evidence.")),
+        );
+        yield* sql`UPDATE amicited_issues SET evidence=${evidence} WHERE issue_id=${id}`.pipe(
+          Effect.mapError(fail("Could not save issue evidence.")),
+        );
+      }
+      return id;
+    },
+    saveIssue,
+    Effect.flatMap(findIssue),
+  );
 
-  const update = Effect.fn("AmicitedIssues.update")(function* (input: IssueUpdate) {
-    const issue = yield* findIssue(input.id);
-    const now = yield* nowIso;
-    const status = input.status ?? issue.status;
-    const closing = status !== "open";
-    const statusChanged = status !== issue.status;
-    const resolution: IssueResolution | null =
-      status === "open"
-        ? null
-        : status === "dismissed"
-          ? "user"
-          : (input.resolution ?? (statusChanged ? "user" : issue.resolution));
-    const resolvedAt = !closing ? null : statusChanged ? now : issue.resolvedAt;
-    const threadId = input.threadId === undefined ? issue.threadId : input.threadId;
-    yield* sql`
+  const update = Effect.fn("AmicitedIssues.update")(
+    function* (input: IssueUpdate) {
+      const issue = yield* findIssue(input.id);
+      const now = yield* nowIso;
+      const status = input.status ?? issue.status;
+      const closing = status !== "open";
+      const statusChanged = status !== issue.status;
+      const resolution: IssueResolution | null =
+        status === "open"
+          ? null
+          : status === "dismissed"
+            ? "user"
+            : (input.resolution ?? (statusChanged ? "user" : issue.resolution));
+      const resolvedAt = !closing ? null : statusChanged ? now : issue.resolvedAt;
+      const threadId = input.threadId === undefined ? issue.threadId : input.threadId;
+      yield* sql`
       UPDATE amicited_issues
       SET status = ${status}, resolution = ${resolution}, resolved_at = ${resolvedAt},
           thread_id = ${threadId}, updated_at = ${now}
       WHERE issue_id = ${issue.id}
     `.pipe(Effect.mapError(fail("Could not update the issue.")));
-    yield* notify;
-    return yield* findIssue(issue.id);
+      return issue.id;
+    },
+    saveIssue,
+    Effect.flatMap(findIssue),
+  );
+
+  const completeSettledIssues = Effect.fn("AmicitedIssues.completeSettledIssues")(function* (
+    threadId?: ThreadId,
+  ) {
+    // A thread may have been resumed or the issue reopened before this worker catches up.
+    const completed = yield* sql<{ readonly issue_id: string }>`
+      UPDATE amicited_issues AS issue
+      SET status = 'done', resolution = 'user',
+          resolved_at = settlement.occurred_at, updated_at = settlement.occurred_at
+      FROM orchestration_v2_projection_threads AS thread
+      JOIN orchestration_events AS settlement ON settlement.sequence = (
+        SELECT event.sequence
+        FROM orchestration_events AS event
+        WHERE event.stream_id = thread.thread_id
+          AND event.aggregate_kind = 'thread' AND event.application_event_version = 2
+          AND event.event_type = 'thread.settled'
+        ORDER BY event.sequence DESC LIMIT 1
+      )
+      JOIN orchestration_command_receipts AS command ON command.command_id = settlement.command_id
+      WHERE issue.thread_id = thread.thread_id AND issue.project_id = thread.project_id
+        AND issue.status = 'open' AND issue.updated_at <= settlement.occurred_at
+        AND thread.deleted_at IS NULL AND json_extract(thread.payload_json, '$.settledOverride') = 'settled'
+        AND command.command_type = 'thread.settle'
+        ${threadId === undefined ? sql`` : sql`AND issue.thread_id = ${threadId}`}
+      RETURNING issue_id
+    `.pipe(Effect.mapError(fail("Could not complete issues for settled threads.")));
+    if (completed.length > 0) yield* notify;
   });
 
   const auditRow = (projectId: string) =>
@@ -615,6 +656,7 @@ const make = Effect.gen(function* () {
     forThread,
     upsert,
     update,
+    completeSettledIssues,
     configureAudit,
     runAudit,
     setConnected,
@@ -623,3 +665,22 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(AmicitedIssues, make);
+
+export const layerSettlementWorker = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const issues = yield* AmicitedIssues;
+    const events = yield* EventSink.EventSinkV2;
+    yield* forkParked(
+      Effect.gen(function* () {
+        const afterSequence = yield* events.latestSequence();
+        yield* issues.completeSettledIssues();
+        yield* events
+          .stream({ afterSequence, eventType: "thread.settled" })
+          .pipe(Stream.runForEach(({ event }) => issues.completeSettledIssues(event.threadId)));
+      }).pipe(
+        Effect.tapError((cause) => Effect.logWarning("Issue settlement worker failed", { cause })),
+        Effect.retry(Schedule.spaced("5 seconds")),
+      ),
+    );
+  }),
+);
