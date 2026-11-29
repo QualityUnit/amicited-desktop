@@ -3552,26 +3552,41 @@ export default function Sidebar({
                                 sidebarFolderRowId(folder.group.projectKey),
                               ),
                             );
-                            // Marketers see each domain as one panel holding its chats.
+                            const showStartChat = !folder.collapsed && folder.threads.length === 0;
+                            // Marketers see each domain as an outline: its chats hang off a guide line.
                             items.push(
                               marketer && folderHeader ? (
                                 <li
                                   key={`project-folder:${folder.group.projectKey}`}
-                                  className="mt-2 list-none rounded-xl border border-foreground/12 bg-foreground/[0.04] p-1"
+                                  className="mt-5 list-none first:mt-1"
                                 >
-                                  <ul role="presentation" className="flex flex-col gap-px">
+                                  <ul role="presentation" className="flex flex-col gap-1">
                                     {folderHeader}
-                                    {folderRows}
-                                    {!folder.collapsed && folder.threads.length === 0 && (
+                                    {(folderRows.length > 0 || showStartChat) && (
                                       <li className="list-none">
-                                        <button
-                                          type="button"
-                                          onClick={() => startThreadInProjectFolder(folder.group)}
-                                          className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) border border-dashed border-foreground/20 px-2 text-left text-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                                        {/* The guide line takes the rows' title indent, so titles still line up with the domain name. */}
+                                        <ul
+                                          role="presentation"
+                                          className="ms-[17px] flex flex-col gap-px border-s border-foreground/10 ps-2 [&_[data-sidebar-row]]:ps-2.5"
                                         >
-                                          <PlusIcon aria-hidden className="size-3.5 shrink-0" />
-                                          Start a chat
-                                        </button>
+                                          {folderRows}
+                                          {showStartChat && (
+                                            <li className="list-none">
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  startThreadInProjectFolder(folder.group)
+                                                }
+                                                className="flex h-8 w-full cursor-pointer items-center rounded-(--control-radius) px-2.5 text-left text-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                                              >
+                                                No chats yet ·&nbsp;
+                                                <span className="text-info-foreground">
+                                                  Start one
+                                                </span>
+                                              </button>
+                                            </li>
+                                          )}
+                                        </ul>
                                       </li>
                                     )}
                                   </ul>
