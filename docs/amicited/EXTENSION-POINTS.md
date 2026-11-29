@@ -47,10 +47,10 @@ New web adapter files (`src/marketing.tsx` and `routes/_chat.{home,tasks,marketi
 only bridge upstream environment RPC, routing and task creation to `@amicited/ui-marketing`.
 Home Ask and New task seed the selected assistant and send through the upstream
 composer once it mounts. Fix this with AI opens the same composer for review.
-`marketing.tsx` also mounts the post-setup tour (`amicited/Spotlight.tsx`) and its
-sidebar-footer replay button; marketer mode mounts no command palette. The tour
-finds its targets by `data-spotlight` and the existing `data-sidebar-row` folder
-attribute, so no upstream sidebar file changes.
+`marketing.tsx` also mounts the one-time post-setup tour (`amicited/Spotlight.tsx`).
+Marketer mode mounts no command palette. The tour finds its targets by
+`data-spotlight` and the existing `data-sidebar-row` folder attribute, so no
+upstream sidebar file changes.
 The marketer sidebar footer mounts upstream's desktop update pill and architecture
 warning, because marketer mode hides the upstream footer that carries them.
 
