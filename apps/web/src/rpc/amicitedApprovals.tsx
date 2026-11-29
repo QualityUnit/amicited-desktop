@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../components/ui/collapsible";
 import { ChevronRight, Cloud } from "lucide-react";
 import { useThreadVisibleTurnItems } from "../state/entities";
-import { useWorkspaceMode } from "@amicited/ui-marketing";
+import { SignalMark, useWorkspaceMode } from "@amicited/ui-marketing";
 import { useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -150,9 +150,25 @@ function CloudApproval({
   const allowed = useAtomValue(approval.permissionAtom(environmentId));
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(false);
+  const marketer = useWorkspaceMode() === "marketer";
   return (
     <aside aria-label="AmICited approval">
-      <WorkLogRow icon={<Cloud className="size-3.5" />} label={request.message} wrapLabel>
+      <WorkLogRow
+        icon={
+          marketer ? (
+            <SignalMark
+              size={20}
+              state="attention"
+              label="Needs your OK"
+              className="shrink-0 text-foreground"
+            />
+          ) : (
+            <Cloud className="size-3.5" />
+          )
+        }
+        label={request.message}
+        wrapLabel
+      >
         <div className="ms-7.5 flex flex-wrap items-center gap-2 text-xs">
           {(
             [

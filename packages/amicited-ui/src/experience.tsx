@@ -8,6 +8,8 @@ export {
   AmICitedMark,
   AmICitedLoader,
   AmICitedLogo,
+  SignalMark,
+  type SignalState,
   readBrand,
   saveBrand,
   normalizeWebsite,

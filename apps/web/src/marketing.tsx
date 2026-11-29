@@ -54,7 +54,7 @@ import {
   SidebarUpdateArchitectureWarning,
   SidebarUpdatePill,
 } from "./components/sidebar/SidebarUpdatePill";
-import { AmICitedMark } from "@amicited/ui-marketing";
+import { AmICitedMark, SignalMark } from "@amicited/ui-marketing";
 import { Archive } from "lucide-react";
 import { RelativeTime } from "./components/RelativeTime";
 import { useArchivedThreadSnapshots } from "./lib/archivedThreadsState";
@@ -108,6 +108,7 @@ import {
 } from "./state/environments";
 import { useScratchProject } from "./hooks/useScratchProject";
 import { cn } from "./lib/utils";
+import { observeVisibleAnimation } from "./lib/visibleAnimation";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { IssuesSidebarRow } from "./marketingIssues";
 import { Spotlight } from "./amicited/Spotlight";
@@ -190,7 +191,18 @@ function KitWorkDisclosure({
         render={
           <WorkLogButton
             aria-expanded={expanded}
-            icon={<Hammer className="size-4 text-icon-muted" />}
+            icon={
+              pending ? (
+                <SignalMark
+                  ref={observeVisibleAnimation}
+                  size={16}
+                  state="working"
+                  className="shrink-0 text-foreground"
+                />
+              ) : (
+                <Hammer className="size-4 text-icon-muted" />
+              )
+            }
             label={
               pending ? (
                 <span className="relative">

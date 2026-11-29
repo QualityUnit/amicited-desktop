@@ -992,7 +992,7 @@ try {
           }
         ).t3dev.replay("marketing"),
       );
-      await page.getByText("Thinking…", { exact: true }).waitFor();
+      await page.locator("p", { hasText: /^Working$/ }).waitFor();
       const workingShelf = page.getByRole("button", { name: /Working 1/, exact: true });
       await workingShelf.waitFor();
       if ((await workingShelf.getAttribute("aria-expanded")) === "false")

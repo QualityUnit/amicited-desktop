@@ -694,6 +694,47 @@ button.am-cms-tile:focus-visible {
     animation: none;
   }
 }
+/* Each bar is a full-height dash drawn up from its baseline dot; the offset hides what is above
+   its current height, so the round caps survive every height. Unanimated, it is the working shape. */
+.am-signal-bar {
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 1;
+}
+.am-signal-bar[data-bar="0"] {
+  stroke-dashoffset: 0;
+}
+.am-signal-bar[data-bar="1"] {
+  stroke-dashoffset: 0.6;
+}
+/* Stepped so a mark repaints about 20 times a second, not at the display's refresh rate; at
+   14 to 20px each step is under a pixel of bar height. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .am-signal-bar {
+    animation: am-signal-wave 1.6s steps(8) infinite;
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+  .am-signal-bar[data-bar="1"] {
+    animation-delay: -1.4s;
+  }
+  .am-signal-bar[data-bar="2"] {
+    animation-delay: -1.2s;
+  }
+  .am-signal-bar[data-bar="3"] {
+    animation-delay: -1s;
+  }
+}
+@keyframes am-signal-wave {
+  0% {
+    stroke-dashoffset: 1;
+  }
+  20% {
+    stroke-dashoffset: 0;
+  }
+  45%,
+  100% {
+    stroke-dashoffset: 1;
+  }
+}
 [data-am="am-setup-column"] {
   width: min(100%, 620px);
   margin: 0 auto;
