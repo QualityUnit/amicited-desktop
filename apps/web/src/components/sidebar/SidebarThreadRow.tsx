@@ -1,6 +1,6 @@
 import { useCloudApprovals } from "../../rpc/amicitedApprovals";
 import { FolderIcon } from "lucide-react";
-import { marketingSignInError } from "@amicited/ui-marketing";
+import { marketingSignInError, SignalMark } from "@amicited/ui-marketing";
 import { useWorkspaceMode } from "@amicited/ui-marketing";
 import { ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
@@ -65,6 +65,7 @@ import {
 
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
+import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import { useUiStateStore } from "../../uiStateStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -1511,7 +1512,16 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   topStatus.className,
                 )}
               >
-                <TopStatusIcon icon={topStatus.icon} className="size-3" />
+                {topStatus.icon === "working" || topStatus.icon === "approval" ? (
+                  <SignalMark
+                    ref={topStatus.icon === "working" ? observeVisibleAnimation : undefined}
+                    size={14}
+                    state={topStatus.icon === "working" ? "working" : "attention"}
+                    className="shrink-0 text-foreground"
+                  />
+                ) : (
+                  <TopStatusIcon icon={topStatus.icon} className="size-3" />
+                )}
                 {topStatus.label}
               </span>
             ) : multiline ? (

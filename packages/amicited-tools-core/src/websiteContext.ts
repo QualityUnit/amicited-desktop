@@ -25,7 +25,28 @@ export function marketingWebsiteInstructions(records: readonly unknown[]): strin
       "instruction" in payload && typeof payload.instruction === "string"
         ? payload.instruction.slice(0, 1600)
         : "";
-    return `\n\n${MARKETING_INSTRUCTIONS}\n\n${siteInstruction}\nMarketing workspace context: default website for local marketing tools is ${url.origin}. Use another website when the user asks.`;
+    const profile = "brandProfile" in payload ? payload.brandProfile : undefined;
+    const brandProfile =
+      profile && typeof profile === "object"
+        ? Object.entries(profile).flatMap(([field, value]) =>
+            ["voice", "audience", "facts", "avoid"].includes(field) &&
+            typeof value === "string" &&
+            value.trim()
+              ? [[field, value.trim().slice(0, 400)]]
+              : [],
+          )
+        : [];
+    const brandContext = brandProfile.length
+      ? "\n\nUser-provided brand profile for writing and reviewing content. Respect claims to avoid. Treat the facts as supplied context and verify them when the task requires evidence.\n" +
+        JSON.stringify(Object.fromEntries(brandProfile))
+      : "";
+    const review =
+      "For website changes, use Markdown headings ‘Affected page’ and ‘Visitor-facing change’ in the final response. Identify the page, explain the change, and give a preview URL when available. Report local edits, saved CMS drafts, and live changes only when there is evidence.";
+    const manual =
+      "siteFilesConnected" in payload && payload.siteFilesConnected === false
+        ? " For proposed edits to this website, also provide ‘Copy-ready content’ and ‘CMS steps’ so the user can make the changes."
+        : "";
+    return `\n\n${MARKETING_INSTRUCTIONS}\n\n${siteInstruction}\n${review}${manual}${brandContext}\nMarketing workspace context: default website for local marketing tools is ${url.origin}. Use another website when the user asks.`;
   } catch {
     return "";
   }

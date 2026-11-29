@@ -305,6 +305,7 @@ export class DomainConnections {
         projectId,
         hostname,
         brand,
+        ...(input.brandProfile ? { brandProfile: input.brandProfile } : {}),
         connectionRef: existing?.connectionRef ?? projectId,
         workspaceId: input.workspaceId,
         cms: input.cms ?? "unknown",

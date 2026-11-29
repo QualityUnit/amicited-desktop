@@ -13,6 +13,7 @@ import {
   useSettingsScope,
 } from "../components/settings/SettingsScopeContext";
 import { useEnvironments } from "../state/environments";
+import { useWorkspaceMode } from "@amicited/ui-marketing";
 import { SettingsScopeNotice } from "../components/settings/SettingsScopeNotice";
 import { SETTINGS_DEVICE_ONLY_PATHS } from "../components/settings/SettingsScopeSentence";
 import { SettingsPageContainer } from "../components/settings/settingsLayout";
@@ -170,6 +171,11 @@ function SettingsRouteLayout() {
   );
 }
 
+// AmICited extension: marketer mode renders its own Settings dialog from the marketing boundary.
+function SettingsRoute() {
+  return useWorkspaceMode() === "marketer" ? null : <SettingsRouteLayout />;
+}
+
 export const Route = createFileRoute("/_chat/settings")({
   validateSearch: validateSettingsRouteSearch,
   search: { middlewares: [retainSettingsScope] },
@@ -180,5 +186,5 @@ export const Route = createFileRoute("/_chat/settings")({
     const moved = movedSettingsPath(location.pathname, location.hash);
     if (moved) throw redirect({ to: moved, search: true, hash: true, replace: true });
   },
-  component: SettingsRouteLayout,
+  component: SettingsRoute,
 });

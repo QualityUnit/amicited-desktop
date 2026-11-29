@@ -123,35 +123,6 @@ export function createEnvironmentCatalogAtoms<R, E>(
   const sessionGenerationAtom = (environmentId: EnvironmentIdType) =>
     environmentSessionGenerationAtom(runtime, environmentId);
 
-  const register = createRuntimeCommand(runtime, {
-    label: "environment-catalog:register",
-    scheduler: commandScheduler,
-    concurrency: serial,
-    execute: (
-      target: Parameters<EnvironmentRegistry.EnvironmentRegistry["Service"]["register"]>[0],
-    ) =>
-      EnvironmentRegistry.EnvironmentRegistry.pipe(
-        Effect.flatMap((registry) => registry.register(target)),
-      ),
-  });
-  const remove = createRuntimeCommand(runtime, {
-    label: "environment-catalog:remove",
-    scheduler: commandScheduler,
-    concurrency: serial,
-    execute: (environmentId: EnvironmentIdType) =>
-      EnvironmentRegistry.EnvironmentRegistry.pipe(
-        Effect.flatMap((registry) => registry.remove(environmentId)),
-      ),
-  });
-  const removeRelayEnvironments = createRuntimeCommand(runtime, {
-    label: "environment-catalog:remove-relay-environments",
-    scheduler: commandScheduler,
-    concurrency: serial,
-    execute: (_input: void) =>
-      EnvironmentRegistry.EnvironmentRegistry.pipe(
-        Effect.flatMap((registry) => registry.removeRelayEnvironments()),
-      ),
-  });
   const setEnabled = createRuntimeCommand(runtime, {
     label: "environment-catalog:set-enabled",
     scheduler: commandScheduler,
@@ -159,27 +130,6 @@ export function createEnvironmentCatalogAtoms<R, E>(
     execute: (input: { readonly environmentId: EnvironmentIdType; readonly enabled: boolean }) =>
       EnvironmentRegistry.EnvironmentRegistry.pipe(
         Effect.flatMap((registry) => registry.setEnabled(input.environmentId, input.enabled)),
-      ),
-  });
-  const removeRoute = createRuntimeCommand(runtime, {
-    label: "environment-catalog:remove-route",
-    scheduler: commandScheduler,
-    concurrency: serial,
-    execute: (input: { readonly environmentId: EnvironmentIdType; readonly routeId: string }) =>
-      EnvironmentRegistry.EnvironmentRegistry.pipe(
-        Effect.flatMap((registry) => registry.removeRoute(input.environmentId, input.routeId)),
-      ),
-  });
-  const reorderRoutes = createRuntimeCommand(runtime, {
-    label: "environment-catalog:reorder-routes",
-    scheduler: commandScheduler,
-    concurrency: serial,
-    execute: (input: {
-      readonly environmentId: EnvironmentIdType;
-      readonly routeIds: ReadonlyArray<string>;
-    }) =>
-      EnvironmentRegistry.EnvironmentRegistry.pipe(
-        Effect.flatMap((registry) => registry.reorderRoutes(input.environmentId, input.routeIds)),
       ),
   });
   const retryNow = createRuntimeCommand(runtime, {
@@ -201,11 +151,6 @@ export function createEnvironmentCatalogAtoms<R, E>(
     networkStatusValueAtom,
     stateAtom,
     sessionGenerationAtom,
-    register,
-    remove,
-    removeRoute,
-    reorderRoutes,
-    removeRelayEnvironments,
     retryNow,
     setEnabled,
   };

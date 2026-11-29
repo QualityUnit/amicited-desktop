@@ -59,7 +59,6 @@ import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as CodexInstallation from "./provider/CodexInstallation.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
-import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
@@ -71,8 +70,6 @@ import * as ModelManifest from "./provider/ModelManifest.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
-import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
-import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
@@ -88,14 +85,11 @@ import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManag
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
-import * as RelayClient from "@t3tools/shared/relayClient";
-import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as ReviewService from "./review/ReviewService.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
-import * as GuestShareService from "./guest/GuestShareService.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
@@ -136,7 +130,6 @@ import * as ProjectEnrichment from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import {
   layerWsRpc,
-  resolveOpenDiscoveryForConfig,
   subscribeOrchestrationV2Shell,
   subscribeOrchestrationV2Thread,
   WS_RPC_SERVER_OPTIONS,
@@ -163,8 +156,6 @@ it.effect("resends late editors without rolling back updates already sent", () =
         resolveFileManagerRevealKind: () =>
           Deferred.await(settingsSent).pipe(Effect.as("file-explorer" as const)),
       },
-      { resolveTargets: () => Effect.succeed([]) },
-      { resolve: () => Effect.succeed([]) },
     ).pipe(
       Stream.tap((event) =>
         event.type === "settingsUpdated" ? Deferred.succeed(settingsSent, undefined) : Effect.void,
@@ -181,70 +172,6 @@ it.effect("resends late editors without rolling back updates already sent", () =
       assert.equal(second.config.shellRevealInFileManagerKind, "file-explorer");
       assert.deepEqual(second.config.settings, { enableProviderUpdateChecks: false } as never);
     }
-  }),
-);
-
-it.effect("resends a reveal kind and remote targets that outlast the snapshot timeout", () =>
-  Effect.gen(function* () {
-    const targets = [{ kind: "mdns" as const, host: "test.local" }];
-    const finishDiscovery = yield* Deferred.make<typeof targets>();
-    const collecting = yield* withLateConfigDiscovery(
-      snapshotConfig({ availableEditors: ["file-manager"] }),
-      Stream.empty,
-      {
-        resolveAvailableEditors: () => Effect.succeed(["file-manager"]),
-        resolveFileManagerRevealKind: () => Effect.succeed("file-explorer"),
-      },
-      { resolveTargets: () => Deferred.await(finishDiscovery) },
-      { resolve: () => Effect.succeed([]) },
-    ).pipe(Stream.runCollect, Effect.forkScoped({ startImmediately: true }));
-    yield* TestClock.adjust("6 seconds");
-    yield* Deferred.succeed(finishDiscovery, targets);
-    const events = yield* Fiber.join(collecting);
-
-    const [late, remote] = Array.from(events);
-    assert.equal(events.length, 2);
-    assert.equal(late?.type, "snapshot");
-    if (late?.type === "snapshot") {
-      assert.equal(late.config.shellRevealInFileManagerKind, "file-explorer");
-    }
-    assert.equal(remote?.type, "snapshot");
-    if (remote?.type === "snapshot") {
-      assert.deepEqual(remote.config.remoteOpenTargets, targets);
-      assert.equal(remote.config.shellRevealInFileManagerKind, "file-explorer");
-    }
-  }).pipe(Effect.scoped),
-);
-
-it.effect("runs editor, remote open target and direct endpoint discovery side by side", () =>
-  Effect.gen(function* () {
-    // Each discovery finishes only once the other two have started, so a
-    // config that ran them one after another would never resolve.
-    const editorsStarted = yield* Deferred.make<void>();
-    const targetsStarted = yield* Deferred.make<void>();
-    const endpointsStarted = yield* Deferred.make<void>();
-    const startThenAwait = <A>(started: Deferred.Deferred<void>, value: A) =>
-      Deferred.succeed(started, undefined).pipe(
-        Effect.andThen(
-          Effect.forEach([editorsStarted, targetsStarted, endpointsStarted], Deferred.await),
-        ),
-        Effect.as(value),
-      );
-
-    const discovery = yield* resolveOpenDiscoveryForConfig({
-      editors: startThenAwait(editorsStarted, ["file-manager" as const]),
-      fileManagerRevealKind: Effect.succeed("finder" as const),
-      remoteOpenTargets: startThenAwait(targetsStarted, []),
-      directEndpoints: startThenAwait(endpointsStarted, []),
-    });
-
-    assert.deepEqual(discovery, {
-      availableEditors: ["file-manager"],
-      shellRevealInFileManager: true,
-      shellRevealInFileManagerKind: "finder",
-      remoteOpenTargets: [],
-      directEndpoints: [],
-    });
   }),
 );
 
@@ -704,8 +631,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(Orchestrator.OrchestratorV2)({}),
   Layer.mock(OtlpEndpointCheck.OtlpEndpointCheck)({}),
   Layer.mock(PairingGrantStore.PairingGrantStore)({}),
-  Layer.mock(PeerLinks.PeerLinks)({}),
-  Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
   Layer.mock(PortScanner.PortDiscovery)({ trackAgent: () => () => undefined }),
   Layer.mock(PreviewManager.PreviewManager)({}),
   Layer.mock(ProcessDiagnostics.ProcessDiagnostics)({}),
@@ -722,14 +647,12 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
   Layer.mock(PullRequestService.PullRequestService)({}),
   Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
-  Layer.mock(RelayClient.RelayClient)({}),
   Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
   Layer.mock(ResourceTelemetry.ResourceTelemetry)({}),
   Layer.mock(ReviewService.ReviewService)({}),
   Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
   Layer.mock(SecretRequests.SecretRequests)({}),
   Layer.mock(SecretResolver.SecretResolver)({}),
-  Layer.mock(GuestShareService.GuestShareService)({}),
   Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({}),
   Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({}),
   Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({}),
@@ -768,268 +691,167 @@ const layerConfigSources = Layer.mergeAll(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
-it.effect.each([
-  "pending",
-  "cached",
-  "direct-pending",
-  "direct-cached",
-  "direct-failed",
-  "direct-interrupted",
-] as const)(
-  "%s endpoint discovery preserves initial config and updates through discovery and ACK",
-  (discovery) =>
-    Effect.gen(function* () {
-      const keybindings = yield* Keybindings.Keybindings;
-      const settings = yield* ServerSettings.ServerSettingsService;
-      const keybindingsSubscribed = yield* Deferred.make<void>();
-      const settingsSubscribed = yield* Deferred.make<void>();
-      const keybindingsChanges = keybindings.subscribeChanges.pipe(
-        Effect.tap(() => Deferred.succeed(keybindingsSubscribed, undefined)),
-      );
-      const settingsChanges = settings.subscribeChanges.pipe(
-        Effect.tap(() => Deferred.succeed(settingsSubscribed, undefined)),
-      );
-      const initialKeybindings = (yield* keybindings.getSnapshot).keybindings;
-      const discoveryStarted = yield* Deferred.make<void>();
-      const finishDiscovery = yield* Deferred.make<void>();
-      const remoteDiscoveryStarted = yield* Deferred.make<void>();
-      const finishRemoteDiscovery = yield* Deferred.make<void>();
-      const targets = [{ kind: "mdns" as const, host: "test.local" }];
-      const direct = discovery.startsWith("direct-");
-      const bound = [{ kind: "lan" as const, httpBaseUrl: "http://192.168.1.10:3773/" }];
-      const endpoints = [
-        ...bound,
-        { kind: "tailnet" as const, httpBaseUrl: "https://test.ts.net/" },
-      ];
-      const directStarted = yield* Deferred.make<void>();
-      const finishDirect = yield* Deferred.make<void>();
-      const directStopped = yield* Deferred.make<void>();
-      const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
-      const configRpcServices = Layer.mergeAll(
-        Layer.succeed(
-          AmicitedCloud,
-          new CloudClient({
-            secrets: { read: async () => undefined, write: async () => {}, clear: async () => {} },
-            openExternal: async () => {},
+it.effect("editor discovery preserves initial config and updates through discovery and ACK", () =>
+  Effect.gen(function* () {
+    const keybindings = yield* Keybindings.Keybindings;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const keybindingsSubscribed = yield* Deferred.make<void>();
+    const settingsSubscribed = yield* Deferred.make<void>();
+    const keybindingsChanges = keybindings.subscribeChanges.pipe(
+      Effect.tap(() => Deferred.succeed(keybindingsSubscribed, undefined)),
+    );
+    const settingsChanges = settings.subscribeChanges.pipe(
+      Effect.tap(() => Deferred.succeed(settingsSubscribed, undefined)),
+    );
+    const initialKeybindings = (yield* keybindings.getSnapshot).keybindings;
+    const discoveryStarted = yield* Deferred.make<void>();
+    const finishDiscovery = yield* Deferred.make<void>();
+    const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
+    const configRpcServices = Layer.mergeAll(
+      Layer.succeed(
+        AmicitedCloud,
+        new CloudClient({
+          secrets: { read: async () => undefined, write: async () => {}, clear: async () => {} },
+          openExternal: async () => {},
+        }),
+      ),
+      layerUnusedConfigRpcServices,
+      Layer.mock(ExternalLauncher.ExternalLauncher)({
+        resolveAvailableEditors: () =>
+          Deferred.succeed(discoveryStarted, undefined).pipe(
+            Effect.andThen(Deferred.await(finishDiscovery)),
+            Effect.as([]),
+          ),
+        resolveFileManagerRevealKind: () => Effect.undefined,
+      }),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({
+        getProviders: Effect.succeed([]),
+        streamChanges: Stream.never,
+      }),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({ streamChanges: Stream.make([]) }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        scratchRoot: Effect.succeedNone,
+        namedProjectsRoot: process.cwd(),
+      }),
+      Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({
+        getDescriptor: Effect.succeed({
+          environmentId: EnvironmentId.make("config-test"),
+          label: "Config test",
+          platform: { os: "linux", arch: "x64" },
+          serverVersion: "0.0.0",
+          capabilities: { repositoryIdentity: false },
+        }),
+      }),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+        getDescriptor: () =>
+          Effect.succeed({
+            policy: "loopback-browser",
+            bootstrapMethods: [],
+            sessionMethods: ["browser-session-cookie"],
+            sessionCookieName: "config-test-session",
           }),
-        ),
-        layerUnusedConfigRpcServices,
-        Layer.mock(ExternalLauncher.ExternalLauncher)({
-          resolveAvailableEditors: () =>
-            Deferred.succeed(discoveryStarted, undefined).pipe(
-              Effect.andThen(Deferred.await(finishDiscovery)),
-              Effect.as([]),
-            ),
-          resolveFileManagerRevealKind: () => Effect.undefined,
-        }),
-        Layer.mock(ProviderRegistry.ProviderRegistry)({
-          getProviders: Effect.succeed([]),
-          streamChanges: Stream.never,
-        }),
-        Layer.mock(UsageLimitSources.UsageLimitSources)({ streamChanges: Stream.make([]) }),
-        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
-          resolveTargets: () =>
-            Deferred.succeed(remoteDiscoveryStarted, undefined).pipe(
-              Effect.andThen(
-                discovery === "cached" || direct
-                  ? Effect.void
-                  : Deferred.await(finishRemoteDiscovery),
-              ),
-              Effect.as(targets),
-            ),
-        }),
-        Layer.mock(DirectEndpoints.DirectEndpoints)({
-          resolveAvailable: () => Effect.succeed(discovery === "direct-cached" ? endpoints : bound),
-          resolve: () =>
-            direct
-              ? Deferred.succeed(directStarted, undefined).pipe(
-                  Effect.andThen(
-                    discovery === "direct-cached" ? Effect.void : Deferred.await(finishDirect),
-                  ),
-                  Effect.andThen(
-                    discovery === "direct-failed"
-                      ? Effect.die("probe failed")
-                      : Effect.succeed(endpoints),
-                  ),
-                  Effect.onExit(() => Deferred.succeed(directStopped, undefined)),
-                )
-              : Effect.succeed(bound),
-        }),
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-          scratchRoot: Effect.succeedNone,
-          namedProjectsRoot: process.cwd(),
-        }),
-        Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
-        Layer.mock(ServerEnvironment.ServerEnvironment)({
-          getDescriptor: Effect.succeed({
-            environmentId: EnvironmentId.make("config-test"),
-            label: "Config test",
-            platform: { os: "linux", arch: "x64" },
-            serverVersion: "0.0.0",
-            capabilities: { repositoryIdentity: false },
-          }),
-        }),
-        Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-          getDescriptor: () =>
-            Effect.succeed({
-              policy: "loopback-browser",
-              bootstrapMethods: [],
-              sessionMethods: ["browser-session-cookie"],
-              sessionCookieName: "config-test-session",
-            }),
-        }),
-        // Signal subscription on either accessor so the test also fails, rather
-        // than hangs, against a handler that subscribes after the snapshot.
-        Layer.succeed(Keybindings.Keybindings, {
-          ...keybindings,
-          streamChanges: Stream.unwrap(keybindingsChanges),
-          subscribeChanges: keybindingsChanges,
-        }),
-        Layer.succeed(ServerSettings.ServerSettingsService, {
-          ...settings,
-          streamChanges: Stream.unwrap(settingsChanges),
-          subscribeChanges: settingsChanges,
-        }),
-      );
-      const server = yield* RpcServer.makeNoSerialization(
-        RpcGroup.make(WsSubscribeServerConfigRpc),
-        {
-          ...WS_RPC_SERVER_OPTIONS,
-          onFromServer: (response) =>
-            response._tag === "Chunk"
-              ? Effect.forEach(response.values, (event) => Queue.offer(responses, event), {
-                  discard: true,
-                })
-              : Effect.void,
-        },
-      ).pipe(
-        Effect.provide(
-          layerWsRpc(
-            {
-              sessionId: AuthSessionId.make("config-test"),
-              subject: "config-test",
-              method: "browser-session-cookie",
-              scopes: [],
-            },
-            {},
-            yield* ServerBrowser.ServerBrowser,
-            () => Effect.void,
-            { secretReferences: true },
-          ).pipe(Layer.provide(configRpcServices)),
-        ),
-      );
-      const requestId = RpcMessage.RequestId("config");
-      const acknowledge = server.write(0, { _tag: "Ack", requestId });
-      yield* server.write(0, {
-        _tag: "Request",
-        id: requestId,
-        tag: WS_METHODS.subscribeServerConfig,
-        payload: {},
-        headers: Headers.empty,
-      });
-      yield* Deferred.await(discoveryStarted);
-      assert.isTrue(yield* Deferred.isDone(remoteDiscoveryStarted));
-
-      const duringDiscovery = yield* settings.updateSettings({ defaultAutoPull: true });
-      yield* Deferred.succeed(finishDiscovery, undefined);
-      const snapshot = yield* Queue.take(responses);
-      assert.equal(snapshot.type, "snapshot");
-      if (snapshot.type !== "snapshot") return yield* Effect.die("Missing initial snapshot");
-      assert.deepEqual(
-        snapshot.config.remoteOpenTargets,
-        discovery === "cached" || direct ? targets : [],
-      );
-      assert.deepEqual(
-        snapshot.config.directEndpoints,
-        discovery === "direct-cached" ? endpoints : bound,
-      );
-      assert.isFalse(snapshot.config.settings.defaultAutoPull);
-      assert.deepEqual(snapshot.config.keybindings, initialKeybindings);
-      const duringAck = yield* keybindings.upsertKeybindingRule({
-        key: "mod+alt+y",
-        command: "terminal.toggle",
-      });
-      yield* acknowledge;
-      yield* Deferred.await(keybindingsSubscribed);
-      yield* Deferred.await(settingsSubscribed);
-
-      // Later updates expose a dropped buffered event as a value mismatch, not a timeout.
-      const latestSettings = yield* settings.updateSettings({ enableProviderUpdateChecks: false });
-      const latestKeybindings = yield* keybindings.upsertKeybindingRule({
-        key: "mod+alt+z",
-        command: "terminal.split",
-      });
-      const expectedSettings = [duringDiscovery, latestSettings].map((value) =>
-        ServerSettings.redactServerSettingsForClient(value, { secretReferences: true }),
-      );
-      const expectedKeybindings = [duringAck.keybindings, latestKeybindings.keybindings];
-      // The two sources can interleave, but each must retain its own publication order.
-      for (let i = 0; i < 4; i++) {
-        const event = yield* Queue.take(responses);
-        if (event.type === "settingsUpdated") {
-          assert.deepEqual(event.payload.settings, expectedSettings.shift());
-        } else {
-          assert.equal(event.type, "keybindingsUpdated");
-          if (event.type !== "keybindingsUpdated")
-            return yield* Effect.die("Unexpected config event");
-          assert.deepEqual(event.payload.keybindings, expectedKeybindings.shift());
-          assert.deepEqual(event.payload.issues, []);
-        }
-        yield* acknowledge;
-      }
-      assert.isEmpty(expectedSettings);
-      assert.isEmpty(expectedKeybindings);
-      if (discovery === "pending") {
-        yield* Deferred.await(remoteDiscoveryStarted);
-        yield* Deferred.succeed(finishRemoteDiscovery, undefined);
-        const resolved = yield* Queue.take(responses);
-        assert.equal(resolved.type, "snapshot");
-        if (resolved.type !== "snapshot") return yield* Effect.die("Missing remote targets");
-        assert.deepEqual(resolved.config.remoteOpenTargets, targets);
-        assert.deepEqual(
-          resolved.config.settings,
-          ServerSettings.redactServerSettingsForClient(latestSettings, { secretReferences: true }),
-        );
-        assert.deepEqual(resolved.config.keybindings, latestKeybindings.keybindings);
-        yield* acknowledge;
-      }
-      if (direct) {
-        yield* Deferred.await(directStarted);
-        if (discovery === "direct-pending") {
-          yield* Deferred.succeed(finishDirect, undefined);
-          const resolved = yield* Queue.take(responses);
-          assert.equal(resolved.type, "snapshot");
-          if (resolved.type !== "snapshot") return yield* Effect.die("Missing direct endpoints");
-          assert.deepEqual(resolved.config.directEndpoints, endpoints);
-          assert.deepEqual(
-            resolved.config.settings,
-            ServerSettings.redactServerSettingsForClient(latestSettings, {
-              secretReferences: true,
-            }),
-          );
-          assert.deepEqual(resolved.config.keybindings, latestKeybindings.keybindings);
-          yield* acknowledge;
-        } else if (discovery === "direct-failed") {
-          yield* Deferred.succeed(finishDirect, undefined);
-          yield* Deferred.await(directStopped);
-          yield* settings.updateSettings({ defaultAutoPull: false });
-          const event = yield* Queue.take(responses);
-          assert.equal(event.type, "settingsUpdated");
-          yield* acknowledge;
-        }
-      }
-      yield* server.write(0, { _tag: "Interrupt", requestId, interruptors: [] });
-      if (direct) yield* Deferred.await(directStopped);
+      }),
+      // Signal subscription on either accessor so the test also fails, rather
+      // than hangs, against a handler that subscribes after the snapshot.
+      Layer.succeed(Keybindings.Keybindings, {
+        ...keybindings,
+        streamChanges: Stream.unwrap(keybindingsChanges),
+        subscribeChanges: keybindingsChanges,
+      }),
+      Layer.succeed(ServerSettings.ServerSettingsService, {
+        ...settings,
+        streamChanges: Stream.unwrap(settingsChanges),
+        subscribeChanges: settingsChanges,
+      }),
+    );
+    const server = yield* RpcServer.makeNoSerialization(RpcGroup.make(WsSubscribeServerConfigRpc), {
+      ...WS_RPC_SERVER_OPTIONS,
+      onFromServer: (response) =>
+        response._tag === "Chunk"
+          ? Effect.forEach(response.values, (event) => Queue.offer(responses, event), {
+              discard: true,
+            })
+          : Effect.void,
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(
-          Layer.fresh(layerConfigSources),
-          Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-          Layer.mock(ServerBrowser.ServerBrowser)({}),
-        ),
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("config-test"),
+            subject: "config-test",
+            method: "browser-session-cookie",
+            scopes: [],
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(Layer.provide(configRpcServices)),
       ),
-      Effect.scoped,
+    );
+    const requestId = RpcMessage.RequestId("config");
+    const acknowledge = server.write(0, { _tag: "Ack", requestId });
+    yield* server.write(0, {
+      _tag: "Request",
+      id: requestId,
+      tag: WS_METHODS.subscribeServerConfig,
+      payload: {},
+      headers: Headers.empty,
+    });
+    yield* Deferred.await(discoveryStarted);
+
+    const duringDiscovery = yield* settings.updateSettings({ defaultAutoPull: true });
+    yield* Deferred.succeed(finishDiscovery, undefined);
+    const snapshot = yield* Queue.take(responses);
+    assert.equal(snapshot.type, "snapshot");
+    if (snapshot.type !== "snapshot") return yield* Effect.die("Missing initial snapshot");
+    assert.isFalse(snapshot.config.settings.defaultAutoPull);
+    assert.deepEqual(snapshot.config.keybindings, initialKeybindings);
+    const duringAck = yield* keybindings.upsertKeybindingRule({
+      key: "mod+alt+y",
+      command: "terminal.toggle",
+    });
+    yield* acknowledge;
+    yield* Deferred.await(keybindingsSubscribed);
+    yield* Deferred.await(settingsSubscribed);
+
+    // Later updates expose a dropped buffered event as a value mismatch, not a timeout.
+    const latestSettings = yield* settings.updateSettings({ enableProviderUpdateChecks: false });
+    const latestKeybindings = yield* keybindings.upsertKeybindingRule({
+      key: "mod+alt+z",
+      command: "terminal.split",
+    });
+    const expectedSettings = [duringDiscovery, latestSettings].map((value) =>
+      ServerSettings.redactServerSettingsForClient(value, { secretReferences: true }),
+    );
+    const expectedKeybindings = [duringAck.keybindings, latestKeybindings.keybindings];
+    // The two sources can interleave, but each must retain its own publication order.
+    for (let i = 0; i < 4; i++) {
+      const event = yield* Queue.take(responses);
+      if (event.type === "settingsUpdated") {
+        assert.deepEqual(event.payload.settings, expectedSettings.shift());
+      } else {
+        assert.equal(event.type, "keybindingsUpdated");
+        if (event.type !== "keybindingsUpdated")
+          return yield* Effect.die("Unexpected config event");
+        assert.deepEqual(event.payload.keybindings, expectedKeybindings.shift());
+        assert.deepEqual(event.payload.issues, []);
+      }
+      yield* acknowledge;
+    }
+    assert.isEmpty(expectedSettings);
+    assert.isEmpty(expectedKeybindings);
+    yield* server.write(0, { _tag: "Interrupt", requestId, interruptors: [] });
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.fresh(layerConfigSources),
+        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({}),
+      ),
     ),
+    Effect.scoped,
+  ),
 );
 
 it.effect("on-demand clients get provider config without workspace snapshots", () =>
@@ -1084,13 +906,6 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
       Layer.mock(UsageLimitSources.UsageLimitSources)({
         current: Effect.succeed([]),
         streamChanges: Stream.make([]),
-      }),
-      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
-        resolveTargets: () => Effect.succeed([]),
-      }),
-      Layer.mock(DirectEndpoints.DirectEndpoints)({
-        resolve: () => Effect.succeed([]),
-        resolveAvailable: () => Effect.succeed([]),
       }),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
         scratchRoot: Effect.succeedNone,

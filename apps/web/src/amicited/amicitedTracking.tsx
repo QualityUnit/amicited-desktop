@@ -1,3 +1,5 @@
+import { answerNamesBrand } from "@amicited/cloud-client/visibility";
+import type { TrackingAnswer } from "@amicited/cloud-client/tracking";
 import { readDomain } from "../marketingDomainStore";
 import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { RadioGroup, Radio } from "../components/ui/radio-group";
@@ -156,9 +158,11 @@ export function SyncStatus({ sync }: { sync: TrackingSync | undefined }) {
 export function TrackingPrompts({
   domain,
   destination,
+  evidenceRunId,
 }: {
   domain: Domain;
   destination: EnvironmentId;
+  evidenceRunId?: string | undefined;
 }) {
   const state = useTracking(destination);
   const { account } = useAmicitedAccount();
@@ -185,7 +189,9 @@ export function TrackingPrompts({
   const [answer, setAnswer] = useState<
     import("@amicited/cloud-client/tracking").TrackingAnswer | null
   >(null);
-  const latest = state.snapshot.runs.find((r) => r.projectId === domain.projectId);
+  const latest = state.snapshot.runs.find(
+    (r) => r.projectId === domain.projectId && r.status !== "missed",
+  );
   const running = latest?.status === "running";
   const run = useRunDetail(destination, latest);
   const persist = async (next: TrackingConfig, replacement?: string) => {
@@ -230,14 +236,22 @@ export function TrackingPrompts({
         <div>
           <h1>Prompts and answers · {domain.hostname}</h1>
           <p className="am-muted">
-            Named in {run?.answers.filter((a) => a.mentioned).length ?? 0} of {run?.answered ?? 0}{" "}
-            answers today (
-            {run?.visibility == null ? "unavailable" : `${Math.round(run.visibility)}%`}) · checked
-            daily at {config.time}
+            Local tracking · daily at {config.time} on this computer
+            {run && ` · last check ${trackingDayLabel(run.day)}`}
           </p>
+          <p className="am-muted">{run ? trackingCoverage(run) : "No local checks yet."}</p>
         </div>
         <Button onClick={() => setAdding(true)}>Add prompt</Button>
       </header>
+      {evidenceRunId && (
+        <TrackingEvidence
+          key={evidenceRunId}
+          destination={destination}
+          projectId={domain.projectId}
+          runId={evidenceRunId}
+          onAnswer={setAnswer}
+        />
+      )}
       <SyncStatus sync={state.snapshot.sync?.find((s) => s.projectId === domain.projectId)} />
       <p className="am-muted">
         {state.snapshot.usage.consumed ?? 0} of 20 free prompts used today{" "}
@@ -329,17 +343,7 @@ export function TrackingPrompts({
                         disabled={!a}
                         onClick={() => a && setAnswer(a)}
                       >
-                        {a?.status === "needs_sign_in"
-                          ? "Signed out"
-                          : a?.status === "blocked"
-                            ? "Blocked"
-                            : a?.status === "failed"
-                              ? "Could not check"
-                              : a?.mentioned
-                                ? a.position
-                                  ? `#${a.position}`
-                                  : "Named"
-                                : "–"}
+                        {answerStatus(a)}
                       </Button>
                     </TableCell>
                   );
@@ -488,14 +492,22 @@ export function TrackingPrompts({
             <DialogDescription>{answer?.prompt}</DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <p>{answer?.excerpt || answer?.reason || "No answer was collected."}</p>
-            {answer?.citations.map((url) => (
-              <p key={url}>
-                <a href={url} target="_blank" rel="noreferrer">
-                  {url}
-                </a>
-              </p>
-            ))}
+            <p className="text-sm text-muted-foreground">
+              {answerStatus(answer ?? undefined)}
+              {answer?.capturedAt && ` · ${new Date(answer.capturedAt).toLocaleString()}`}
+            </p>
+            <p className="whitespace-pre-wrap">
+              {answer?.text || answer?.excerpt || answer?.reason || "No answer was collected."}
+            </p>
+            {[...new Set(answer?.sources?.map((source) => source.url) ?? answer?.citations)]
+              .filter((url) => /^https?:\/\//i.test(url))
+              .map((url) => (
+                <p key={url}>
+                  <a href={url} target="_blank" rel="noreferrer">
+                    {url}
+                  </a>
+                </p>
+              ))}
             {answer?.status === "needs_sign_in" && (
               <MarketingLink href="/marketing-settings">Sign in again in Connections</MarketingLink>
             )}
@@ -503,6 +515,91 @@ export function TrackingPrompts({
         </DialogPopup>
       </Dialog>
     </div>
+  );
+}
+
+const trackingDayLabel = (day: string) =>
+  new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { dateStyle: "medium" });
+
+function answerStatus(answer: TrackingAnswer | undefined) {
+  switch (answer?.status) {
+    case "answered":
+      return answerNamesBrand(answer)
+        ? answer.position
+          ? `Named #${answer.position}`
+          : "Named"
+        : "Not mentioned";
+    case "needs_sign_in":
+      return "Signed out";
+    case "blocked":
+      return "Blocked";
+    case "failed":
+      return "Could not check";
+    case "budget_exhausted":
+      return "Daily limit reached";
+    default:
+      return "No check";
+  }
+}
+
+function trackingCoverage(run: import("@amicited/cloud-client/tracking").TrackingRun) {
+  const answered = run.answers.filter((answer) => answer.status === "answered").length;
+  const named = run.answers.filter(answerNamesBrand).length;
+  return `${answered ? `Brand named in ${named} of ${answered} collected answers` : "No answers collected"} · ${answered} of ${run.total} planned checks answered`;
+}
+
+function TrackingEvidence({
+  destination,
+  projectId,
+  runId,
+  onAnswer,
+}: {
+  destination: EnvironmentId;
+  projectId: string;
+  runId: string;
+  onAnswer: (answer: TrackingAnswer) => void;
+}) {
+  const read = useEffectEvent(useAtomCommand(detailCommand));
+  const [run, setRun] = useState<import("@amicited/cloud-client/tracking").TrackingRun | null>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the saved check referenced by AI Visibility.
+  useEffect(() => {
+    let active = true;
+    void read({ environmentId: destination, input: { runId } }).then((result) => {
+      if (active)
+        setRun(
+          result._tag === "Success" && result.value?.projectId === projectId ? result.value : null,
+        );
+    });
+    return () => {
+      active = false;
+    };
+  }, [destination, projectId, runId]);
+  if (!run)
+    return (
+      <p role="status">
+        {run === undefined ? "Loading this check…" : "This saved check is unavailable."}
+      </p>
+    );
+  return (
+    <section className="rounded-lg border bg-card p-4">
+      <h2 className="text-sm font-semibold">Local check on {trackingDayLabel(run.day)}</h2>
+      <p className="text-xs text-muted-foreground">{trackingCoverage(run)}</p>
+      <ul className="mt-2 divide-y">
+        {run.answers.map((answer) => (
+          <li
+            key={`${answer.promptId}:${answer.engine}`}
+            className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm"
+          >
+            <span>
+              {answer.prompt} · {engineLabel(answer.engine)}
+            </span>
+            <Button size="xs" variant="ghost" onClick={() => onAnswer(answer)}>
+              {answerStatus(answer)}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -629,10 +726,11 @@ function useRunDetail(
   >(null);
   const id = summary?.id,
     count = summary?.answered ?? summary?.answers.length,
-    status = summary?.status;
+    status = summary?.status,
+    checked = summary?.answers.length;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persisted answer excerpts are fetched when the run advances or is restored.
   useEffect(() => {
-    if (!id || count === undefined || !status) return;
+    if (!id || count === undefined || checked === undefined || !status) return;
     let active = true;
     void read({ environmentId: destination, input: { runId: id } }).then((r) => {
       if (active && r._tag === "Success") setDetail(r.value);
@@ -640,10 +738,11 @@ function useRunDetail(
     return () => {
       active = false;
     };
-  }, [destination, id, count, status]);
+  }, [destination, id, count, checked, status]);
   return detail &&
     detail.id === id &&
     detail?.status === status &&
+    detail.answers.length === summary?.answers.length &&
     detail.answers.filter((answer) => answer.status === "answered").length === count
     ? { ...detail, answered: count, visibility: summary?.visibility ?? null }
     : summary;

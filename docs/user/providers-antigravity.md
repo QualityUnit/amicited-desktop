@@ -9,28 +9,11 @@ which models and account access are available through this agent.
 On web or desktop, open **Settings > Providers**, choose the environment that runs
 your project, and enable Antigravity. Install its runtime there, then choose
 **Sign in** and complete the browser sign-in. Wait for AmICited Desktop to confirm
-account access and load models before starting a thread. Once the runtime is installed,
-you can also sign in from **Settings > Providers** in the mobile app.
+account access and load models before starting a thread.
 
 Installation continues if you leave settings or reconnect. Setup requires
 permission to operate the environment; update an older server if it does not offer
 Antigravity setup.
-
-### Sign in from a remote device
-
-Google returns to a `127.0.0.1` address. It can finish directly when your browser is
-on the environment's machine. From another device, the final page will usually
-fail to load because the sign-in listener is on the environment.
-
-Copy the full return address, including everything after `?`, into the return URL
-field in the client where you started sign-in, then choose
-**Continue**. Keep the original address; do not replace it with the server's
-hostname. Only that AmICited Desktop sign-in session can finish the attempt. If it expires,
-retry sign-in and use the new link.
-
-The return URL contains a temporary sign-in code. Paste it only into the setup
-field. A successful callback page alone does not confirm account access; wait for
-AmICited Desktop's confirmation.
 
 ### Other sign-in methods
 
@@ -109,7 +92,7 @@ saved file path for the agent to inspect with its tools.
 ### Subagents
 
 Antigravity groups subagent activity into batches. Open a batch and select
-**Subagent work** (**Work** on mobile) to read each child's role, prompt, and recent steps. This view
+**Subagent work** to read each child's role, prompt, and recent steps. This view
 is read only: you cannot message or control individual subagents, and an idle
 batch does not confirm that every child succeeded. If Antigravity did not record
 which children a batch started, the view says so. See
@@ -145,9 +128,8 @@ times. Limits refresh with provider status and include usage outside AmICited De
 A server restart keeps your Google sign-in. The provider shows the saved account
 until a session, a refresh, or a sign-out reports something new.
 
-To check access and reload models, use **Refresh provider status** in web or desktop
-provider settings, or **Refresh models** in mobile thread settings. If asked to
-sign in again, use provider settings on web or desktop, or **Settings > Providers** on mobile.
+To check access and reload models, use **Refresh provider status** in provider settings.
+If asked to sign in again, use provider settings.
 
 If Google reports `SUBSCRIPTION_REQUIRED`, an account restriction, or a usage limit,
 follow the provider's message and any retry time. See [Google's account plans][plans]

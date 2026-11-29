@@ -7,7 +7,7 @@ import {
   type AgentsInput,
   type AgentsSnapshot,
   type AgentSaveInput,
-  type ProjectId,
+  ProjectId,
   type ScheduledTaskId,
   type ScheduledTaskDeleteInput,
   type ScheduledTaskSetEnabledInput,
@@ -172,8 +172,13 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const existing = input.id === undefined ? null : yield* findAgent(input.id);
           const scoped = yield* domains;
-          if (!domainByProject(scoped, input.projectId))
-            return yield* fail("Choose a domain in this workspace.");
+          const domain = domainByProject(scoped, input.projectId);
+          if (!domain) return yield* fail("Choose a domain in this workspace.");
+          // Runs open chats where the domain's new chats go, like the daily audit.
+          const chatProjectId =
+            input.projectId === domain.projectId && domain.chatProjectId
+              ? ProjectId.make(domain.chatProjectId)
+              : input.projectId;
           let draftThreadId: ThreadId | undefined;
           if (input.draftId !== undefined) {
             const [draft] = yield* sql<{ project_id: string; thread_id: ThreadId }>`
@@ -189,7 +194,7 @@ const make = Effect.gen(function* () {
           const { task } = yield* scheduled
             .upsert({
               ...(existing ? { id: existing.id, requireExisting: true } : {}),
-              projectId: input.projectId,
+              projectId: chatProjectId,
               title: input.name,
               prompt: input.instruction,
               enabled: existing?.enabled ?? true,

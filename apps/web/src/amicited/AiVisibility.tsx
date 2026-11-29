@@ -13,7 +13,7 @@ import {
 } from "@amicited/cloud-client/tracking";
 import type { DomainVisibility } from "@amicited/cloud-client/visibility";
 import type { Domain } from "@amicited/cloud-client/domains";
-import { marketingNavigate } from "@amicited/ui-marketing";
+import { marketingNavigate, SignalMark } from "@amicited/ui-marketing";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -24,7 +24,13 @@ import { usePreviewSession } from "../components/preview/usePreviewSession";
 import { useThreadPreviewState } from "../previewStateStore";
 import { SyncStatus, useTracking } from "./amicitedTracking";
 import { ConnectionBrowserPage, useConnections } from "./amicitedConnections";
+import { useAmicitedAccount } from "./amicitedAccount";
 import { SetupTrackingPrompts } from "./SetupTrackingPrompts";
+import { useThreadRouteRef, useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
+import { useComposerDraftStore } from "../composerDraftStore";
+import { useThreadShell } from "../state/entities";
+import { lastDomains } from "../marketingDomainStore";
+import { engineLevel, sidebarWebsiteVisibility } from "./visibilitySummary";
 
 const visibilityCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.tracking.visibility",
@@ -47,10 +53,29 @@ export function AiVisibilitySidebarRow({
   const environmentId = usePrimaryEnvironmentId();
   const tracking = useTracking(environmentId ?? undefined);
   const domains = useDomains(environmentId);
+  const routeRef = useThreadRouteRef();
+  const routeThread = useThreadShell(routeRef);
+  const routeTarget = useThreadRouteTarget();
+  const draft = useComposerDraftStore((store) =>
+    routeTarget?.kind === "draft" ? store.getDraftSession(routeTarget.draftId) : null,
+  );
   const needsSetup =
     tracking.loaded &&
     domains.rows.length > 0 &&
     !domains.rows.some((d) => configured(tracking, d.projectId));
+  const summary =
+    tracking.loaded && !needsSetup && environmentId
+      ? sidebarWebsiteVisibility(
+          domains.rows,
+          tracking.snapshot,
+          draft?.environmentId === environmentId
+            ? draft.projectId
+            : routeRef?.environmentId === environmentId
+              ? routeThread?.projectId
+              : undefined,
+          lastDomains.get(environmentId),
+        )
+      : undefined;
   return (
     <div className="px-2 pb-1">
       <SidebarMenuButton
@@ -65,6 +90,16 @@ export function AiVisibilitySidebarRow({
         <ScanEye />
         <span className="flex-1">AI Visibility</span>
         {needsSetup && <span className="text-xs text-muted-foreground">Set up</span>}
+        {summary && (
+          <span
+            role="img"
+            aria-label={`Named by ${summary.namedEngines} of ${summary.checkedEngines} AI assistants`}
+            className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums text-foreground"
+          >
+            {summary.namedEngines} of {summary.checkedEngines}
+            <SignalMark size={16} levels={summary.engines.map(engineLevel)} className="shrink-0" />
+          </span>
+        )}
       </SidebarMenuButton>
     </div>
   );
@@ -197,6 +232,13 @@ function DomainVisibilityCard({
   loadingResults: boolean;
 }) {
   const connections = useConnections(environmentId);
+  const { account } = useAmicitedAccount(environmentId);
+  const cloudTracked = Boolean(
+    domain.domainId &&
+    account?.workspaces.some(
+      (workspace) => workspace.id === domain.workspaceId && workspace.access === "full",
+    ),
+  );
   const [settingUp, setSettingUp] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -238,6 +280,17 @@ function DomainVisibilityCard({
       <header className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold">{domain.hostname}</h2>
+          <p className="text-xs text-muted-foreground">Local tracking · this computer</p>
+          {cloudTracked && (
+            <a
+              className="text-xs underline"
+              href="https://app.flowhunt.io/amicited"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Cloud tracking in AmICited
+            </a>
+          )}
           {config && ready && (
             <p className="text-xs text-muted-foreground">
               {plural(config.prompts.filter((p) => p.enabled).length, "prompt")} · checked daily at{" "}
@@ -293,7 +346,7 @@ function DomainVisibilityCard({
         <p role="status" className="text-sm text-muted-foreground">
           Loading visibility results…
         </p>
-      ) : !visibility || visibility.answers === 0 ? (
+      ) : !visibility?.lastCheckDay && !visibility?.answers ? (
         <p className="text-sm text-muted-foreground">
           {running
             ? "The first check is running on this computer. Results appear here as answers arrive."
@@ -302,7 +355,7 @@ function DomainVisibilityCard({
               : `The first check runs at ${config.time}, or run it now.`}
         </p>
       ) : (
-        <VisibilityResults visibility={visibility} />
+        visibility && <VisibilityResults visibility={visibility} />
       )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
@@ -382,10 +435,10 @@ function RunStatus({ run }: { run: TrackingRun }) {
         {problem && <span className="text-destructive"> {problem}</span>}
       </p>
     );
-  if (!problem && run.status === "complete") return null;
+
   const answered = run.answers.length - failed.length;
   return (
-    <p className="text-xs text-destructive">
+    <p className={problem ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
       Last check ({run.day}): {answered} of {run.total} answered.{" "}
       {problem ?? (run.status === "complete" ? "" : "It stopped before finishing.")}
     </p>
@@ -406,61 +459,105 @@ function VisibilityResults({ visibility }: { visibility: DomainVisibility }) {
   const [metric, setMetric] = useState<Metric>("shareOfVoice");
   const label = metrics.find((m) => m.key === metric)!.label;
   return (
-    <div className="grid gap-4 md:grid-cols-[1fr_220px]">
-      <div className="flex flex-col gap-3">
-        <div role="tablist" aria-label="Metric" className="grid grid-cols-2 gap-2">
-          {metrics.map((m) => {
-            const value = visibility[m.key];
-            const previous = visibility[previousOf[m.key]];
-            return (
-              <button
-                key={m.key}
-                type="button"
-                role="tab"
-                aria-selected={metric === m.key}
-                onClick={() => setMetric(m.key)}
-                className={`rounded-lg border p-3 text-left ${metric === m.key ? "border-primary" : ""}`}
-              >
-                <span className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  {m.label}
-                </span>
-                <span className="block text-2xl font-semibold tabular-nums">
-                  {value === null ? "–" : `${value.toFixed(1)}%`}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {value === null
-                    ? m.hint
-                    : previous === null
-                      ? "No previous data"
-                      : `${value - previous >= 0 ? "+" : ""}${(value - previous).toFixed(1)} pts vs previous 30 days`}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        <ShareChart visibility={visibility} metric={metric} label={label} />
+    <div className="flex flex-col gap-3">
+      <div>
+        <p className="text-sm font-semibold">
+          {visibility.namedAnswers !== undefined && visibility.answers > 0
+            ? `Brand named in ${visibility.namedAnswers} of ${visibility.answers} collected answers`
+            : visibility.answers
+              ? `${visibility.answers} collected answers`
+              : "No answers collected"}
+        </p>
         <p className="text-xs text-muted-foreground">
-          {visibility.answers} answers in the last 30 days
-          {visibility.lastDay ? ` · last answer ${dayLabel(visibility.lastDay)}` : ""}
+          Last 30 days
+          {visibility.planned !== undefined &&
+            ` · ${visibility.answers} of ${visibility.planned} planned checks returned an answer`}
+          {visibility.checked !== undefined &&
+          visibility.planned !== undefined &&
+          visibility.checked < visibility.planned
+            ? ` · ${plural(visibility.planned - visibility.checked, "check")} missing`
+            : ""}
+          {visibility.lastCheckDay && ` · last check ${dayLabel(visibility.lastCheckDay)}`}
         </p>
       </div>
-      <div>
-        <h3 className="mb-2 text-sm font-medium">Top brands</h3>
-        {visibility.brands.length ? (
-          <ol className="flex flex-col gap-1.5 text-sm">
-            {visibility.brands.map((b) => (
-              <li key={b.name} className="flex items-center justify-between gap-2">
-                <span className={b.you ? "font-medium" : ""}>
-                  {b.name}
-                  {b.you && <span className="ml-1 text-xs text-muted-foreground">you</span>}
-                </span>
-                <span className="tabular-nums text-muted-foreground">{b.share.toFixed(1)}%</span>
+      {visibility.history?.length ? (
+        <details className="text-sm">
+          <summary>Answers and cited pages by check</summary>
+          <ul className="mt-2 flex max-h-52 flex-col gap-1 overflow-auto">
+            {visibility.history.map((run) => (
+              <li key={run.id}>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() =>
+                    marketingNavigate(
+                      `/prompts?site=${encodeURIComponent(visibility.projectId)}&run=${encodeURIComponent(run.id)}`,
+                    )
+                  }
+                >
+                  {dayLabel(run.day)} · {run.answers} of {run.total} answered
+                </Button>
               </li>
             ))}
-          </ol>
-        ) : (
-          <p className="text-sm text-muted-foreground">No brands named yet.</p>
-        )}
+          </ul>
+        </details>
+      ) : null}
+      <div className="grid gap-4 md:grid-cols-[1fr_220px]">
+        <div className="flex flex-col gap-3">
+          <div role="tablist" aria-label="Metric" className="grid grid-cols-2 gap-2">
+            {metrics.map((m) => {
+              const value = visibility[m.key];
+              const previous = visibility[previousOf[m.key]];
+              return (
+                <button
+                  key={m.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={metric === m.key}
+                  onClick={() => setMetric(m.key)}
+                  className={`rounded-lg border p-3 text-left ${metric === m.key ? "border-primary" : ""}`}
+                >
+                  <span className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {m.label}
+                  </span>
+                  <span className="block text-2xl font-semibold tabular-nums">
+                    {value === null ? "–" : `${value.toFixed(1)}%`}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    {value === null
+                      ? m.hint
+                      : previous === null
+                        ? "No previous data"
+                        : `${value - previous >= 0 ? "+" : ""}${(value - previous).toFixed(1)} pts vs previous 30 days`}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <ShareChart visibility={visibility} metric={metric} label={label} />
+          <p className="text-xs text-muted-foreground">
+            {visibility.answers} answers in the last 30 days
+            {visibility.lastDay ? ` · last answer ${dayLabel(visibility.lastDay)}` : ""}
+          </p>
+        </div>
+        <div>
+          <h3 className="mb-2 text-sm font-medium">Top brands</h3>
+          {visibility.brands.length ? (
+            <ol className="flex flex-col gap-1.5 text-sm">
+              {visibility.brands.map((b) => (
+                <li key={b.name} className="flex items-center justify-between gap-2">
+                  <span className={b.you ? "font-medium" : ""}>
+                    {b.name}
+                    {b.you && <span className="ml-1 text-xs text-muted-foreground">you</span>}
+                  </span>
+                  <span className="tabular-nums text-muted-foreground">{b.share.toFixed(1)}%</span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="text-sm text-muted-foreground">No brands named yet.</p>
+          )}
+        </div>
       </div>
     </div>
   );

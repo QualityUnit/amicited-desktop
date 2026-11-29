@@ -3,9 +3,8 @@
 AmICited Desktop includes third-party software and adapted assets. To read their license and attribution
 notices:
 
-- On web and desktop, open **Settings → About**, find **Open source licenses** under **Legal**,
-  and select **View licenses**.
-- On mobile, open **Settings → About AmICited Desktop → Open source licenses**.
+Open **Settings → About**, find **Open source licenses** under **Legal**, and select
+**View licenses**.
 
 The page lists the version when available, license identifier, and the parts of AmICited Desktop that include
 or use the item. This also covers optional device tools that AmICited Desktop installs on demand instead of

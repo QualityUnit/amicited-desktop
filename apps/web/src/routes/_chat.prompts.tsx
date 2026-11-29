@@ -6,11 +6,12 @@ import { Button } from "../components/ui/button";
 export const Route = createFileRoute("/_chat/prompts")({
   validateSearch: (search: Record<string, unknown>) => ({
     site: typeof search.site === "string" ? search.site : undefined,
+    run: typeof search.run === "string" ? search.run : undefined,
   }),
   component: PromptsPage,
 });
 function PromptsPage() {
-  const { site } = Route.useSearch();
+  const { site, run } = Route.useSearch();
   const { rows, environmentId, loaded } = useDomains();
   const domain = rows.find((row) => row.projectId === site);
   if (!loaded) return <p>Loading prompts…</p>;
@@ -20,7 +21,12 @@ function PromptsPage() {
         ← AI Visibility
       </Button>
       {domain && environmentId ? (
-        <TrackingPrompts key={domain.projectId} domain={domain} destination={environmentId} />
+        <TrackingPrompts
+          key={domain.projectId}
+          domain={domain}
+          destination={environmentId}
+          evidenceRunId={run}
+        />
       ) : (
         <p>Choose a website in AI Visibility.</p>
       )}

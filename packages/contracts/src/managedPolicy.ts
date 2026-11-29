@@ -1,4 +1,4 @@
-import { PRODUCT_NAME, REMOTE_ACCESS_NAME } from "@amicited/identity";
+import { PRODUCT_NAME } from "@amicited/identity";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
@@ -74,9 +74,9 @@ export type ManagedPolicyClient = typeof ManagedPolicyClient.Type;
 export const ManagedPolicyLimits = Schema.Struct({
   /** The broadest runtime mode any thread may be created in, switched to, or run turns in. */
   maxRuntimeMode: Schema.optionalKey(RuntimeMode),
-  /** Clients the server accepts. Without `remote`, nothing off this machine can pair. */
+  /** Clients the server accepts. `remote` covers a server bound beyond loopback, such as WSL. */
   clients: Schema.optionalKey(Schema.NonEmptyArray(ManagedPolicyClient)),
-  /** `false` turns T3 Connect off and unlinks this machine. */
+  /** Ignored since remote access was removed; still accepted so older policy files load. */
   connect: Schema.optionalKey(Schema.Boolean),
   webhookTasks: Schema.optionalKey(Schema.Boolean),
   /** Can only turn product analytics off, never force it on. */
@@ -91,8 +91,6 @@ export type ManagedPolicyLimits = typeof ManagedPolicyLimits.Type;
 export const ManagedPolicySummaryLimits = Schema.Struct({
   maxRuntimeMode: Schema.optionalKey(RuntimeMode),
   clients: Schema.optionalKey(Schema.NonEmptyArray(ManagedPolicyClient)),
-  /** `false` also when `clients` leaves out `remote`, since Connect is remote access. */
-  connect: Schema.optionalKey(Schema.Boolean),
   webhookTasks: Schema.optionalKey(Schema.Boolean),
   telemetry: Schema.optionalKey(Schema.Boolean),
   browserCookieImport: Schema.optionalKey(Schema.Boolean),
@@ -206,8 +204,6 @@ export function clampManagedRuntimeMode(
 }
 
 const CAPABILITY_LABELS = {
-  remoteClients: "connecting from other devices",
-  connect: REMOTE_ACCESS_NAME,
   webhookTasks: "webhook tasks",
   browserCookieImport: "importing browser cookies",
 } as const;
@@ -219,11 +215,7 @@ export function managedCapabilityDenial(
 ): string | undefined {
   const limits = summary?.limits;
   if (summary === undefined || limits === undefined) return undefined;
-  const denied =
-    capability === "remoteClients"
-      ? limits.clients !== undefined && !limits.clients.includes("remote")
-      : limits[capability] === false;
-  return denied
+  return limits[capability] === false
     ? managedPolicyDeniedMessage(summary.organization, CAPABILITY_LABELS[capability])
     : undefined;
 }

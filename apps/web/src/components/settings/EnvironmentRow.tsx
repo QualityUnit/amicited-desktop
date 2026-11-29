@@ -1,69 +1,22 @@
-import {
-  type ConnectionTarget,
-  connectionRouteId,
-  connectionRouteLabel,
-  connectionRoutes,
-} from "@t3tools/client-runtime/connection";
-import type { DesktopSshEnvironmentTarget, EnvironmentMachineKind } from "@t3tools/contracts";
-import * as Option from "effect/Option";
+import type { EnvironmentMachineKind } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import type { EnvironmentPresentation } from "~/state/environments";
-import { usePreparedConnection } from "~/state/session";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { REMOTE_ACCESS_NAME } from "@amicited/identity";
 
-export function formatDesktopSshTarget(target: DesktopSshEnvironmentTarget): string {
-  const authority = target.username ? `${target.username}@${target.hostname}` : target.hostname;
-  return target.port ? `${authority}:${target.port}` : authority;
-}
-
-export function environmentTransportLabel(
-  environment: EnvironmentPresentation,
-  activeTarget: ConnectionTarget | null = null,
-): string {
+export function environmentTransportLabel(environment: EnvironmentPresentation): string {
   const { entry } = environment;
   if (entry.target._tag === "PrimaryConnectionTarget") return "This machine";
-  const routes = connectionRoutes(entry);
-  if (routes.length > 1) {
-    const active =
-      activeTarget === null
-        ? undefined
-        : routes.find(
-            (route) => connectionRouteId(route.target) === connectionRouteId(activeTarget),
-          );
-    return active === undefined
-      ? connectionRouteLabel(routes[0]!)
-      : `via ${connectionRouteLabel(active)}`;
-  }
-  if (environment.relayManaged) return REMOTE_ACCESS_NAME;
   if (isDesktopLocalConnectionTarget(entry.target)) return "WSL";
-  if (
-    entry.target._tag === "SshConnectionTarget" &&
-    Option.isSome(entry.profile) &&
-    entry.profile.value._tag === "SshConnectionProfile"
-  ) {
-    return `SSH ${formatDesktopSshTarget(entry.profile.value.target)}`;
-  }
-  return environment.displayUrl ?? "Remote link";
-}
-
-export function useEnvironmentTransportLabel(environment: EnvironmentPresentation): string {
-  const prepared = usePreparedConnection(environment.environmentId);
-  return environmentTransportLabel(
-    environment,
-    environment.connection.phase === "connected" && prepared._tag === "Some"
-      ? prepared.value.target
-      : null,
-  );
+  return environment.displayUrl ?? "This machine";
 }
 
 export function EnvironmentTransportLabel(props: {
   readonly environment: EnvironmentPresentation;
 }) {
-  return useEnvironmentTransportLabel(props.environment);
+  return environmentTransportLabel(props.environment);
 }
 
 export function EnvironmentRow({

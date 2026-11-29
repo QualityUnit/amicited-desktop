@@ -38,7 +38,11 @@ import { AmicitedCloud } from "./Cloud.ts";
 import { Connections } from "./Connections.ts";
 import { AmicitedIssues } from "./Issues.ts";
 import { makeTrackingSync } from "./TrackingSync.ts";
-import { domainVisibility, type DomainVisibility } from "@amicited/cloud-client/visibility";
+import {
+  answerNamesBrand,
+  domainVisibility,
+  type DomainVisibility,
+} from "@amicited/cloud-client/visibility";
 import * as HttpClient from "effect/http/HttpClient";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
@@ -212,7 +216,7 @@ export const layer = Layer.effect(
           ...r,
           answered: good.length,
           visibility: good.length
-            ? (good.filter((a) => a.mentioned).length / good.length) * 100
+            ? (good.filter(answerNamesBrand).length / good.length) * 100
             : null,
           answers: r.answers.map((a) => ({
             ...a,
@@ -824,13 +828,20 @@ export const layer = Layer.effect(
         const [row] = yield* sql<{
           value: string;
         }>`SELECT value FROM amicited_tracking_runs WHERE id = ${runId} OR id IN (SELECT run_id FROM amicited_tracking_threads WHERE thread_id = ${runId})`;
-        return row ? yield* decodeRun(row.value).pipe(Effect.orElseSucceed(() => null)) : null;
+        const run = row ? yield* decodeRun(row.value).pipe(Effect.orElseSucceed(() => null)) : null;
+        if (!run) return null;
+        const domains = yield* Effect.tryPromise({
+          try: async () => (await cloud.domains?.scoped()) ?? [],
+          catch: failure,
+        });
+        return domains.some((domain) => domain.projectId === run.projectId) ? run : null;
       }, Effect.mapError(failure)),
       snapshot,
       visibility: Effect.fn("Tracking.visibility")(function* (projectId?: string) {
-        const domains = (yield* metadata()).domains.filter(
-          (d) => !projectId || d.projectId === projectId,
-        );
+        const domains = (yield* Effect.tryPromise({
+          try: async () => (await cloud.domains?.scoped()) ?? [],
+          catch: failure,
+        })).filter((d) => !projectId || d.projectId === projectId);
         const rows = yield* sql<{
           project_id: string;
           value: string;

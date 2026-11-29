@@ -35,9 +35,23 @@ Marketer projects are domains: T3-managed folders hold their files, and collapsi
 
 The upstream breadcrumb, draft heading, composer and transcript supply the chat.
 Website and subscription controls and four quiet starter suggestions sit below
-the composer. Marketing checks use expandable T3 work rows, compact summaries
+the composer. Once a new chat's website has an answered AI visibility check, the
+draft heading gives way to that check: the assistant's mark, whose bars are the
+per-assistant results, beside the overall count, linking to AI Visibility. There
+is no per-assistant list. Nothing about visibility sits under the
+composer. Marketing checks use expandable T3 work rows, compact summaries
 and links to the full result. Approval uses T3’s work row and permission actions
 with plain-language copy. Errors and coverage limitations remain explicit.
+
+The four-bar mark is the assistant's status. It stands beside the existing status
+word, never instead of it: its working shape on Working rows, the live chat row
+and pending marketing checks, and the logo with its last bar in the warning
+colour wherever the assistant needs an OK. At 18px and above it has a face: two
+eyes that follow the status, with the bars as its mouth. Below that it has no
+face and keeps the status's bar shape. Only the working shape moves: its bars
+rise and fall in a slow wave, paused off screen and still for reduced motion.
+Every other state is still. On the AI Visibility row the bars are the same
+per-assistant results as the new-chat summary.
 
 Secondary pages render T3 SettingsGroup and SettingsRow through the UI adapter.
 Categories use T3 ToggleGroup; disclosures use Collapsible and WorkLogButton.
@@ -46,7 +60,7 @@ Only the work row carries the check title, domain, score and status; expanded
 content carries coverage, findings and actions. Numbers
 use the interface font with tabular numerals. The inline AmICited offer keeps
 the existing first-win gate, session frequency, snooze and hiding preferences;
-local tools never require an account.
+the first free local audit is available after choosing a website in a signed-in workspace.
 
 New domain and Edit domain use the native dialog laid out like T3's Settings
 window: a side navigation built from the same sidebar menu rows, a breadcrumb

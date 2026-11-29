@@ -35,10 +35,10 @@ it.each([
 });
 
 it.each([
-  ["new", "free", "assistant"],
-  ["existing", "free", "assistant"],
+  ["new", "free", "apps"],
+  ["existing", "free", "apps"],
   ["existing", "full", "cloud"],
-  ["older", "free", "assistant"],
+  ["older", "free", "apps"],
 ] as const)("routes %s websites on %s access", (_kind, access, expected) => {
   expect(setupAfterWebsite(access)).toBe(expected);
 });

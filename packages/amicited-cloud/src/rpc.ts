@@ -57,6 +57,15 @@ const DomainChatProject = Schema.Struct({
   siteFiles: Schema.NullOr(Schema.String),
   framework: Schema.NullOr(Schema.String),
 });
+const BrandProfileField = Schema.String.check(Schema.isMaxLength(400));
+const BrandProfile = Schema.Struct({
+  voice: BrandProfileField,
+  audience: BrandProfileField,
+  facts: BrandProfileField,
+  avoid: BrandProfileField,
+});
+export type BrandProfile = typeof BrandProfile.Type;
+
 export const ConfigureDomain = Schema.Struct({
   workspaceId: Schema.String,
   website: Schema.String,
@@ -66,6 +75,7 @@ export const ConfigureDomain = Schema.Struct({
   domainId: Schema.optionalKey(Schema.String),
   mode: Schema.Literals(["cloud", "local", "edit"]),
   ...SiteMetadata,
+  brandProfile: Schema.optionalKey(BrandProfile),
 });
 export const DomainRecord = Schema.Struct({
   projectId: Schema.String,
@@ -75,6 +85,7 @@ export const DomainRecord = Schema.Struct({
   chatProjectId: Schema.optionalKey(Schema.String),
   chatProjects: Schema.optionalKey(Schema.Array(DomainChatProject)),
   ...SiteMetadata,
+  brandProfile: Schema.optionalKey(BrandProfile),
   domainId: Schema.optionalKey(Schema.String),
   workspaceId: Schema.optionalKey(Schema.String),
 });
@@ -88,6 +99,7 @@ export const LocalProjectRecord = Schema.Struct({
 const SetupState = Schema.Struct({
   finished: Schema.Boolean,
   trackingOffered: Schema.optionalKey(Schema.Boolean),
+  automaticCloudAudit: Schema.optionalKey(Schema.Boolean),
   lastDomain: Schema.optionalKey(Schema.String),
 });
 export const CloudWebsite = Schema.Struct({
@@ -102,6 +114,7 @@ export const AccountWorkspace = Schema.Struct({
   name: Schema.String,
   email: Schema.String,
   userName: Schema.String,
+  avatarUrl: Schema.optionalKey(Schema.String),
   plan: Schema.String,
   access: Schema.Literals(["free", "full", "unknown"]),
   sessionEnded: Schema.Boolean,

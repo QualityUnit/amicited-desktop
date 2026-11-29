@@ -29,11 +29,6 @@ environment variable.
 An administrator can turn usage data off for every user on a machine with a
 [managed policy](./managed-policy.md#other-capabilities).
 
-## Mobile app crash reports
-
-The mobile app would send crash reports through the AmICited Link relay. That relay is not
-available yet, so the mobile app sends no crash reports.
-
 ## Export diagnostics to your own receiver
 
 To send traces, metrics, or logs to an OpenTelemetry receiver, open
