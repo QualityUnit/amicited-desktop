@@ -1,4 +1,25 @@
 @import "./cloud/amicitedTokens.css";
+@layer base {
+  :root {
+    --am-agent-lightness: 0.58;
+    --am-agent-chroma: 0.14;
+  }
+  .dark {
+    --am-agent-lightness: 0.76;
+    --am-agent-chroma: 0.13;
+  }
+  :root,
+  .dark {
+    --am-agent-blue: oklch(var(--am-agent-lightness) var(--am-agent-chroma) 250);
+    --am-agent-indigo: oklch(var(--am-agent-lightness) var(--am-agent-chroma) 276);
+    --am-agent-violet: oklch(var(--am-agent-lightness) var(--am-agent-chroma) 305);
+    --am-agent-pink: oklch(var(--am-agent-lightness) var(--am-agent-chroma) 345);
+    --am-agent-orange: oklch(var(--am-agent-lightness) var(--am-agent-chroma) 55);
+    --am-agent-green: oklch(var(--am-agent-lightness) var(--am-agent-chroma) 140);
+    --am-agent-teal: oklch(var(--am-agent-lightness) var(--am-agent-chroma) 172);
+    --am-agent-cyan: oklch(var(--am-agent-lightness) var(--am-agent-chroma) 212);
+  }
+}
 @layer components {
   .am-chat-shell {
     width: 100%;

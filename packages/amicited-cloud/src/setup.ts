@@ -93,4 +93,11 @@ export const domainCreationMessage = {
   limit: "This workspace’s plan has no room for another cloud domain.",
 };
 
-export { agentTemplates } from "./agentTemplates.ts";
+export {
+  agentColors,
+  agentFaces,
+  agentLookFromId,
+  agentTemplates,
+  defaultAgentColor,
+  defaultAgentFace,
+} from "./agentTemplates.ts";

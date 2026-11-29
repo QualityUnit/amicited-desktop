@@ -1,5 +1,14 @@
 import { domainByProject } from "@amicited/cloud-client/domainModel";
+import type { Domain } from "@amicited/cloud-client/domains";
 import {
+  agentLookFromId,
+  agentTemplates,
+  defaultAgentColor,
+  defaultAgentFace,
+} from "@amicited/cloud-client/setup";
+import {
+  type AgentColor,
+  type AgentFace,
   AgentDraft,
   AgentFailure,
   type ScheduledTaskListResult,
@@ -65,6 +74,14 @@ const DraftSchedule = Schema.fromJsonString(AgentDraftInput.fields.schedule.sche
 const encodeSchedule = Schema.encodeEffect(DraftSchedule);
 const decodeSchedule = Schema.decodeEffect(DraftSchedule);
 
+type AgentMetadata = {
+  task_id: ScheduledTaskId;
+  description: string | null;
+  template_id: string | null;
+  color: AgentColor | null;
+  avatar: AgentFace | null;
+};
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const scheduled = yield* ScheduledTasks.ScheduledTaskService;
@@ -94,32 +111,52 @@ const make = Effect.gen(function* () {
     return task;
   });
 
+  const workspaceAgents = Effect.fn("AmicitedAgents.workspaceAgents")(function* (
+    scoped: readonly Domain[],
+    tasks: ScheduledTaskListResult["tasks"],
+    id?: ScheduledTaskId,
+  ) {
+    const audits = yield* sql<{ task_id: string }>`SELECT task_id FROM amicited_issue_audits`;
+    const excluded = new Set(audits.map((audit) => audit.task_id));
+    const visible = tasks.filter(
+      (task) =>
+        (id === undefined || id === task.id) &&
+        domainByProject(scoped, task.projectId) !== undefined &&
+        !excluded.has(task.id),
+    );
+    if (visible.length === 0) return [];
+    const metadata = yield* sql<AgentMetadata>`
+      SELECT task_id, description, template_id, color, avatar FROM amicited_agents
+      ${id === undefined ? sql`` : sql`WHERE task_id = ${id}`}
+    `;
+    const byId = new Map(metadata.map((row) => [row.task_id, row]));
+    return visible.map((task) => {
+      const row = byId.get(task.id);
+      const fallback = agentLookFromId(task.id);
+      return {
+        task,
+        description: row?.description ?? null,
+        templateId: row?.template_id ?? null,
+        color: row?.color ?? fallback.color,
+        avatar: row?.avatar ?? fallback.avatar,
+      };
+    });
+  });
+
   const snapshot = Effect.fn("AmicitedAgents.snapshot")(function* (
     input: AgentsInput,
     { tasks }: ScheduledTaskListResult,
   ) {
-    const scoped = yield* domains;
-    const audits = yield* sql<{ task_id: string }>`SELECT task_id FROM amicited_issue_audits`;
-    const excluded = new Set(audits.map((audit) => audit.task_id));
-    const rows = tasks.filter(
-      (task) =>
-        (input.id === undefined || input.id === task.id) &&
-        domainByProject(scoped, task.projectId) !== undefined &&
-        !excluded.has(task.id),
-    );
-    const agents = yield* Effect.forEach(rows, (task) =>
+    const rows = yield* workspaceAgents(yield* domains, tasks, input.id);
+    const agents = yield* Effect.forEach(rows, ({ task, ...metadata }) =>
       Effect.gen(function* () {
-        const [metadata] = yield* sql<{ description: string | null; template_id: string | null }>`
-          SELECT description, template_id FROM amicited_agents WHERE task_id = ${task.id}
-        `;
         return {
           id: task.id,
           projectId: task.projectId,
           name: task.title,
           instruction: task.prompt,
           enabled: task.enabled,
-          description: metadata?.description ?? null,
-          templateId: metadata?.template_id ?? null,
+          ...metadata,
           schedule: task.schedule,
           nextRunAt: task.nextRunAt,
           runs: yield* AgentRuns.readRuns(task.id, input.id !== undefined, input.timeZone).pipe(
@@ -191,6 +228,17 @@ const make = Effect.gen(function* () {
           }
           const schedule = input.schedule === "keep" ? existing?.schedule : input.schedule;
           if (!schedule) return yield* fail("Choose when this agent should run.");
+          let color = input.color ?? null;
+          if (!existing && color === null) {
+            const { tasks } = yield* scheduled.list().pipe(Effect.mapError(fromScheduler));
+            const roster = yield* workspaceAgents(scoped, tasks);
+            color = defaultAgentColor(
+              roster.map((agent) => agent.color),
+              agentTemplates.find((template) => template.id === input.templateId)?.color,
+            );
+          }
+          const avatar =
+            input.avatar ?? (existing ? null : defaultAgentFace(input.name, input.templateId));
           const { task } = yield* scheduled
             .upsert({
               ...(existing ? { id: existing.id, requireExisting: true } : {}),
@@ -207,9 +255,12 @@ const make = Effect.gen(function* () {
             })
             .pipe(Effect.mapError(fromScheduler));
           yield* sql`
-        INSERT INTO amicited_agents (task_id, description, template_id)
-        VALUES (${task.id}, ${input.description.trim() || null}, ${input.templateId})
-        ON CONFLICT (task_id) DO UPDATE SET description = excluded.description, template_id = excluded.template_id
+        INSERT INTO amicited_agents (task_id, description, template_id, color, avatar)
+        VALUES (${task.id}, ${input.description.trim() || null}, ${input.templateId}, ${color}, ${avatar})
+        ON CONFLICT (task_id) DO UPDATE SET
+          description = excluded.description, template_id = excluded.template_id,
+          color = COALESCE(excluded.color, amicited_agents.color),
+          avatar = COALESCE(excluded.avatar, amicited_agents.avatar)
       `;
           if (input.draftId !== undefined)
             yield* sql`UPDATE amicited_agent_drafts SET task_id = ${task.id} WHERE id = ${input.draftId}`;

@@ -1,5 +1,6 @@
 import { CloudClient } from "@amicited/cloud-client";
 import { DomainConnections } from "@amicited/cloud-client/domains";
+import { agentLookFromId } from "@amicited/cloud-client/setup";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
@@ -154,6 +155,31 @@ const roster = Effect.fn("AgentsTest.roster")(function* () {
   return Option.getOrThrow(yield* Stream.runHead(agents.subscribe({}))).agents;
 });
 
+it.effect("adds nullable looks to a version 2 agent database", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE amicited_agents_migrations (migration_id INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`;
+    yield* sql`INSERT INTO amicited_agents_migrations VALUES (1, '2026-11-01'), (2, '2026-11-01')`;
+    yield* sql`CREATE TABLE amicited_agents (task_id TEXT PRIMARY KEY, description TEXT, template_id TEXT)`;
+    yield* sql`INSERT INTO amicited_agents VALUES ('agent-v2', 'Existing agent', 'citation-gaps')`;
+    yield* Layer.build(AgentRuns.layerObserver);
+    expect(yield* sql`SELECT * FROM amicited_agents`).toEqual([
+      {
+        task_id: "agent-v2",
+        description: "Existing agent",
+        template_id: "citation-gaps",
+        color: null,
+        avatar: null,
+      },
+    ]);
+    expect(yield* sql`SELECT migration_id FROM amicited_agents_migrations`).toEqual([
+      { migration_id: 1 },
+      { migration_id: 2 },
+      { migration_id: 3 },
+    ]);
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 it.effect("lists domain agents from chat and hides audits and other projects", () =>
   Effect.gen(function* () {
     const { layer } = yield* fixture;
@@ -165,7 +191,16 @@ it.effect("lists domain agents from chat and hides audits and other projects", (
       const audit = yield* scheduled.upsert(createExternal({ title: "Audit" }));
       yield* scheduled.upsert(createExternal({ projectId: "outside-workspace" }));
       yield* sql`INSERT INTO amicited_issue_audits VALUES (${audit.task.id})`;
-      expect(yield* roster()).toMatchObject([{ id: chat.task.id, description: null }]);
+      const expected = [
+        {
+          id: chat.task.id,
+          description: null,
+          ...agentLookFromId(chat.task.id),
+        },
+      ];
+      expect(yield* roster()).toMatchObject(expected);
+      expect(yield* roster()).toMatchObject(expected);
+      expect(yield* sql`SELECT task_id FROM amicited_agents`).toEqual([]);
       const agents = yield* Agents.AmicitedAgents;
       expect((yield* agents.delete({ id: audit.task.id }).pipe(Effect.flip)).message).toContain(
         "unavailable",
@@ -220,6 +255,7 @@ it.effect("stores a draft through MCP and keeps metadata in sync on save, edit a
       });
       if (!draft) return yield* Effect.die("MCP did not store a draft");
       const { id } = yield* agents.save({ ...agentInput, draftId: draft.id });
+      expect(yield* roster()).toMatchObject([{ id, color: "violet", avatar: "falling" }]);
       expect(
         Option.getOrThrow(yield* Stream.runHead(agents.subscribeDraft(threadId))),
       ).toMatchObject({ id: draft.id, agentId: id });
@@ -239,20 +275,44 @@ it.effect("stores a draft through MCP and keeps metadata in sync on save, edit a
         templateId: null,
       });
       expect(yield* roster()).toMatchObject([
-        { id, description: "Updated description", templateId: null },
+        {
+          id,
+          description: "Updated description",
+          templateId: null,
+          color: "violet",
+          avatar: "falling",
+        },
       ]);
+      const { id: secondId } = yield* agents.save(agentInput);
+      expect((yield* roster()).find((agent) => agent.id === secondId)).toMatchObject({
+        color: "blue",
+        avatar: "falling",
+      });
+      yield* agents.delete({ id: secondId });
       yield* agents.delete({ id });
       expect(yield* sql`SELECT task_id FROM amicited_agents`).toEqual([]);
       expect((yield* scheduled.list()).tasks).toEqual([]);
       expect(Option.getOrThrow(yield* Stream.runHead(agents.subscribeDraft(threadId)))).toBeNull();
-      expect(yield* sql`SELECT migration_id FROM amicited_agents_migrations`).toEqual([
-        { migration_id: 1 },
-        { migration_id: 2 },
-      ]);
       expect(yield* sql`SELECT name FROM sqlite_schema WHERE name = 'amicited_migrations'`).toEqual(
         [],
       );
     }).pipe(Effect.provide(toolkitLayer));
+  }),
+);
+
+it.effect("saves an explicit look and keeps omitted choices on edit", () =>
+  Effect.gen(function* () {
+    const { layer } = yield* fixture;
+    yield* Effect.gen(function* () {
+      yield* prepareIssuesTable();
+      const agents = yield* Agents.AmicitedAgents;
+      const { id } = yield* agents.save({ ...agentInput, color: "teal", avatar: "steps" });
+      expect(yield* roster()).toMatchObject([{ id, color: "teal", avatar: "steps" }]);
+      yield* agents.save({ ...agentInput, id, color: "pink" });
+      expect(yield* roster()).toMatchObject([{ id, color: "pink", avatar: "steps" }]);
+      yield* agents.save({ ...agentInput, id, avatar: "peak" });
+      expect(yield* roster()).toMatchObject([{ id, color: "pink", avatar: "peak" }]);
+    }).pipe(Effect.provide(layer));
   }),
 );
 

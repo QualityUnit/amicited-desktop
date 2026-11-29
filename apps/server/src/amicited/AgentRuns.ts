@@ -69,6 +69,11 @@ const migrate = Effect.gen(function* () {
         yield* sql`ALTER TABLE amicited_agent_drafts ADD COLUMN task_id TEXT`;
         yield* sql`INSERT INTO amicited_agents_migrations VALUES (2, ${at})`;
       }
+      if (!applied.has(3)) {
+        yield* sql`ALTER TABLE amicited_agents ADD COLUMN color TEXT`;
+        yield* sql`ALTER TABLE amicited_agents ADD COLUMN avatar TEXT`;
+        yield* sql`INSERT INTO amicited_agents_migrations VALUES (3, ${at})`;
+      }
     }),
   );
 });

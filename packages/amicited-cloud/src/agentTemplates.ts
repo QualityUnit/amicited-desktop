@@ -4,9 +4,58 @@ const discover =
   "Use amicited_cloud_discover to find the relevant tools for this domain and amicited_cloud_call for tools returned by discovery. ";
 const draftOnly = " Leave the result in this chat for review.";
 
+export const agentColors = [
+  "blue",
+  "indigo",
+  "violet",
+  "pink",
+  "orange",
+  "green",
+  "teal",
+  "cyan",
+] as const;
+export const agentFaces = ["rising", "falling", "peak", "valley", "wave", "steps"] as const;
+
+type AgentColor = (typeof agentColors)[number];
+
+/** The preferred color (a template's own) when free, else the first unused one. */
+export function defaultAgentColor(used: readonly AgentColor[], preferred?: AgentColor) {
+  const colors = new Set(used);
+  if (preferred && !colors.has(preferred)) return preferred;
+  return (
+    agentColors.find((color) => !colors.has(color)) ??
+    agentColors[used.length % agentColors.length]!
+  );
+}
+
+function hash(value: string) {
+  let result = 2166136261;
+  for (const character of value) {
+    result = Math.imul(result ^ character.codePointAt(0)!, 16777619);
+  }
+  return result >>> 0;
+}
+
+export function defaultAgentFace(name: string, templateId?: string | null) {
+  return (
+    agentTemplates.find((template) => template.id === templateId)?.avatar ??
+    agentFaces[hash(name.trim()) % agentFaces.length]!
+  );
+}
+
+export function agentLookFromId(id: string) {
+  const value = hash(id);
+  return {
+    color: agentColors[value % agentColors.length]!,
+    avatar: agentFaces[Math.floor(value / agentColors.length) % agentFaces.length]!,
+  };
+}
+
 export const agentTemplates = [
   {
     id: "daily-article",
+    color: "blue",
+    avatar: "rising",
     name: "Daily article writer",
     description: "Draft an article for a tracked question where your brand is missing.",
     instruction:
@@ -18,6 +67,8 @@ export const agentTemplates = [
   },
   {
     id: "citation-gaps",
+    color: "violet",
+    avatar: "falling",
     name: "Weekly citation gap report",
     description: "Prioritize the tracked questions where your site could earn a citation.",
     instruction:
@@ -28,6 +79,8 @@ export const agentTemplates = [
   },
   {
     id: "competitors",
+    color: "pink",
+    avatar: "peak",
     name: "Competitor watch",
     description: "Spot competitors gaining visibility in answers to your tracked questions.",
     instruction:
@@ -38,18 +91,36 @@ export const agentTemplates = [
     schedule: { type: "fixed_time", timeOfDay: "09:00", weekdays: [3] },
   },
   {
-    id: "stale-page",
-    name: "Stale page refresher",
-    description: "Find one page worth updating and draft the changes.",
+    id: "content-pruning",
+    color: "orange",
+    avatar: "valley",
+    name: "Content pruning",
+    description:
+      "Find pages that compete with each other or bloat the index, and propose what to cut.",
     instruction:
-      "Call issues_list with status open for this domain. " +
       discover +
-      "Check available page or citation evidence for dated facts, broken references or gaps. Pick one supported page, cite the evidence and draft a targeted update. If you cannot verify a stale page, say so." +
+      "Search for and run the cannibalization report and the index bloat report for this domain. Group pages that compete for the same queries and pages that are indexed without earning traffic, clicks or citations. For each candidate, recommend one action: merge into a named stronger page with a 301 redirect, noindex, or remove. Never recommend cutting a page that earns AI citations, links or conversions; mark those keep. If a report is unavailable, say which one and stop." +
       draftOnly,
     schedule: { type: "fixed_time", timeOfDay: "09:00", weekdays: [2] },
   },
   {
+    id: "outreach",
+    color: "cyan",
+    avatar: "peak",
+    name: "Link building outreach",
+    description:
+      "Pitch the authors of pages AI assistants cite most to link to your best matching page.",
+    instruction:
+      visibility +
+      discover +
+      "Find the third-party pages AI assistants cite most often for this domain's tracked questions, and rank them by how many questions and assistants cite them. Skip competitors, directories and pages that already link to this domain. For the top five, find the author or editor and a public contact address on the page or site, pick the most relevant page on this domain for that topic, and draft a short, specific email offering it as a source. Do not invent contacts. Send only through an email tool connected in this chat, and only after I approve each email; otherwise leave the drafts here." +
+      draftOnly,
+    schedule: { type: "fixed_time", timeOfDay: "10:00", weekdays: [3] },
+  },
+  {
     id: "monday-visibility",
+    color: "green",
+    avatar: "wave",
     name: "Monday visibility summary",
     description: "Recap how your brand appeared in AI answers over the past week.",
     instruction:
@@ -60,6 +131,8 @@ export const agentTemplates = [
   },
   {
     id: "faq",
+    color: "teal",
+    avatar: "steps",
     name: "FAQ refresher",
     description: "Draft FAQ updates from recurring questions people ask AI assistants.",
     instruction:
@@ -69,4 +142,12 @@ export const agentTemplates = [
       draftOnly,
     schedule: { type: "fixed_time", timeOfDay: "09:00", weekdays: [4] },
   },
-] as const;
+] as const satisfies readonly {
+  id: string;
+  color: AgentColor;
+  avatar: (typeof agentFaces)[number];
+  name: string;
+  description: string;
+  instruction: string;
+  schedule: { type: "fixed_time"; timeOfDay: string; weekdays: readonly number[] };
+}[];

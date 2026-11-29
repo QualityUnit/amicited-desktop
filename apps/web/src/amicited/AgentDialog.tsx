@@ -1,18 +1,34 @@
 import type { Domain } from "@amicited/cloud-client/domains";
-import { agentTemplates } from "@amicited/cloud-client/setup";
+import {
+  agentColors,
+  agentFaces,
+  agentTemplates,
+  defaultAgentColor,
+  defaultAgentFace,
+} from "@amicited/cloud-client/setup";
 import {
   ProjectId,
+  type AgentColor,
   type AgentDraft,
+  type AgentFace,
   type AgentSaveInput,
   type MarketingAgent,
 } from "@t3tools/contracts";
-import { Bot, CalendarClock, ChevronRight, Globe, MessageSquarePlus } from "lucide-react";
+import {
+  Bot,
+  CalendarClock,
+  ChevronDown,
+  ChevronRight,
+  Globe,
+  MessageSquarePlus,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { useNowMinute } from "../hooks/useNowMinute";
 import { SettingsGroup } from "../components/settings/SettingsGroup";
 import { SettingsRow } from "../components/settings/settingsLayout";
 import { Button } from "../components/ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../components/ui/collapsible";
 import { Dialog, DialogFooter, DialogPanel, DialogPopup } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import {
@@ -36,6 +52,7 @@ import {
   WorkspaceBreadcrumbItem,
   WorkspaceBreadcrumbSeparator,
 } from "../components/WorkspaceBreadcrumb";
+import { AgentAvatar, agentAvatarState } from "./AgentAvatar";
 import {
   agentScheduleFromDraft,
   defaultAgentSchedule,
@@ -59,14 +76,20 @@ export function AgentTemplateChoices({
   return agentTemplates.map((template) => (
     <SettingsRow
       key={template.id}
-      title={template.name}
+      className="cursor-pointer transition-colors hover:bg-muted/40"
+      onClick={() => onChoose(template)}
+      title={
+        <span className="flex items-center gap-2">
+          <AgentAvatar agent={template} size={24} />
+          {template.name}
+        </span>
+      }
       description={compact ? undefined : template.description}
       control={
         <Button
           size="sm"
           variant={compact ? "ghost" : "outline"}
           aria-label={`Use ${template.name}`}
-          onClick={() => onChoose(template)}
         >
           {compact ? <ChevronRight /> : "Use template"}
         </Button>
@@ -255,11 +278,101 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+const lookLabel = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+
+function AgentLookFields({
+  color,
+  avatar,
+  onColor,
+  onFace,
+}: {
+  color: AgentColor;
+  avatar: AgentFace;
+  onColor: (color: AgentColor) => void;
+  onFace: (avatar: AgentFace) => void;
+}) {
+  return (
+    <Collapsible>
+      <SettingsGroup>
+        <SettingsRow
+          title="Look"
+          control={
+            <CollapsibleTrigger
+              aria-label={`Look · ${lookLabel(color)} · ${lookLabel(avatar)}`}
+              render={<Button variant="ghost" size="sm" />}
+            >
+              {lookLabel(color)} · {lookLabel(avatar)} <ChevronDown />
+            </CollapsibleTrigger>
+          }
+        >
+          <CollapsiblePanel animate={false}>
+            <div className="flex flex-col gap-2 pt-2 pb-1 @min-[32rem]/settings-row:flex-row @min-[32rem]/settings-row:gap-4">
+              <div>
+                <div className="mb-1 text-xs font-medium text-muted-foreground">Color</div>
+                <ToggleGroup
+                  aria-label="Color"
+                  value={[color]}
+                  onValueChange={([value]) => {
+                    const selected = agentColors.find((color) => color === value);
+                    if (selected) onColor(selected);
+                  }}
+                  variant="default"
+                  className="max-w-full flex-wrap"
+                >
+                  {agentColors.map((value) => (
+                    <Toggle
+                      key={value}
+                      value={value}
+                      aria-label={lookLabel(value)}
+                      title={lookLabel(value)}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="size-4 rounded-sm"
+                        style={{ backgroundColor: `var(--am-agent-${value})` }}
+                      />
+                    </Toggle>
+                  ))}
+                </ToggleGroup>
+              </div>
+              <div>
+                <div className="mb-1 text-xs font-medium text-muted-foreground">Face</div>
+                <ToggleGroup
+                  aria-label="Face"
+                  value={[avatar]}
+                  onValueChange={([value]) => {
+                    const selected = agentFaces.find((face) => face === value);
+                    if (selected) onFace(selected);
+                  }}
+                  variant="default"
+                  className="max-w-full flex-wrap"
+                >
+                  {agentFaces.map((value) => (
+                    <Toggle
+                      key={value}
+                      value={value}
+                      aria-label={lookLabel(value)}
+                      title={lookLabel(value)}
+                    >
+                      <AgentAvatar agent={{ color, avatar: value }} size={20} />
+                    </Toggle>
+                  ))}
+                </ToggleGroup>
+              </div>
+            </div>
+          </CollapsiblePanel>
+        </SettingsRow>
+      </SettingsGroup>
+    </Collapsible>
+  );
+}
+
 export function AgentDialog({
   editing,
   draft,
   template,
   domains,
+  usedColors,
   selectedDomain,
   scheduleTimeZone,
   onClose,
@@ -270,6 +383,7 @@ export function AgentDialog({
   draft?: AgentDraft | undefined;
   template?: AgentTemplate | undefined;
   domains: readonly Domain[];
+  usedColors: readonly AgentColor[];
   selectedDomain?: string | undefined;
   scheduleTimeZone?: string | undefined;
   onClose: () => void;
@@ -288,6 +402,8 @@ export function AgentDialog({
   const [templateId, setTemplateId] = useState<string | null>(
     editing?.templateId ?? template?.id ?? null,
   );
+  const [color, setColor] = useState<AgentColor>();
+  const [avatar, setAvatar] = useState<AgentFace>();
   const [projectId, setProjectId] = useState(
     editing?.projectId ?? draft?.projectId ?? selectedDomain ?? domains[0]?.projectId ?? "",
   );
@@ -302,6 +418,15 @@ export function AgentDialog({
 
   const title = editing ? "Edit agent" : "New agent";
   const currentStep = steps[step];
+  const availableColor = defaultAgentColor(
+    usedColors,
+    agentTemplates.find((item) => item.id === templateId)?.color,
+  );
+  const look = {
+    name: name.trim() || "New agent",
+    color: color ?? editing?.color ?? availableColor,
+    avatar: avatar ?? editing?.avatar ?? defaultAgentFace(name, templateId),
+  };
   const domainReady = domains.some(
     (domain) =>
       domain.projectId === projectId ||
@@ -336,6 +461,7 @@ export function AgentDialog({
     setDescription(choice.description);
     setInstruction(choice.instruction);
     setTemplateId(choice.id);
+    setAvatar(undefined);
     setSchedule(scheduleDraft(choice.schedule));
     setMode("fields");
   };
@@ -363,6 +489,8 @@ export function AgentDialog({
           instruction: instruction.trim(),
           projectId: ProjectId.make(projectId),
           templateId,
+          ...(color !== undefined ? { color } : {}),
+          ...(avatar !== undefined ? { avatar } : {}),
           schedule: parsedSchedule,
         });
       }
@@ -446,10 +574,12 @@ export function AgentDialog({
                       <SettingsGroup>
                         <AgentTemplateChoices onChoose={choose} compact />
                         <SettingsRow
+                          className="cursor-pointer transition-colors hover:bg-muted/40"
+                          onClick={() => setMode("describe")}
                           title="Describe your own"
                           description="Draft an agent together in a chat."
                           control={
-                            <Button size="sm" variant="outline" onClick={() => setMode("describe")}>
+                            <Button size="sm" variant="outline">
                               <MessageSquarePlus /> Describe
                             </Button>
                           }
@@ -459,13 +589,30 @@ export function AgentDialog({
                   )}
                   {step === 0 && mode === "fields" && (
                     <>
-                      <Field label="Name">
-                        <Input
-                          maxLength={120}
-                          value={name}
-                          onChange={(event) => setName(event.target.value)}
-                        />
-                      </Field>
+                      <div className="flex items-end gap-2">
+                        <div className="pb-0.5">
+                          <AgentAvatar
+                            agent={look}
+                            size={28}
+                            state={editing ? agentAvatarState(editing) : "listening"}
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <Field label="Name">
+                            <Input
+                              maxLength={120}
+                              value={name}
+                              onChange={(event) => setName(event.target.value)}
+                            />
+                          </Field>
+                        </div>
+                      </div>
+                      <AgentLookFields
+                        color={look.color}
+                        avatar={look.avatar}
+                        onColor={setColor}
+                        onFace={setAvatar}
+                      />
                       <Field label="Description">
                         <Input
                           maxLength={500}

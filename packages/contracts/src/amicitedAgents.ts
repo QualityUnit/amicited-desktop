@@ -1,3 +1,4 @@
+import { agentColors, agentFaces } from "@amicited/cloud-client/setup";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 
@@ -15,6 +16,11 @@ const AgentSchedule = Schema.Union([
   ScheduledTaskUpsertSchedule.members[2],
 ]);
 
+const AgentColor = Schema.Literals(agentColors);
+export type AgentColor = typeof AgentColor.Type;
+const AgentFace = Schema.Literals(agentFaces);
+export type AgentFace = typeof AgentFace.Type;
+
 export const AgentDraftInput = Schema.Struct({
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
   description: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
@@ -30,6 +36,8 @@ export const AgentSaveInput = Schema.Struct({
   instruction: AgentDraftInput.fields.instruction,
   projectId: ProjectId,
   templateId: Schema.NullOr(Schema.String),
+  color: Schema.optionalKey(AgentColor),
+  avatar: Schema.optionalKey(AgentFace),
   schedule: Schema.Union([AgentSchedule, Schema.Literal("keep")]),
   draftId: Schema.optionalKey(Schema.String),
 });
@@ -66,6 +74,8 @@ export const MarketingAgent = Schema.Struct({
   instruction: Schema.String,
   description: Schema.NullOr(Schema.String),
   templateId: Schema.NullOr(Schema.String),
+  color: AgentColor,
+  avatar: AgentFace,
   enabled: Schema.Boolean,
   schedule: ScheduledTaskSchedule,
   nextRunAt: Schema.NullOr(Schema.String),

@@ -1,5 +1,6 @@
 import { domainByProject } from "@amicited/cloud-client/domainModel";
 import type { Domain } from "@amicited/cloud-client/domains";
+import { agentLookFromId, defaultAgentColor, defaultAgentFace } from "@amicited/cloud-client/setup";
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -50,6 +51,7 @@ import { readDefaultDomain } from "../marketingDomainStore";
 import { NewDomainDialog, useDomains } from "../marketingDomains";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { useAtomCommand } from "../state/use-atom-command";
+import { AgentAvatar, agentAvatarState } from "./AgentAvatar";
 import { AgentDialog, AgentTemplateChoices, type AgentTemplate } from "./AgentDialog";
 import { agentDayStrip, formatRunTime, runStatus, runTime, scheduleSummary } from "./agentSchedule";
 
@@ -261,6 +263,7 @@ function AgentRoster({
   onNew: (template?: AgentTemplate) => void;
 }) {
   const now = new Date(`${useNowMinute()}Z`);
+  const navigate = useNavigate();
   const enabled = agents.filter((agent) => agent.enabled).length;
   const groups = domains.flatMap((domain) => {
     const rows = agents.filter((agent) => domainByProject(domains, agent.projectId) === domain);
@@ -308,19 +311,30 @@ function AgentRoster({
               return (
                 <div
                   key={agent.id}
-                  className={cn(rosterGrid, "grid-cols-[1fr_auto] gap-y-2 px-4 py-3")}
+                  className={cn(
+                    rosterGrid,
+                    "cursor-pointer grid-cols-[1fr_auto] gap-y-2 px-4 py-3 transition-colors hover:bg-muted/40",
+                  )}
+                  onClick={(event) => {
+                    // The name link keeps keyboard access; the row is a larger pointer target.
+                    if ((event.target as Element).closest("a, button, [role=menuitem]")) return;
+                    void navigate({ to: "/agents/$agentId", params: { agentId: agent.id } });
+                  }}
                 >
-                  <div className={cn("min-w-0", !agent.enabled && "opacity-65")}>
-                    <Link
-                      to="/agents/$agentId"
-                      params={{ agentId: agent.id }}
-                      className="block truncate font-medium underline-offset-4 hover:underline"
-                    >
-                      {agent.name}
-                    </Link>
-                    <p className="text-xs text-muted-foreground">
-                      {scheduleSummary(agent.schedule)}
-                    </p>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <AgentAvatar agent={agent} size={28} state={agentAvatarState(agent)} />
+                    <div className={cn("min-w-0", !agent.enabled && "opacity-65")}>
+                      <Link
+                        to="/agents/$agentId"
+                        params={{ agentId: agent.id }}
+                        className="block truncate font-medium underline-offset-4 hover:underline"
+                      >
+                        {agent.name}
+                      </Link>
+                      <p className="text-xs text-muted-foreground">
+                        {scheduleSummary(agent.schedule)}
+                      </p>
+                    </div>
                   </div>
                   <div
                     className={cn(
@@ -412,18 +426,21 @@ function AgentDetail({
           <ArrowLeft className="size-4" /> Agents
         </Link>
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-xl font-semibold">{agent.name}</h1>
-            {agent.description && (
-              <p className="mt-1 text-sm text-muted-foreground">{agent.description}</p>
-            )}
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              <Badge variant={agent.enabled ? "success" : "secondary"}>
-                {agent.enabled ? "On" : "Paused"}
-              </Badge>
-              <span>{domain.hostname}</span>
-              <span aria-hidden="true">·</span>
-              <span>{scheduleSummary(agent.schedule)}</span>
+          <div className="flex min-w-0 items-start gap-3">
+            <AgentAvatar agent={agent} size={40} state={agentAvatarState(agent)} />
+            <div className="min-w-0">
+              <h1 className="text-xl font-semibold">{agent.name}</h1>
+              {agent.description && (
+                <p className="mt-1 text-sm text-muted-foreground">{agent.description}</p>
+              )}
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <Badge variant={agent.enabled ? "success" : "secondary"}>
+                  {agent.enabled ? "On" : "Paused"}
+                </Badge>
+                <span>{domain.hostname}</span>
+                <span aria-hidden="true">·</span>
+                <span>{scheduleSummary(agent.schedule)}</span>
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -630,6 +647,7 @@ export function AgentsPage({
           template={setup?.template}
           draft={draft}
           domains={domains}
+          usedColors={agents.map((agent) => agent.color)}
           scheduleTimeZone={roster.value.scheduleTimeZone}
           selectedDomain={readDefaultDomain(environmentId)?.projectId}
           onClose={closeSetup}
@@ -707,9 +725,48 @@ export function AgentDraftCard({ threadRef }: { threadRef: ScopedThreadRef | nul
     threadRef ? saveCommand.permissionAtom(threadRef.environmentId) : denied,
   );
   if (!draft || !threadRef) return null;
+  return <AgentDraftPreview draft={draft} threadRef={threadRef} canSave={canSave} />;
+}
+
+function AgentDraftPreview({
+  draft,
+  threadRef,
+  canSave,
+}: {
+  draft: AgentDraft;
+  threadRef: ScopedThreadRef;
+  canSave: boolean;
+}) {
+  const result = useAtomValue(
+    rosterStream({
+      environmentId: threadRef.environmentId,
+      input: draft.agentId ? { id: draft.agentId } : { timeZone },
+    }),
+  );
+  const agents = Option.getOrUndefined(AsyncResult.value(result))?.agents ?? [];
+  const saved = agents.find((agent) => agent.id === draft.agentId);
+  const look = saved ?? {
+    name: draft.name,
+    ...(draft.agentId
+      ? agentLookFromId(draft.agentId)
+      : {
+          color: defaultAgentColor(agents.map((agent) => agent.color)),
+          avatar: defaultAgentFace(draft.name),
+        }),
+  };
   return (
     <section className="my-2 space-y-2 rounded-lg border bg-card px-3 py-2">
-      <WorkLogRow icon={<Bot className="size-3.5" />} label={draft.name} wrapLabel />
+      <WorkLogRow
+        icon={
+          <AgentAvatar
+            agent={look}
+            size={24}
+            state={saved ? agentAvatarState(saved) : "listening"}
+          />
+        }
+        label={draft.name}
+        wrapLabel
+      />
       <p>{draft.description}</p>
       {draft.agentId !== undefined ? (
         <Link
