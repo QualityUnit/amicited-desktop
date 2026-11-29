@@ -823,7 +823,7 @@ export class CloudClient {
         }
         if (
           !name.startsWith("free_") &&
-          !["list_toolsets", "search_tools", "describe_tool"].includes(name) &&
+          !["list_toolsets", "search_tools", "describe_tool", "list_workspaces"].includes(name) &&
           this.current.state === "connected"
         )
           this.current = { ...this.current, access: "full" };

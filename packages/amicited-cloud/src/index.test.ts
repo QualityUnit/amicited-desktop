@@ -285,6 +285,8 @@ it("initializes MCP, validates keys, keeps them out of status, restores and clea
   expect(await cloud.status()).toMatchObject({ state: "connected", access: "free" });
   expect(fake.stored).toContain("test-key");
   fake.refuse("");
+  await cloud.call("list_workspaces");
+  expect(await cloud.status()).toMatchObject({ state: "connected", access: "free" });
   await cloud.call("list_domains");
   expect(await cloud.status()).toMatchObject({ state: "connected", access: "full" });
   expect(await cloud.disconnect()).toEqual({ state: "disconnected" });
