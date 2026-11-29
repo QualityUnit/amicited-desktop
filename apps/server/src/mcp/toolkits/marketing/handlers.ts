@@ -1,3 +1,4 @@
+import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { jsonToolResult } from "../../../amicited/toolResult.ts";
 import { domainToolInput } from "@amicited/cloud-client/domainModel";
 import { usefulMarketingResult } from "@amicited/cloud-client";
@@ -25,7 +26,7 @@ export const layer = McpToolAccess.toLayer(MarketingToolkit, {
           .getThreadShell(scope.thread.threadId)
           .pipe(Effect.mapError(unavailable));
         const domains = yield* Effect.promise(() => root.domains?.list() ?? Promise.resolve([]));
-        domain = domains.find((row) => row.projectId === shell?.projectId);
+        domain = domainByProject(domains, shell?.projectId);
         cloud = root.forProject(shell?.projectId);
         const records = yield* threads
           .getThreadRecords(scope.thread.threadId, ["messages", "turnItems"])
@@ -91,7 +92,7 @@ export const layer = McpToolAccess.toLayer(MarketingToolkit, {
         .pipe(Effect.mapError(unavailable));
       const cloud = yield* AmicitedCloud;
       const domains = yield* Effect.promise(() => cloud.domains?.metadata() ?? Promise.resolve([]));
-      const domain = domains.find((row) => row.projectId === thread?.projectId);
+      const domain = domainByProject(domains, thread?.projectId);
       return yield* service
         .run(input.name, domainToolInput(input.name, input.input, domain))
         .pipe(Effect.provideService(MarketingCaller, { selection: thread?.modelSelection }));

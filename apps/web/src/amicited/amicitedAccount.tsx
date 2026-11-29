@@ -91,8 +91,11 @@ const domains = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.domains.list",
   label: "account:domains",
 });
-export function useAmicitedAccount() {
-  const environmentId = usePrimaryEnvironmentId();
+export function useAmicitedAccount(
+  destination?: import("@t3tools/contracts").EnvironmentId | null,
+) {
+  const primary = usePrimaryEnvironmentId();
+  const environmentId = destination ?? primary;
   const value = useAtomValue(environmentId ? stream({ environmentId, input: undefined }) : absent);
   const saved = Option.getOrElse(AsyncResult.value(value), () => null);
   const issues = useIssues(environmentId);

@@ -4,6 +4,7 @@ import * as AmicitedReports from "./amicited/Reports.ts";
 import * as ReportsEditing from "./amicited/ReportsEditing.ts";
 import { templates as reportTemplates } from "@amicited/reports/templates";
 import { inspectSiteFiles } from "@amicited/cloud-client/siteFiles";
+import { configureDomain } from "./amicited/ConfigureDomain.ts";
 import { CloudDomainError } from "@amicited/cloud-client/domains";
 import { DomainFailure, CloudApprovalExpired } from "@amicited/cloud-client/rpc";
 import * as MarketingToolsLive from "./marketing/MarketingToolsLive.ts";
@@ -2166,9 +2167,9 @@ export const layerWsRpc = (
             try: () => cloud.account?.cloudSummary(projectId) ?? Promise.resolve(null),
             catch: () => new DomainFailure({ message: "Could not read cloud summary." }),
           }),
-        "amicited.domains.listCloud": ({ workspaceId }) =>
+        "amicited.domains.listCloud": ({ workspaceId, refreshPlan }) =>
           Effect.tryPromise({
-            try: () => cloud.account!.listCloudDomains(workspaceId),
+            try: () => cloud.account!.listCloudDomains(workspaceId, refreshPlan),
             catch: () =>
               new DomainFailure({
                 message: "Could not read cloud websites. Local websites are still available.",
@@ -2228,6 +2229,8 @@ export const layerWsRpc = (
               }),
             ),
           ),
+        "amicited.domains.configure": (input) =>
+          configureDomain(input, cloud, projectService, managedFolders),
         "amicited.domains.status": ({ projectId }) =>
           Effect.tryPromise({
             try: async () => {

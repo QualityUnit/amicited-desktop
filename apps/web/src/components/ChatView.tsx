@@ -4,6 +4,7 @@ import { MarketingBranchSlot, MarketingComposerHeader } from "../marketingChat";
 import { resolveEffectiveRuntimeMode } from "./chat/runtimeModeConfig";
 import { Button } from "./ui/button";
 import { useDomains } from "../marketingDomains";
+import { domainForChatProject } from "../marketingDomainStore";
 import { useWorkspaceMode } from "@amicited/ui-marketing";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -1944,7 +1945,7 @@ export default function ChatView(props: ChatViewProps) {
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
   const { rows: detailDomains } = useDomains(activeThreadRef?.environmentId);
-  const detailDomain = detailDomains.find((domain) => domain.projectId === activeThread?.projectId);
+  const detailDomain = domainForChatProject(detailDomains, activeThread?.projectId);
   const marketerSiteFolder = detailDomain?.siteFiles ?? null;
   const showThreadDetails =
     developerMode ||

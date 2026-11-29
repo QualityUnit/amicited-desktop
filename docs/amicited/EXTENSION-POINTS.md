@@ -560,11 +560,12 @@ from a user-approved `list_domains` result, without an extra paid status probe.
 - `apps/web/src/components/chat/TimelineAssistantRows.tsx`: marketer changed-files row opens the existing turn diff.
 - `evals/mcp-tool-use/run.ts`: CMS fixtures import the production domain instruction rather than copying it.
 
-Folder replacement creates a new domain project. Although ProjectService.update
-accepts a root, existing thread working directories and provider sessions may keep
-the old path; changing the label alone would misrepresent where agents run.
-The Edit domain dialog explains this and the domain menu offers a new domain.
-Existing chats, checkpoints, credentials and files stay with the original project.
+The domain keeps its original project ID for tracking, Cloud and settings. Site
+folder changes record a separate project for new chats, so existing chats and
+their checkpoints can resolve their original project root. The marketer
+sidebar groups those projects under the same domain. Configure validates the
+active workspace and checks the cloud catalog and allowance before provisioning
+the local project.
 
 - `apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`: plain-language marketer edit/command headings alongside the unchanged native approval details and decisions.
 

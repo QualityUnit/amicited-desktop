@@ -906,6 +906,7 @@ export default function Sidebar({
   routeReveal,
   renderProjectFolder,
   resolveThreadLocation,
+  resolveProjectFolders,
   onNewDomain,
   archiveAction,
   allowedProjectKeys,
@@ -916,6 +917,9 @@ export default function Sidebar({
   archiveAction?: ReactNode;
   allowedProjectKeys?: ReadonlySet<string>;
   beforeSettled?: ReactNode;
+  resolveProjectFolders?: (
+    groups: ReturnType<typeof useSidebarProjectGroups>,
+  ) => ReturnType<typeof useSidebarProjectGroups>;
   resolveThreadLocation?: (thread: EnvironmentThreadShell) => string | null | undefined;
   renderProjectFolder?: (
     props: React.ComponentProps<typeof SidebarProjectFolderHeader>,
@@ -1206,7 +1210,7 @@ export default function Sidebar({
       projectScopeFilter.contains(item, query, (candidate) => candidate.label),
   });
   const scopedProjectGroups = allowedProjectKeys
-    ? scopeGroups.filter((group) =>
+    ? (resolveProjectFolders?.(scopeGroups) ?? scopeGroups).filter((group) =>
         group.memberProjectRefs.some((ref) =>
           allowedProjectKeys.has(`${ref.environmentId}:${ref.projectId}`),
         ),

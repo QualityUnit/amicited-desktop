@@ -1,3 +1,4 @@
+import { domainByProject } from "@amicited/cloud-client/domainModel";
 import {
   DomainsSettings,
   NewDomainDialog,
@@ -201,7 +202,7 @@ export function CloudFooter({
             });
         }}
         onConnect={() => {
-          if (!projectId || !domains.rows.some((row) => row.projectId === projectId)) {
+          if (!projectId || !domainByProject(domains.rows, projectId)) {
             setDomainSetupOpen(true);
             return;
           }

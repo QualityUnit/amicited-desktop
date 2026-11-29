@@ -3,6 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 import {
   AccountConnections,
   accountSignInEnabled,
+  createAccountDomain,
   readAccountDomains,
   readAccountWorkspaces,
   workspaceName,
@@ -274,4 +275,75 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   expect((await account.status()).currentWorkspaceId).toBe("two");
   await account.signOut();
   expect(stored.has("account")).toBe(false);
+});
+
+it("uses the active cloud catalog to link by ID and rejects creation at plan capacity", async () => {
+  const ws = { ...workspace("one"), plan: "Trial" };
+  const listDomains = vi.fn(async () => [
+    { workspaceId: "one", hostname: "existing.example", domainId: "existing-id" },
+  ]);
+  const createDomain = vi.fn(async () => ({
+    workspace_id: "one",
+    domain_name: "new.example",
+    domain_id: "new-id",
+  }));
+  const account = new AccountConnections({
+    read: async () => ({ workspaces: [ws], currentWorkspaceId: ws.id }),
+    write: async () => {},
+    secrets: () => ({
+      read: async () => "connected",
+      write: async () => {},
+      clear: async () => {},
+    }),
+    client: () =>
+      ({
+        status: async () => ({ state: "connected" }),
+        accountAccessToken: async () => "token",
+        call: async () => ({ content: [] }),
+      }) as unknown as CloudClient,
+    openExternal: async () => {},
+    userinfo: async () => ({ email: "a@example.com", name: "A" }),
+    domains: () => undefined,
+    accountSignIn: {
+      mcpUrl: "https://flowhunt.test/mcp/amicited",
+      workspaces: async () => [],
+      listDomains,
+      createDomain,
+    },
+  });
+  await account.status();
+  await expect(
+    account.resolveCloudDomain("one", "existing.example", "Brand", "existing-id"),
+  ).resolves.toBe("existing-id");
+  await expect(
+    account.resolveCloudDomain("one", "existing.example", "Brand", "other-id"),
+  ).rejects.toThrow("no longer available");
+  await expect(account.resolveCloudDomain("one", "new.example", "Brand")).rejects.toThrow(
+    "plan has no room",
+  );
+  expect(createDomain).not.toHaveBeenCalled();
+  listDomains.mockResolvedValueOnce([]);
+  await expect(account.resolveCloudDomain("one", "new.example", "Brand")).resolves.toBe("new-id");
+  expect(createDomain).toHaveBeenCalledExactlyOnceWith("token", "one", "new.example", "Brand");
+});
+
+it("posts a new domain to the workspace and translates an authoritative quota rejection", async () => {
+  const fetchDomains = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 402 }));
+  await expect(
+    createAccountDomain(
+      "token",
+      "https://flowhunt.test",
+      "one",
+      "new.example",
+      "Brand",
+      fetchDomains,
+    ),
+  ).rejects.toThrow("plan has no room");
+  const [url, options] = fetchDomains.mock.calls[0]!;
+  expect(String(url)).toBe("https://flowhunt.test/v2/amicited/domains?workspace_id=one");
+  expect(options).toMatchObject({ method: "POST", headers: { Authorization: "Bearer token" } });
+  expect(JSON.parse(String(options?.body))).toEqual({
+    homepage_url: "https://new.example",
+    brand_name: "Brand",
+  });
 });

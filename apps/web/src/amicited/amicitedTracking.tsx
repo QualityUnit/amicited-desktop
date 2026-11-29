@@ -1,3 +1,5 @@
+import { readDomain } from "../marketingDomainStore";
+import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { RadioGroup, Radio } from "../components/ui/radio-group";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../components/ui/menu";
 import { usePersistedThreadRun } from "./threadTracking";
@@ -557,7 +559,7 @@ export function TrackingThreadCard({
 }) {
   const thread = useThreadShell(threadRef);
   const domains = useDomains(threadRef?.environmentId);
-  const domain = domains.rows.find((row) => row.projectId === thread?.projectId);
+  const domain = domainByProject(domains.rows, thread?.projectId);
   return threadRef && domain && run ? (
     <TrackingChatCard
       domain={domain}
@@ -583,7 +585,7 @@ export function useFirstCheckChat() {
       environmentId,
       input: {
         threadId,
-        projectId: ProjectId.make(projectId),
+        projectId: ProjectId.make(readDomain(environmentId, projectId)?.chatProjectId ?? projectId),
         title: "First AI visibility check",
         modelSelection,
         runtimeMode: "approval-required",
