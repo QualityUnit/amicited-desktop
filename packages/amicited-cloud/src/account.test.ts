@@ -368,6 +368,7 @@ it("uses the active cloud catalog to link by ID and rejects creation at plan cap
       workspaces: async () => [],
       listDomains,
       createDomain,
+      workspacePlan: async () => undefined,
     },
   });
   await account.status();
