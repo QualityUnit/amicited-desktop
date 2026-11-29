@@ -71,11 +71,19 @@ import { Menu, MenuTrigger, MenuPopup, MenuItem } from "./components/ui/menu";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "./components/ui/tooltip";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "./components/ui/select";
 import { Textarea } from "./components/ui/textarea";
 import { MarketingUiContext, MarketingButton } from "@amicited/ui-marketing";
 import type { ComponentProps } from "react";
 import { useThreadRouteTarget } from "./hooks/useThreadRouteTarget";
-import { usePrimarySettings } from "./hooks/useSettings";
+import { updateClientSettings, useClientSettings, usePrimarySettings } from "./hooks/useSettings";
+import { MAX_INTERFACE_FONT_SIZE, MIN_INTERFACE_FONT_SIZE } from "@t3tools/contracts/settings";
 import { serverEnvironment } from "./state/server";
 import { effectiveMarketingAssistant, recommendedMarketingAssistant } from "./marketingAssistant";
 import {
@@ -477,9 +485,38 @@ export function MarketingHome() {
 
 export function MarketingSettings() {
   const [newDomainOpen, setNewDomainOpen] = useState(false);
+  const fontSize = useClientSettings((settings) => settings.fontSizeInterface);
   return (
-    <div className="flex flex-col gap-8 pb-10">
+    <div className="am-settings flex flex-col gap-8 pb-10">
       <NewDomainDialog open={newDomainOpen} onOpenChange={setNewDomainOpen} />
+      <SettingsSection title="Appearance">
+        <SettingsRow
+          title="Interface font size"
+          description="Adjust the text size in this app."
+          control={
+            <Select
+              value={fontSize}
+              onValueChange={(fontSizeInterface) => {
+                if (fontSizeInterface !== null) void updateClientSettings({ fontSizeInterface });
+              }}
+            >
+              <SelectTrigger size="sm" aria-label="Interface font size">
+                <SelectValue>{fontSize} px</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {Array.from(
+                  { length: MAX_INTERFACE_FONT_SIZE - MIN_INTERFACE_FONT_SIZE + 1 },
+                  (_, index) => MIN_INTERFACE_FONT_SIZE + index,
+                ).map((size) => (
+                  <SelectItem key={size} value={size}>
+                    {size} px
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+      </SettingsSection>
       <AccountSettings />
       <DomainsSettings onAdd={() => setNewDomainOpen(true)} />
       <SettingsSection title="General">
