@@ -434,7 +434,7 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
             <p>
               {current?.email} · {current?.name} · {current?.plan}
             </p>
-            <MarketingLink href="/settings/general">Account</MarketingLink>
+            <MarketingLink href="/settings/account">Account</MarketingLink>
           </section>
         </>
       )}

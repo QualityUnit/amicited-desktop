@@ -12,6 +12,7 @@ import {
 import type { AccountStatus, AccountWorkspace } from "./rpc.ts";
 
 type Workspace = Schema.Schema.Type<typeof AccountWorkspace>;
+type AccountUser = { email: string; name: string; avatarUrl?: string };
 type Status = Schema.Schema.Type<typeof AccountStatus>;
 export interface SavedAccount {
   workspaces: readonly Workspace[];
@@ -116,7 +117,7 @@ export class AccountConnections {
       ): ReturnType<typeof readAccountWorkspacePlan>;
     };
     openExternal(url: string): Promise<void>;
-    userinfo(token: string): Promise<{ email: string; name: string }>;
+    userinfo(token: string): Promise<AccountUser>;
     domains(): DomainConnections | undefined;
   };
   constructor(options: AccountConnections["options"]) {
@@ -306,6 +307,7 @@ export class AccountConnections {
           name: workspaceLabel(user.email),
           email: user.email,
           userName: user.name,
+          ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
           plan: formatPlanLabel(connection.access, connection.plan),
           access: connection.access ?? "unknown",
           sessionEnded: false,
@@ -418,6 +420,11 @@ export class AccountConnections {
       })().catch(() => undefined);
       if (plan) plans.set(id, { ...catalogEntry, ...plan });
     }
+    // The avatar can change in FlowHunt too, and sessions saved before it was read have none.
+    const avatarUrl = await (async () =>
+      (await this.options.userinfo(await client.accountAccessToken())).avatarUrl)().catch(
+      () => undefined,
+    );
     try {
       await this.serial(async () => {
         if (generation !== this.generation) return;
@@ -426,10 +433,14 @@ export class AccountConnections {
             this.saved.workspaces.filter((w) => catalogPlans.has(w.id)).map((w) => w.id),
           );
         }
-        if (plans.size === 0) return;
+        if (plans.size === 0 && !avatarUrl) return;
         await this.save({
           ...this.saved,
-          workspaces: this.saved.workspaces.map((w) => ({ ...w, ...plans.get(w.id) })),
+          workspaces: this.saved.workspaces.map((w) => ({
+            ...w,
+            ...plans.get(w.id),
+            ...(avatarUrl ? { avatarUrl } : {}),
+          })),
         });
       });
     } catch {
@@ -707,14 +718,12 @@ export async function createAccountDomain(
   return row;
 }
 
-function accountWorkspace(
-  row: WorkspaceRow,
-  user: { email: string; name: string },
-  previous?: Workspace,
-): Workspace {
+function accountWorkspace(row: WorkspaceRow, user: AccountUser, previous?: Workspace): Workspace {
+  const avatarUrl = user.avatarUrl ?? previous?.avatarUrl;
   return {
     email: user.email,
     userName: user.name,
+    ...(avatarUrl ? { avatarUrl } : {}),
     plan: previous?.plan ?? "Unknown",
     access: previous?.access ?? "unknown",
     attentionCount: 0,
@@ -803,11 +812,19 @@ export async function readAccountWorkspaces(
 export async function readAccountUserinfo(
   token: string,
   endpoint = "https://api.flowhunt.io/v2/auth/oauth/userinfo",
-) {
-  const response = await fetch(endpoint, {
-    headers: { Authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(30_000),
-  });
+  fetchUser = fetch,
+): Promise<AccountUser> {
+  const request = { headers: { Authorization: `Bearer ${token}` } };
+  const [response, profile] = await Promise.all([
+    fetchUser(endpoint, { ...request, signal: AbortSignal.timeout(30_000) }),
+    // Userinfo has no picture; /me does, but rejects workspace-pinned tokens, so it is optional.
+    fetchUser(new URL("/v2/auth/me", endpoint), {
+      ...request,
+      signal: AbortSignal.timeout(15_000),
+    })
+      .then((me) => (me.ok ? (me.json() as Promise<unknown>) : undefined))
+      .catch(() => undefined),
+  ]);
   if (!response.ok) throw new Error("Could not read your AmICited account. Try signing in again.");
   const user: unknown = await response.json();
   if (
@@ -819,5 +836,13 @@ export async function readAccountUserinfo(
     typeof user.name !== "string"
   )
     throw new Error("AmICited did not return your account details.");
-  return { email: user.email, name: user.name };
+  const avatar =
+    profile && typeof profile === "object" && "avatar_url" in profile
+      ? profile.avatar_url
+      : undefined;
+  return {
+    email: user.email,
+    name: user.name,
+    ...(typeof avatar === "string" && avatar.startsWith("https://") ? { avatarUrl: avatar } : {}),
+  };
 }

@@ -114,6 +114,7 @@ export const AccountWorkspace = Schema.Struct({
   name: Schema.String,
   email: Schema.String,
   userName: Schema.String,
+  avatarUrl: Schema.optionalKey(Schema.String),
   plan: Schema.String,
   access: Schema.Literals(["free", "full", "unknown"]),
   sessionEnded: Schema.Boolean,
