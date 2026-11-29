@@ -10,7 +10,7 @@
   margin: 0 0 8px;
 }
 .am-cloud-stack h3 {
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 600;
 }
 .am-cloud-actions {
@@ -40,13 +40,13 @@
   border-left: 1px solid var(--ai-line);
 }
 .am-cloud-comparison h4 {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--ai-ink-3);
 }
 .am-cloud-actions > :last-child {
   color: var(--ai-ink-3);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 @media (max-width: 640px) {
@@ -62,7 +62,7 @@
   gap: 8px;
   padding: 12px 0;
   border-block: 1px solid var(--ai-line);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .am-cloud-offer {
@@ -72,7 +72,7 @@
   border-top: 1px solid var(--ai-line);
   border-radius: 0;
   background: transparent;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--ai-ink-3);
 }
 .am-cloud-offer .am-cloud-actions {
