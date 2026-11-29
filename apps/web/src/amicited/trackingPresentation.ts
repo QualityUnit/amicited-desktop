@@ -18,11 +18,11 @@ export const failureLabels = {
   budget_exhausted: "Limit reached",
 };
 
-/** One check's outcome in a word or two: named with its rank, not mentioned, or why it failed. */
+/** One check's outcome in a word or two: named with its rank, not named, or why it failed. */
 export function answerStatus(answer: TrackingAnswer | undefined) {
   if (!answer) return "No check";
   if (answer.status !== "answered") return failureLabels[answer.status];
-  if (!answerNamesBrand(answer)) return "Not mentioned";
+  if (!answerNamesBrand(answer)) return "Not named";
   return answer.position ? `Named #${answer.position}` : "Named";
 }
 

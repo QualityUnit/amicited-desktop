@@ -65,7 +65,7 @@ const props = () => ({
   loading: false,
   failed: false,
   onRetry: vi.fn(),
-  hasPrompts: true,
+  trackedPromptIds: ["p1", "p2"],
   running: false,
   brand: "Northwind",
   onAddPrompts: vi.fn(),
@@ -106,6 +106,18 @@ it("shows each number with its change, and switches the chart between the two sh
   expect(onManagePrompts).toHaveBeenCalledOnce();
   await screen.getByRole("button", { name: /^zendesk pricing/ }).click();
   expect(onOpenPrompt).toHaveBeenCalledWith("p2");
+  // A deleted prompt's answers still count, but it is no longer listed as one of yours.
+  await screen.rerender(
+    <AiVisibilityDashboard
+      {...props()}
+      trackedPromptIds={["p1"]}
+      onManagePrompts={onManagePrompts}
+      onOpenPrompt={onOpenPrompt}
+    />,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: /^zendesk pricing/ }))
+    .not.toBeInTheDocument();
 });
 
 it("shows no change when the previous period was not measured, and a dash for no value", async () => {
@@ -154,7 +166,7 @@ it("starts one analysis chat for the website, and says when it could not", async
 it("shows one line for each empty state", async () => {
   const onAddPrompts = vi.fn();
   await using screen = await render(
-    <AiVisibilityDashboard {...props()} hasPrompts={false} onAddPrompts={onAddPrompts} />,
+    <AiVisibilityDashboard {...props()} trackedPromptIds={[]} onAddPrompts={onAddPrompts} />,
   );
   await screen.getByRole("button", { name: "Add prompts" }).click();
   expect(onAddPrompts).toHaveBeenCalledOnce();

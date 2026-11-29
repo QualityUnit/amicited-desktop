@@ -441,7 +441,7 @@ export function AiVisibilityPage() {
             loading={!visibility.result}
             failed={visibility.result?.failed ?? false}
             onRetry={visibility.retry}
-            hasPrompts={tracked > 0}
+            trackedPromptIds={config?.prompts.map((p) => p.id) ?? []}
             running={latest?.status === "running"}
             brand={domain.brand || domain.hostname}
             onAddPrompts={() => go({ tab: "prompts", add: true })}
@@ -475,6 +475,7 @@ export function AiVisibilityPage() {
               }
               onOpenPrompt={openPrompt}
               evidenceRunId={search.run}
+              onCloseEvidence={() => go({ tab: "prompts" })}
             />
           )}
         </Tabs.Panel>

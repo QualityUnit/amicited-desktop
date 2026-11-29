@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { readDomain } from "../marketingDomainStore";
 import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { usePersistedThreadRun } from "./threadTracking";
@@ -114,9 +115,11 @@ export function AnswerDialog({
   answer: TrackingAnswer | null;
   onClose(): void;
 }) {
+  const popup = useRef<HTMLDivElement>(null);
   return (
     <Dialog open={answer !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogPopup>
+      {/* Focusing the first source link would scroll a long answer to its end. */}
+      <DialogPopup ref={popup} initialFocus={popup}>
         <DialogHeader>
           <DialogTitle>{answer ? engineLabel(answer.engine) : "Answer"}</DialogTitle>
           <DialogDescription>{answer?.prompt}</DialogDescription>

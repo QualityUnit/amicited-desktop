@@ -117,6 +117,7 @@ const renderTab = (
       adding={false}
       onAddingChange={onAddingChange}
       onOpenPrompt={onOpenPrompt}
+      onCloseEvidence={() => {}}
     />,
   );
 

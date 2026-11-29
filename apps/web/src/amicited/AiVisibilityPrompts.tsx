@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { LockIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from "lucide-react";
+import { LockIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
 import type {
   TrackingAnswer,
   TrackingConfig,
@@ -159,6 +159,7 @@ export function AiVisibilityPrompts({
   onAddingChange,
   onOpenPrompt,
   evidenceRunId,
+  onCloseEvidence,
 }: {
   environmentId: EnvironmentId;
   domain: Domain;
@@ -168,6 +169,7 @@ export function AiVisibilityPrompts({
   onOpenPrompt(promptId: string): void;
   /** A saved check to list, from an Issue's or the Dashboard's link. */
   evidenceRunId?: string | undefined;
+  onCloseEvidence(): void;
 }) {
   const { tracking, config, notice, setNotice, update, rename } = usePromptEdits(
     environmentId,
@@ -204,6 +206,7 @@ export function AiVisibilityPrompts({
           projectId={domain.projectId}
           runId={evidenceRunId}
           onAnswer={setAnswer}
+          onClose={onCloseEvidence}
         />
       )}
       {config.prompts.length === 0 ? (
@@ -404,12 +407,14 @@ function TrackingEvidence({
   projectId,
   runId,
   onAnswer,
+  onClose,
 }: {
   tracking: ReturnType<typeof useTracking>;
   environmentId: EnvironmentId;
   projectId: string;
   runId: string;
   onAnswer(answer: TrackingAnswer): void;
+  onClose(): void;
 }) {
   const read = useEffectEvent(tracking.detail);
   const [run, setRun] = useState<TrackingRun | null>();
@@ -433,7 +438,16 @@ function TrackingEvidence({
       </p>
     );
   return (
-    <section aria-label="Saved check" className="rounded-xl border bg-card p-4">
+    <section aria-label="Saved check" className="relative rounded-xl border bg-card p-4">
+      <Button
+        variant="ghost-muted"
+        size="icon-xs"
+        aria-label="Close check"
+        className="absolute end-2 top-2"
+        onClick={onClose}
+      >
+        <XIcon aria-hidden />
+      </Button>
       <h2 className="text-sm font-semibold">Check on {dayLabel(run.day)}</h2>
       <p className="text-xs text-muted-foreground">{coverage(run)}</p>
       <ul className="mt-2 divide-y">

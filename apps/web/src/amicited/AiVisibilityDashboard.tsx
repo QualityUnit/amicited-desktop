@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { SparklesIcon } from "lucide-react";
+import { ChevronRightIcon, SparklesIcon } from "lucide-react";
 import { ProjectId, type EnvironmentId } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { DomainVisibility } from "@amicited/cloud-client/visibility";
@@ -65,7 +65,7 @@ export function AiVisibilityDashboard({
   loading,
   failed,
   onRetry,
-  hasPrompts,
+  trackedPromptIds,
   running,
   brand,
   onAddPrompts,
@@ -80,7 +80,8 @@ export function AiVisibilityDashboard({
   loading: boolean;
   failed: boolean;
   onRetry(): void;
-  hasPrompts: boolean;
+  /** Answers of deleted prompts still count in the totals, but only tracked prompts are listed. */
+  trackedPromptIds: readonly string[];
   running: boolean;
   brand: string;
   onAddPrompts(): void;
@@ -88,7 +89,7 @@ export function AiVisibilityDashboard({
   onOpenPrompt(promptId: string): void;
   onOpenRun(runId: string): void;
 }) {
-  if (!hasPrompts)
+  if (trackedPromptIds.length === 0)
     return (
       <EmptyState>
         <span>No prompts yet</span>
@@ -132,6 +133,7 @@ export function AiVisibilityDashboard({
       hostname={hostname}
       visibility={visibility}
       brand={brand}
+      trackedPromptIds={trackedPromptIds}
       failed={failed}
       onRetry={onRetry}
       onManagePrompts={onManagePrompts}
@@ -170,8 +172,11 @@ function CheckHistory({
 }) {
   if (!visibility.history?.length) return null;
   return (
-    <details className="text-sm">
-      <summary className="cursor-pointer text-muted-foreground">Answers by check</summary>
+    <details className="group text-sm">
+      <summary className="flex cursor-pointer items-center gap-1 text-muted-foreground hover:text-foreground">
+        <ChevronRightIcon aria-hidden className="size-4 group-open:rotate-90" />
+        Answers by check
+      </summary>
       <ul className="mt-2 flex max-h-52 flex-col gap-1 overflow-auto">
         {visibility.history.map((run) => (
           <li key={run.id}>
@@ -233,6 +238,7 @@ function DashboardResults({
   hostname,
   visibility,
   brand,
+  trackedPromptIds,
   failed,
   onRetry,
   onManagePrompts,
@@ -243,6 +249,7 @@ function DashboardResults({
   hostname: string;
   visibility: DomainVisibility;
   brand: string;
+  trackedPromptIds: readonly string[];
   failed: boolean;
   onRetry(): void;
   onManagePrompts(): void;
@@ -250,6 +257,7 @@ function DashboardResults({
   onOpenRun(runId: string): void;
 }) {
   const [metric, setMetric] = useState<Metric>("shareOfVoice");
+  const promptRows = visibility.prompts.filter((p) => trackedPromptIds.includes(p.promptId));
   const others = visibility.brands.filter((b) => !b.you);
   const own = visibility.brands.find((b) => b.you);
   const legend = [
@@ -451,9 +459,9 @@ function DashboardResults({
               Manage
             </Button>
           </div>
-          {visibility.prompts.length ? (
+          {promptRows.length ? (
             <ul className="flex flex-col divide-y text-sm">
-              {visibility.prompts.slice(0, 6).map((p) => (
+              {promptRows.slice(0, 6).map((p) => (
                 <li key={p.promptId}>
                   <button
                     type="button"

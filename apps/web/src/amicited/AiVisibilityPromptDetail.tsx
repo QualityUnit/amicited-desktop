@@ -547,7 +547,8 @@ function CitedDomains({ domains }: { domains: PromptDetail["domains"] }) {
   const top = Math.max(1, ...domains.map((d) => d.count));
   return (
     <ol className="flex flex-col gap-2.5 text-sm">
-      {domains.map((d) => (
+      {/* The most cited few keep this column about as tall as the day grid beside it. */}
+      {domains.slice(0, 6).map((d) => (
         <li key={d.domain} className="flex flex-col gap-1">
           <span className="flex items-center gap-2">
             <span className={cn("min-w-0 flex-1 truncate", d.you && "font-medium")}>
@@ -580,6 +581,10 @@ function LatestAnswer({
 }) {
   const [error, setError] = useState(false);
   const answered = answer.status === "answered";
+  // One link per domain; an answer often cites several pages of one site.
+  const sources = answer.sources.filter(
+    (s, i, all) => all.findIndex((o) => (o.domain || o.url) === (s.domain || s.url)) === i,
+  );
   const open = (url: string) => {
     setError(false);
     createLocalApi()
@@ -600,12 +605,12 @@ function LatestAnswer({
       </div>
       {(answered ? answer.excerpt : answer.reason) && (
         <p className="line-clamp-3 text-sm whitespace-pre-line text-muted-foreground">
-          {answered ? answer.excerpt : plainReason(answer.reason ?? "")}
+          {answered ? answer.excerpt.replace(/\n\s*\n/g, "\n") : plainReason(answer.reason ?? "")}
         </p>
       )}
-      {(answer.sources.length > 0 || answered) && (
+      {(sources.length > 0 || answered) && (
         <div className="flex flex-wrap items-center gap-1.5">
-          {answer.sources.map((s) => (
+          {sources.map((s) => (
             <Badge
               key={s.url}
               variant="outline"
