@@ -246,11 +246,12 @@ export class BrowserConnections {
     id: ConnectionId,
     action: (page: EnginePage) => Promise<{ value: T; probe: ProbeResult | null }>,
     signal?: AbortSignal,
+    visibleThread?: string,
   ): Promise<T> {
     return this.serial(id, async () => {
       if (id === "linkedin") throw new Error("LinkedIn automation is coming soon.");
       signal?.throwIfAborted();
-      const tab = await this.browser.open(this.adapter(id));
+      const tab = await this.browser.open(this.adapter(id), visibleThread);
       const abort = () => {
         const closing = tab.close().catch(() => {});
         this.cancelledClosures.add(closing);

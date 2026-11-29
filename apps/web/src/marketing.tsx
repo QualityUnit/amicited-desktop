@@ -113,6 +113,7 @@ import {
   usePrimaryEnvironmentId,
 } from "./state/environments";
 import { useScratchProject } from "./hooks/useScratchProject";
+import { cn } from "./lib/utils";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { IssuesPage, IssuesSidebarRow } from "./marketingIssues";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
@@ -302,7 +303,10 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   brand={
                     <span
                       data-amicited-brand=""
-                      className="ml-[var(--workspace-titlebar-content-left)] inline-flex h-7 items-center text-sm font-medium tracking-tight text-white"
+                      className={cn(
+                        "ml-[var(--workspace-titlebar-content-left)] inline-flex h-7 items-center text-sm font-medium tracking-tight",
+                        backdropVariant ? "text-white" : "text-foreground",
+                      )}
                     >
                       <AmICitedMark />
                     </span>
@@ -473,6 +477,7 @@ const renderModeSwitch = (checked: boolean, onChange: (checked: boolean) => void
   <Switch aria-label="Developer features" checked={checked} onCheckedChange={onChange} />
 );
 export function MarketingSettings() {
+  const navigate = useNavigate();
   const [newDomainOpen, setNewDomainOpen] = useState(false);
   return (
     <>
@@ -490,7 +495,15 @@ export function MarketingSettings() {
         <AccountSettings />
       </div>
       <CloudPage />
-      <MarketingSettingsView modeControl={renderModeSwitch} domains={<DomainsSettings />} />
+      <MarketingSettingsView
+        modeControl={(checked, change) =>
+          renderModeSwitch(checked, (next) => {
+            change(next);
+            if (next) void navigate({ to: "/" });
+          })
+        }
+        domains={<DomainsSettings />}
+      />
     </>
   );
 }

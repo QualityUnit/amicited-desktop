@@ -49,6 +49,7 @@ const fixture = (recorded = false, blockAnswer = false, generation = false) => {
   let browserUnavailable = false;
   const cloudCalls: { tool: string; args: Record<string, unknown> }[] = [];
   const openedSites: string[] = [];
+  const visibleThreads: string[] = [];
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const closed = Promise.withResolvers<void>();
@@ -108,8 +109,9 @@ const fixture = (recorded = false, blockAnswer = false, generation = false) => {
   });
   const page = new FakePage({ state: "logged_out" });
   const engine = new BrowserConnections({
-    open: async (site) => {
+    open: async (site, visibleThread) => {
       openedSites.push(site);
+      if (visibleThread) visibleThreads.push(visibleThread);
       if (browserUnavailable) throw new Error("The server preview browser could not start.");
       const selected = recorded
         ? evidencePage(
@@ -202,6 +204,7 @@ const fixture = (recorded = false, blockAnswer = false, generation = false) => {
   return {
     cloudCalls,
     openedSites,
+    visibleThreads,
     makeBrowserUnavailable: () => {
       browserUnavailable = true;
     },
@@ -438,7 +441,7 @@ it.effect(
       const t = yield* Tracking.Tracking;
       const country = (yield* t.snapshot()).country;
       yield* t.save({ ...config("one", 1, country), engines: ["chatgpt"] });
-      const id = yield* t.runNow("one", "first-check");
+      const id = yield* t.runNow("one", { threadId: "first-check" });
       const done = yield* t.subscribe().pipe(
         Stream.filter((s) => s.runs.some((r) => r.id === id && r.status === "complete")),
         Stream.take(1),
@@ -499,6 +502,10 @@ it.effect("excludes removed and ended workspaces from capacity and execution", (
     const t = yield* Tracking.Tracking;
     const country = (yield* t.snapshot()).country;
     yield* t.save(config("one", 20, country));
+    assert.equal(
+      (yield* Effect.flip(t.runNow("one"))).message,
+      "Choose at least one AI app to run a check.",
+    );
     f.cloud.account = {
       status: async () => ({ workspaces: [{ id: "one", sessionEnded: true, access: "free" }] }),
     } as unknown as AccountConnections;
@@ -517,9 +524,10 @@ it.effect("Stop cancels answer collection and closes its page before returning",
     const t = yield* Tracking.Tracking;
     const country = (yield* t.snapshot()).country;
     yield* t.save({ ...config("one", 1, country), engines: ["chatgpt"] });
-    const id = yield* t.runNow("one");
+    const id = yield* t.runNow("one", { watch: true });
     yield* TestClock.adjust("10 seconds");
     yield* Effect.promise(() => f.entered);
+    assert.deepEqual(f.visibleThreads, ["amicited-visibility:one"]);
     yield* t.stopNow("one");
     yield* Effect.promise(() => f.closed);
     assert.equal((yield* t.detail(id))?.status, "stopped");

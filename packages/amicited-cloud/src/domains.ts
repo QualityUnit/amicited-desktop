@@ -53,6 +53,7 @@ export class DomainConnections {
     changed(): void;
     account?: {
       currentId(): string | undefined;
+      workspaceAccess?(id: string): string | undefined;
       client(id: string): CloudClient;
       allClients?(): CloudClient[];
       status?(): Promise<{ workspaces: readonly { id: string; access: string }[] }>;
@@ -126,6 +127,7 @@ export class DomainConnections {
   private async createCloudDomain(domain: Domain) {
     if (!domain.workspaceId || domain.domainId) return;
     const account = this.options.account!;
+    if (account.workspaceAccess?.(domain.workspaceId) === "free") return;
     const client = account.client(domain.workspaceId);
     let reason = "";
     try {
@@ -150,7 +152,6 @@ export class DomainConnections {
     const workspace = (await account.status?.())?.workspaces.find(
       (w) => w.id === domain.workspaceId,
     );
-    // Free workspaces cannot create cloud domains, so their websites stay local.
     if (workspace?.access === "full")
       throw new CloudDomainError(
         `Could not add ${domain.hostname} to AmICited${reason ? `: ${reason}` : "."}`,

@@ -386,6 +386,17 @@ const handlers: Record<string, (input: never) => unknown> = {
       },
     ]),
   "amicited.domains.list": () => Effect.succeed(domains),
+  "amicited.domains.status": () => Effect.succeed({ state: "disconnected" }),
+  "amicited.tools.run": ({ name, input }: { name: string; input: { url: string } }) =>
+    Effect.succeed({
+      id: "fixture-audit",
+      tool: name,
+      startedAt: "2026-03-17T19:12:28.000Z",
+      durationMs: 1,
+      status: "success",
+      input,
+      output: { score: 78, status: "complete", coverage: "6 of 6 checks" },
+    }),
   [WS_METHODS.subscribeTerminalMetadata]: () =>
     subscribe<TerminalMetadataStreamEvent>([{ type: "snapshot", terminals: [] }], (queue) => {
       terminalMetadataSubscriber = queue;
@@ -495,7 +506,17 @@ const encodedDescriptor = Schema.encodeSync(ExecutionEnvironmentDescriptor)(
 export function installFakeEnvironment(
   fixtures: ReadonlyArray<FakeThread>,
   onCommand?: (command: OrchestrationV2Command) => void,
+  { missingProjectDefaults = false }: { missingProjectDefaults?: boolean } = {},
 ): Disposable {
+  if (missingProjectDefaults)
+    handlers[WS_METHODS.projectsReadFile] = ({ relativePath }: { relativePath: string }) =>
+      Effect.succeed({
+        relativePath,
+        contents: "",
+        byteLength: 0,
+        truncated: false,
+        exists: false,
+      });
   if (onCommand)
     handlers[ORCHESTRATION_V2_WS_METHODS.dispatchCommand] = (command) => {
       onCommand(command);
@@ -524,6 +545,7 @@ export function installFakeEnvironment(
       globalThis.fetch = realFetch;
       threads = [];
       delete handlers[ORCHESTRATION_V2_WS_METHODS.dispatchCommand];
+      if (missingProjectDefaults) delete handlers[WS_METHODS.projectsReadFile];
     },
   };
 }

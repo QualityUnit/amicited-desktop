@@ -5,7 +5,8 @@ export function MarketingNavigationBridge({ children }: { children: ReactNode })
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Router bridge for the standalone marketing UI package.
   useEffect(() => {
     const listener = (event: Event) => {
-      void navigate({ to: (event as CustomEvent<string>).detail });
+      const href = (event as CustomEvent<string>).detail;
+      if (typeof href === "string" && /^\/(?![/\\])/.test(href)) void navigate({ href });
     };
     window.addEventListener("amicited-navigate", listener);
     return () => window.removeEventListener("amicited-navigate", listener);

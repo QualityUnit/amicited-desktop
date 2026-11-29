@@ -2072,8 +2072,8 @@ export const layerWsRpc = (
           tracking.suggest(projectId, category),
         "amicited.tracking.dismiss": ({ key, mode }) => tracking.dismiss(key, mode),
         "amicited.tracking.checkMissing": ({ runId }) => tracking.checkMissing(runId),
-        "amicited.tracking.run": ({ projectId, stop, threadId }) =>
-          stop ? tracking.stopNow(projectId) : tracking.runNow(projectId, threadId),
+        "amicited.tracking.run": ({ projectId, stop, threadId, watch }) =>
+          stop ? tracking.stopNow(projectId) : tracking.runNow(projectId, { threadId, watch }),
         "amicited.connections.status": () => connections.snapshot,
         "amicited.connections.subscribe": () => connections.changes,
         "amicited.connections.check": ({ connectionId }) =>

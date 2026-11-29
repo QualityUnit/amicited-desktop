@@ -16,6 +16,7 @@ import {
   TrackingRun,
   detectCountry,
   trackingAnswer,
+  trackingBrowserThread,
   trackingFindings,
   engineConnection,
   type TrackingSnapshot,
@@ -47,6 +48,12 @@ import * as Projects from "../project/ProjectService.ts";
 import { ProjectId } from "@t3tools/contracts";
 const decodeConfig = Schema.decodeEffect(Schema.fromJsonString(TrackingConfig));
 const isTrackingFailure = Schema.is(TrackingFailure);
+type RunOptions = {
+  threadId?: string | undefined;
+  watch?: boolean | undefined;
+  resumeId?: string;
+  slot?: string;
+};
 const decodeSuggestions = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeCloudSuggestions = Schema.decodeUnknownEffect(
   Schema.Struct({ prompts: Schema.Array(Schema.String) }),
@@ -104,7 +111,10 @@ export class Tracking extends Context.Service<
       mode: "later" | "dismiss" | "restore",
     ) => Effect.Effect<void, TrackingFailure>;
     checkMissing: (runId: string) => Effect.Effect<string, TrackingFailure>;
-    runNow: (projectId: string, threadId?: string) => Effect.Effect<string, TrackingFailure>;
+    runNow: (
+      projectId: string,
+      options?: Pick<RunOptions, "threadId" | "watch">,
+    ) => Effect.Effect<string, TrackingFailure>;
     tick: Effect.Effect<void, TrackingFailure>;
   }
 >()("t3/amicited/Tracking") {}
@@ -401,10 +411,17 @@ export const layer = Layer.effect(
         ),
       ),
     );
-    const execute = Effect.fn("Tracking.execute")(function* (c: TrackingConfig, r: TrackingRun) {
+    const execute = Effect.fn("Tracking.execute")(function* (
+      c: TrackingConfig,
+      r: TrackingRun,
+      watch: boolean,
+    ) {
       const meta = yield* metadata();
       const d = meta.domains.find((d) => d.projectId === c.projectId);
-      if (!d || !usage([c], meta).domains.length) return;
+      if (!d || !usage([c], meta).domains.length) {
+        yield* persistRun({ ...r, status: "interrupted" });
+        return;
+      }
       const previous = (yield* runs()).find(
         (x) => x.projectId === c.projectId && x.status === "complete",
       );
@@ -470,6 +487,7 @@ export const layer = Layer.effect(
                   };
                 },
                 signal,
+                watch ? trackingBrowserThread(c.projectId) : undefined,
               ),
             )
             .pipe(
@@ -514,7 +532,7 @@ export const layer = Layer.effect(
               affectedPromptCount: finding.affectedPromptCount,
               destination:
                 finding.kind === "connect"
-                  ? `/connections?connect=${finding.fingerprint.split(":")[2]}`
+                  ? `/marketing-settings?connect=${finding.fingerprint.split(":")[2]}`
                   : `/prompts?site=${encodeURIComponent(c.projectId)}&run=${encodeURIComponent(r.id)}`,
             },
           })
@@ -572,118 +590,127 @@ export const layer = Layer.effect(
         outcome: successful.length === r.total ? "ok" : successful.length ? "partial" : "failed",
       });
     }, Effect.mapError(failure));
-    const startRun = Effect.fn("Tracking.startRun")(function* (
-      projectId: string,
-      threadId?: string,
-      resumeId?: string,
-      slot?: string,
-    ) {
-      if (active.has(projectId)) {
-        if (threadId)
-          yield* sql`INSERT OR IGNORE INTO amicited_tracking_threads VALUES (${active.get(projectId)!}, ${threadId})`;
-        return active.get(projectId)!;
-      }
-      const s = yield* snapshot();
-      let c = s.configs.find((c) => c.projectId === projectId);
-      const [resume] = resumeId
-        ? yield* sql<{
-            value: string;
-          }>`SELECT value FROM amicited_tracking_runs WHERE id = ${resumeId}`
-        : [];
-      const resumeRun = resume ? yield* decodeRun(resume.value) : undefined;
-      if (resumeRun?.configKey) c = yield* decodeConfig(resumeRun.configKey);
-      if (s.usage.used > 20)
-        return yield* new TrackingFailure({
-          message: "Choose up to 20 enabled prompts for this computer.",
-        });
-      if (!c || !s.usage.domains.some((d) => d.projectId === projectId))
-        return yield* new TrackingFailure({
-          message: "Set up local tracking for this domain first.",
-        });
-      const day = slot ?? localDay(DateTime.toDate(yield* DateTime.now));
-      const oldSummary = s.runs.find(
-        (r) => r.projectId === projectId && r.day === day && r.status !== "missed",
-      );
-      const savedRun = oldSummary
-        ? yield* sql<{
-            value: string;
-          }>`SELECT value FROM amicited_tracking_runs WHERE id = ${oldSummary.id}`
-        : [];
-      const old = resumeRun ?? (savedRun[0] ? yield* decodeRun(savedRun[0].value) : undefined);
-      if (
-        old?.status === "complete" &&
-        c.engines.every((engine) =>
-          c.prompts
-            .filter((p) => p.enabled)
-            .every((p) =>
-              old.answers.some(
-                (a) =>
-                  a.engine === engine &&
-                  a.promptId === p.id &&
-                  a.prompt === p.text &&
-                  a.status === "answered",
-              ),
-            ),
-        )
-      ) {
-        if (threadId)
-          yield* sql`INSERT OR IGNORE INTO amicited_tracking_threads VALUES (${old.id}, ${threadId})`;
-        return old.id;
-      }
-      const configKey = yield* encodeConfig({
-        projectId: c.projectId,
-        country: c.country,
-        time: c.time,
-        engines: c.engines,
-        prompts: c.prompts,
-      });
-      const sameConfig = old?.configKey === configKey;
-      const priorBinding = c.threadId
-        ? yield* sql`SELECT run_id FROM amicited_tracking_threads WHERE thread_id = ${c.threadId}`
-        : [];
-      const binding = threadId ?? (priorBinding.length ? undefined : c.threadId);
-      const r: TrackingRun = {
-        ...(binding ? { threadId: binding } : {}),
-        id: sameConfig ? old!.id : yield* random.uuidV4(),
-        configKey,
-        engines: c.engines,
-        reconnectAttempts: sameConfig ? (old?.reconnectAttempts ?? []) : [],
-        projectId,
-        day: resumeRun?.day ?? day,
-        status: "running",
-        total: c.prompts.filter((p) => p.enabled).length * c.engines.length,
-        answers: (sameConfig ? old!.answers : []).filter(
-          (a) =>
-            c.engines.includes(a.engine) &&
-            c.prompts.some((p) => p.enabled && p.id === a.promptId && p.text === a.prompt),
-        ),
-      };
-      if (binding)
-        yield* sql`INSERT OR IGNORE INTO amicited_tracking_threads VALUES (${r.id}, ${binding})`;
-      active.set(projectId, r.id);
-      yield* persistRun(r).pipe(Effect.onError(() => Effect.sync(() => active.delete(projectId))));
-      const fiber = yield* lock
-        .withPermits(1)(execute(c, r))
-        .pipe(
-          Effect.onError(() =>
-            Effect.gen(function* () {
-              const latest = (yield* runs()).find((run) => run.id === r.id) ?? r;
-              yield* persistRun({ ...latest, status: "interrupted" });
-            }).pipe(Effect.ignoreCause()),
-          ),
-          Effect.ensuring(
-            Effect.sync(() => {
-              active.delete(projectId);
-              runningFibers.delete(projectId);
-            }),
-          ),
-          Effect.forkIn(scope),
+    const startRun = Effect.fn("Tracking.startRun")(
+      function* (projectId: string, { threadId, resumeId, slot, watch = false }: RunOptions = {}) {
+        if (active.has(projectId)) {
+          if (threadId)
+            yield* sql`INSERT OR IGNORE INTO amicited_tracking_threads VALUES (${active.get(projectId)!}, ${threadId})`;
+          return active.get(projectId)!;
+        }
+        const s = yield* snapshot();
+        let c = s.configs.find((c) => c.projectId === projectId);
+        const [resume] = resumeId
+          ? yield* sql<{
+              value: string;
+            }>`SELECT value FROM amicited_tracking_runs WHERE id = ${resumeId}`
+          : [];
+        const resumeRun = resume ? yield* decodeRun(resume.value) : undefined;
+        if (resumeRun?.configKey) c = yield* decodeConfig(resumeRun.configKey);
+        if (s.usage.used > 20)
+          return yield* new TrackingFailure({
+            message: "Choose up to 20 enabled prompts for this computer.",
+          });
+        if (!c || !s.usage.domains.some((d) => d.projectId === projectId))
+          return yield* new TrackingFailure({
+            message: "Set up local tracking for this domain first.",
+          });
+        if (!c.engines.length)
+          return yield* new TrackingFailure({
+            message: "Choose at least one AI app to run a check.",
+          });
+        if (!c.prompts.some((prompt) => prompt.enabled))
+          return yield* new TrackingFailure({
+            message: "Enable at least one prompt to run a check.",
+          });
+        const day = slot ?? localDay(DateTime.toDate(yield* DateTime.now));
+        const oldSummary = s.runs.find(
+          (r) => r.projectId === projectId && r.day === day && r.status !== "missed",
         );
-      runningFibers.set(projectId, fiber);
-      return r.id;
-    }, Effect.mapError(failure));
-    const runNow = Effect.fn("Tracking.runNow")((projectId: string, threadId?: string) =>
-      startLock.withPermits(1)(startRun(projectId, threadId)),
+        const savedRun = oldSummary
+          ? yield* sql<{
+              value: string;
+            }>`SELECT value FROM amicited_tracking_runs WHERE id = ${oldSummary.id}`
+          : [];
+        const old = resumeRun ?? (savedRun[0] ? yield* decodeRun(savedRun[0].value) : undefined);
+        if (
+          old?.status === "complete" &&
+          c.engines.every((engine) =>
+            c.prompts
+              .filter((p) => p.enabled)
+              .every((p) =>
+                old.answers.some(
+                  (a) =>
+                    a.engine === engine &&
+                    a.promptId === p.id &&
+                    a.prompt === p.text &&
+                    a.status === "answered",
+                ),
+              ),
+          )
+        ) {
+          if (threadId)
+            yield* sql`INSERT OR IGNORE INTO amicited_tracking_threads VALUES (${old.id}, ${threadId})`;
+          return old.id;
+        }
+        const configKey = yield* encodeConfig({
+          projectId: c.projectId,
+          country: c.country,
+          time: c.time,
+          engines: c.engines,
+          prompts: c.prompts,
+        });
+        const sameConfig = old?.configKey === configKey;
+        const priorBinding = c.threadId
+          ? yield* sql`SELECT run_id FROM amicited_tracking_threads WHERE thread_id = ${c.threadId}`
+          : [];
+        const binding = threadId ?? (priorBinding.length ? undefined : c.threadId);
+        const r: TrackingRun = {
+          ...(binding ? { threadId: binding } : {}),
+          id: sameConfig ? old!.id : yield* random.uuidV4(),
+          configKey,
+          engines: c.engines,
+          reconnectAttempts: sameConfig ? (old?.reconnectAttempts ?? []) : [],
+          projectId,
+          day: resumeRun?.day ?? day,
+          status: "running",
+          total: c.prompts.filter((p) => p.enabled).length * c.engines.length,
+          answers: (sameConfig ? old!.answers : []).filter(
+            (a) =>
+              c.engines.includes(a.engine) &&
+              c.prompts.some((p) => p.enabled && p.id === a.promptId && p.text === a.prompt),
+          ),
+        };
+        if (binding)
+          yield* sql`INSERT OR IGNORE INTO amicited_tracking_threads VALUES (${r.id}, ${binding})`;
+        active.set(projectId, r.id);
+        yield* persistRun(r).pipe(
+          Effect.onError(() => Effect.sync(() => active.delete(projectId))),
+        );
+        const fiber = yield* lock
+          .withPermits(1)(execute(c, r, watch))
+          .pipe(
+            Effect.onError(() =>
+              Effect.gen(function* () {
+                const latest = (yield* runs()).find((run) => run.id === r.id) ?? r;
+                yield* persistRun({ ...latest, status: "interrupted" });
+              }).pipe(Effect.ignoreCause()),
+            ),
+            Effect.ensuring(
+              Effect.sync(() => {
+                active.delete(projectId);
+                runningFibers.delete(projectId);
+              }),
+            ),
+            Effect.forkIn(scope),
+          );
+        runningFibers.set(projectId, fiber);
+        return r.id;
+      },
+      Effect.mapError((error) => (isTrackingFailure(error) ? error : failure())),
+    );
+    const runNow = Effect.fn("Tracking.runNow")(
+      (projectId: string, options?: Pick<RunOptions, "threadId" | "watch">) =>
+        startLock.withPermits(1)(startRun(projectId, options)),
     );
     const stopNow = Effect.fn("Tracking.stopNow")(function* (projectId: string) {
       const fiber = runningFibers.get(projectId);
@@ -701,6 +728,7 @@ export const layer = Layer.effect(
       const now = DateTime.toDate(yield* DateTime.now);
       for (const c of s.configs) {
         if (!s.usage.domains.some((d) => d.projectId === c.projectId)) continue;
+        if (!c.engines.length || !c.prompts.some((prompt) => prompt.enabled)) continue;
         const latest = s.runs.find((r) => r.projectId === c.projectId);
         const [start] = yield* sql<{
           configured_day: string;
@@ -750,8 +778,7 @@ export const layer = Layer.effect(
           });
         }
         const slot = plan.due ?? (reconnect || interrupted ? current?.day : undefined);
-        if (slot)
-          yield* startLock.withPermits(1)(startRun(c.projectId, undefined, undefined, slot));
+        if (slot) yield* startLock.withPermits(1)(startRun(c.projectId, { slot }));
       }
       yield* syncNow;
     }).pipe(Effect.mapError(failure));
@@ -841,7 +868,7 @@ export const layer = Layer.effect(
           project_id: string;
         }>`SELECT project_id FROM amicited_tracking_runs WHERE id = ${runId}`;
         if (!row) return yield* new TrackingFailure({ message: "Check not found." });
-        return yield* startLock.withPermits(1)(startRun(row.project_id, undefined, runId));
+        return yield* startLock.withPermits(1)(startRun(row.project_id, { resumeId: runId }));
       }, Effect.mapError(failure)),
       stopNow,
       tick,

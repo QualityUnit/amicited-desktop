@@ -23,6 +23,9 @@ const engineLabels = {
   google_overviews: "Google AI Overviews",
 };
 export type TrackingEngine = typeof TrackingEngine.Type;
+export function trackingBrowserThread(projectId: string) {
+  return `amicited-visibility:${projectId}`;
+}
 export function engineConnection(engine: TrackingEngine) {
   return engines[engine].site;
 }
@@ -201,6 +204,7 @@ export const trackingRpcs = [
       projectId: Schema.String,
       threadId: Schema.optionalKey(Schema.String),
       stop: Schema.optionalKey(Schema.Boolean),
+      watch: Schema.optionalKey(Schema.Boolean),
     },
     success: Schema.String,
     error: TrackingFailure,

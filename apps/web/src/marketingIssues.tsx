@@ -78,6 +78,7 @@ import {
 import { usePrimaryEnvironmentId } from "./state/environments";
 import { useThreadShells } from "./state/entities";
 import { useAtomCommand } from "./state/use-atom-command";
+import { LocalSiteAudit } from "./amicited/LocalSiteAudit";
 
 const issuesStream = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
   tag: "amicited.issues.subscribe",
@@ -694,8 +695,7 @@ export function IssuesPage() {
         <NewDomainDialog open={newDomainOpen} onOpenChange={setNewDomainOpen} />
         <h1 className="text-xl font-semibold">Issues</h1>
         <p className="text-sm text-muted-foreground">
-          Add your website as a domain first. Then connect AmICited to get a daily list of what to
-          fix.
+          Add a website to run a local audit and see what needs attention.
         </p>
         <Button className="mt-3" onClick={() => setNewDomainOpen(true)}>
           New domain
@@ -707,10 +707,15 @@ export function IssuesPage() {
   );
   const hostnames = new Map(domains.rows.map((row) => [row.projectId, row.hostname]));
   const auditFor = new Map(snapshot.audits.map((audit) => [audit.projectId, audit]));
-  // Issues come from AmICited reports, so a domain without a connection shows only the way in.
   const linked = shown.filter((domain) => links.get(domain.projectId) === "linked");
+  const shownIds = new Set(shown.map((domain) => domain.projectId));
+  const linkedIds = new Set(linked.map((domain) => domain.projectId));
   const staged: ReadonlyArray<StagedIssue> = snapshot.issues
-    .filter((issue) => linked.some((domain) => domain.projectId === issue.projectId))
+    .filter((issue) =>
+      issue.fingerprint.startsWith("tracking:")
+        ? shownIds.has(issue.projectId)
+        : linkedIds.has(issue.projectId),
+    )
     .toSorted(compareIssues)
     .map((issue) => ({
       issue,
@@ -821,7 +826,7 @@ export function IssuesPage() {
             </MenuPopup>
           </Menu>
         ) : null}
-        {linked.length > 0 ? (
+        {linked.length > 0 || staged.length > 0 ? (
           <ToggleGroup
             aria-label="View"
             value={[view]}
@@ -838,6 +843,13 @@ export function IssuesPage() {
           </ToggleGroup>
         ) : null}
       </div>
+      {shown.map((domain) => (
+        <LocalSiteAudit
+          key={domain.projectId}
+          environmentId={environmentId}
+          hostname={domain.hostname}
+        />
+      ))}
       {audited.map(({ audit, hostname, running }) => (
         <AuditBar
           key={audit.projectId}
@@ -856,7 +868,7 @@ export function IssuesPage() {
           audit={auditFor.get(domain.projectId)}
         />
       ))}
-      {linked.length === 0 ? null : view === "board" ? (
+      {linked.length === 0 && staged.length === 0 ? null : view === "board" ? (
         <div className="grid grid-cols-1 gap-x-4 gap-y-6 md:grid-cols-2 xl:grid-cols-4">
           {boardColumns.map((column) => {
             const cards = staged.filter(({ stage }) => stage === column);
@@ -997,7 +1009,11 @@ export function IssuesSidebarRow({ active, onOpen }: { active: boolean; onOpen: 
   );
   const linked = (projectId: string) => links.get(projectId) === "linked";
   const open = snapshot.issues.filter(
-    (issue) => issue.status === "open" && linked(issue.projectId),
+    (issue) =>
+      issue.status === "open" &&
+      (linked(issue.projectId) ||
+        (issue.fingerprint.startsWith("tracking:") &&
+          domains.rows.some((domain) => domain.projectId === issue.projectId))),
   ).length;
   const audited = snapshot.audits.some((audit) => audit.enabled && linked(audit.projectId));
   const known = [...links.values()].every((link) => link !== "unknown");
