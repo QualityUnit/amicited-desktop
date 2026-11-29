@@ -6,7 +6,7 @@ import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runti
 import { ProjectId, type EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { FolderOpen, FolderPlus, Globe, MoreHorizontal } from "lucide-react";
+import { ArrowLeft, FolderOpen, FolderPlus, Globe, MoreHorizontal } from "lucide-react";
 import {
   useEffect,
   useEffectEvent,
@@ -33,6 +33,7 @@ import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./components/ui/menu";
 import { toastManager } from "./components/ui/toast";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "./components/ui/tooltip";
 import { connectionAtomRuntime } from "./connection/runtime";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { createLocalApi } from "./localApi";
@@ -219,7 +220,28 @@ export function NewProjectDialog({
       <DialogPopup aria-label="New project" className="max-w-lg">
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
           <DialogHeader>
-            <DialogTitle>New project</DialogTitle>
+            <div className="flex items-center gap-2">
+              {onChooseDomain && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Back"
+                        disabled={busy}
+                        onClick={() => setChoosing(true)}
+                      />
+                    }
+                  >
+                    <ArrowLeft aria-hidden="true" />
+                  </TooltipTrigger>
+                  <TooltipPopup>Back</TooltipPopup>
+                </Tooltip>
+              )}
+              <DialogTitle>New project</DialogTitle>
+            </div>
             <p className="text-sm text-muted-foreground">
               Chat without connecting a website. Add a domain later if you need one.
             </p>
@@ -299,16 +321,6 @@ export function NewProjectDialog({
             </div>
           </DialogPanel>
           <DialogFooter>
-            {onChooseDomain && (
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={busy}
-                onClick={() => setChoosing(true)}
-              >
-                Back
-              </Button>
-            )}
             <Button type="button" variant="ghost" onClick={() => close(false)}>
               Cancel
             </Button>
