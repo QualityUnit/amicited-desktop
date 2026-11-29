@@ -6,6 +6,7 @@ const testState = vi.hoisted(() => {
   let completeProjectFileRead: (value: null) => void = () => undefined;
   let projectFileRead = Promise.resolve<null>(null);
   let projectRemoved = false;
+  let workspaceMode: "developer" | "marketer" = "developer";
   let connectedEnvironmentIds = ["environment-primary", "environment-ssh"];
   let targetSettings = {
     defaultThreadEnvMode: "local" as "local" | "worktree" | null,
@@ -56,6 +57,10 @@ const testState = vi.hoisted(() => {
   return {
     completeProjectFileRead: (value: null) => completeProjectFileRead(value),
     draftStore,
+    readWorkspaceMode: () => workspaceMode,
+    useMarketerMode: () => {
+      workspaceMode = "marketer";
+    },
     get projectFileRead() {
       return projectFileRead;
     },
@@ -96,6 +101,7 @@ const testState = vi.hoisted(() => {
       openDraftRoute = null;
       draftsWithUserText = new Set();
       projectRemoved = false;
+      workspaceMode = "developer";
       connectedEnvironmentIds = ["environment-primary", "environment-ssh"];
       targetSettings = {
         defaultThreadEnvMode: workspaceDefaults.envMode,
@@ -151,6 +157,7 @@ vi.mock("@t3tools/client-runtime/environment", () => ({
   scopeThreadRef: (environmentId: string, threadId: string) => ({ environmentId, threadId }),
 }));
 vi.mock("@t3tools/contracts", () => ({
+  ProjectId: { make: (id: string) => id },
   DEFAULT_RUNTIME_MODE: "default",
   DEFAULT_SERVER_SETTINGS: {},
 }));
@@ -248,6 +255,10 @@ vi.mock("../uiStateStore", () => ({
 }));
 vi.mock("./useSettings", () => ({ getClientSettings: () => ({}) }));
 
+vi.mock("@amicited/ui-marketing/mode", () => ({
+  readWorkspaceMode: testState.readWorkspaceMode,
+}));
+import { publish, publishLocalProjects } from "../marketingDomainStore";
 import { useNewThreadHandler } from "./useHandleNewThread";
 
 describe.each([
@@ -387,4 +398,66 @@ describe("useNewThreadHandler", () => {
     expect(opened).toEqual({ draftId: "draft-delayed", threadId: "thread-delayed" });
     expect(testState.router.navigate).toHaveBeenCalledOnce();
   });
+});
+
+it("starts new marketer chats in the active site project when opened from an original project", async () => {
+  testState.reset(null);
+  testState.useMarketerMode();
+  const environmentId = "environment-ssh";
+  publish(environmentId, [
+    {
+      projectId: "domain-project",
+      hostname: "example.com",
+      brand: "Example",
+      connectionRef: "domain-project",
+      chatProjectId: "project-remote",
+      chatProjects: [
+        { projectId: "domain-project", siteFiles: "/previous/site", framework: null },
+        { projectId: "project-remote", siteFiles: "/remote/project", framework: null },
+      ],
+    },
+  ]);
+  try {
+    const open = useNewThreadHandler();
+    const pending = open({ environmentId, projectId: "domain-project" } as never);
+    testState.completeProjectFileRead(null);
+    await pending;
+    expect(testState.draftStore.setLogicalProjectDraftThreadId).toHaveBeenCalledWith(
+      "remote-project",
+      { environmentId, projectId: "project-remote" },
+      "draft-delayed",
+      expect.any(Object),
+    );
+  } finally {
+    publish(environmentId, []);
+  }
+});
+
+it("keeps new marketer chats in a project without a domain", async () => {
+  testState.reset(null);
+  testState.useMarketerMode();
+  const environmentId = "environment-ssh";
+  publish(environmentId, [
+    {
+      projectId: "domain-project",
+      hostname: "example.com",
+      brand: "Example",
+      connectionRef: "domain-project",
+    },
+  ]);
+  publishLocalProjects(environmentId, [{ projectId: "project-remote", folder: null }]);
+  try {
+    const pending = useNewThreadHandler()({ environmentId, projectId: "project-remote" } as never);
+    testState.completeProjectFileRead(null);
+    await pending;
+    expect(testState.draftStore.setLogicalProjectDraftThreadId).toHaveBeenCalledWith(
+      "remote-project",
+      { environmentId, projectId: "project-remote" },
+      "draft-delayed",
+      expect.any(Object),
+    );
+  } finally {
+    publish(environmentId, []);
+    publishLocalProjects(environmentId, []);
+  }
 });

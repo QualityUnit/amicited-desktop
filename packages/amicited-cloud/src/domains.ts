@@ -1,21 +1,13 @@
 import * as NodeCrypto from "node:crypto";
+import type { ConfigureDomain, DomainRecord } from "./rpc.ts";
 import type { CloudClient, SecretStorage } from "./index.ts";
 
-export interface Domain {
-  projectId: string;
-  hostname: string;
-  brand: string;
-  connectionRef: string;
-  domainId?: string;
-  workspaceId?: string;
-  cms?: import("./domainModel.ts").Cms;
-  siteFiles?: string | null;
-  framework?: string | null;
-}
+export type Domain = typeof DomainRecord.Type;
+
 export { normalizeDomain } from "./domainModel.ts";
-/** A website saved on this computer that AmICited's cloud refused; the message is user-facing. */
+/** A domain setup failure with a user-facing message. */
 export class CloudDomainError extends Error {}
-import { normalizeDomain } from "./domainModel.ts";
+import { domainByProject, normalizeDomain } from "./domainModel.ts";
 const resultText = (result: unknown) => {
   const content = (result as { content?: unknown }).content;
   return (Array.isArray(content) ? (content as Array<{ text?: unknown }>) : [])
@@ -52,6 +44,12 @@ export class DomainConnections {
     client(secrets: SecretStorage): CloudClient;
     changed(): void;
     account?: {
+      resolveCloudDomain?(
+        workspaceId: string,
+        hostname: string,
+        brand: string,
+        domainId?: string,
+      ): Promise<string>;
       currentId(): string | undefined;
       workspaceAccess?(id: string): string | undefined;
       client(id: string): CloudClient;
@@ -226,9 +224,117 @@ export class DomainConnections {
       return (await this.metadata()).find((r) => r.projectId === projectId)!;
     });
   }
+  configure(
+    input: typeof ConfigureDomain.Type,
+    provision: (
+      hostname: string,
+      siteFiles: string | null,
+      copiedProjectId?: string,
+    ) => Promise<{ projectId: string; siteFiles: string | null }>,
+  ) {
+    return this.serial(async () => {
+      const rows = (this.rows ??= await this.options.read());
+      const account = this.options.account;
+      if (!account || account.currentId() !== input.workspaceId)
+        throw new CloudDomainError("The active workspace changed. Reopen the domain form.");
+      const existing = rows.find((row) => row.projectId === input.projectId);
+      if (
+        (input.projectId || input.mode === "edit") &&
+        (!existing || existing.workspaceId !== input.workspaceId)
+      )
+        throw new CloudDomainError("This domain is no longer available in the active workspace.");
+      const { hostname, brand } = normalizeDomain(input.website, input.brand);
+      if (existing?.domainId && existing.hostname !== hostname)
+        throw new CloudDomainError(
+          "The website of a connected cloud domain is managed in AmICited.",
+        );
+      if (
+        rows.some(
+          (row) =>
+            row !== existing && row.workspaceId === input.workspaceId && row.hostname === hostname,
+        )
+      )
+        throw new CloudDomainError("This domain is already added to this workspace.");
+      if (
+        rows.some(
+          (row) =>
+            row !== existing &&
+            ((input.copiedProjectId && domainByProject([row], input.copiedProjectId)) ||
+              (input.siteFiles &&
+                (row.siteFiles === input.siteFiles ||
+                  row.chatProjects?.some((project) => project.siteFiles === input.siteFiles)))),
+        )
+      )
+        throw new CloudDomainError("This folder already belongs to a domain.");
+
+      let domainId = existing?.domainId;
+      if (input.mode === "cloud") {
+        if (!account.resolveCloudDomain)
+          throw new CloudDomainError("Cloud domains are unavailable.");
+        domainId = await account.resolveCloudDomain(
+          input.workspaceId,
+          hostname,
+          brand,
+          input.domainId,
+        );
+      }
+      if (account.currentId() !== input.workspaceId)
+        throw new CloudDomainError("The active workspace changed. Reopen the domain form.");
+      const desiredPath = input.siteFiles ?? null;
+      const history =
+        existing?.chatProjects ??
+        (existing
+          ? [
+              {
+                projectId: existing.projectId,
+                siteFiles: existing.siteFiles ?? null,
+                framework: existing.framework ?? null,
+              },
+            ]
+          : []);
+      const project =
+        history.find((item) => item.siteFiles === desiredPath) ??
+        (await provision(hostname, desiredPath, input.copiedProjectId));
+      const owner = domainByProject(rows, project.projectId);
+      if (owner && owner !== existing)
+        throw new CloudDomainError("This folder already belongs to a domain.");
+      const projectId = existing?.projectId ?? project.projectId;
+      const siteProject = { ...project, framework: input.framework ?? null };
+      const updated: Domain = {
+        ...existing,
+        projectId,
+        hostname,
+        brand,
+        ...(input.brandProfile ? { brandProfile: input.brandProfile } : {}),
+        connectionRef: existing?.connectionRef ?? projectId,
+        workspaceId: input.workspaceId,
+        cms: input.cms ?? "unknown",
+        siteFiles: project.siteFiles,
+        framework: siteProject.framework,
+        ...(domainId ? { domainId } : {}),
+        ...(existing && (existing.chatProjects || project.projectId !== projectId)
+          ? {
+              chatProjectId: project.projectId,
+              chatProjects: [
+                ...history.filter((item) => item.projectId !== project.projectId),
+                siteProject,
+              ],
+            }
+          : {}),
+      };
+      const next = existing
+        ? rows.map((row) => (row === existing ? updated : row))
+        : [...rows, updated];
+      await this.options.write(next);
+      this.rows = next;
+      this.options.changed();
+      return updated;
+    });
+  }
+
   async connection(projectId: string, action: "status" | "oauth" | "disconnect", apiKey?: string) {
     const rows = await this.list();
-    const domain = rows.find((r) => r.projectId === projectId);
+    const domain = domainByProject(rows, projectId);
     if (domain?.workspaceId && this.options.account) {
       if (domain.workspaceId !== this.options.account.currentId())
         throw new Error("Switch to this website's workspace first.");
@@ -343,7 +449,30 @@ export class DomainConnections {
         ...row,
       })));
       const row = rows.find((row) => row.projectId === projectId);
-      if (!row) return;
+      if (!row) {
+        const owner = domainByProject(rows, projectId);
+        if (!owner?.chatProjects) return;
+        this.release(projectId);
+        const chatProjects = owner.chatProjects.filter((item) => item.projectId !== projectId);
+        const current =
+          chatProjects.find((item) => item.projectId === owner.chatProjectId) ??
+          chatProjects.find((item) => item.projectId === owner.projectId);
+        const next = rows.map((item) =>
+          item === owner && current
+            ? {
+                ...owner,
+                chatProjects,
+                chatProjectId: current.projectId,
+                siteFiles: current.siteFiles,
+                framework: current.framework,
+              }
+            : item,
+        );
+        await this.options.write(next);
+        this.rows = next;
+        this.options.changed();
+        return;
+      }
       this.release(projectId);
       if (
         !row.workspaceId &&
@@ -364,7 +493,7 @@ export class DomainConnections {
         cms: "unknown" as const,
         ...row,
       })));
-      const domain = rows.find((row) => row.projectId === projectId);
+      const domain = domainByProject(rows, projectId);
       if (!domain) return;
       let domainId: string | undefined;
       const visit = (value: unknown): void => {
@@ -398,7 +527,7 @@ export class DomainConnections {
       if (domainId && domainId !== domain.domainId) {
         const matchedId = domainId;
         const next = rows.map((row) =>
-          row.projectId === projectId ? { ...row, domainId: matchedId } : row,
+          row.projectId === domain.projectId ? { ...row, domainId: matchedId } : row,
         );
         await this.options.write(next);
         this.rows = next;
@@ -407,7 +536,7 @@ export class DomainConnections {
     });
   }
   client(projectId: string) {
-    const domain = this.rows?.find((r) => r.projectId === projectId);
+    const domain = domainByProject(this.rows ?? [], projectId);
     if (this.options.account) {
       if (domain?.workspaceId) return this.options.account.client(domain.workspaceId);
       return this.options.client({

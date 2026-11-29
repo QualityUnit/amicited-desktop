@@ -1,6 +1,8 @@
+import { readDomain } from "../marketingDomainStore";
+import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { usePersistedThreadRun } from "./threadTracking";
 import { FirstCheckReport } from "./FirstCheckReport";
-import { engineLabel } from "./trackingPresentation";
+import { answerStatus, engineLabel } from "./trackingPresentation";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadShell } from "../state/entities";
@@ -120,14 +122,22 @@ export function AnswerDialog({
           <DialogDescription>{answer?.prompt}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <p>{answer?.excerpt || answer?.reason || "No answer was collected."}</p>
-          {answer?.citations.map((url) => (
-            <p key={url}>
-              <a href={url} target="_blank" rel="noreferrer">
-                {url}
-              </a>
-            </p>
-          ))}
+          <p className="text-sm text-muted-foreground">
+            {answerStatus(answer ?? undefined)}
+            {answer?.capturedAt && ` · ${new Date(answer.capturedAt).toLocaleString()}`}
+          </p>
+          <p className="whitespace-pre-wrap">
+            {answer?.text || answer?.excerpt || answer?.reason || "No answer was collected."}
+          </p>
+          {[...new Set(answer?.sources?.map((source) => source.url) ?? answer?.citations)]
+            .filter((url) => /^https?:\/\//i.test(url))
+            .map((url) => (
+              <p key={url}>
+                <a href={url} target="_blank" rel="noreferrer">
+                  {url}
+                </a>
+              </p>
+            ))}
           {answer?.status === "needs_sign_in" && (
             <MarketingLink href="/marketing-settings">Sign in again in Connections</MarketingLink>
           )}
@@ -214,7 +224,7 @@ export function TrackingThreadCard({
 }) {
   const thread = useThreadShell(threadRef);
   const domains = useDomains(threadRef?.environmentId);
-  const domain = domains.rows.find((row) => row.projectId === thread?.projectId);
+  const domain = domainByProject(domains.rows, thread?.projectId);
   return threadRef && domain && run ? (
     <TrackingChatCard
       domain={domain}
@@ -240,7 +250,7 @@ export function useFirstCheckChat() {
       environmentId,
       input: {
         threadId,
-        projectId: ProjectId.make(projectId),
+        projectId: ProjectId.make(readDomain(environmentId, projectId)?.chatProjectId ?? projectId),
         title: "First AI visibility check",
         modelSelection,
         runtimeMode: "approval-required",

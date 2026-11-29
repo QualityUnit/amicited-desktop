@@ -10,6 +10,7 @@ import {
   type TrackingConfig,
 } from "@amicited/cloud-client/tracking";
 import type { DomainVisibility } from "@amicited/cloud-client/visibility";
+import { SignalMark } from "@amicited/ui-marketing";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -35,6 +36,12 @@ import { AiVisibilityDashboard } from "./AiVisibilityDashboard";
 import { AiVisibilityPrompts } from "./AiVisibilityPrompts";
 import { PromptDetailView } from "./AiVisibilityPromptDetail";
 import { RunCheckButton } from "./RunCheckDialog";
+import { useAmicitedAccount } from "./amicitedAccount";
+import { useThreadRouteRef, useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
+import { useComposerDraftStore } from "../composerDraftStore";
+import { useThreadShell } from "../state/entities";
+import { lastDomains } from "../marketingDomainStore";
+import { engineLevel, sidebarWebsiteVisibility } from "./visibilitySummary";
 
 const visibilityCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.tracking.visibility",
@@ -96,13 +103,33 @@ export function AiVisibilitySidebarRow({
   const domains = useDomains(environmentId);
   const connections = useConnections(environmentId ?? undefined);
   const attention = aiAppsAttention(connections.snapshot.connections);
+  const routeRef = useThreadRouteRef();
+  const routeThread = useThreadShell(routeRef);
+  const routeTarget = useThreadRouteTarget();
+  const draft = useComposerDraftStore((store) =>
+    routeTarget?.kind === "draft" ? store.getDraftSession(routeTarget.draftId) : null,
+  );
   const needsSetup =
     tracking.loaded &&
     domains.rows.length > 0 &&
     !domains.rows.some((d) => configured(tracking, d.projectId));
+  const summary =
+    tracking.loaded && !needsSetup && environmentId
+      ? sidebarWebsiteVisibility(
+          domains.rows,
+          tracking.snapshot,
+          draft?.environmentId === environmentId
+            ? draft.projectId
+            : routeRef?.environmentId === environmentId
+              ? routeThread?.projectId
+              : undefined,
+          lastDomains.get(environmentId),
+        )
+      : undefined;
   return (
     <div className="px-2 pb-1">
       <SidebarMenuButton
+        data-spotlight="visibility"
         isActive={active}
         render={<a href="/visibility" />}
         onClick={(event) => {
@@ -124,8 +151,23 @@ export function AiVisibilitySidebarRow({
           >
             {attention}
           </span>
+        ) : needsSetup ? (
+          <span className="text-xs text-muted-foreground">Set up</span>
         ) : (
-          needsSetup && <span className="text-xs text-muted-foreground">Set up</span>
+          summary && (
+            <span
+              role="img"
+              aria-label={`Named by ${summary.namedEngines} of ${summary.checkedEngines} AI assistants`}
+              className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums text-foreground"
+            >
+              {summary.namedEngines} of {summary.checkedEngines}
+              <SignalMark
+                size={16}
+                levels={summary.engines.map(engineLevel)}
+                className="shrink-0"
+              />
+            </span>
+          )
         )}
       </SidebarMenuButton>
     </div>
@@ -182,6 +224,7 @@ export function AiVisibilityPage() {
   const tracking = useTracking(environmentId ?? undefined);
   const connections = useConnections(environmentId ?? undefined);
   const appsFinished = useAiAppsFinished(connections.snapshot.connections);
+  const { account } = useAmicitedAccount(environmentId);
   const location = useLocation();
   const navigate = useNavigate();
   const search = parseVisibilitySearch(location.search as Record<string, unknown>);
@@ -267,6 +310,10 @@ export function AiVisibilityPage() {
   const openPrompt = (prompt: string) => go({ tab: "prompts", prompt });
   // An unknown or deleted prompt falls back to the table.
   const detailPrompt = config?.prompts.find((p) => p.id === search.prompt);
+  const cloudTracked = Boolean(
+    domain.domainId &&
+    account?.workspaces.some((w) => w.id === domain.workspaceId && w.access === "full"),
+  );
   const runButton = ready ? (
     <RunCheckButton
       environmentId={environmentId}
@@ -320,6 +367,20 @@ export function AiVisibilityPage() {
                   toastManager.add({ type: "error", title: "Could not save the time. Try again." });
               }}
             />
+            {cloudTracked && (
+              <>
+                <span aria-hidden>·</span>
+                <Button
+                  variant="ghost-muted"
+                  size="xs"
+                  render={
+                    <a href="https://app.flowhunt.io/amicited" target="_blank" rel="noreferrer" />
+                  }
+                >
+                  Cloud tracking in AmICited
+                </Button>
+              </>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -386,6 +447,7 @@ export function AiVisibilityPage() {
             onAddPrompts={() => go({ tab: "prompts", add: true })}
             onManagePrompts={() => go({ tab: "prompts" })}
             onOpenPrompt={openPrompt}
+            onOpenRun={(run) => go({ tab: "prompts", run })}
           />
         </Tabs.Panel>
         <Tabs.Panel value="prompts">
@@ -412,6 +474,7 @@ export function AiVisibilityPage() {
                 })
               }
               onOpenPrompt={openPrompt}
+              evidenceRunId={search.run}
             />
           )}
         </Tabs.Panel>

@@ -1,14 +1,11 @@
 import { Tracking } from "../amicited/Tracking.ts";
 import { BrowserConnections } from "@amicited/cloud-client/connections";
 import { Connections } from "../amicited/Connections.ts";
-import { Reports } from "../amicited/Reports.ts";
-import { ReportsApi } from "../amicited/ReportsApi.ts";
-import { ReportsEditing } from "../amicited/ReportsEditing.ts";
-import { ReportsPreview } from "../amicited/ReportsPreview.ts";
 import { TerminalManager } from "../terminal/Manager.ts";
 import { ProviderInstanceRegistry } from "./ProviderInstanceRegistry.ts";
 import { CloudClient } from "@amicited/cloud-client";
 import { AmicitedCloud } from "../amicited/Cloud.ts";
+import { AmicitedAgents } from "../amicited/Agents.ts";
 import { AmicitedIssues } from "../amicited/Issues.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -36,10 +33,6 @@ import { ProviderAdapterRegistryV2 } from "../orchestration-v2/ProviderAdapterRe
 import { ThreadLaunchService } from "../orchestration-v2/ThreadLaunchService.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { ThreadSearch } from "../orchestration-v2/ThreadSearch.ts";
-import { PeerForwarding } from "../peer/PeerForwarding.ts";
-import { PeerLinkRequests } from "../peer/PeerLinkRequests.ts";
-import { PeerLinks } from "../peer/PeerLinks.ts";
-import { RemoteDelegation } from "../peer/RemoteDelegation.ts";
 import { PreviewManager } from "../preview/Manager.ts";
 import { PreviewBrowser } from "../preview/PreviewBrowser.ts";
 import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
@@ -69,6 +62,7 @@ const toolHandlerServices = Layer.mergeAll(
       clearCookies: async () => {},
     }),
   }),
+  Layer.mock(AmicitedAgents)({}),
   Layer.mock(AmicitedIssues)({}),
   Layer.mock(Tracking)({}),
   Layer.mock(AssetSigner)({}),
@@ -79,23 +73,15 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "" }),
   Layer.mock(McpProviderSessions)({}),
   Layer.mock(OrchestratorV2)({}),
-  Layer.mock(PeerForwarding)({}),
-  Layer.mock(PeerLinkRequests)({}),
-  Layer.mock(PeerLinks)({}),
   Layer.mock(PreviewAutomationBroker)({}),
   Layer.mock(PreviewBrowser)({}),
   Layer.mock(PreviewManager)({}),
-  Layer.mock(Reports)({}),
-  Layer.mock(ReportsApi)({}),
-  Layer.mock(ReportsEditing)({}),
-  Layer.mock(ReportsPreview)({}),
   Layer.mock(ProjectCloneTracker)({}),
   Layer.mock(ProjectService)({}),
   Layer.mock(ProjectSetupScriptRunner)({}),
   Layer.mock(ProviderAdapterRegistryV2)({}),
   Layer.mock(ProviderRegistry)({}),
   Layer.mock(PullRequestReviewGuideService)({}),
-  Layer.mock(RemoteDelegation)({}),
   Layer.mock(ScheduledTaskService)({}),
   Layer.mock(SecretRequests)({}),
   ServerConfig.layerTest(process.cwd(), { prefix: "t3-agent-context-budget-" }),
@@ -162,6 +148,7 @@ it.effect("only request_secret asks Claude Code to load it up front", () =>
         "amicited_connection",
         "amicited_cloud_discover",
         "amicited_cloud_call",
+        "amicited_agent_draft",
       ]),
     );
     expect(alwaysLoad).toEqual([["request_secret", { "anthropic/alwaysLoad": true }]]);

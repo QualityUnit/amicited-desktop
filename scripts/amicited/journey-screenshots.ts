@@ -495,7 +495,8 @@ try {
       "Fixture",
     ]);
     NodeChildProcess.execFileSync("git", ["clone", "--bare", site, bare]);
-    await page.getByRole("button", { name: "New domain", exact: true }).first().click();
+    await page.getByRole("button", { name: "Add domain or project", exact: true }).first().click();
+    await page.getByRole("button", { name: "Domain", exact: true }).click();
     await page.getByLabel("Website", { exact: true }).fill("flowhunt.io");
     await capture("38-new-domain-cms");
     await page.getByRole("combobox", { name: "CMS", exact: true }).click();
@@ -669,20 +670,24 @@ try {
       await openChatActions();
       await page.getByRole("menuitem", { name: "Wake chat", exact: true }).click();
       await page.getByRole("button", { name: "New chat", exact: true }).click();
-      await page.getByRole("button", { name: "New domain", exact: true }).first().click();
+      await page
+        .getByRole("button", { name: "Add domain or project", exact: true })
+        .first()
+        .click();
+      await page.getByRole("button", { name: "Domain", exact: true }).click();
       await page.getByLabel("Website", { exact: true }).fill("managed.example");
       await page.getByRole("button", { name: "Create domain", exact: true }).click();
       await page
         .getByRole("dialog", { name: "New domain", exact: true })
         .waitFor({ state: "hidden" });
       await capture("45-managed-domain-location");
-      await page.evaluate(() => localStorage.setItem("amicited.workspace-mode", "developer"));
+      await page.evaluate(() => localStorage.setItem("amicited.developer-surface", "developer"));
       await page.reload();
       await capture("reference-t3-empty-chat");
       await page.goto(siteThreadRoute);
       await page.getByTestId("composer-editor").waitFor();
       await capture("reference-t3-showcase");
-      await page.evaluate(() => localStorage.setItem("amicited.workspace-mode", "marketer"));
+      await page.evaluate(() => localStorage.setItem("amicited.developer-surface", "marketer"));
       await page.reload();
       let fixtureActive = true;
       const inject = (value: unknown): void => {
@@ -784,7 +789,7 @@ try {
       await capture("45-thread-menu-settle-snooze");
       await page.keyboard.press("Escape");
       freezeFixture = false;
-      await page.evaluate(() => localStorage.setItem("amicited.workspace-mode", "developer"));
+      await page.evaluate(() => localStorage.setItem("amicited.developer-surface", "developer"));
       await page.reload();
       await page
         .locator("[data-sidebar-row]")
@@ -794,7 +799,7 @@ try {
       freezeFixture = true;
       await capture("reference-t3-thread-row-full");
       freezeFixture = false;
-      await page.evaluate(() => localStorage.setItem("amicited.workspace-mode", "marketer"));
+      await page.evaluate(() => localStorage.setItem("amicited.developer-surface", "marketer"));
       fixtureActive = false;
       const fixturePage = page;
       page = await fixturePage.context().newPage();
@@ -819,8 +824,11 @@ try {
     await capture("42-domain-header-hover");
     await page.mouse.move(800, 400);
 
-    await page.goto(url + "/settings/general");
-    await page.getByText("Folder:", { exact: false }).first().waitFor();
+    await page.goto(url + "/settings/projects");
+    await page
+      .getByRole("button", { name: /^Domain actions for/ })
+      .first()
+      .waitFor();
     await capture("38-settings-domains");
     await page.goto(url + "/marketing-settings");
     await page.getByRole("button", { name: "Connection details", exact: true }).first().click();
@@ -863,7 +871,8 @@ try {
     await page.getByRole("button", { name: "Close", exact: true }).click();
 
     await page.goto(url + "/");
-    await page.getByRole("button", { name: "New domain", exact: true }).first().click();
+    await page.getByRole("button", { name: "Add domain or project", exact: true }).first().click();
+    await page.getByRole("button", { name: "Domain", exact: true }).click();
     await page.getByLabel("Website", { exact: true }).fill("clone.example");
     await page.getByRole("combobox", { name: "CMS", exact: true }).click();
     await page.getByRole("option", { name: /^Git-based site/ }).click();
@@ -961,7 +970,11 @@ try {
       await page.getByPlaceholder("Search models...").waitFor();
       await capture("02e-model-picker");
       await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "New domain", exact: true }).first().click();
+      await page
+        .getByRole("button", { name: "Add domain or project", exact: true })
+        .first()
+        .click();
+      await page.getByRole("button", { name: "Domain", exact: true }).click();
       await page.getByRole("button", { name: "Create domain" }).waitFor();
       await capture("02c-website-popover");
       await page.getByRole("button", { name: "Cancel", exact: true }).first().click();
@@ -979,7 +992,7 @@ try {
           }
         ).t3dev.replay("marketing"),
       );
-      await page.getByText("Thinking…", { exact: true }).waitFor();
+      await page.locator("p", { hasText: /^Working$/ }).waitFor();
       const workingShelf = page.getByRole("button", { name: /Working 1/, exact: true });
       await workingShelf.waitFor();
       if ((await workingShelf.getAttribute("aria-expanded")) === "false")
@@ -1229,6 +1242,15 @@ try {
         ["/issues", "06-issues"],
         ["/marketing-settings", "07-amicited"],
         ["/settings/general", "08-settings"],
+        ["/settings/account", "08-settings-account"],
+        ["/settings/appearance", "08-settings-appearance"],
+        ["/settings/chat", "08-settings-chat"],
+        ["/settings/providers", "08-settings-assistant"],
+        ["/settings/projects", "08-settings-domains"],
+        ["/settings/maintenance", "08-settings-privacy"],
+        ["/settings/about", "08-settings-about"],
+        ["/settings/open-source-licenses", "08-settings-licenses"],
+        ["/settings/keybindings", "08-settings-developer-path"],
       ]) {
         await page.goto(url + path);
         await page.locator("[data-app-sidebar]").waitFor();
@@ -1239,9 +1261,26 @@ try {
           if (await disconnect.count()) await disconnect.click();
           await page.getByRole("button", { name: "Connect", exact: true }).first().waitFor();
         }
-        if (path === "/settings/general")
-          await page.getByRole("heading", { name: "Domains", exact: true }).waitFor();
+        if (path!.startsWith("/settings/"))
+          await page.getByRole("dialog", { name: "Settings" }).waitFor();
         await capture(name!);
+        if (path === "/settings/account") {
+          await page.getByRole("button", { name: "Sign out", exact: true }).click();
+          await page.getByRole("heading", { name: "Sign out?", exact: true }).waitFor();
+          await capture("08-settings-signout-confirm");
+          await page.getByRole("button", { name: "Cancel", exact: true }).click();
+          if (
+            !process.env.AMICITED_CAPTURE_ONLY ||
+            process.env.AMICITED_CAPTURE_ONLY.split(",").some((prefix) =>
+              "08-settings-compact".startsWith(prefix),
+            )
+          ) {
+            await page.setViewportSize({ width: 720, height: 900 });
+            await page.screenshot({
+              path: NodePath.join(out, "08-settings-compact-light-720.png"),
+            });
+          }
+        }
         if (path === "/marketing-settings") {
           await page
             .getByRole("button", { name: "Connection details", exact: true })
@@ -1545,10 +1584,11 @@ try {
     await page.evaluate(() => document.documentElement.classList.add("dark"));
     await page.addStyleTag({ content: "* { transition: none !important; }" });
     await page.setViewportSize({ width: 1344, height: 1016 });
-    await page.getByRole("button", { name: "New domain", exact: true }).first().click();
+    await page.getByRole("button", { name: "Add domain or project", exact: true }).first().click();
+    await page.getByRole("button", { name: "Domain", exact: true }).click();
     await page.getByRole("dialog", { name: "New domain" }).waitFor();
     await page.screenshot({ path: NodePath.join(out, "13-fresh-dark-1344.png") });
-    await page.evaluate(() => localStorage.setItem("amicited.workspace-mode", "developer"));
+    await page.evaluate(() => localStorage.setItem("amicited.developer-surface", "developer"));
     await page.goto(url + "/");
     await page.getByTestId("composer-editor").waitFor();
     await capture("reference-t3-empty-chat");

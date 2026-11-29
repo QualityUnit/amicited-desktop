@@ -38,6 +38,7 @@ import type {
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import type { Domain } from "@amicited/cloud-client/domains";
+import type { LocalProject } from "@amicited/cloud-client/projects";
 import { APP_VERSION } from "~/branding";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -361,6 +362,17 @@ export function withFakeDomains(rows: ReadonlyArray<Domain>): Disposable {
   };
 }
 
+let localProjects: ReadonlyArray<LocalProject> = [];
+/** Replaces what `amicited.projects.list` returns: projects added without a domain. */
+export function withFakeLocalProjects(rows: ReadonlyArray<LocalProject>): Disposable {
+  localProjects = rows;
+  return {
+    [Symbol.dispose]: () => {
+      localProjects = [];
+    },
+  };
+}
+
 const handlers: Record<string, (input: never) => unknown> = {
   "amicited.setup.read": () => Effect.succeed({ finished: true, trackingOffered: true }),
   "amicited.setup.write": () => Effect.succeed({ finished: true }),
@@ -386,7 +398,36 @@ const handlers: Record<string, (input: never) => unknown> = {
       },
     ]),
   "amicited.domains.list": () => Effect.succeed(domains),
+  "amicited.projects.list": () => Effect.succeed(localProjects),
   "amicited.domains.status": () => Effect.succeed({ state: "disconnected" }),
+  "amicited.issues.subscribe": () => subscribe([{ issues: [], audits: [], localAudits: [] }]),
+  "amicited.issues.localAudit": ({ projectId }: { projectId: string }) => {
+    const hostname =
+      domains.find((domain) => domain.projectId === projectId)?.hostname ?? "example.com";
+    const checkedAt = "2026-03-17T19:12:28.000Z";
+    return Effect.succeed({
+      verdict: "unknown",
+      audit: {
+        projectId,
+        hostname,
+        checkedAt,
+        result: {
+          id: "fixture-local-audit",
+          tool: "seo.site.audit",
+          startedAt: checkedAt,
+          durationMs: 1,
+          status: "success",
+          input: { url: `https://${hostname}` },
+          output: {
+            score: 78,
+            status: "partial",
+            coverage: "1 of 6 checks",
+            groups: [{ name: "Page metadata", result: { score: 78, findings: [] } }],
+          },
+        },
+      },
+    });
+  },
   "amicited.tools.run": ({ name, input }: { name: string; input: { url: string } }) =>
     Effect.succeed({
       id: "fixture-audit",
@@ -492,8 +533,7 @@ export const fakeDriver = {
       },
       session,
     }),
-  preflight: () => Effect.succeed(true),
-  checkHost: () => Effect.succeed<RouteCheck>("unchecked"),
+  checkHost: () => Effect.succeed<RouteCheck>("silent"),
 };
 export type FakeDriver = typeof fakeDriver;
 

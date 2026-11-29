@@ -1,28 +1,25 @@
 import * as AmicitedTracking from "./amicited/Tracking.ts";
 import * as AmicitedConnections from "./amicited/Connections.ts";
-import * as AmicitedReports from "./amicited/Reports.ts";
-import * as ReportsEditing from "./amicited/ReportsEditing.ts";
-import { templates as reportTemplates } from "@amicited/reports/templates";
 import { inspectSiteFiles } from "@amicited/cloud-client/siteFiles";
+import { configureDomain } from "./amicited/ConfigureDomain.ts";
+import { addProject } from "./amicited/AddProject.ts";
 import { CloudDomainError } from "@amicited/cloud-client/domains";
 import { DomainFailure, CloudApprovalExpired } from "@amicited/cloud-client/rpc";
 import * as MarketingToolsLive from "./marketing/MarketingToolsLive.ts";
 import * as AmicitedCloud from "./amicited/Cloud.ts";
 import * as AmicitedDomainFavicons from "./amicited/DomainFavicons.ts";
+import * as AmicitedAgents from "./amicited/Agents.ts";
 import * as AmicitedIssues from "./amicited/Issues.ts";
 import * as MarketingTools from "@amicited/tools/service";
 import { OrchestrationDispatchCommandError } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
-import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
-import * as PeerLinks from "./peer/PeerLinks.ts";
 
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Base64 from "effect/encoding/Base64";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -91,8 +88,6 @@ import {
   ProjectMutationError,
   ProviderUploadFeedbackError,
   ProviderSetupError,
-  RelayClientInstallFailedError,
-  type RelayClientInstallProgressEvent,
   type ServerConfig as ClientServerConfig,
   type ServerConfigStreamEvent,
   type ServerLifecycleStreamEvent,
@@ -139,7 +134,6 @@ import * as DocumentText from "./provider/DocumentText.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
-import * as GuestShareService from "./guest/GuestShareService.ts";
 import {
   bufferShellLiveStream,
   coalesceShellApplicationEvents,
@@ -204,7 +198,6 @@ import * as TerminalManager from "./terminal/Manager.ts";
 import { terminalOutputStream, withTerminalOutputWindow } from "./terminal/OutputProtocol.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
-import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
 import {
@@ -236,8 +229,6 @@ import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
-import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
-import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import * as DefectReporter from "./observability/DefectReporter.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
@@ -274,7 +265,6 @@ import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import { isNetworkPath } from "@t3tools/shared/path";
-import * as RelayClient from "@t3tools/shared/relayClient";
 import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,
   splitLargeSocketFrames,
@@ -336,8 +326,6 @@ export const withLateConfigDiscovery = <E, R>(
   config: ClientServerConfig,
   liveUpdates: Stream.Stream<ServerConfigStreamEvent, E, R>,
   launcher: EditorDiscovery,
-  remoteOpenTargets: RemoteOpenTargets.RemoteOpenTargets["Service"],
-  directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
 ) => {
   const lateEditorConfig = Stream.fromEffect(launcher.resolveAvailableEditors()).pipe(
     Stream.filter(
@@ -358,22 +346,7 @@ export const withLateConfigDiscovery = <E, R>(
     Stream.map((editorConfig) => ({ type: "editorsResolved" as const, editorConfig })),
   );
 
-  const lateRemoteOpenTargets = Stream.fromEffect(remoteOpenTargets.resolveTargets()).pipe(
-    Stream.filter(
-      (targets) => JSON.stringify(targets) !== JSON.stringify(config.remoteOpenTargets ?? []),
-    ),
-    Stream.map((targets) => ({ type: "remoteOpenTargetsResolved" as const, targets })),
-  );
-
-  const lateDirectEndpoints = Stream.fromEffect(directEndpoints.resolve()).pipe(
-    Stream.catchCause(() => Stream.empty),
-    Stream.map((endpoints) => ({ type: "directEndpointsResolved" as const, endpoints })),
-  );
-
-  return Stream.merge(
-    liveUpdates,
-    Stream.merge(lateEditorConfig, Stream.merge(lateRemoteOpenTargets, lateDirectEndpoints)),
-  ).pipe(
+  return Stream.merge(liveUpdates, lateEditorConfig).pipe(
     Stream.mapAccum(
       (): ClientServerConfig => config,
       (current, event): readonly [ClientServerConfig, ReadonlyArray<ServerConfigStreamEvent>] => {
@@ -386,17 +359,6 @@ export const withLateConfigDiscovery = <E, R>(
               ...rest
             } = current;
             const next = { ...rest, ...event.editorConfig };
-            return [next, [{ version: 1, type: "snapshot", config: next }]];
-          }
-          case "remoteOpenTargetsResolved": {
-            const next = { ...current, remoteOpenTargets: event.targets };
-            return [next, [{ version: 1, type: "snapshot", config: next }]];
-          }
-          case "directEndpointsResolved": {
-            if (JSON.stringify(current.directEndpoints ?? []) === JSON.stringify(event.endpoints)) {
-              return [current, []];
-            }
-            const next = { ...current, directEndpoints: event.endpoints };
             return [next, [{ version: 1, type: "snapshot", config: next }]];
           }
           case "keybindingsUpdated":
@@ -416,29 +378,18 @@ export const withLateConfigDiscovery = <E, R>(
 
 // Discoveries run side by side so the slowest one, not their sum, bounds the
 // server config snapshot. Each degrades on timeout rather than failing it.
-export const resolveOpenDiscoveryForConfig = <T, D, E1, R1, E2, R2, E3, R3, E4, R4>(discovery: {
+const resolveOpenDiscoveryForConfig = <E1, R1, E2, R2>(discovery: {
   readonly editors: Effect.Effect<ReadonlyArray<EditorId>, E1, R1>;
   readonly fileManagerRevealKind: Effect.Effect<FileManagerRevealKind | undefined, E2, R2>;
-  readonly remoteOpenTargets: Effect.Effect<ReadonlyArray<T>, E3, R3>;
-  readonly directEndpoints: Effect.Effect<ReadonlyArray<D>, E4, R4>;
 }) =>
-  Effect.all(
-    {
-      editorConfig: resolveAvailableEditorsForConfig(discovery.editors).pipe(
-        Effect.flatMap((availableEditors) =>
-          resolveEditorConfig(
-            availableEditors,
-            resolveFileManagerRevealKindForConfig(discovery.fileManagerRevealKind),
-          ),
-        ),
+  resolveAvailableEditorsForConfig(discovery.editors).pipe(
+    Effect.flatMap((availableEditors) =>
+      resolveEditorConfig(
+        availableEditors,
+        resolveFileManagerRevealKindForConfig(discovery.fileManagerRevealKind),
       ),
-      // Same discovery-with-timeout treatment as editors: a slow probe must
-      // not stall server.getConfig, so it degrades to an empty list.
-      remoteOpenTargets: resolveAvailableEditorsForConfig(discovery.remoteOpenTargets),
-      directEndpoints: resolveAvailableEditorsForConfig(discovery.directEndpoints),
-    },
-    { concurrency: "unbounded" },
-  ).pipe(Effect.map(({ editorConfig, ...endpoints }) => ({ ...editorConfig, ...endpoints })));
+    ),
+  );
 function withoutWorkspaceSnapshots(providers: ReadonlyArray<ServerProvider>): ServerProvider[] {
   return providers.map(({ workspaceSnapshots: _workspaceSnapshots, ...provider }) => provider);
 }
@@ -777,8 +728,8 @@ function readClientAnalyticsProps(request: HttpServerRequest.HttpServerRequest) 
 }
 
 /**
- * Owners a connecting client reports: its hashed T3 Connect account and its
- * hashed device id. Only hashes are accepted, so a raw id never reaches analytics.
+ * Owners a connecting client reports: its hashed device id. Only hashes are
+ * accepted, so a raw id never reaches analytics.
  */
 function readClientOwners(
   request: HttpServerRequest.HttpServerRequest,
@@ -788,12 +739,7 @@ function readClientOwners(
     return [];
   }
   const params = url.value.searchParams;
-  return (
-    [
-      ["connect", params.get("clientOwner")],
-      ["device", params.get("clientDevice")],
-    ] as const
-  ).flatMap(([source, ownerId]) =>
+  return ([["device", params.get("clientDevice")]] as const).flatMap(([source, ownerId]) =>
     ownerId !== null && isTelemetryIdHash(ownerId) ? [{ source, ownerId }] : [],
   );
 }
@@ -1419,13 +1365,10 @@ export const layerWsRpc = (
       const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
       const secretRequests = yield* SecretRequests.SecretRequests;
-      const guestShares = yield* GuestShareService.GuestShareService;
       const pullRequests = yield* PullRequestService.PullRequestService;
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
-      const deviceHostContext =
-        yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
       const random = yield* SecureRandom.SecureRandom;
       // RPC client ids are only unique within one socket; terminals share viewers across sockets.
@@ -1460,8 +1403,6 @@ export const layerWsRpc = (
       const keybindings = yield* Keybindings.Keybindings;
       const environmentTheme = yield* EnvironmentTheme.EnvironmentThemeService;
       const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
-      const remoteOpenTargets = yield* RemoteOpenTargets.RemoteOpenTargets;
-      const directEndpoints = yield* DirectEndpoints.DirectEndpoints;
       const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
       const review = yield* ReviewService.ReviewService;
       const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
@@ -1485,8 +1426,6 @@ export const layerWsRpc = (
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const secretResolver = yield* SecretResolver.SecretResolver;
-      const peerLinks = yield* PeerLinks.PeerLinks;
-      const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -1521,7 +1460,6 @@ export const layerWsRpc = (
       const hostResources = yield* HostResources.HostResources;
       const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
-      const relayClient = yield* RelayClient.RelayClient;
       // Webhook URLs start agents; expose them only to operate-scoped sessions while keeping tasks readable.
       const withVisibleWebhookUrls = (result: ScheduledTaskListResult): ScheduledTaskListResult =>
         currentSession.scopes.includes(AuthOrchestrationOperateScope)
@@ -1893,12 +1831,6 @@ export const layerWsRpc = (
         const discovery = yield* resolveOpenDiscoveryForConfig({
           editors: externalLauncher.resolveAvailableEditors(),
           fileManagerRevealKind: externalLauncher.resolveFileManagerRevealKind(),
-          remoteOpenTargets: options.deferNetworkDiscovery
-            ? Effect.succeed([])
-            : remoteOpenTargets.resolveTargets(),
-          directEndpoints: options.deferNetworkDiscovery
-            ? directEndpoints.resolveAvailable()
-            : directEndpoints.resolve(),
         });
 
         return {
@@ -2017,12 +1949,11 @@ export const layerWsRpc = (
         return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
       });
 
-      const reports = yield* AmicitedReports.Reports;
-      const reportsEditing = yield* ReportsEditing.ReportsEditing;
       const connections = yield* AmicitedConnections.Connections;
       const tracking = yield* AmicitedTracking.Tracking;
       const cloud = yield* AmicitedCloud.AmicitedCloud;
       const domainFavicons = yield* AmicitedDomainFavicons.DomainFavicons;
+      const agents = yield* AmicitedAgents.AmicitedAgents;
       const issues = yield* AmicitedIssues.AmicitedIssues;
       // The daily audit follows the domain's connection, so connecting is the only setup.
       const syncAudit =
@@ -2037,31 +1968,14 @@ export const layerWsRpc = (
                 : Effect.void,
             ),
           );
+      // Websites joined through the account never pass the per-domain connect, so any
+      // connected domain without an audit gets one; detached so status reads stay fast.
+      const ensureAudit = (projectId: string) =>
+        Effect.forkDetach(issues.ensureAudit(projectId).pipe(Effect.ignoreCause({ log: true })));
       const marketingTools = yield* MarketingTools.MarketingTools.pipe(
         Effect.provide(MarketingToolsLive.layer),
       );
       const handlers = ServerWsRpcGroup.of({
-        "amicited.reports.list": ({ projectId, archived }) => reports.list(projectId, archived),
-        "amicited.reports.get": ({ id }) => reports.get(id),
-        "amicited.reports.create": (input) => reports.create(input),
-        "amicited.reports.update": (input) => reports.update(input),
-        "amicited.reports.archive": ({ id }) =>
-          DateTime.now.pipe(
-            Effect.flatMap((now) => reports.update({ id, archivedAt: DateTime.formatIso(now) })),
-          ),
-        "amicited.reports.restore": ({ id }) => reports.update({ id, archivedAt: null }),
-        "amicited.reports.delete": ({ id }) => reports.remove(id),
-        "amicited.reports.duplicate": ({ id, targetProjectId }) =>
-          reports.duplicate(id, targetProjectId),
-        "amicited.reports.run": ({ id }) =>
-          reportsEditing.run(id).pipe(Effect.flatMap((s) => reports.snapshotSummary(s.id))),
-        "amicited.reports.snapshots": ({ reportId }) => reports.snapshotSummaries(reportId),
-        "amicited.reports.deleteSnapshot": ({ id }) => reports.deleteSnapshot(id),
-        "amicited.reports.edit": ({ id, request }) => reportsEditing.edit(id, request),
-        "amicited.reports.links": (input) => reportsEditing.links(input),
-        "amicited.reports.templates": () => Effect.succeed(reportTemplates),
-        "amicited.reports.subscribe": () => reports.changes,
-
         "amicited.tracking.detail": ({ runId, threadId }) =>
           tracking.detail(runId ?? threadId ?? ""),
         "amicited.tracking.subscribe": () => tracking.subscribe(),
@@ -2157,7 +2071,7 @@ export const layerWsRpc = (
           Effect.tryPromise({
             try: () => cloud.domains!.adopt(projectId),
             catch: () => new DomainFailure({ message: "Could not add this website to AmICited." }),
-          }),
+          }).pipe(Effect.tap(() => ensureAudit(projectId))),
         "amicited.domains.cloudEvidence": ({ projectId, tool, arguments: args }) =>
           Effect.tryPromise({
             try: () => cloud.account?.cloudEvidence(projectId, tool, args) ?? Promise.resolve(null),
@@ -2172,9 +2086,9 @@ export const layerWsRpc = (
             try: () => cloud.account?.cloudSummary(projectId) ?? Promise.resolve(null),
             catch: () => new DomainFailure({ message: "Could not read cloud summary." }),
           }),
-        "amicited.domains.listCloud": ({ workspaceId }) =>
+        "amicited.domains.listCloud": ({ workspaceId, refreshPlan }) =>
           Effect.tryPromise({
-            try: () => cloud.account!.listCloudDomains(workspaceId),
+            try: () => cloud.account!.listCloudDomains(workspaceId, refreshPlan),
             catch: () =>
               new DomainFailure({
                 message: "Could not read cloud websites. Local websites are still available.",
@@ -2233,7 +2147,18 @@ export const layerWsRpc = (
                   }),
               }),
             ),
+            Effect.tap(() => ensureAudit(projectId)),
           ),
+        "amicited.domains.configure": (input) =>
+          configureDomain(input, cloud, projectService, managedFolders),
+        "amicited.projects.list": () =>
+          Effect.tryPromise({
+            try: () => cloud.projects?.scoped() ?? Promise.resolve([]),
+            catch: () =>
+              new DomainFailure({ message: "Could not read your projects. Please try again." }),
+          }),
+        "amicited.projects.add": (input) =>
+          addProject(input, cloud, projectService, managedFolders),
         "amicited.domains.status": ({ projectId }) =>
           Effect.tryPromise({
             try: async () => {
@@ -2241,7 +2166,11 @@ export const layerWsRpc = (
               return cloud.forProject(projectId).status();
             },
             catch: () => new DomainFailure({ message: "Could not read the domain connection." }),
-          }),
+          }).pipe(
+            Effect.tap((connection) =>
+              connection.state === "connected" ? ensureAudit(projectId) : Effect.void,
+            ),
+          ),
         "amicited.domains.reuse": ({ projectId, sourceProjectId }) =>
           Effect.tryPromise({
             try: async () => {
@@ -2291,11 +2220,18 @@ export const layerWsRpc = (
         "amicited.cloud.connectApiKey": ({ apiKey }) =>
           Effect.promise(() => cloud.connectApiKey(apiKey)),
         "amicited.cloud.disconnect": () => Effect.promise(() => cloud.disconnect()),
-        "amicited.issues.subscribe": () => issues.subscribe(),
-        "amicited.issues.update": ({ id, status, threadId }) =>
-          issues.update({ id, status, threadId }),
-        "amicited.issues.configureAudit": (input) => issues.configureAudit(input),
-        "amicited.issues.runAudit": ({ projectId }) => issues.runAudit(projectId),
+        "amicited.agents.subscribe": (input) => agents.subscribe(input),
+        "amicited.agents.subscribeDraft": ({ threadId }) => agents.subscribeDraft(threadId),
+        "amicited.agents.save": (input) => agents.save(input),
+        "amicited.agents.setEnabled": (input) => agents.setEnabled(input),
+        "amicited.agents.delete": (input) => agents.delete(input),
+        "amicited.agents.runNow": (input) => agents.runNow(input),
+        "amicited.issues.subscribe": () => issues.subscribe(true),
+        "amicited.issues.update": (input) => issues.updateScoped(input),
+        "amicited.issues.configureAudit": (input) => issues.configureAuditScoped(input),
+        "amicited.issues.runAudit": ({ projectId }) => issues.runAuditScoped(projectId),
+        "amicited.issues.localAudit": (input) => issues.localAudit(input),
+        "amicited.issues.addFinding": (input) => issues.addFinding(input),
         "amicited.tools.list": () =>
           marketingTools.list.pipe(Effect.map((cards) => cards.map((card) => ({ ...card })))),
         "amicited.tools.run": ({ name, input }) =>
@@ -2605,10 +2541,6 @@ export const layerWsRpc = (
         [WS_METHODS.scheduledTasksRotateWebhookToken]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.rotateWebhookToken(input)),
-          ),
-        [WS_METHODS.guestShareCreate]: (input) =>
-          Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(guestShares.create(input)),
           ),
         [WS_METHODS.secretsAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
@@ -2931,27 +2863,12 @@ export const layerWsRpc = (
         [WS_METHODS.serverRunStorageCleanup]: () => storageCleanup.runNow,
         [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
         [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
-        [WS_METHODS.peerLinksList]: (_input) =>
-          peerLinks.list.pipe(Effect.map((links) => ({ links }))),
-        [WS_METHODS.peerLinksLink]: (input) => peerLinks.link(input),
-        [WS_METHODS.peerLinksUnlink]: ({ environmentId }) =>
-          peerLinks.unlink(environmentId).pipe(Effect.map((removed) => ({ removed }))),
-        [WS_METHODS.peerLinksAnswerRequest]: (input) =>
-          Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(peerLinkRequests.answer(input)),
-          ),
         [WS_METHODS.serverUpdateSettings]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* ({ patch, providerInstanceMutation }) {
-            const deviceHosts = patch.deviceHosts
-              ? yield* remoteSshDeviceHosts(patch.deviceHosts).pipe(
-                  Effect.provide(deviceHostContext),
-                )
-              : undefined;
-            const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
             const settings = yield* providerInstanceMutation === undefined
-              ? serverSettings.updateSettings(nextPatch)
-              : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+              ? serverSettings.updateSettings(patch)
+              : serverSettings.updateProviderInstance(providerInstanceMutation, patch);
             return ServerSettings.redactServerSettingsForClient(settings, settingsClient);
           }),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
@@ -2985,32 +2902,6 @@ export const layerWsRpc = (
                 input,
               ),
             ),
-          ),
-        [WS_METHODS.cloudGetRelayClientStatus]: (_input) => relayClient.resolve,
-        [WS_METHODS.cloudInstallRelayClient]: (_input) =>
-          Stream.callback<RelayClientInstallProgressEvent, RelayClientInstallFailedError>((queue) =>
-            relayClient
-              .installWithProgress((event) => Queue.offer(queue, event).pipe(Effect.asVoid))
-              .pipe(
-                Effect.flatMap((status) =>
-                  Queue.offer(queue, {
-                    type: "complete",
-                    status,
-                  }),
-                ),
-                Effect.catchTags({
-                  RelayClientInstallError: (error) =>
-                    Queue.fail(
-                      queue,
-                      new RelayClientInstallFailedError({
-                        reason: error.reason,
-                        message: error.message,
-                      }),
-                    ),
-                }),
-                Effect.andThen(Queue.end(queue)),
-                Effect.forkScoped,
-              ),
           ),
         [WS_METHODS.pullRequestsList]: (input) => pullRequests.list(input),
         [WS_METHODS.pullRequestsListStats]: (input) => pullRequests.listStats(input),
@@ -3473,7 +3364,6 @@ export const layerWsRpc = (
         [WS_METHODS.previewReportStatus]: (input) => previewManager.reportStatus(input),
         [WS_METHODS.subscribePreviewEvents]: (_input) => previewManager.events,
         [WS_METHODS.deviceConfigure]: (input) => deviceService.configure(input),
-        [WS_METHODS.deviceTestHost]: (input) => deviceService.testHost(input),
         [WS_METHODS.deviceEasAccount]: (input) => deviceService.easAccount(input),
         [WS_METHODS.deviceSimlockIdentity]: (input) => deviceService.simlockIdentity(input),
         [WS_METHODS.deviceList]: (input) =>
@@ -3531,15 +3421,6 @@ export const layerWsRpc = (
               // Buffer changes through discovery and the initial snapshot's RPC ACK wait.
               const keybindingsChanges = yield* keybindings.subscribeChanges;
               const settingsChanges = yield* serverSettings.subscribeChanges;
-              const remoteTargets = yield* Effect.forkScoped(remoteOpenTargets.resolveTargets(), {
-                startImmediately: true,
-              });
-              const directResult = yield* Effect.forkScoped(
-                directEndpoints
-                  .resolve()
-                  .pipe(Effect.catchCause(() => directEndpoints.resolveAvailable())),
-                { startImmediately: true },
-              );
               const config = yield* loadServerConfig({
                 usageLimitsCommand,
                 workspaceSnapshotsOnDemand,
@@ -3632,24 +3513,9 @@ export const layerWsRpc = (
                 ),
               );
 
-              const remoteResult = yield* Effect.sync(() => remoteTargets.pollUnsafe());
-              const initialConfig =
-                remoteResult?._tag === "Success"
-                  ? { ...config, remoteOpenTargets: remoteResult.value }
-                  : config;
               return Stream.concat(
-                rpcInitialItems([
-                  { version: 1 as const, type: "snapshot" as const, config: initialConfig },
-                ]),
-                withLateConfigDiscovery(
-                  initialConfig,
-                  liveUpdates,
-                  externalLauncher,
-                  {
-                    resolveTargets: () => Fiber.join(remoteTargets),
-                  },
-                  { resolve: () => Fiber.join(directResult) },
-                ),
+                rpcInitialItems([{ version: 1 as const, type: "snapshot" as const, config }]),
+                withLateConfigDiscovery(config, liveUpdates, externalLauncher),
               );
             }),
           ),
@@ -3735,8 +3601,6 @@ export const layer = Layer.unwrap(
     const npmRelease = yield* NpmRelease.NpmRelease;
     const pullRequests = yield* PullRequestService.PullRequestService;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
-    const peerLinks = yield* PeerLinks.PeerLinks;
-    const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -3759,10 +3623,7 @@ export const layer = Layer.unwrap(
         const analytics = yield* AnalyticsService.AnalyticsService;
         const session = yield* serverAuth.authenticateWebSocketUpgrade(request, "rpc").pipe(
           Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>
-            failEnvironmentAuthInvalid(
-              EnvironmentAuth.serverAuthCredentialReason(error),
-              EnvironmentAuth.serverAuthDpopFailureReason(error),
-            ),
+            failEnvironmentAuthInvalid(EnvironmentAuth.serverAuthCredentialReason(error)),
           ),
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
             failEnvironmentInternal("internal_error", error),
@@ -3824,8 +3685,6 @@ export const layer = Layer.unwrap(
                   reviewGuides,
                 ),
               ),
-              Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
-              Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(
@@ -3861,7 +3720,7 @@ export const layer = Layer.unwrap(
           () =>
             Effect.raceFirst(
               framedRpcWebSocketHttpEffect,
-              sessions.awaitInvalidation(session.sessionId, session.proofKeyThumbprint).pipe(
+              sessions.awaitInvalidation(session.sessionId).pipe(
                 Effect.as(HttpServerResponse.empty()),
                 Effect.catchTags({
                   SessionCredentialVerificationError: (error) =>

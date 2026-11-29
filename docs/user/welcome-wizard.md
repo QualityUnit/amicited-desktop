@@ -4,35 +4,18 @@ AmICited Desktop shows a setup flow when you open a new installation. Existing
 workspaces skip this flow.
 
 Close setup while no import is running to go straight to the app. You can connect
-computers and agents later from Settings, or open `/welcome` to run setup again.
+agents later from Settings, or open `/welcome` to run setup again.
 Direct links, such as Settings, open normally before setup is done.
 
 ## Connect your computers
 
-Select one or more computers to set up. If you opened AmICited Desktop directly from a
-server or the desktop app, that computer is already connected and selected.
-It is identified by its name, which may differ from the device running your
-browser.
-
-You can add more computers before continuing:
-
-- **AmICited Link** connects computers that are signed in to your account. It is not
-  available yet; use **Add a computer** until it is.
-  [Install the CLI](./install.md#command-line) and run `amicited connect` on each
-  computer you want to add, then start AmICited Desktop or run `amicited serve` so the
-  computer stays available.
-- **Add a computer** connects directly to a server on your network or tailnet.
-  Start the server with `amicited serve`, then run `amicited pair --tailscale` and paste
-  the pairing link. You can also run `amicited serve --host <address>` and use
-  `amicited pair` when the server is already reachable on your network.
+This computer is already connected and selected. It is identified by its name.
 
 A computer marked **Client not supported** runs an AmICited Desktop version that cannot
 talk to this app. The message under its name says which side to update.
 
-Saved computers and computers discovered through AmICited Link are selected by
-default. Uncheck any you do not want to set up; this does not disconnect them.
-Continue when your selected computers are connected. Setup checks
-agents across the selected computers, then offers project import grouped by computer.
+Continue when your selected computers are connected. Setup checks agents across the
+selected computers, then offers project import grouped by computer.
 
 If AmICited Desktop cannot confirm the workspace during startup, the setup flow shows
 **Still connecting** instead of opening the app. Select **Reload** to try again.

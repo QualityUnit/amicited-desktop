@@ -11,7 +11,7 @@ export type IssueEffort = typeof IssueEffort.Type;
 export const IssueStatus = Schema.Literals(["open", "done", "dismissed"]);
 export type IssueStatus = typeof IssueStatus.Type;
 /** Who closed it; `audit` means a later audit no longer found the problem. */
-export const IssueResolution = Schema.Literals(["user", "agent", "audit"]);
+export const IssueResolution = Schema.Literals(["user", "agent", "audit", "settled"]);
 export type IssueResolution = typeof IssueResolution.Type;
 
 export const IssueEvidence = Schema.Struct({
@@ -19,7 +19,15 @@ export const IssueEvidence = Schema.Struct({
   questions: Schema.Array(Schema.String),
   destination: Schema.String,
 });
+const RecheckVerdict = Schema.Literals(["present", "clear", "unknown"]);
+
 export const Issue = Schema.Struct({
+  lastRecheck: Schema.optionalKey(
+    Schema.Struct({
+      at: Schema.String,
+      verdict: RecheckVerdict,
+    }),
+  ),
   evidence: Schema.optionalKey(IssueEvidence),
   id: Schema.String,
   projectId: Schema.String,
@@ -54,9 +62,71 @@ export const IssueAudit = Schema.Struct({
 });
 export type IssueAudit = typeof IssueAudit.Type;
 
+const AuditFinding = Schema.Struct({
+  title: Schema.String,
+  status: Schema.Literals(["pass", "warn", "fail", "unknown"]),
+  why: Schema.String,
+  fix: Schema.String,
+});
+const AuditOutput = Schema.Struct({
+  status: Schema.Literals(["checked", "partial", "could_not_check"]),
+  groups: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      result: Schema.Struct({ findings: Schema.Array(AuditFinding) }),
+    }),
+  ),
+});
+const decodeAudit = Schema.decodeUnknownOption(AuditOutput);
+
+export const LocalAudit = Schema.Struct({
+  projectId: Schema.String,
+  hostname: Schema.String,
+  checkedAt: Schema.String,
+  result: Schema.Record(Schema.String, Schema.Unknown),
+});
+export type LocalAudit = typeof LocalAudit.Type;
+
+export function auditFindings(output: unknown) {
+  const audit = decodeAudit(output);
+  if (audit._tag === "None" || audit.value.status === "could_not_check") return null;
+  return audit.value.groups.flatMap(({ name, result }) => {
+    const findings = [...result.findings];
+    const confirmed =
+      name === "AI crawler access" && findings.some((item) => item.title === "GPTBot")
+        ? "Publish robots.txt"
+        : findings.some((item) => item.title === "Sitemap pages")
+          ? "Publish a sitemap"
+          : undefined;
+    if (confirmed) findings.push({ title: confirmed, status: "pass", why: "", fix: "" });
+    return findings.map((finding) => {
+      const check =
+        {
+          "Page title is descriptive": "Write a descriptive page title",
+          "Search description is useful": "Add a search description",
+          "Publish /llms.txt": "/llms.txt",
+          "Publish /llms-full.txt": "/llms-full.txt",
+        }[finding.title] ?? finding.title;
+      return { ...finding, group: name, fingerprint: `local-audit:${name}:${check}` };
+    });
+  });
+}
+
+export function auditFindingVerdict(
+  findings: NonNullable<ReturnType<typeof auditFindings>>,
+  fingerprint: string,
+) {
+  const matches = findings.filter((finding) => finding.fingerprint === fingerprint);
+  if (matches.some((finding) => finding.status === "fail" || finding.status === "warn"))
+    return "present";
+  if (matches.length && matches.every((finding) => finding.status === "pass")) return "clear";
+  return "unknown";
+}
+
 export const IssuesSnapshot = Schema.Struct({
   issues: Schema.Array(Issue),
   audits: Schema.Array(IssueAudit),
+  localAudits: Schema.optionalKey(Schema.Array(LocalAudit)),
 });
 export type IssuesSnapshot = typeof IssuesSnapshot.Type;
 
@@ -91,6 +161,19 @@ export const issueRpcs = [
     success: IssueAudit,
     error: IssueFailure,
   }),
+  Rpc.make("amicited.issues.localAudit", {
+    payload: { projectId: Schema.String, issueId: Schema.optionalKey(Schema.String) },
+    success: Schema.Struct({
+      audit: LocalAudit,
+      verdict: RecheckVerdict,
+    }),
+    error: IssueFailure,
+  }),
+  Rpc.make("amicited.issues.addFinding", {
+    payload: { projectId: Schema.String, fingerprint: Schema.String, auditId: Schema.String },
+    success: Issue,
+    error: IssueFailure,
+  }),
   Rpc.make("amicited.issues.runAudit", {
     payload: { projectId: Schema.String },
     success: IssueAudit,
@@ -121,7 +204,7 @@ export function issuePrompt(issue: Pick<Issue, "title" | "body" | "report" | "ki
     "",
     issue.body,
     "",
-    "When it is fixed, call issue_set_status with status done.",
+    "Use Markdown headings ‘Affected page’ and ‘Visitor-facing change’ in the final reply. Give the page URL or path and a short summary in plain language. If a local preview is available, give its page URL. Report local edits, saved CMS drafts, or live verification only when you have evidence. If site files are unavailable, use separate headings ‘Copy-ready content’ and ‘CMS steps’. Do not publish.",
   ].join("\n");
 }
 

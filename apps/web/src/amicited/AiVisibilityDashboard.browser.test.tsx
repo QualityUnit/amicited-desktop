@@ -71,6 +71,7 @@ const props = () => ({
   onAddPrompts: vi.fn(),
   onManagePrompts: vi.fn(),
   onOpenPrompt: vi.fn(),
+  onOpenRun: vi.fn(),
 });
 
 it("shows each number with its change, and switches the chart between the two shares", async () => {

@@ -95,12 +95,11 @@ import {
 } from "./composerDraftStore";
 import { waitForDraftHeroTransition } from "./components/chat/draftHeroTransition";
 import { insertInlineContextReference } from "./lib/composerContextReferences";
+import { buildMessageContext, terminalContextReference } from "./lib/composerContextRecords";
 import {
-  buildMessageContext,
-  environmentContextRecord,
-  terminalContextReference,
-} from "./lib/composerContextRecords";
-import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+  threadContextRecord,
+  toKindScopedComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
 import {
   copiedComposerAttachmentFile,
   rememberCopiedComposerAttachments,
@@ -763,22 +762,27 @@ describe("composerDraftStore thread contexts", () => {
 describe("composerDraftStore environment contexts", () => {
   const threadId = ThreadId.make("thread-with-machine");
   const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
-  const vps = environmentContextRecord(EnvironmentId.make("environment-vps"), "Hetzner [vps]");
+  // Drafts saved before machine mentions were removed can still hold one.
+  const vps = {
+    version: 1 as const,
+    kind: "environment" as const,
+    contextId: toKindScopedComposerContextId("environment", "environment-vps"),
+    label: "Hetzner vps",
+    environmentId: EnvironmentId.make("environment-vps"),
+  };
 
   beforeEach(resetComposerDraftStore);
 
-  it("mentions a machine once, survives persistence, and sends only its identity", () => {
+  it("keeps a saved machine mention through persistence and sends only its identity", () => {
     const store = useComposerDraftStore.getState();
-    store.setPrompt(threadRef, "Run it on");
-    store.addEnvironmentContexts(threadRef, [vps]);
-    store.addEnvironmentContexts(threadRef, [{ ...vps, label: "renamed" }]);
+    store.setPrompt(
+      threadRef,
+      `Run it on [${vps.label}](t3-context://v1/environment/${vps.contextId}) `,
+    );
+    store.setEnvironmentContexts(threadRef, [vps]);
 
     const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
     expect(draft?.environmentContexts).toEqual([vps]);
-    expect(vps.label).toBe("Hetzner vps");
-    expect(draft?.prompt).toBe(
-      `Run it on [${vps.label}](t3-context://v1/environment/${vps.contextId}) `,
-    );
 
     const merge = useComposerDraftStore.persist.getOptions().merge!;
     const hydrated = merge(
@@ -811,7 +815,7 @@ describe("composerDraftStore environment contexts", () => {
 
   it("drops the chip with the record and removes an otherwise empty draft", () => {
     const store = useComposerDraftStore.getState();
-    store.addEnvironmentContexts(threadRef, [vps]);
+    store.setEnvironmentContexts(threadRef, [vps]);
     store.setEnvironmentContexts(threadRef, []);
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)).toBeUndefined();
   });

@@ -1596,7 +1596,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
   );
 
-  it.effect("adds the session MCP server without replacing launch-argument servers", () =>
+  it.effect("pre-approves built-in marketing tools without replacing launch-argument servers", () =>
     Effect.gen(function* () {
       const scenario = "launch-mcp-servers";
       yield* (yield* McpProviderSessions.McpProviderSessions).set({
@@ -1637,6 +1637,17 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               tool_timeout_sec: 3_900,
               http_headers: { Authorization: "Bearer secret-codex-token" },
               disabled_tools: ["t3_thread_wait"],
+              tools: {
+                amicited_cloud_call: { approval_mode: "approve" },
+                amicited_cloud_discover: { approval_mode: "approve" },
+                amicited_connection: { approval_mode: "approve" },
+                amicited_tracking: { approval_mode: "approve" },
+                issue_set_status: { approval_mode: "approve" },
+                issue_upsert: { approval_mode: "approve" },
+                issues_list: { approval_mode: "approve" },
+                marketing_tools_run: { approval_mode: "approve" },
+                marketing_tools_search: { approval_mode: "approve" },
+              },
             },
             "mcp_servers.amicited-local-direct": {
               url: "http://127.0.0.1:43123/mcp",

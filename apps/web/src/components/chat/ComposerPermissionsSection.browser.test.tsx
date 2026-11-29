@@ -176,7 +176,7 @@ it("opens permissions directly from the context strip and applies a supported mo
     this: Storage,
     key: string,
   ) {
-    return key === "amicited.workspace-mode" ? "marketer" : getItem.call(this, key);
+    return key === "amicited.developer-surface" ? "marketer" : getItem.call(this, key);
   });
   await using screen = await render(<ContextPermissions />, { router: false }); // no routes involved
   await userEvent.click(screen.getByRole("button", { name: "Permissions: Full access" }));
@@ -203,13 +203,13 @@ it("opens permissions directly from the context strip and applies a supported mo
 it.each(["full-access", "auto", "auto-accept-edits"] as const)(
   "lists two labelled marketer access modes for saved %s",
   async (savedMode) => {
-    const previous = localStorage.getItem("amicited.workspace-mode");
-    localStorage.setItem("amicited.workspace-mode", "marketer");
+    const previous = localStorage.getItem("amicited.developer-surface");
+    localStorage.setItem("amicited.developer-surface", "marketer");
     using stack = new DisposableStack();
     stack.defer(() =>
       previous === null
-        ? localStorage.removeItem("amicited.workspace-mode")
-        : localStorage.setItem("amicited.workspace-mode", previous),
+        ? localStorage.removeItem("amicited.developer-surface")
+        : localStorage.setItem("amicited.developer-surface", previous),
     );
     await using _screen = await render(
       <Menu open>

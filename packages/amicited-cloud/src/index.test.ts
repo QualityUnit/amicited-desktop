@@ -255,11 +255,7 @@ it("initializes MCP, validates keys, keeps them out of status, restores and clea
     instruction: expect.stringContaining("Do not suggest"),
   });
   expect(await cloud.connectionForRequest("citations", true, false)).not.toHaveProperty("action");
-  expect(await cloud.connectApiKey("test-key")).toMatchObject({
-    state: "connected",
-    auth: "apiKey",
-  });
-  expect(await cloud.restHeaders()).toEqual({ "Api-Key": "test-key" });
+  expect((await cloud.connectApiKey("test-key")).state).toBe("connected");
   expect(JSON.stringify(await cloud.status())).not.toContain("test-key");
   expect(await cloud.connectionForRequest("citations", false, true)).toMatchObject({
     state: "connected",
@@ -285,6 +281,8 @@ it("initializes MCP, validates keys, keeps them out of status, restores and clea
   expect(await cloud.status()).toMatchObject({ state: "connected", access: "free" });
   expect(fake.stored).toContain("test-key");
   fake.refuse("");
+  await cloud.call("list_workspaces");
+  expect(await cloud.status()).toMatchObject({ state: "connected", access: "free" });
   await cloud.call("list_domains");
   expect(await cloud.status()).toMatchObject({ state: "connected", access: "full" });
   expect(await cloud.disconnect()).toEqual({ state: "disconnected" });
@@ -317,7 +315,6 @@ it("discovers OAuth, uses state and PKCE, persists and refreshes without exposin
   const cloud = fake.make();
   expect(await cloud.connectOAuth()).toMatchObject({
     state: "connected",
-    auth: "oauth",
     scopes: ["amicited:read", "amicited:write"],
   });
   expect(fake.stored).toContain("refresh");

@@ -52,7 +52,6 @@ With `origin` on git.cafe, work through GitCafe and leave GitHub's API alone:
 
 Use `vp run dev` for server and web, or `vp run dev:desktop` for the Electron client.
 `dev:server` and `dev:web` start those processes separately.
-See the [mobile README](../../apps/mobile/README.md) for native builds and Metro.
 
 Flags go directly after the task name, for example `vp run dev --home-dir /tmp/t3code-dev`.
 Add `--browser` to open a browser automatically.
@@ -114,18 +113,13 @@ A fresh process still uses filesystem, Node compilation, provider, and Vite depe
 Measure a missing Vite dependency cache separately from a restart with an existing database.
 Neither the Vite ready message nor the HTTP listener proves that a browser has rendered the app.
 
-### Sharing and remote debugging
-
-`vp run dev --share` publishes the web port over the machine's tailnet and prints a pairing URL
-for that origin. Give the tester the complete URL, including its token. The dev runner removes
-its mapping on exit.
+### Bundled dev
 
 Leave `VITE_HTTP_URL` and `VITE_WS_URL` unset. Vite proxies the backend through the browser's
-origin so the same build works over localhost and remote connections.
+origin.
 
-Shared runs enable bundled dev to avoid a network round trip for each import level.
-`T3CODE_BUNDLED_DEV=0` opts out when debugging bundler differences. Two reload traps matter
-when changing this setup:
+`T3CODE_BUNDLED_DEV=1` bundles the dev client instead of serving each module, which avoids a round
+trip for each import level. These reload traps matter when changing this setup:
 
 - The web entry must dynamically import the app so React refresh initializes before application
   chunks. Static imports can work on first load and fail after a route split.
@@ -138,14 +132,6 @@ when changing this setup:
 The workarounds live in the [web entry](../../apps/web/src/bootstrap.ts),
 [Tailwind plugin](../../apps/web/vite/tailwind.ts), and
 [startup warmup](../../apps/web/vite/warmBundledDev.ts).
-
-`vp run dev --share --built` skips the Vite dev server. It runs `vp build --watch` for the web
-app, and the backend serves `apps/web/dist` on the same tailnet URL and pairing flow. Use it when
-someone tests over a slow link or only needs to use the app: loads are production size, and the
-first load does not wait for dev bundling. There is no HMR. After an edit, wait for the
-`built in` line (about 6 s), then reload. Until the first build exists, the URL shows a page that
-reloads by itself. The license manifest is not generated in this mode. `--built` requires
-`--share` and the `dev` mode.
 
 #### Reusable dev credential
 
@@ -176,7 +162,7 @@ For a manual worktree or launcher without that link, export the same fixed value
 export T3CODE_DEV_AUTH_TOKEN="<the value generated above>"
 ```
 
-Do not generate a new value at startup. Start or restart `vp run dev --share` after configuration,
+Do not generate a new value at startup. Start or restart `vp run dev` after configuration,
 then open its printed startup pairing URL once per browser profile on that hostname. Later web dev
 servers on the same hostname accept the shared cookie across ports. The cookie expires after 30
 days. Reload an old tab if its URL now serves a replacement environment.
@@ -193,7 +179,7 @@ for the security model.
 changed files, `knip:check` when code or a manifest changes, the generated GraphQL checks, typecheck
 of the affected packages and their dependents, and the test files beside the changed files. It also
 runs the checks that read other files: the agent context budget when the server is affected, and
-React Compiler coverage for only the changed web and mobile files. It maps
+React Compiler coverage for only the changed web files. It maps
 files to packages with [ci-changes.cjs](../../.github/scripts/ci-changes.cjs), as CI does. It
 compares against the closest merge base with any remote's `main`, so a fork whose `main` lags
 upstream still compares against upstream, or with a ref you pass. CI still runs the full
@@ -226,7 +212,7 @@ refactors built in. Only `apps/marketing` installs `typescript`, for Astro. VS C
 extension starts the same checker through `.vscode/tsdk/tsgo` (`js/ts.tsdk.path`), a POSIX
 script, so on Windows open the workspace through WSL.
 
-Use `vp run lint:mobile` for native mobile changes. CI owns the full suite; see
+CI owns the full suite; see
 [ci.yml](../../.github/workflows/ci.yml) for its current jobs.
 The [manual Windows lane](../../.github/workflows/windows-tests.yml) is available for focused
 Windows investigation while that suite is not a required gate.
@@ -338,8 +324,7 @@ NSIS is downloaded by electron-builder. WSL support additionally needs the Linux
 passed as `--wsl-runtime`; see the
 [release runbook](./release.md#windows-payload-topology-and-update-validation).
 
-### Signing and passkeys
+### Signing
 
 Add `--signed` after configuring the platform credentials in the
-[release runbook](./release.md). macOS passkeys need a signed, provisioned app; follow the
-[Connect setup](./connect-setup.md#desktop-passkeys) for local signing and renderer HMR.
+[release runbook](./release.md).

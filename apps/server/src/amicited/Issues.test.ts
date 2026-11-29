@@ -1,3 +1,4 @@
+import { DomainConnections, type Domain } from "@amicited/cloud-client/domains";
 import { CloudClient } from "@amicited/cloud-client";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
@@ -30,29 +31,31 @@ import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts"
 import { ServerSettingsService } from "../serverSettings.ts";
 import { AmicitedCloud } from "./Cloud.ts";
 import * as Issues from "./Issues.ts";
+import * as MarketingTools from "@amicited/tools/service";
 
-const layer = Issues.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      SqlitePersistence.layerMemory,
-      NodeCrypto.layer,
-      Layer.mock(ScheduledTaskService)({
-        list: () => Effect.succeed({ tasks: [] }),
-        subscribeList: () => Stream.make({ tasks: [] }),
-      }),
-      Layer.mock(ProjectService)({}),
-      Layer.mock(ServerSettingsService)({}),
-      Layer.mock(ProviderInstanceRegistry)({}),
-      Layer.succeed(
-        AmicitedCloud,
-        new CloudClient({
-          secrets: { read: async () => undefined, write: async () => {}, clear: async () => {} },
-          openExternal: async () => {},
+const secrets = { read: async () => undefined, write: async () => {}, clear: async () => {} };
+const issueTestLayer = (
+  cloud = new CloudClient({ secrets, openExternal: async () => {} }),
+  tools = MarketingTools.layer,
+) =>
+  Issues.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        SqlitePersistence.layerMemory,
+        NodeCrypto.layer,
+        tools,
+        Layer.mock(ScheduledTaskService)({
+          list: () => Effect.succeed({ tasks: [] }),
+          subscribeList: () => Stream.make({ tasks: [] }),
         }),
+        Layer.mock(ProjectService)({}),
+        Layer.mock(ServerSettingsService)({}),
+        Layer.mock(ProviderInstanceRegistry)({}),
+        Layer.succeed(AmicitedCloud, cloud),
       ),
     ),
-  ),
-);
+  );
+const layer = issueTestLayer();
 
 const problem = {
   fingerprint: "website-audit:meta-description:site",
@@ -167,13 +170,128 @@ it.effect("completes linked issues for new and previously committed explicit set
       yield* settleIssueThread(live.thread);
       yield* waitForDone(live.issue.id);
       const completed = yield* issues.forThread(live.thread.id);
-      assert.strictEqual(completed?.resolution, "user");
+      assert.strictEqual(completed?.resolution, "settled");
       assert.strictEqual(completed?.resolvedAt, DateTime.formatIso(yield* DateTime.now));
       assert.strictEqual((yield* issues.forThread(automatic.thread.id))?.status, "open");
       assert.strictEqual((yield* issues.forThread(dismissed.thread.id))?.status, "dismissed");
       assert.strictEqual((yield* issues.forThread(reopened.thread.id))?.status, "open");
     }).pipe(Effect.provide(Issues.layerSettlementWorker));
   }).pipe(Effect.provide(settlementLayer)),
+);
+
+it.effect(
+  "saves local evidence by website, deduplicates findings and requires a measured pass to verify",
+  () =>
+    Effect.gen(function* () {
+      const cloud = new CloudClient({ secrets, openExternal: async () => {} });
+      const domains: Domain[] = [
+        {
+          projectId: "website",
+          workspaceId: "workspace",
+          hostname: "acme.example",
+          brand: "Acme",
+          connectionRef: "website",
+          chatProjectId: "detached",
+          chatProjects: [
+            { projectId: "old-folder", siteFiles: "/old/site", framework: "Astro" },
+            { projectId: "detached", siteFiles: null, framework: null },
+          ],
+        },
+        {
+          projectId: "private-website",
+          workspaceId: "other-workspace",
+          hostname: "private.example",
+          brand: "Private",
+          connectionRef: "private-website",
+        },
+      ];
+      let workspaceId = "workspace";
+      cloud.domains = new DomainConnections({
+        read: async () => domains,
+        write: async () => {},
+        client: () => cloud,
+        changed: () => {},
+        legacy: secrets,
+        secrets: () => secrets,
+        account: { currentId: () => workspaceId, client: () => cloud },
+      });
+      const reports = ["fail", "unavailable", "partial", "pass"] as const;
+      let calls = 0;
+      const tools = Layer.succeed(MarketingTools.MarketingTools, {
+        list: Effect.succeed([]),
+        run: (name, input) =>
+          Effect.sync(() => {
+            const phase = reports[calls++];
+            const failed = phase === "unavailable";
+            const finding =
+              phase === "pass"
+                ? { title: "Page title is descriptive", status: "pass" }
+                : phase === "partial"
+                  ? { title: "Homepage unavailable", status: "unknown" }
+                  : { title: "Write a descriptive page title", status: "fail" };
+            return {
+              id: `run:${calls}`,
+              tool: name,
+              input,
+              status: "success" as const,
+              startedAt: `2026-11-20T12:00:0${calls}Z`,
+              durationMs: 0,
+              output: {
+                status: failed ? "could_not_check" : phase === "partial" ? "partial" : "checked",
+                groups: [
+                  {
+                    name: "Search and social preview",
+                    result: {
+                      findings: [
+                        {
+                          ...finding,
+                          why: "The title is too short.",
+                          fix: "Write a more descriptive title.",
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            };
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const issues = yield* Issues.AmicitedIssues;
+        assert.strictEqual(yield* issues.canonicalProject("old-folder"), "website");
+        assert.strictEqual(yield* issues.canonicalProject("detached"), "website");
+        const { audit } = yield* issues.localAudit({ projectId: "old-folder" });
+        assert.strictEqual(audit.projectId, "website");
+        assert.deepStrictEqual(audit.result.input, { url: "https://acme.example" });
+        assert.deepStrictEqual((yield* issues.snapshot()).localAudits, [audit]);
+        const request = {
+          projectId: "detached",
+          fingerprint: "local-audit:Search and social preview:Write a descriptive page title",
+          auditId: "run:1",
+        };
+        const created = yield* issues.addFinding(request);
+        assert.strictEqual((yield* issues.addFinding(request)).id, created.id);
+        assert.lengthOf(yield* issues.list("website", "all"), 1);
+
+        const recheck = { projectId: "website", issueId: created.id };
+        workspaceId = "other-workspace";
+        assert.isTrue((yield* Effect.exit(issues.localAudit(recheck)))._tag === "Failure");
+        assert.isTrue(
+          (yield* Effect.exit(issues.updateScoped({ id: created.id, status: "done" })))._tag ===
+            "Failure",
+        );
+        workspaceId = "workspace";
+        assert.isTrue((yield* Effect.exit(issues.localAudit(recheck)))._tag === "Failure");
+        assert.deepStrictEqual((yield* issues.snapshot()).localAudits, [audit]);
+        assert.strictEqual((yield* issues.localAudit(recheck)).verdict, "unknown");
+        assert.strictEqual((yield* issues.list("website", "all"))[0]?.status, "open");
+        assert.strictEqual((yield* issues.localAudit(recheck)).verdict, "clear");
+        const [verified] = yield* issues.list("website", "all");
+        assert.strictEqual(verified?.status, "done");
+        assert.strictEqual(verified?.resolution, "audit");
+        assert.strictEqual(verified?.lastRecheck?.verdict, "clear");
+      }).pipe(Effect.provide(issueTestLayer(cloud, tools)));
+    }),
 );
 
 it.effect(
@@ -256,6 +374,72 @@ const ready = {
   status: "ready",
   auth: { status: "authenticated" },
 };
+
+it.effect("starts one audit for a connected domain and leaves a turned-off audit off", () => {
+  const tasks: Array<ScheduledTask> = [];
+  let runs = 0;
+  let setup = { finished: false, automaticCloudAudit: false };
+  const deps = Layer.mergeAll(
+    SqlitePersistence.layerMemory,
+    NodeCrypto.layer,
+    MarketingTools.layer,
+    Layer.mock(ScheduledTaskService)({
+      list: () => Effect.sync(() => ({ tasks: [...tasks] })),
+      upsert: (input) =>
+        Effect.sync(() => {
+          const id = input.id ?? ScheduledTaskId.make(`task-${tasks.length + 1}`);
+          const task = { ...input, id, threadId: ThreadId.make("audit-thread") } as ScheduledTask;
+          const index = tasks.findIndex((existing) => existing.id === id);
+          if (index === -1) tasks.push(task);
+          else tasks[index] = task;
+          return { task, created: index === -1 };
+        }),
+      runNow: () =>
+        Effect.sync(() => {
+          runs += 1;
+          return {} as never;
+        }),
+    }),
+    Layer.mock(ProjectService)({
+      getById: () => Effect.succeedSome({ defaultModelSelection: undefined } as never),
+    }),
+    Layer.mock(ServerSettingsService)({
+      getSettings: Effect.succeed({
+        textGenerationModelSelection: { instanceId: "claude", model: "default" },
+      } as never),
+    }),
+    Layer.mock(ProviderInstanceRegistry)({ listInstances: Effect.succeed([]) }),
+    Layer.succeed(AmicitedCloud, {
+      domains: { metadata: async () => [{ projectId: "domain", hostname: "example.com" }] },
+      setup: { read: async () => setup },
+      forProject: () => ({ status: () => ({ state: "connected" }) }),
+    } as never),
+  );
+  return Effect.gen(function* () {
+    const issues = yield* Issues.AmicitedIssues;
+    yield* issues.ensureAudit("domain");
+    setup = { finished: true, automaticCloudAudit: false };
+    yield* issues.ensureAudit("domain");
+    assert.strictEqual(tasks.length, 0);
+    assert.strictEqual(runs, 0);
+    setup = { finished: true, automaticCloudAudit: true };
+    yield* Effect.all([issues.ensureAudit("domain"), issues.ensureAudit("domain")], {
+      concurrency: "unbounded",
+    });
+    assert.strictEqual(tasks.length, 1);
+    assert.strictEqual(runs, 1);
+    assert.isTrue(tasks[0]!.enabled);
+    assert.include(tasks[0]!.prompt, "this is the first audit");
+    assert.isTrue(yield* issues.isAuditThread("audit-thread"));
+    assert.isFalse(yield* issues.isAuditThread("chat-thread"));
+
+    yield* issues.configureAudit({ projectId: "domain", enabled: false });
+    yield* issues.ensureAudit("domain");
+    assert.strictEqual(tasks.length, 1);
+    assert.isFalse(tasks[0]!.enabled);
+    assert.strictEqual(runs, 1);
+  }).pipe(Effect.provide(Issues.layer.pipe(Layer.provideMerge(deps))));
+});
 const signedOut = { ...ready, auth: { status: "unauthenticated" } };
 
 it.effect.each([
@@ -314,6 +498,7 @@ it.effect.each([
     const deps = Layer.mergeAll(
       oldAudit,
       NodeCrypto.layer,
+      MarketingTools.layer,
       Layer.mock(ScheduledTaskService)({
         list: () => Effect.succeed({ tasks: [task] }),
         upsert: (input) => Deferred.succeed(saved, input).pipe(Effect.as({ task, created: false })),

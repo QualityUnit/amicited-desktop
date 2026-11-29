@@ -28,7 +28,7 @@ terminal afterwards. **Remove** takes it off again.
 
 ### Windows Subsystem for Linux
 
-Choose a WSL distro in **Settings → Sharing & access** to run agents and projects
+Choose a WSL distro in **Settings → Access** to run agents and projects
 there. Install the provider CLIs inside that distro. AmICited Desktop installs its own
 server runtime there automatically; the first launch after an app update can
 take longer.
@@ -75,7 +75,6 @@ line to add. The installer reads these environment variables:
 | ------------------------------------------------ | ----------------------------------------------------------------------------- |
 | Start the server and open the web app            | `amicited`                                                                    |
 | Start the server without a browser               | `amicited serve`                                                              |
-| Use it from your other devices                   | `amicited up` ([details](./remote-access.md))                                 |
 | Keep it running in the background (macOS, Linux) | `amicited service install` ([details](./background-service.md))               |
 | Move to the newest release                       | `amicited update`                                                             |
 | Reclaim database space                           | `amicited doctor` ([details](./background-service.md#reclaim-database-space)) |
@@ -103,17 +102,11 @@ node apps/server/dist/bin.mjs
 `amicited update` and the background service do not apply to a server run this way;
 update it with `git pull` and a rebuild.
 
-## Mobile app
-
-The AmICited mobile app is not published in the app stores yet. Until it is,
-use [remote access](./remote-access.md) from a browser on your phone.
-
 ## Providers
 
 Open **Settings → Providers** in the web or desktop app, select the environment,
 and enable the provider you want. Installation, login, and configuration belong
-to that environment's machine, even when you connect from a phone or another
-computer.
+to that environment's machine.
 
 | Provider    | Install and authenticate                                                                                                                                  |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -163,7 +156,6 @@ For provider-specific setup and accounts, see [Codex](./providers-codex.md),
 
 - [Working with threads](./thread-sidebar.md): start tasks and organize parallel work.
 - [Permission modes](./permission-modes.md): choose when agents ask before acting.
-- [Remote access](./remote-access.md): connect from another device.
 - [Running in the background](./background-service.md): keep a Linux or macOS host available.
-- [Updating AmICited Desktop](./updating.md): update the app and connected servers.
+- [Updating AmICited Desktop](./updating.md): update the app and the server.
 - [Managed policy](./managed-policy.md): configure AmICited Desktop for everyone on a machine.

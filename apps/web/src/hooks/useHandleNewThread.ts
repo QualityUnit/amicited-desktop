@@ -1,5 +1,10 @@
 import { effectiveMarketingAssistant } from "../marketingAssistant";
-import { cache, lastDomains, readDefaultDomain } from "../marketingDomainStore";
+import {
+  readDomain,
+  lastDomains,
+  readDefaultDomain,
+  readLocalProject,
+} from "../marketingDomainStore";
 import { readWorkspaceMode } from "@amicited/ui-marketing/mode";
 import {
   scopedProjectKey,
@@ -8,6 +13,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import {
   DEFAULT_SERVER_SETTINGS,
+  ProjectId,
   type ModelSelection,
   type ScopedProjectRef,
   type ThreadId,
@@ -97,18 +103,19 @@ export function createNewThreadHandler(router: AnyRouter) {
       sendImmediately?: boolean;
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
-    if (readWorkspaceMode() === "marketer") {
-      const domains = cache.get(projectRef.environmentId) ?? [];
-      if (!domains.some((d) => d.projectId === projectRef.projectId)) {
-        const domain = readDefaultDomain(projectRef.environmentId);
-        if (domain)
-          projectRef = scopeProjectRef(
-            projectRef.environmentId,
-            domain.projectId as import("@t3tools/contracts").ProjectId,
-          );
-      }
-      if (domains.some((d) => d.projectId === projectRef.projectId))
-        lastDomains.set(projectRef.environmentId, projectRef.projectId);
+    const domain =
+      readWorkspaceMode() === "marketer"
+        ? (readDomain(projectRef.environmentId, projectRef.projectId) ??
+          (readLocalProject(projectRef.environmentId, projectRef.projectId)
+            ? undefined
+            : readDefaultDomain(projectRef.environmentId)))
+        : undefined;
+    if (domain) {
+      lastDomains.set(projectRef.environmentId, domain.projectId);
+      projectRef = scopeProjectRef(
+        projectRef.environmentId,
+        ProjectId.make(domain.chatProjectId ?? domain.projectId),
+      );
     }
     const projects = readProjects();
     const projectGroupingSettings = selectProjectGroupingSettings(getClientSettings());
@@ -172,12 +179,18 @@ export function createNewThreadHandler(router: AnyRouter) {
         candidate.id === projectRef.projectId &&
         candidate.environmentId === projectRef.environmentId,
     );
+    const settingsProject =
+      domain && domain.projectId !== projectRef.projectId
+        ? (readProject(
+            scopeProjectRef(projectRef.environmentId, ProjectId.make(domain.projectId)),
+          ) ?? project)
+        : project;
     const abandonedSinceRequest = () =>
       routeChangedSinceRequest() || (project !== undefined && readProject(projectRef) === null);
     const projectSettings = resolveProjectSettings(
       targetServerSettings,
-      project?.id ?? null,
-      project,
+      settingsProject?.id ?? null,
+      settingsProject,
     );
     const configuredDefaultModelSelection =
       readWorkspaceMode() === "marketer"
@@ -199,12 +212,12 @@ export function createNewThreadHandler(router: AnyRouter) {
           : resolveProjectDefaultProviderModelSelection(
               environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
               targetServerSettings,
-              projectRef.projectId,
+              settingsProject?.id ?? projectRef.projectId,
             )),
       fallbackSelection: targetServerSettings.fallbackModelSelection ?? null,
       providers: environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
       settings: targetServerSettings,
-      projectId: projectRef.projectId,
+      projectId: settingsProject?.id ?? projectRef.projectId,
       now: Date.now(),
     });
     const projectDefaultModelSelection = fallbackResolution.fallback
@@ -234,8 +247,8 @@ export function createNewThreadHandler(router: AnyRouter) {
       return resolveNewThreadEnvMode({
         projectSettings: resolveProjectSettings(
           targetServerSettings,
-          project?.id ?? null,
-          project,
+          settingsProject?.id ?? null,
+          settingsProject,
           projectFile,
         ),
         workspaceRoot: project?.workspaceRoot ?? null,
@@ -252,9 +265,10 @@ export function createNewThreadHandler(router: AnyRouter) {
           ) > 0,
       });
     };
-    const logicalProjectKey = project
-      ? deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings)
-      : scopedProjectKey(projectRef);
+    const logicalProjectKey =
+      project && !domain?.chatProjects
+        ? deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings)
+        : scopedProjectKey(projectRef);
     const hasBranchOption = options?.branch !== undefined;
     const hasWorktreePathOption = options?.worktreePath !== undefined;
     const hasEnvModeOption = options?.envMode !== undefined;

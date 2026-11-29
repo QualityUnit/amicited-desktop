@@ -90,7 +90,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("renderPrivileg
       expect(NodeFS.readFileSync(calls, "utf8").split("\n")[0]).toBe("daemon-reload");
 
       // Undo removes every drop-in a user could own, and keeps shared ones while another user is protected.
-      const undo = (uid: number) => plan(uid, ServiceProtection.REMOTE_ACCESS_UNITS);
+      const undo = (uid: number) => plan(uid, ServiceProtection.LEGACY_REMOTE_ACCESS_UNITS);
       runScript(undo(1000), "undo");
       expect(["user-1000.slice", "user@1000.service"].some(exists)).toBe(false);
       expect(
@@ -106,21 +106,6 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("renderPrivileg
       NodeFS.rmSync(root, { recursive: true, force: true });
     }
   });
-});
-
-it.each([
-  [
-    "Debian, where sshd.service aliases ssh.service",
-    "Id=tailscaled.service\nLoadState=loaded\n\nId=ssh.service\nLoadState=loaded\n\nId=ssh.service\nLoadState=loaded\n",
-    ["tailscaled.service", "ssh.service"],
-  ],
-  [
-    "Fedora without Tailscale",
-    "Id=tailscaled.service\nLoadState=not-found\n\nId=ssh.service\nLoadState=not-found\n\nId=sshd.service\nLoadState=loaded\n",
-    ["sshd.service"],
-  ],
-])("finds remote-access services on %s", (_, shown, expected) => {
-  expect(ServiceProtection.loadedRemoteAccessUnits(shown)).toEqual(expected);
 });
 
 const fakeSudo = (exitCode: number, onRun: (command: ChildProcess.StandardCommand) => void) =>

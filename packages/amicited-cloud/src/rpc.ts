@@ -5,7 +5,6 @@ export const CloudConnection = Schema.Union([
   Schema.Struct({ state: Schema.Literal("connecting") }),
   Schema.Struct({
     state: Schema.Literal("connected"),
-    auth: Schema.optionalKey(Schema.Literals(["apiKey", "oauth"])),
     workspace: Schema.String,
     plan: Schema.optionalKey(Schema.String),
     access: Schema.optionalKey(Schema.Literals(["free", "full", "unknown"])),
@@ -53,18 +52,54 @@ const SiteMetadata = {
   siteFiles: Schema.optionalKey(Schema.NullOr(Schema.String)),
   framework: Schema.optionalKey(Schema.NullOr(Schema.String)),
 };
+const DomainChatProject = Schema.Struct({
+  projectId: Schema.String,
+  siteFiles: Schema.NullOr(Schema.String),
+  framework: Schema.NullOr(Schema.String),
+});
+const BrandProfileField = Schema.String.check(Schema.isMaxLength(400));
+const BrandProfile = Schema.Struct({
+  voice: BrandProfileField,
+  audience: BrandProfileField,
+  facts: BrandProfileField,
+  avoid: BrandProfileField,
+});
+export type BrandProfile = typeof BrandProfile.Type;
+
+export const ConfigureDomain = Schema.Struct({
+  workspaceId: Schema.String,
+  website: Schema.String,
+  brand: Schema.String,
+  projectId: Schema.optionalKey(Schema.String),
+  copiedProjectId: Schema.optionalKey(Schema.String),
+  domainId: Schema.optionalKey(Schema.String),
+  mode: Schema.Literals(["cloud", "local", "edit"]),
+  ...SiteMetadata,
+  brandProfile: Schema.optionalKey(BrandProfile),
+});
 export const DomainRecord = Schema.Struct({
   projectId: Schema.String,
   hostname: Schema.String,
   brand: Schema.String,
   connectionRef: Schema.String,
+  chatProjectId: Schema.optionalKey(Schema.String),
+  chatProjects: Schema.optionalKey(Schema.Array(DomainChatProject)),
   ...SiteMetadata,
+  brandProfile: Schema.optionalKey(BrandProfile),
   domainId: Schema.optionalKey(Schema.String),
+  workspaceId: Schema.optionalKey(Schema.String),
+});
+// A marketer project with no website; the project itself is upstream's.
+export const LocalProjectRecord = Schema.Struct({
+  projectId: Schema.String,
+  /** The folder the user chose, or null for a managed folder. */
+  folder: Schema.NullOr(Schema.String),
   workspaceId: Schema.optionalKey(Schema.String),
 });
 const SetupState = Schema.Struct({
   finished: Schema.Boolean,
   trackingOffered: Schema.optionalKey(Schema.Boolean),
+  automaticCloudAudit: Schema.optionalKey(Schema.Boolean),
   lastDomain: Schema.optionalKey(Schema.String),
 });
 export const CloudWebsite = Schema.Struct({
@@ -79,6 +114,7 @@ export const AccountWorkspace = Schema.Struct({
   name: Schema.String,
   email: Schema.String,
   userName: Schema.String,
+  avatarUrl: Schema.optionalKey(Schema.String),
   plan: Schema.String,
   access: Schema.Literals(["free", "full", "unknown"]),
   sessionEnded: Schema.Boolean,
@@ -149,7 +185,10 @@ export const cloudRpcs = [
     error: DomainFailure,
   }),
   Rpc.make("amicited.domains.listCloud", {
-    payload: { workspaceId: Schema.optionalKey(Schema.String) },
+    payload: {
+      workspaceId: Schema.optionalKey(Schema.String),
+      refreshPlan: Schema.optionalKey(Schema.Boolean),
+    },
     success: Schema.Array(CloudWebsite),
     error: DomainFailure,
   }),
@@ -179,6 +218,24 @@ export const cloudRpcs = [
       ...SiteMetadata,
       brand: Schema.optionalKey(Schema.String),
     },
+    success: DomainRecord,
+    error: DomainFailure,
+  }),
+  Rpc.make("amicited.projects.list", {
+    success: Schema.Array(LocalProjectRecord),
+    error: DomainFailure,
+  }),
+  Rpc.make("amicited.projects.add", {
+    payload: {
+      workspaceId: Schema.String,
+      name: Schema.String,
+      folder: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    },
+    success: LocalProjectRecord,
+    error: DomainFailure,
+  }),
+  Rpc.make("amicited.domains.configure", {
+    payload: ConfigureDomain,
     success: DomainRecord,
     error: DomainFailure,
   }),

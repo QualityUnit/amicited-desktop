@@ -16,9 +16,8 @@ and placement. `prod/logo.svg` is a standalone copy of the production icon.
 ## Rendering on any OS
 
 `node scripts/amicited/render-brand-icons.ts` rasterizes the three projects without Icon Composer
-and writes every tracked PNG and ICO: iOS, macOS, Linux, Windows and web favicons, the development
-copies in `apps/web/public`, and the Android
-monochrome and notification silhouettes. The renders are flat (no Liquid Glass): layers are
+and writes every tracked PNG and ICO: iOS, macOS, Linux, Windows and web favicons, and the development
+copies in `apps/web/public`. The renders are flat (no Liquid Glass): layers are
 composited at their `icon.json` scale and translation, then masked to Apple's rounded-square
 shape. The macOS PNGs use the classic safe area: an 824×824 body inset 100px, with a soft shadow.
 
@@ -47,21 +46,3 @@ Each result must be a 1024×1024 PNG whose opaque body is 824×824, inset 100 pi
 with only Icon Composer's native shadow extending into the transparent canvas. Do not resize,
 composite or otherwise post-process the exports, and do not edit generated PNG or ICO files
 directly.
-
-## Android launcher and splash artwork
-
-Android masks the central 72dp of a 108dp adaptive canvas, and the Android 12+ splash screen masks
-the central two thirds of a 288dp canvas, so the Icon Composer exports cannot be used directly:
-their rounded-square silhouette gets framed again and the mark is cropped. The Android artwork is
-instead rendered from the same Icon Composer SVG sources by `vp run icons:export:android`:
-
-- `apps/mobile/assets/android-icon-foreground.png`: the shared transparent mark, sized to stay
-  inside the safe zone
-- `apps/mobile/assets/android-icon-background-dev.png` and `-nightly.png`: full-bleed variant
-  artwork (blueprint grid and annotations; night sky and clouds). Production uses a solid color.
-- `apps/mobile/assets/android-splash-icon-*.png`: the two layers composed into one 288dp image, so
-  the splash mask reproduces the launcher icon's framing.
-
-Rerun the export after changing a layer SVG. `android-icon-mark.png` (Android's monochrome themed
-icon) and `android-notification-icon.png` are flat white silhouettes from
-`scripts/amicited/render-brand-icons.ts`.

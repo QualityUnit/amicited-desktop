@@ -71,6 +71,7 @@ export function AiVisibilityDashboard({
   onAddPrompts,
   onManagePrompts,
   onOpenPrompt,
+  onOpenRun,
 }: {
   environmentId: EnvironmentId;
   hostname: string;
@@ -85,6 +86,7 @@ export function AiVisibilityDashboard({
   onAddPrompts(): void;
   onManagePrompts(): void;
   onOpenPrompt(promptId: string): void;
+  onOpenRun(runId: string): void;
 }) {
   if (!hasPrompts)
     return (
@@ -116,9 +118,13 @@ export function AiVisibilityDashboard({
         <span role="status">Checking now · results appear as answers arrive</span>
       </EmptyState>
     ) : (
-      <EmptyState>
-        <span>No answers yet</span>
-      </EmptyState>
+      <div className="flex flex-col gap-3">
+        <EmptyState>
+          <span>No answers yet</span>
+          {visibility?.lastCheckDay && <Coverage visibility={visibility} />}
+        </EmptyState>
+        {visibility && <CheckHistory visibility={visibility} onOpenRun={onOpenRun} />}
+      </div>
     );
   return (
     <DashboardResults
@@ -130,7 +136,52 @@ export function AiVisibilityDashboard({
       onRetry={onRetry}
       onManagePrompts={onManagePrompts}
       onOpenPrompt={onOpenPrompt}
+      onOpenRun={onOpenRun}
     />
+  );
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** How many planned checks this computer ran and answered, so a gap is not read as "not named". */
+function Coverage({ visibility }: { visibility: DomainVisibility }) {
+  const { answers, namedAnswers, planned, checked, lastCheckDay } = visibility;
+  return (
+    <span className="text-xs text-muted-foreground">
+      {namedAnswers !== undefined && answers > 0
+        ? `Brand named in ${namedAnswers} of ${answers} collected answers`
+        : `${answers} collected answers`}
+      {planned !== undefined && ` · ${answers} of ${planned} planned checks returned an answer`}
+      {checked !== undefined && planned !== undefined && checked < planned
+        ? ` · ${plural(planned - checked, "check")} missing`
+        : ""}
+      {lastCheckDay && ` · last check ${dayLabel(lastCheckDay)}`}
+    </span>
+  );
+}
+
+/** Each check in the period, opening its answers in the Prompts tab. */
+function CheckHistory({
+  visibility,
+  onOpenRun,
+}: {
+  visibility: DomainVisibility;
+  onOpenRun(runId: string): void;
+}) {
+  if (!visibility.history?.length) return null;
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer text-muted-foreground">Answers by check</summary>
+      <ul className="mt-2 flex max-h-52 flex-col gap-1 overflow-auto">
+        {visibility.history.map((run) => (
+          <li key={run.id}>
+            <Button size="xs" variant="ghost" onClick={() => onOpenRun(run.id)}>
+              {dayLabel(run.day)} · {run.answers} of {run.total} answered
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -186,6 +237,7 @@ function DashboardResults({
   onRetry,
   onManagePrompts,
   onOpenPrompt,
+  onOpenRun,
 }: {
   environmentId: EnvironmentId;
   hostname: string;
@@ -195,6 +247,7 @@ function DashboardResults({
   onRetry(): void;
   onManagePrompts(): void;
   onOpenPrompt(promptId: string): void;
+  onOpenRun(runId: string): void;
 }) {
   const [metric, setMetric] = useState<Metric>("shareOfVoice");
   const others = visibility.brands.filter((b) => !b.you);
@@ -280,7 +333,8 @@ function DashboardResults({
   const topDomain = Math.max(1, ...visibility.domains.map((d) => d.count));
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center gap-3 text-sm">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <Coverage visibility={visibility} />
         {failed && (
           <>
             <span role="alert">Could not refresh results</span>
@@ -428,6 +482,7 @@ function DashboardResults({
           )}
         </section>
       </div>
+      <CheckHistory visibility={visibility} onOpenRun={onOpenRun} />
     </div>
   );
 }

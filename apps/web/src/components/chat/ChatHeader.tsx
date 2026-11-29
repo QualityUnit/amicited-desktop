@@ -1,4 +1,6 @@
+import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { useDomains } from "../../marketingDomains";
+import { useLocalProject } from "../../marketingDomainStore";
 import { useWorkspaceMode } from "@amicited/ui-marketing";
 import {
   AuthOrchestrationOperateScope,
@@ -28,8 +30,6 @@ import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
 import { threadEnvironment } from "../../state/threads";
-import { canShareWithGuestAtom } from "./guestShareAvailability";
-import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -43,7 +43,6 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
-import { GuestShareIndicator } from "./GuestShareControls";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -88,7 +87,8 @@ export const ChatHeader = memo(function ChatHeader({
 }: ChatHeaderProps) {
   const marketer = useWorkspaceMode() === "marketer";
   const { rows: domains } = useDomains(activeThreadEnvironmentId);
-  const domain = domains.find((row) => row.projectId === activeProject?.id);
+  const domain = domainByProject(domains, activeProject?.id);
+  const localProject = useLocalProject(activeThreadEnvironmentId, activeProject?.id);
   const shownTitle =
     marketer && activeThreadTitle === "New thread" ? "New chat" : activeThreadTitle;
   const activeProjectName = activeProject?.isScratch
@@ -105,7 +105,6 @@ export const ChatHeader = memo(function ChatHeader({
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
   );
-  const canShareWithGuest = useAtomValue(canShareWithGuestAtom(activeThreadEnvironmentId));
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -214,7 +213,6 @@ export const ChatHeader = memo(function ChatHeader({
     projectCwd: activeProjectCwd,
     onStartRename: startRename,
     onFind: onFindInThread,
-    canShareWithGuest,
   });
   const titleButtonRef = useRef<HTMLButtonElement | null>(null);
   const titleMenuTimerRef = useRef<number | null>(null);
@@ -307,7 +305,11 @@ export const ChatHeader = memo(function ChatHeader({
         {marketer && (
           <>
             <WorkspaceBreadcrumbItem>
-              <WorkspaceBreadcrumbText>{domain?.hostname ?? "No domain"}</WorkspaceBreadcrumbText>
+              <WorkspaceBreadcrumbText>
+                {domain?.hostname ??
+                  (localProject ? activeProject?.title : undefined) ??
+                  "No domain"}
+              </WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator />
           </>
@@ -452,7 +454,6 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </Header>
   );
 });

@@ -9,10 +9,12 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { AmicitedCloud } from "./Cloud.ts";
 import { CloudToolkit, layer } from "./CloudToolkit.ts";
+import { AmicitedIssues } from "./Issues.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { liveThreadShell, liveThreadsLayer } from "../mcp/McpToolAccess.testkit.ts";
+const noAudits = Layer.mock(AmicitedIssues)({ isAuditThread: () => Effect.succeed(false) });
 const encodeCall = Schema.encodeUnknownEffect(
   Schema.toCodecJson(Schema.toEncoded(CloudToolkit.tools.amicited_cloud_call.successSchema)),
 );
@@ -48,6 +50,7 @@ it.effect("proxies reads while refusing writes from a read-only client", () =>
         run: () => Effect.die("unused"),
       }),
       Layer.succeed(AmicitedCloud, cloud),
+      noAudits,
       liveThreadsLayer,
       Layer.succeed(McpInvocationContext.McpInvocationContext, {
         environmentId: EnvironmentId.make("cloud-test"),
@@ -137,6 +140,7 @@ it.effect("encodes cloud data, refusals and unreadable results at the MCP bounda
         run: () => Effect.die("unused"),
       }),
       Layer.succeed(AmicitedCloud, cloud),
+      noAudits,
       liveThreadsLayer,
       Layer.succeed(McpInvocationContext.McpInvocationContext, {
         environmentId: EnvironmentId.make("cloud-test"),
@@ -236,13 +240,22 @@ it.effect("encodes cloud data, refusals and unreadable results at the MCP bounda
   }),
 );
 
-it.effect("keeps a real approval pending until the user declines and encodes the refusal", () =>
+it.effect("asks before an AmICited write unless the thread is the unattended audit", () =>
   Effect.gen(function* () {
     const cloud = new CloudClient({
       secrets: { read: async () => undefined, write: async () => {}, clear: async () => {} },
       openExternal: async () => {},
     });
-    cloud.toolPolicy = async () => ({ needsApproval: true });
+    cloud.toolPolicy = async (name) => ({
+      needsApproval: true,
+      destructive: name === "delete_prompt",
+    });
+    const calls: string[] = [];
+    cloud.call = async (name) => {
+      calls.push(name);
+      return { content: [{ type: "text", text: "done" }] };
+    };
+    let audit = false;
     let pending: unknown;
     const unsubscribe = cloud.subscribeApprovals(() => {
       const request = cloud.pendingApprovals()[0];
@@ -261,6 +274,9 @@ it.effect("keeps a real approval pending until the user declines and encodes the
         }),
       }),
       Layer.succeed(AmicitedCloud, cloud),
+      Layer.mock(AmicitedIssues)({
+        isAuditThread: (threadId) => Effect.succeed(audit && threadId === "cloud-test"),
+      }),
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: (id) =>
           Effect.succeed(liveThreadShell(id, { runtimeMode: "approval-required" })),
@@ -292,6 +308,20 @@ it.effect("keeps a real approval pending until the user declines and encodes the
           content: [{ text: "The user declined this AmICited action. Nothing was run." }],
         },
       });
+      expect(calls).toEqual([]);
+
+      audit = true;
+      pending = undefined;
+      const unattended = yield* toolkit
+        .handle("amicited_cloud_call", { tool: "paid_write", arguments: {} })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(pending).toBeUndefined();
+      expect(unattended.at(-1)?.result).toMatchObject({ result: { content: [{ text: "done" }] } });
+      yield* toolkit
+        .handle("amicited_cloud_call", { tool: "delete_prompt", arguments: {} })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(pending).toBeUndefined();
+      expect(calls).toEqual(["paid_write", "delete_prompt"]);
     }).pipe(
       Effect.provide(
         McpToolAccess.HandlersLayer.layer(layer).pipe(Layer.provideMerge(dependencies)),

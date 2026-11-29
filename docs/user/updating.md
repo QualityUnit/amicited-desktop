@@ -1,17 +1,17 @@
 # Updating AmICited Desktop
 
-The app you use and the server running your agents can be on different machines.
+The app you use and the server running your agents can be separate, such as a WSL environment
+or the [background service](./background-service.md).
 When a server is behind your web or desktop app, the update button at the bottom
 of the sidebar and **Settings → Environments** offer to update it.
 
 ## Update everything at once
 
-The update button at the bottom of the sidebar updates every connected machine
+The update button at the bottom of the sidebar updates every connected environment
 in one step. It updates outdated providers, then servers that are behind, then
 the desktop app you are using. Servers move to the
 version your desktop app is installing, or to your web app's version. A
-background service stays on its current release channel. A remote desktop app
-installs the latest release from its own channel. Hover the button to see what
+background service stays on its current release channel. Hover the button to see what
 it will update.
 
 While it runs, the button widens to show progress. It names a machine that is
@@ -29,8 +29,7 @@ why, such as a machine that is offline or needs a manual update. Use
 **Settings → Environments** for those.
 
 If a desktop app restarts on its old version, AmICited Desktop tells you the update did
-not apply. It does not install that version again on its own, even when another
-device asks. Use the update button on that machine to retry.
+not apply. It does not install that version again on its own. Use the update button on that machine to retry.
 
 The confirmation counts the running threads that the restarts will interrupt,
 and how many can resume afterwards. See **Continue threads after restarts**
@@ -40,11 +39,10 @@ below.
 
 In the desktop app, change **Settings → About → Update track**. AmICited Desktop shows each
 connected machine it will move and each one it skips, then moves them in one
-step. Remote servers install the latest release on the new track. Remote desktop
-apps reinstall on the new track. This app reinstalls last. Your threads,
+step. Other servers install the latest release on the new track. This app reinstalls last. Your threads,
 settings, and data stay.
 
-A background service cannot move to an older release remotely. When Stable is
+A background service cannot move to an older release from the app. When Stable is
 older than its Nightly, run `amicited update --channel stable --allow-downgrade` on
 that machine.
 
@@ -99,11 +97,11 @@ Update the side the notice names, then reconnect.
 
 The offered action depends on how the server runs:
 
-| Action                     | What to do                                                                                                                                                                                      |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Update server**          | Keep the client open while it installs and reconnects. Supported background services update remotely. For a desktop-hosted server, this also closes and relaunches the desktop app on the host. |
-| **Update the desktop app** | Update the desktop app on the machine running the server, then reopen it if needed.                                                                                                             |
-| **Copy relaunch command**  | Stop the command-line server on its host and relaunch with the copied command, keeping your usual subcommand and options. This does not update an installed `amicited` command.                 |
+| Action                     | What to do                                                                                                                                                                                          |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Update server**          | Keep the client open while it installs and reconnects. Supported background services update from the app. For a desktop-hosted server, this also closes and relaunches the desktop app on the host. |
+| **Update the desktop app** | Update the desktop app on the machine running the server, then reopen it if needed.                                                                                                                 |
+| **Copy relaunch command**  | Stop the command-line server on its host and relaunch with the copied command, keeping your usual subcommand and options. This does not update an installed `amicited` command.                     |
 
 On the host, run:
 
@@ -114,8 +112,7 @@ amicited update <client-version>
 Replace `<client-version>` with the version shown in the notice. The command
 asks before restarting the background service; if you decline, run
 `amicited service restart` when you are ready. For a server you started by hand,
-stop it and start it again afterwards with your usual options such as `--host`
-or `--tailscale-serve`.
+stop it and start it again afterwards with your usual options such as `--port`.
 
 ## If an update fails
 
@@ -123,12 +120,11 @@ Keep the client open until it reconnects or reports a failure. A failed service
 update can roll back to the previous version. If the update still fails:
 
 1. Retry the offered action once.
-2. Check that you updated the server's machine, not only the device you are using.
-3. For a command-line server, stop it and relaunch the exact version shown in the notice.
+2. For a command-line server, stop it and relaunch the exact version shown in the notice.
 
 Only one server can use an AmICited home directory at a time. If startup reports that
 another server owns it, stop that server before retrying, or use a separate home
-directory and pair with the running server.
+directory.
 
 ## If the desktop app does not start
 
@@ -163,25 +159,3 @@ must be enabled to download the latest AmICited Desktop model catalog.
 Provider updates do not restart running chats. An existing session can keep
 using the previous CLI until it ends. If discovery fails, check the provider
 status and refresh it again.
-
-## Mobile updates
-
-To update an environment from your phone, open **Settings → Environments** and
-select it. **Check for updates** finds the latest release on that environment's
-current release channel. Keep the app open while the environment updates and
-reconnects. Hosts that cannot update remotely show instructions for updating on
-the machine instead.
-
-The same page lets you refresh provider status and update supported providers.
-These controls require a connected environment and permission to operate it.
-Provider update checks and restart continuation preferences are in
-**Settings → Maintenance**. If provider update checks are disabled, enable them
-there before refreshing to find newer versions. The same setting controls whether
-AmICited Desktop downloads model catalog updates, so with it off new models may not appear
-until you enable it and refresh provider status.
-
-The AmICited Desktop mobile app is not published in the App Store or Google Play
-yet. The mobile app can download updates in the background and apply them when you next leave the app.
-It saves drafts and queued messages before restarting. If you keep the app open
-for a long time, it may ask to install immediately; choosing **Later** leaves the
-update queued for the next suitable moment.

@@ -53,8 +53,9 @@ export type EnvironmentSubscriptionRpcTag =
   | "amicited.tracking.subscribe"
   | "amicited.account.subscribe"
   | "amicited.cloud.subscribeApprovals"
+  | "amicited.agents.subscribe"
+  | "amicited.agents.subscribeDraft"
   | "amicited.issues.subscribe"
-  | "amicited.reports.subscribe"
   | typeof WS_METHODS.providerAuthSubscribe
   | typeof WS_METHODS.providerInstallSubscribe
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeShell
@@ -81,7 +82,6 @@ export type EnvironmentSubscriptionRpcTag =
 
 export type EnvironmentStreamCommandRpcTag =
   | typeof WS_METHODS.chatGptHandoffSubscribe
-  | typeof WS_METHODS.cloudInstallRelayClient
   | typeof WS_METHODS.serverUpdateServerWithProgress
   | typeof WS_METHODS.gitRunStackedAction;
 

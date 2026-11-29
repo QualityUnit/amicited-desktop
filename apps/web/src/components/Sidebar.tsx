@@ -107,7 +107,6 @@ import { isModelPickerOpen } from "../modelPickerVisibility";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
-import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import {
   pickableProjectGroups,
@@ -163,9 +162,6 @@ import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/older
 import { useThreadSearch } from "../state/queries";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
-import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import {
   buildThreadRouteParams,
   resolveActiveThreadRouteRef,
@@ -906,6 +902,7 @@ export default function Sidebar({
   routeReveal,
   renderProjectFolder,
   resolveThreadLocation,
+  resolveProjectFolders,
   onNewDomain,
   archiveAction,
   allowedProjectKeys,
@@ -916,6 +913,9 @@ export default function Sidebar({
   archiveAction?: ReactNode;
   allowedProjectKeys?: ReadonlySet<string>;
   beforeSettled?: ReactNode;
+  resolveProjectFolders?: (
+    groups: ReturnType<typeof useSidebarProjectGroups>,
+  ) => ReturnType<typeof useSidebarProjectGroups>;
   resolveThreadLocation?: (thread: EnvironmentThreadShell) => string | null | undefined;
   renderProjectFolder?: (
     props: React.ComponentProps<typeof SidebarProjectFolderHeader>,
@@ -1206,7 +1206,7 @@ export default function Sidebar({
       projectScopeFilter.contains(item, query, (candidate) => candidate.label),
   });
   const scopedProjectGroups = allowedProjectKeys
-    ? scopeGroups.filter((group) =>
+    ? (resolveProjectFolders?.(scopeGroups) ?? scopeGroups).filter((group) =>
         group.memberProjectRefs.some((ref) =>
           allowedProjectKeys.has(`${ref.environmentId}:${ref.projectId}`),
         ),
@@ -2680,9 +2680,6 @@ export default function Sidebar({
                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
                 isRegeneratingTitle,
                 isRunning: !threadRuntimeCanArchive(thread.runtime),
-                canShareWithGuest: appAtomRegistry.get(
-                  canShareWithGuestAtom(threadRef.environmentId),
-                ),
                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
                 supports: {
                   settlement: configLoaded,
@@ -2815,9 +2812,6 @@ export default function Sidebar({
           case "rename":
             startThreadRename(threadRef, thread.title);
             return;
-          case "share-guest":
-            openGuestShareDialog(threadRef);
-            return;
           case "regenerate-title": {
             if (isRegeneratingTitle) return;
             const result = await updateThreadMetadata({
@@ -2858,9 +2852,7 @@ export default function Sidebar({
             }
             return;
           case "copy-thread":
-            void copyThreadReference(
-              threadChipCopyTarget(threadRef, thread.title, configuredHostedAppUrl()),
-            );
+            void copyThreadReference(threadChipCopyTarget(threadRef, thread.title));
             return;
           case "copy-thread-id":
             copyThreadIdToClipboard(thread.id, { threadId: thread.id });
@@ -3046,8 +3038,8 @@ export default function Sidebar({
               hasProjects={marketer || projectGroups.length > 0}
               {...(marketer
                 ? {
-                    newProjectLabel: "New domain",
-                    newThreadLabel: "New chat",
+                    newProjectLabel: "Add domain or project",
+                    hideNewThread: true,
                     searchLabel: "Search chats",
                   }
                 : {})}
@@ -3548,16 +3540,43 @@ export default function Sidebar({
                                 sidebarFolderRowId(folder.group.projectKey),
                               ),
                             );
-                            // Marketers see each domain as one panel holding its chats.
+                            const showStartChat = !folder.collapsed && folder.threads.length === 0;
+                            // Marketers see each domain as an outline: its chats hang off a guide line.
                             items.push(
                               marketer && folderHeader ? (
                                 <li
                                   key={`project-folder:${folder.group.projectKey}`}
-                                  className="mt-2 list-none rounded-xl border border-foreground/12 bg-foreground/[0.04] p-1"
+                                  className="mt-5 list-none first:mt-1"
                                 >
-                                  <ul role="presentation" className="flex flex-col gap-px">
+                                  <ul role="presentation" className="flex flex-col gap-1">
                                     {folderHeader}
-                                    {folderRows}
+                                    {(folderRows.length > 0 || showStartChat) && (
+                                      <li className="list-none">
+                                        {/* The guide line takes the rows' title indent, so titles still line up with the domain name. */}
+                                        <ul
+                                          role="presentation"
+                                          className="ms-[17px] flex flex-col gap-px border-s border-foreground/10 ps-2 [&_[data-sidebar-row]]:ps-2.5"
+                                        >
+                                          {folderRows}
+                                          {showStartChat && (
+                                            <li className="list-none">
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  startThreadInProjectFolder(folder.group)
+                                                }
+                                                className="flex h-8 w-full cursor-pointer items-center rounded-(--control-radius) px-2.5 text-left text-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                                              >
+                                                No chats yet ·&nbsp;
+                                                <span className="text-info-foreground">
+                                                  Start one
+                                                </span>
+                                              </button>
+                                            </li>
+                                          )}
+                                        </ul>
+                                      </li>
+                                    )}
                                   </ul>
                                 </li>
                               ) : (
@@ -3731,7 +3750,7 @@ export default function Sidebar({
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
                   >
                     <PlusIcon className="-mx-0.5 size-3" />
-                    {marketer ? "Add website" : "Add project"}
+                    {marketer ? "Add a domain or project" : "Add project"}
                   </button>
                 </>
               ) : scopedProjectGroups.length > 1 ? (

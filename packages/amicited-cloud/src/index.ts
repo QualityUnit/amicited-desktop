@@ -131,6 +131,7 @@ export function toolFailure(message: string) {
 }
 export class CloudClient {
   domains?: DomainConnections;
+  projects?: import("./projects.ts").LocalProjects;
   account?: import("./account.ts").AccountConnections;
   setup?: {
     read(): Promise<import("./setup.ts").SetupState>;
@@ -259,7 +260,9 @@ export class CloudClient {
     tool: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
+    /** "pre-approved" is the unattended audit: every call runs without asking, deletes included. */
     runtimeMode:
+      | "pre-approved"
       | "full-access"
       | "approval-required"
       | "auto"
@@ -282,6 +285,7 @@ export class CloudClient {
     if (signal?.aborted || generation !== this.generation) return this.approvalFailure("cancelled");
     const readOnly = !policy.needsApproval && !policy.destructive;
     if (
+      runtimeMode === "pre-approved" ||
       (runtimeMode === "full-access" && !policy.destructive) ||
       (!free && readOnly && this.readGrants.has(threadId)) ||
       (free && !policy.needsApproval && !policy.destructive) ||
@@ -590,7 +594,6 @@ export class CloudClient {
     return {
       state: "connected",
       workspace: "your AmICited workspace",
-      auth: credential.apiKey ? "apiKey" : "oauth",
       access: this.current.state === "connected" ? (this.current.access ?? "unknown") : "unknown",
       scopes: credential.apiKey
         ? [...SCOPES]
@@ -609,10 +612,6 @@ export class CloudClient {
     } finally {
       release();
     }
-  }
-  async restHeaders(): Promise<{ "Api-Key"?: string }> {
-    const credential = await this.credential();
-    return credential?.apiKey ? { "Api-Key": credential.apiKey } : {};
   }
   async status(): Promise<Connection> {
     if (
@@ -749,7 +748,7 @@ export class CloudClient {
       });
       // An account token has no workspace yet, so the account checks each workspace after sign-in.
       const connected: Connection = this.options.account
-        ? { state: "connected", workspace: "", auth: "oauth", access: "unknown", scopes: [] }
+        ? { state: "connected", workspace: "", access: "unknown", scopes: [] }
         : await this.validate(credential, { signal: controller.signal, generation, fetchFn });
       await this.serial(async () => {
         if (generation !== this.generation) return;
@@ -823,7 +822,7 @@ export class CloudClient {
         }
         if (
           !name.startsWith("free_") &&
-          !["list_toolsets", "search_tools", "describe_tool"].includes(name) &&
+          !["list_toolsets", "search_tools", "describe_tool", "list_workspaces"].includes(name) &&
           this.current.state === "connected"
         )
           this.current = { ...this.current, access: "full" };

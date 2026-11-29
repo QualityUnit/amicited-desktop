@@ -50,6 +50,7 @@ import { Connections } from "./Connections.ts";
 import { AmicitedIssues } from "./Issues.ts";
 import { makeTrackingSync } from "./TrackingSync.ts";
 import {
+  answerNamesBrand,
   domainVisibility,
   promptDetail,
   type DomainVisibility,
@@ -275,7 +276,7 @@ export const layer = Layer.effect(
           ...withCurrent(r),
           answered: good.length,
           visibility: good.length
-            ? (good.filter((a) => a.mentioned).length / good.length) * 100
+            ? (good.filter(answerNamesBrand).length / good.length) * 100
             : null,
           answers: r.answers.map((a) => ({
             ...a,
@@ -1013,12 +1014,20 @@ export const layer = Layer.effect(
       });
       return yield* connections.snapshot;
     });
+    // Only the signed-in workspace's domains; another workspace's checks stay hidden.
+    const scopedDomains = () =>
+      Effect.tryPromise({
+        try: async () => (await cloud.domains?.scoped()) ?? [],
+        catch: failure,
+      });
     const detail = Effect.fn("Tracking.detail")(function* (runId: string) {
       const [row] = yield* sql<{
         value: string;
       }>`SELECT value FROM amicited_tracking_runs WHERE id = ${runId} OR id IN (SELECT run_id FROM amicited_tracking_threads WHERE thread_id = ${runId})`;
       const run = row ? yield* decodeRun(row.value).pipe(Effect.orElseSucceed(() => null)) : null;
-      return run && withCurrent(run);
+      if (!run) return null;
+      const domains = yield* scopedDomains();
+      return domains.some((domain) => domain.projectId === run.projectId) ? withCurrent(run) : null;
     }, Effect.mapError(failure));
     const reportIssue = Effect.fn("Tracking.reportIssue")(
       function* (runId: string) {
@@ -1086,7 +1095,7 @@ export const layer = Layer.effect(
       reportIssue,
       snapshot,
       visibility: Effect.fn("Tracking.visibility")(function* (projectId?: string, days = 30) {
-        const domains = (yield* metadata()).domains.filter(
+        const domains = (yield* scopedDomains()).filter(
           (d) => !projectId || d.projectId === projectId,
         );
         const rows = yield* sql<{
@@ -1110,7 +1119,7 @@ export const layer = Layer.effect(
         promptId: string,
         days = 30,
       ) {
-        const domain = (yield* metadata()).domains.find((d) => d.projectId === projectId);
+        const domain = (yield* scopedDomains()).find((d) => d.projectId === projectId);
         if (!domain) return null;
         const today = localDay(DateTime.toDate(yield* DateTime.now));
         const rows = yield* sql<{

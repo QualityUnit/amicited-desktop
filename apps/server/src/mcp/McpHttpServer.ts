@@ -1,6 +1,5 @@
 import { TrackingToolkit, layer as trackingHandlers } from "../amicited/TrackingToolkit.ts";
 import { PRODUCT_NAME } from "@amicited/identity";
-import { ReportsToolkit, layer as reportsHandlers } from "../amicited/ReportsToolkit.ts";
 import {
   SitePreviewToolkit,
   layer as sitePreviewHandlers,
@@ -10,6 +9,7 @@ import { MarketingToolkit } from "./toolkits/marketing/tools.ts";
 import * as MarketingHandlers from "./toolkits/marketing/handlers.ts";
 import * as MarketingToolsLive from "../marketing/MarketingToolsLive.ts";
 import { CloudToolkit, layer as cloudHandlers } from "../amicited/CloudToolkit.ts";
+import * as AgentsToolkit from "../amicited/AgentsToolkit.ts";
 import { IssuesToolkit, layer as issuesHandlers } from "../amicited/IssuesToolkit.ts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -198,24 +198,11 @@ const withModeLimit = (
     : { ...invocation, client: { ...invocation.client, narrowedTo: limit.value } };
 };
 
-// The Linked environments beta is off here: links wait until it is on again.
-const linkedEnvironmentsOff = HttpServerResponse.jsonUnsafe(
-  {
-    error: "linked_environments_off",
-    message: "Linked environments is off on this machine. Turn it on in its Settings → Labs.",
-  },
-  { status: 403, headers: { "cache-control": "no-store" } },
-);
-
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const runtimeModeCeiling = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
-  const linksEnabled = serverSettings.getSettings.pipe(
-    Effect.map((settings) => settings.linkedEnvironmentsEnabled),
-    Effect.orElseSucceed(() => false),
-  );
   return Effect.fn("McpHttpServer.authenticateRequest")(function* (httpEffect) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const authorization = request.headers.authorization;
@@ -245,13 +232,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const asked = withModeLimit(invocation, request);
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const linkedEnvironments = yield* linksEnabled;
-    if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
     return yield* httpEffect.pipe(
-      Effect.provideService(McpInvocationContext.McpInvocationContext, {
-        ...limited,
-        linkedEnvironments,
-      }),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, limited),
       Effect.map(normalizeMcpHttpResponse),
     );
   }) satisfies McpAuthMiddleware;
@@ -1149,7 +1131,7 @@ const layerEnvironmentToolkit = toolkitRegistration(
   EnvironmentHandlers.layer,
 ).pipe(Layer.provide(ThreadCommandExecutor.layer));
 
-export const layerProjectRegistration = toolkitRegistration(ProjectToolkit, ProjectHandlers.layer);
+const layerProjectRegistration = toolkitRegistration(ProjectToolkit, ProjectHandlers.layer);
 
 export const layerAttachmentToolkit = toolkitRegistration(
   AttachmentToolkit,
@@ -1216,8 +1198,8 @@ export const layerTools = Layer.mergeAll(
   // AmICited cloud uses the same authenticated transport as provider tools.
   toolkitRegistration(CloudToolkit, cloudHandlers),
   toolkitRegistration(IssuesToolkit, issuesHandlers),
+  toolkitRegistration(AgentsToolkit.toolkit, AgentsToolkit.layer),
   toolkitRegistration(TrackingToolkit, trackingHandlers),
-  toolkitRegistration(ReportsToolkit, reportsHandlers),
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,

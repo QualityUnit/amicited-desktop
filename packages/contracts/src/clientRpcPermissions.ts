@@ -1,7 +1,6 @@
 import * as Schema from "effect/Schema";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
-  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -15,16 +14,6 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
-  "amicited.reports.create": AuthOrchestrationOperateScope,
-  "amicited.reports.update": AuthOrchestrationOperateScope,
-  "amicited.reports.archive": AuthOrchestrationOperateScope,
-  "amicited.reports.restore": AuthOrchestrationOperateScope,
-  "amicited.reports.delete": AuthOrchestrationOperateScope,
-  "amicited.reports.duplicate": AuthOrchestrationOperateScope,
-  "amicited.reports.run": AuthOrchestrationOperateScope,
-  "amicited.reports.deleteSnapshot": AuthOrchestrationOperateScope,
-  "amicited.reports.edit": AuthOrchestrationOperateScope,
-
   "amicited.account.addWorkspace": AuthSettingsWriteScope,
   "amicited.account.cancelSignIn": AuthSettingsWriteScope,
   "amicited.tracking.save": AuthSettingsWriteScope,
@@ -49,6 +38,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   "amicited.domains.reuse": AuthSettingsWriteScope,
   "amicited.domains.inspect": AuthSettingsWriteScope,
   "amicited.domains.save": AuthSettingsWriteScope,
+  "amicited.domains.configure": AuthSettingsWriteScope,
+  "amicited.projects.add": AuthSettingsWriteScope,
   "amicited.domains.connection": AuthSettingsWriteScope,
   "amicited.cloud.connectOAuth": AuthSettingsWriteScope,
   "amicited.cloud.connectApiKey": AuthSettingsWriteScope,
@@ -56,9 +47,15 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   "amicited.cloud.disconnect": AuthSettingsWriteScope,
   "amicited.cloud.answerApproval": AuthSettingsWriteScope,
   "amicited.tools.run": AuthOrchestrationOperateScope,
+  "amicited.agents.save": AuthOrchestrationOperateScope,
+  "amicited.agents.delete": AuthOrchestrationOperateScope,
+  "amicited.agents.runNow": AuthOrchestrationOperateScope,
+  "amicited.agents.setEnabled": AuthOrchestrationOperateScope,
   "amicited.issues.update": AuthOrchestrationOperateScope,
   "amicited.issues.configureAudit": AuthSettingsWriteScope,
   "amicited.issues.runAudit": AuthOrchestrationOperateScope,
+  "amicited.issues.localAudit": AuthOrchestrationOperateScope,
+  "amicited.issues.addFinding": AuthOrchestrationOperateScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,
@@ -108,12 +105,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: AuthOrchestrationOperateScope,
   // Force stop kills agent processes, as Stop on a terminal does.
   [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: AuthOrchestrationOperateScope,
-  // A guest link hands thread access to someone outside, like a pairing link.
-  [WS_METHODS.guestShareCreate]: AuthAccessWriteScope,
-  [WS_METHODS.peerLinksLink]: AuthAccessWriteScope,
-  [WS_METHODS.peerLinksUnlink]: AuthAccessWriteScope,
-  // A link lets every agent here reach the other environment: Settings' bar.
-  [WS_METHODS.peerLinksAnswerRequest]: AuthAccessWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
@@ -124,6 +115,8 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === "amicited.domains.configure" || method === "amicited.projects.add")
+    return [AuthSettingsWriteScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)

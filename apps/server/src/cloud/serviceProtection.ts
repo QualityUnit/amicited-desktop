@@ -12,7 +12,8 @@ import { BOOT_SERVICE_UNIT_FILE } from "./bootService.ts";
 
 const PROTECT_DROP_IN = `90-${SERVICE_NAME}-protect.conf`;
 const SYSTEM_UNIT_DIR = "/etc/systemd/system";
-export const REMOTE_ACCESS_UNITS = ["tailscaled.service", "ssh.service", "sshd.service"];
+/** Older releases could protect these; undo still removes their drop-ins. */
+export const LEGACY_REMOTE_ACCESS_UNITS = ["tailscaled.service", "ssh.service", "sshd.service"];
 
 // Covers app.slice (the server's 1536M) and init.scope (the user manager's 256M).
 const USER_CHAIN_LOW = "MemoryLow=2G";
@@ -61,11 +62,12 @@ const dropIn = (
 export function protectionPlan(input: {
   readonly uid: number;
   readonly userUnitDir: string;
-  readonly remoteAccessUnits: ReadonlyArray<string>;
+  /** Only undo passes these, to remove drop-ins an older release wrote. */
+  readonly remoteAccessUnits?: ReadonlyArray<string>;
   readonly systemUnitDir?: string;
 }): ProtectionPlan {
   const manager = `user@${input.uid}.service`;
-  const remote = input.remoteAccessUnits;
+  const remote = input.remoteAccessUnits ?? [];
   const systemUnitDir = input.systemUnitDir ?? SYSTEM_UNIT_DIR;
   const system = (unit: string, section: string, properties: ReadonlyArray<string>) =>
     dropIn(systemUnitDir, unit, section, properties);
@@ -172,15 +174,6 @@ function parseUnits(text: string): Array<Map<string, string>> {
     .filter((values) => values.size > 0);
 }
 
-/** Loaded remote-access units by canonical name, so an alias such as sshd.service counts once. */
-export function loadedRemoteAccessUnits(systemctlShow: string): ReadonlyArray<string> {
-  const units = parseUnits(systemctlShow)
-    .filter((values) => values.get("LoadState") === "loaded")
-    .map((values) => values.get("Id") ?? "")
-    .filter((id) => REMOTE_ACCESS_UNITS.includes(id));
-  return [...new Set(units)];
-}
-
 const run = Effect.fn("ServiceProtection.run")(function* (
   step: string,
   command: string,
@@ -199,16 +192,14 @@ const run = Effect.fn("ServiceProtection.run")(function* (
 const userSettingsError = (cause: unknown) =>
   new ServiceProtectionError({ step: "change systemd user settings", cause });
 
-/** Undefined when there is no systemd system manager to ask. */
-export const detectRemoteAccessUnits = run("list remote-access services", "systemctl", [
+/** Whether there is a systemd system manager to ask. */
+export const systemManagerAvailable = run("ask the systemd system manager", "systemctl", [
   "show",
-  "--property=Id,LoadState",
-  ...REMOTE_ACCESS_UNITS,
+  "--property=Version",
 ]).pipe(
-  Effect.map(loadedRemoteAccessUnits),
   Effect.option,
-  Effect.map(Option.getOrUndefined),
-  Effect.withSpan("ServiceProtection.detectRemoteAccessUnits"),
+  Effect.map(Option.isSome),
+  Effect.withSpan("ServiceProtection.systemManagerAvailable"),
 );
 
 const reloadUserManager = run("reload systemd user units", "systemctl", [

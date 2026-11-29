@@ -1,5 +1,4 @@
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited marketing styles own these classes. */
-import { findReportKeySource } from "./marketingReports.logic";
 import { CmsGrid } from "@amicited/ui-marketing";
 import { desktopLocalBackendId } from "./connection/desktopLocal";
 import { readPrimaryEnvironmentTarget } from "./environments/primary/target";
@@ -15,7 +14,16 @@ import { CloudDisclosure } from "./rpc/amicitedApprovals";
 import { useAtomValue } from "@effect/atom-react";
 import { SidebarProjectFolderHeader } from "./components/sidebar/SidebarProjectFolderHeader";
 import { DomainConnectionWarning, AmicitedConnectPanel } from "@amicited/ui-cloud";
-import { useEffect, useId, useRef, useEffectEvent, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useEffectEvent,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import type { Domain } from "@amicited/cloud-client/domains";
 import { guessBrandName, normalizeDomain } from "@amicited/cloud-client/domainModel";
 import type { Connection } from "@amicited/cloud-client/model";
@@ -27,33 +35,61 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { PRIMARY_LOCAL_ENVIRONMENT_ID, ProjectId, type EnvironmentId } from "@t3tools/contracts";
 import { readBrand } from "@amicited/ui-marketing";
 import { connectionAtomRuntime } from "./connection/runtime";
+import { useOrchestrationCommand } from "./state/use-orchestration-command";
 import { useAtomCommand } from "./state/use-atom-command";
 import { usePrimaryEnvironmentId } from "./state/environments";
 import { useProject, useProjects } from "./state/entities";
-import { useOrchestrationCommand } from "./state/use-orchestration-command";
 import { createLocalApi } from "./localApi";
 import { projectEnvironment } from "./state/projects";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "./components/ui/menu";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { ChevronRight, FolderOpen, GitBranch, MoreHorizontal, SkipForward } from "lucide-react";
+import {
+  ChevronRight,
+  FolderOpen,
+  FolderTreeIcon,
+  GitBranch,
+  Globe,
+  MessagesSquareIcon,
+  MoreHorizontal,
+  PanelsTopLeftIcon,
+  Settings2Icon,
+  SkipForward,
+} from "lucide-react";
+import { ProjectFavicon } from "./components/ProjectFavicon";
+import { DomainLogo } from "./amicited/DomainLogo";
+import {
+  SidebarGroup,
+  SidebarMenu,
+  SidebarMenuItem,
+  sidebarMenuButtonVariants,
+} from "./components/ui/sidebar";
+import {
+  WorkspaceBreadcrumb,
+  WorkspaceBreadcrumbItem,
+  WorkspaceBreadcrumbSeparator,
+} from "./components/WorkspaceBreadcrumb";
 import { Button } from "./components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./components/ui/collapsible";
-import { AlreadyElsewhereNotice } from "./amicited/SetupWebsitePicker";
+import { AlreadyElsewhereNotice, useWebsiteLists } from "./amicited/SetupWebsitePicker";
+import { useAmicitedAccount } from "./amicited/amicitedAccount";
+import { domainCreationBlock, domainCreationMessage } from "@amicited/cloud-client/setup";
+import type { BrandProfile, CloudWebsite } from "@amicited/cloud-client/rpc";
+import { Textarea } from "./components/ui/textarea";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import {
   Dialog,
   DialogPopup,
   DialogTitle,
-  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogPanel,
 } from "./components/ui/dialog";
 import { toastManager } from "./components/ui/toast";
 import { SettingsGroup } from "./components/settings/SettingsGroup";
-import { SettingsRow } from "./components/settings/settingsLayout";
+import { SettingsRow, SettingsSection } from "./components/settings/settingsLayout";
 import { SettingsScopeProvider } from "./components/settings/SettingsScopeContext";
 import { ProjectDefaultsSettings } from "./components/settings/ProjectDefaultsSettings";
 import { useSettingsProjectGroups } from "./components/settings/useSettingsProjectGroups";
@@ -68,6 +104,10 @@ const inspect = createEnvironmentRpcCommand(connectionAtomRuntime, {
 const save = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.domains.save",
   label: "domains:save",
+});
+const configure = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  tag: "amicited.domains.configure",
+  label: "domains:configure",
 });
 const statusCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.domains.status",
@@ -139,84 +179,153 @@ const siteFileChoices = [
   },
 ] as const;
 
-function displayFolder(path: string) {
+/** The desktop backend whose native folder picker can choose folders on this environment. */
+export function useDesktopFolderBackend(environmentId: EnvironmentId | null | undefined) {
+  const environment = useEnvironment(environmentId ?? null);
+  return environment && window.desktopBridge
+    ? (desktopLocalBackendId(environment.entry.target) ??
+        (environment.entry.target._tag === "PrimaryConnectionTarget" &&
+        readPrimaryEnvironmentTarget().source === "desktop-managed"
+          ? PRIMARY_LOCAL_ENVIRONMENT_ID
+          : null))
+    : null;
+}
+
+export function displayFolder(path: string) {
   const homePath = path.replace(/^(?:\/Users\/[^/]+|\/home\/[^/]+)(?=\/|$)/, "~");
   return homePath.length > 64 ? `${homePath.slice(0, 24)}…${homePath.slice(-36)}` : homePath;
 }
-export function NewDomainDialog({
+type DomainSectionId = "general" | "platform" | "files" | "brand" | "chat";
+const emptyBrandProfile: BrandProfile = { voice: "", audience: "", facts: "", avoid: "" };
+const profileFields = [
+  ["voice", "Voice"],
+  ["audience", "Audience"],
+  ["facts", "Facts to use"],
+  ["avoid", "Claims to avoid"],
+] as const;
+
+const domainTabs = [
+  { id: "general", label: "General", Icon: Settings2Icon },
+  { id: "platform", label: "Platform", Icon: PanelsTopLeftIcon },
+  { id: "files", label: "Site files", Icon: FolderTreeIcon },
+  { id: "brand", label: "Brand profile", Icon: Globe },
+  { id: "chat", label: "Chat defaults", Icon: MessagesSquareIcon },
+] as const;
+
+function DomainSection({
+  label,
+  summary,
+  open,
+  locked,
+  onOpenChange,
+  children,
+}: {
+  label: string;
+  summary: string;
+  open: boolean;
+  locked: boolean;
+  onOpenChange(open: boolean): void;
+  children: ReactNode;
+}) {
+  return (
+    <Collapsible open={open} onOpenChange={onOpenChange}>
+      <CollapsibleTrigger disabled={locked}>
+        <ChevronRight aria-hidden="true" />
+        <span>{label}</span>
+        <span className="am-domain-options-summary">{summary}</span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel animate={false}>
+        <div className="am-domain-options-body">{children}</div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+type NewDomainFormProps = {
+  onReadyChange?: (ready: boolean) => void;
+  inline?: boolean;
+  initialWebsite?: string;
+  cloudDomain?: CloudWebsite | undefined;
+  onBack?: () => void;
+  onCreated?: (projectId: string) => void;
+  editing?: Domain;
+  destination?: EnvironmentId | null | undefined;
+  open: boolean;
+  onOpenChange(value: boolean): void;
+};
+
+export function NewDomainDialog(props: NewDomainFormProps) {
+  const { current, environmentId } = useAmicitedAccount(props.destination);
+  return <NewDomainForm key={`${environmentId}:${current?.id}`} {...props} workspace={current} />;
+}
+
+function NewDomainForm({
   open,
   onOpenChange,
   destination,
   editing,
-  fromFolder = false,
   onCreated,
   inline = false,
   initialWebsite = "",
   cloudDomain,
+  onBack,
   onReadyChange,
-}: {
-  onReadyChange?: (ready: boolean) => void;
-  inline?: boolean;
-  initialWebsite?: string;
-  cloudDomain?: { domainId?: string; brand?: string } | undefined;
-  onCreated?: (projectId: string) => void;
-  editing?: Domain;
-  fromFolder?: boolean;
-  destination?: EnvironmentId | null | undefined;
-  open: boolean;
-  onOpenChange(value: boolean): void;
-}) {
+  workspace: current,
+}: NewDomainFormProps & { workspace: ReturnType<typeof useAmicitedAccount>["current"] }) {
   const { environmentId, refresh, rows: registeredDomains, loaded } = useDomains(destination);
   const projects = useProjects();
-  const environment = useEnvironment(environmentId);
-  const desktopBackend =
-    environment && window.desktopBridge
-      ? (desktopLocalBackendId(environment.entry.target) ??
-        (environment.entry.target._tag === "PrimaryConnectionTarget" &&
-        readPrimaryEnvironmentTarget()?.source === "desktop-managed"
-          ? PRIMARY_LOCAL_ENVIRONMENT_ID
-          : null))
-      : null;
+  const desktopBackend = useDesktopFolderBackend(environmentId);
   const desktopFolderPicker = desktopBackend !== null;
-  const create = useAtomCommand(projectEnvironment.createNew);
-  const addFolder = useOrchestrationCommand(projectEnvironment.create);
   const startClone = useAtomCommand(sourceControlEnvironment.startProjectClone);
   const retryClone = useAtomCommand(sourceControlEnvironment.retryProjectClone);
   const cancelClone = useAtomCommand(sourceControlEnvironment.cancelProjectClone);
   const inspectFolder = useAtomCommand(inspect);
   const configs = useServerConfigs();
+  const [brandProfile, setBrandProfile] = useState(editing?.brandProfile ?? emptyBrandProfile);
   const [cms, setCms] = useState<Cms>(editing?.cms ?? "unknown");
   const [siteFiles, setSiteFiles] = useState(editing?.siteFiles ?? "");
+  const { lists, retry } = useWebsiteLists(
+    environmentId,
+    open && current && !cloudDomain && !editing?.domainId ? [current.id] : [],
+    { refreshOnShow: true },
+  );
+  const catalog = current ? lists.get(current.id) : undefined;
+  const cloudWebsites = catalog?.state === "loaded" ? catalog.websites : [];
+  const [cloudSelection, setCloudSelection] = useState<CloudWebsite | undefined>(cloudDomain);
+  const [localOnly, setLocalOnly] = useState(false);
+  const [syncEdit, setSyncEdit] = useState(false);
+  const selectedCloud = cloudSelection?.workspaceId === current?.id ? cloudSelection : undefined;
+  const creationBlock =
+    current && catalog?.state === "loaded"
+      ? domainCreationBlock(current, cloudWebsites.length)
+      : undefined;
   const websiteId = useId();
   const brandId = useId();
   const siteFilesId = useId();
   const [framework, setFramework] = useState<string | null>(editing?.framework ?? null);
-  const [validatedPath, setValidatedPath] = useState("");
+  const [validatedPath, setValidatedPath] = useState(editing?.siteFiles ?? "");
   const [folderNote, setFolderNote] = useState("");
-  const [fileChoice, setFileChoice] = useState("skip");
-  const [moreOptionsOpen, setMoreOptionsOpen] = useState(false);
+  const [fileChoice, setFileChoice] = useState(editing?.siteFiles ? "folder" : "skip");
+  const [section, setSection] = useState<DomainSectionId | null>(inline ? null : "general");
   const [gitUrl, setGitUrl] = useState("");
   const [cloneId, setCloneId] = useState<ProjectId | null>(null);
-  const [website, setWebsite] = useState(editing?.hostname ?? initialWebsite);
+  const [website, setWebsite] = useState(
+    editing?.hostname ?? cloudDomain?.hostname ?? initialWebsite,
+  );
   const [brandEdited, setBrandEdited] = useState(Boolean(editing));
   const [brand, setBrand] = useState(
-    editing?.brand ?? cloudDomain?.brand ?? guessBrandName(initialWebsite),
+    editing?.brand ?? cloudDomain?.brand ?? guessBrandName(cloudDomain?.hostname ?? initialWebsite),
   );
   const [error, setError] = useState("");
   const [siteFilesError, setSiteFilesError] = useState("");
   const [busy, setBusy] = useState(false);
-  const pendingProject = useRef<{
-    environmentId: EnvironmentId;
-    cloneId?: ProjectId;
-    projectId: ProjectId;
-    root: string;
-  } | null>(null);
   const liveClone = useProjectClone(
     environmentId && cloneId ? scopeProjectRef(environmentId, cloneId) : null,
   );
   const [completedClone, setCompletedClone] = useState<typeof liveClone>(null);
   const clone = liveClone ?? completedClone;
   const [savedCopies, setSavedCopies] = useState<Array<{ id: ProjectId; path: string }>>([]);
+  const copiedProject = useRef<ProjectId | undefined>(undefined);
   const sourceVersion = useRef(0);
   const invalidateSource = () => {
     sourceVersion.current++;
@@ -226,7 +335,7 @@ export function NewDomainDialog({
       );
     setCloneId(null);
     setCompletedClone(null);
-    pendingProject.current = null;
+    copiedProject.current = undefined;
     setSiteFiles("");
     setValidatedPath("");
     setFramework(null);
@@ -236,20 +345,28 @@ export function NewDomainDialog({
   };
   const resetDraft = () => {
     sourceVersion.current++;
-    setWebsite(editing?.hostname ?? "");
-    setBrand(editing?.brand ?? "");
+    setWebsite(editing?.hostname ?? cloudDomain?.hostname ?? initialWebsite);
+    setCloudSelection(cloudDomain);
+    setLocalOnly(false);
+    setSyncEdit(false);
+    setBrand(
+      editing?.brand ??
+        cloudDomain?.brand ??
+        guessBrandName(cloudDomain?.hostname ?? initialWebsite),
+    );
     setBrandEdited(Boolean(editing));
+    setBrandProfile(editing?.brandProfile ?? emptyBrandProfile);
     setCms(editing?.cms ?? "unknown");
     setSiteFiles(editing?.siteFiles ?? "");
     setFramework(editing?.framework ?? null);
-    setValidatedPath("");
+    setValidatedPath(editing?.siteFiles ?? "");
     setFolderNote("");
-    setFileChoice("skip");
-    setMoreOptionsOpen(false);
+    setFileChoice(editing?.siteFiles ? "folder" : "skip");
+    setSection(inline ? null : "general");
     setGitUrl("");
     setCloneId(null);
     setCompletedClone(null);
-    pendingProject.current = null;
+    copiedProject.current = undefined;
     setError("");
     setSiteFilesError("");
   };
@@ -264,7 +381,7 @@ export function NewDomainDialog({
   const chooseFolder = async (path: string) => {
     if (!environmentId || !path) return;
     const version = ++sourceVersion.current;
-    if (pendingProject.current?.root !== path) pendingProject.current = null;
+    if (siteFiles !== path) copiedProject.current = undefined;
     setSiteFiles(path);
     setValidatedPath("");
     const result = await inspectFolder({ environmentId, input: { path } });
@@ -293,9 +410,8 @@ export function NewDomainDialog({
     // oxlint-disable-next-line react/set-state-in-effect -- Retaining an external completion snapshot is required after the tracker expires it.
     if (liveClone?.phase === "done") void retainCompletion();
   }, [liveClone?.phase]);
-  const register = useAtomCommand(save);
-  const canCreate = useAtomValue(projectEnvironment.createNew.permissionAtom(environmentId));
-  const canSave = useAtomValue(save.permissionAtom(environmentId));
+  const configureDomain = useAtomCommand(configure);
+  const canSave = useAtomValue(configure.permissionAtom(environmentId));
   const newThread = useNewThreadHandler();
   let existingDomain: Domain | undefined;
   let websiteValid = false;
@@ -308,26 +424,40 @@ export function NewDomainDialog({
   } catch {
     // Incomplete website input has no matching domain yet.
   }
-  const requireMoreOptions = Boolean(
-    editing || fromFolder || fileChoice !== "skip" || cloneId || siteFilesError,
+  // A copy in progress or a folder error keeps Site files open so its status stays in view.
+  const filesLocked = Boolean(cloneId || siteFilesError);
+  const sectionProps = (id: DomainSectionId) => ({
+    open: section === id || (id === "files" && filesLocked),
+    locked: id === "files" && filesLocked,
+    onOpenChange: (open: boolean) => setSection(open ? id : null),
+  });
+  const matchingCloud =
+    !localOnly && websiteValid && (!editing || syncEdit)
+      ? cloudWebsites.find(
+          (row) => row.hostname === normalizeDomain(website).hostname && row.domainId,
+        )
+      : undefined;
+  const cloud = selectedCloud ?? matchingCloud;
+  const openOnly =
+    !cloudDomain &&
+    existingDomain &&
+    (!cloud?.domainId || existingDomain.domainId === cloud.domainId)
+      ? existingDomain
+      : undefined;
+  const canSubmitSource = Boolean(
+    current &&
+    !current.sessionEnded &&
+    ((editing && !syncEdit) || cloud || localOnly || creationBlock === null),
   );
-  const folderName = siteFiles
-    .split(/[\\/]+/)
-    .filter(Boolean)
-    .at(-1);
   const copyingFiles = clone?.phase === "running" || (fileChoice === "clone" && busy && !cloneId);
-  const filesSummary = copyingFiles ? "copying…" : (folderName ?? "none");
+  const filesSummary = copyingFiles ? "Copying…" : siteFiles ? displayFolder(siteFiles) : "None";
+  const filesIncomplete =
+    (fileChoice !== "skip" && !siteFiles) ||
+    (fileChoice === "folder" && validatedPath !== siteFiles) ||
+    (fileChoice === "clone" && clone?.phase !== "done") ||
+    (!!cloneId && clone?.phase !== "done");
   const ready =
-    loaded &&
-    websiteValid &&
-    !existingDomain &&
-    !busy &&
-    canCreate &&
-    canSave &&
-    !(fileChoice !== "skip" && !siteFiles) &&
-    !(fileChoice === "folder" && validatedPath !== siteFiles) &&
-    !(fileChoice === "clone" && clone?.phase !== "done") &&
-    !(!!cloneId && clone?.phase !== "done");
+    loaded && websiteValid && !openOnly && !busy && canSubmitSource && canSave && !filesIncomplete;
   const reportReady = useEffectEvent((value: boolean) => onReadyChange?.(value));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The setup footer's Continue button lives outside this form and must follow its validity.
   useEffect(() => {
@@ -340,124 +470,167 @@ export function NewDomainDialog({
     if (onCreated) onCreated(domain.projectId);
     else await newThread(scopeProjectRef(environmentId, ProjectId.make(domain.projectId)));
   };
-  const form = (
-    <form
-      id={inline ? "amicited-onboarding-domain" : undefined}
-      className="flex flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (
-          !environmentId ||
-          !loaded ||
-          busy ||
-          !canCreate ||
-          !canSave ||
-          (fileChoice === "folder" && (!siteFiles || validatedPath !== siteFiles)) ||
-          (fileChoice === "clone" && clone?.phase !== "done")
-        )
-          return;
-        const setSubmitError = siteFiles && !editing ? setSiteFilesError : setError;
-        void (async () => {
-          setBusy(true);
-          setError("");
-          setSiteFilesError("");
-          const domain = normalizeDomain(website, brand);
-          if (existingDomain) {
-            await openExisting(existingDomain);
-            return;
-          }
-          const detected =
-            clone?.phase === "done" && siteFiles
-              ? await inspectFolder({ environmentId, input: { path: siteFiles } })
-              : null;
-          let projectId = editing
-            ? ProjectId.make(editing.projectId)
-            : pendingProject.current?.environmentId === environmentId &&
-                pendingProject.current.cloneId === (cloneId ?? undefined)
-              ? pendingProject.current.projectId
-              : undefined;
-          if (!projectId) {
-            const candidateId = newProjectId();
-            const created = siteFiles
-              ? await addFolder({
-                  environmentId,
-                  input: {
-                    projectId: candidateId,
-                    title: domain.hostname,
-                    workspaceRoot: siteFiles,
-                  },
-                })
-              : await create({ environmentId, input: { name: domain.hostname } });
-            if (created._tag !== "Success") {
-              setSubmitError("Could not create this domain. Please try again.");
-              return;
-            }
-            projectId = siteFiles
-              ? candidateId
-              : (created.value as { projectId: ProjectId }).projectId;
-            pendingProject.current = { environmentId, projectId, root: siteFiles };
-          }
-          const result = await register({
-            environmentId,
-            input: {
-              projectId,
-              website: domain.hostname,
-              brand: domain.brand || guessBrandName(domain.hostname),
-              ...(cloudDomain?.domainId ? { domainId: cloudDomain.domainId } : {}),
-              cms: detected?._tag === "Success" && detected.value.framework ? "git" : cms,
-              siteFiles: siteFiles || null,
-              framework: detected?._tag === "Success" ? detected.value.framework : framework,
-            },
-          });
-          if (result._tag !== "Success") {
-            const failure = Option.getOrNull(Cause.findErrorOption(result.cause));
-            setSubmitError(
-              failure && "message" in failure && failure.message.startsWith("Could not add")
-                ? failure.message
-                : "The folder was created, but its domain could not be saved. Please try again.",
-            );
-            return;
-          }
-          pendingProject.current = null;
-          await refresh();
-          onOpenChange(false);
-          setSavedCopies((rows) => rows.filter((r) => r.id !== projectId));
-          resetDraft();
-          if (onCreated) onCreated(projectId);
-          else if (!editing) await newThread(scopeProjectRef(environmentId, projectId));
-        })()
-          .catch((error) =>
-            setSubmitError(
-              error instanceof Error ? error.message : "Could not create this domain.",
-            ),
-          )
-          .then(() => setBusy(false));
-      }}
-    >
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!environmentId || !current || !ready) return;
+    void (async () => {
+      setBusy(true);
+      setError("");
+      setSiteFilesError("");
+      const domain = normalizeDomain(website, brand);
+      const existing = editing ?? existingDomain;
+      const linkOnly = fileChoice === "skip" ? existingDomain : undefined;
+      const result = await configureDomain({
+        environmentId,
+        input: {
+          workspaceId: current.id,
+          mode: editing && !syncEdit ? "edit" : localOnly ? "local" : "cloud",
+          ...(existing ? { projectId: existing.projectId } : {}),
+          ...(cloud?.domainId ? { domainId: cloud.domainId } : {}),
+          ...(copiedProject.current ? { copiedProjectId: copiedProject.current } : {}),
+          ...(editing && brandProfile !== (editing.brandProfile ?? emptyBrandProfile)
+            ? { brandProfile }
+            : {}),
+          website: domain.hostname,
+          brand: domain.brand || guessBrandName(domain.hostname),
+          cms: linkOnly ? (linkOnly.cms ?? "unknown") : cms,
+          siteFiles: linkOnly ? (linkOnly.siteFiles ?? null) : siteFiles || null,
+          framework: linkOnly ? (linkOnly.framework ?? null) : framework,
+        },
+      });
+      if (result._tag !== "Success") {
+        const failure = Option.getOrNull(Cause.findErrorOption(result.cause));
+        setError(
+          failure && "message" in failure
+            ? failure.message
+            : "Could not save this domain. Please try again.",
+        );
+        if (!cloudDomain && !editing?.domainId) void retry(current.id, true);
+        return;
+      }
+      const projectId = ProjectId.make(result.value.projectId);
+      await refresh();
+      onOpenChange(false);
+      const savedProjectId = result.value.chatProjectId ?? projectId;
+      setSavedCopies((rows) => rows.filter((r) => r.id !== savedProjectId));
+      resetDraft();
+      if (onCreated) onCreated(projectId);
+      else if (!editing) await newThread(scopeProjectRef(environmentId, projectId));
+    })()
+      .catch((error) =>
+        setError(error instanceof Error ? error.message : "Could not create this domain."),
+      )
+      .finally(() => setBusy(false));
+  };
+  const showFiles = Boolean(editing) || ["git", "headless", "unknown"].includes(cms);
+  const general = (
+    <>
+      {current && (
+        <p className="flex items-baseline justify-between gap-3 text-sm">
+          <span className="text-muted-foreground">AmICited workspace</span>
+          <span className="min-w-0 truncate font-medium">{current.name}</span>
+        </p>
+      )}
+      {!editing?.domainId && !cloudDomain && (
+        <>
+          {!editing && (
+            <div className="grid gap-1.5">
+              <Label htmlFor={`${websiteId}-cloud`}>Domain source</Label>
+              <select
+                id={`${websiteId}-cloud`}
+                className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                value={selectedCloud?.domainId ?? (localOnly ? "local" : "new")}
+                disabled={busy || !current}
+                onChange={(event) => {
+                  const choice = event.target.value;
+                  const selected = cloudWebsites.find((row) => row.domainId === choice);
+                  if (cloneId) invalidateSource();
+                  setCloudSelection(selected);
+                  setLocalOnly(choice === "local");
+                  setWebsite(selected?.hostname ?? initialWebsite);
+                  setBrand(selected?.brand ?? guessBrandName(selected?.hostname ?? initialWebsite));
+                  setBrandEdited(false);
+                  setError("");
+                }}
+              >
+                <option value="new" disabled={creationBlock !== null}>
+                  Create new cloud domain
+                </option>
+                {cloudWebsites
+                  .filter((row) => row.domainId)
+                  .map((row) => (
+                    <option key={row.domainId} value={row.domainId}>
+                      {row.brand ? `${row.brand} (${row.hostname})` : row.hostname}
+                    </option>
+                  ))}
+                <option value="local">Add a local-only domain</option>
+              </select>
+            </div>
+          )}
+          {current && (!catalog || catalog.state === "loading") && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Loading cloud domains…
+            </p>
+          )}
+          {current && catalog?.state === "failed" && (
+            <p role="alert" className="text-sm text-muted-foreground">
+              Could not load cloud domains.{" "}
+              <Button type="button" variant="link" onClick={() => void retry(current.id, true)}>
+                Retry
+              </Button>
+            </p>
+          )}
+          {creationBlock && !selectedCloud && !matchingCloud && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {domainCreationMessage[creationBlock]}{" "}
+              {creationBlock === "limit" && (
+                <Button
+                  type="button"
+                  variant="link"
+                  onClick={() => openCloudSubscription(environmentId)}
+                >
+                  View plans
+                </Button>
+              )}
+              {creationBlock === "limit" && current && (
+                <Button type="button" variant="link" onClick={() => void retry(current.id, true)}>
+                  Recheck allowance
+                </Button>
+              )}
+              {creationBlock === "unknown" && current && (
+                <Button type="button" variant="link" onClick={() => void retry(current.id, true)}>
+                  Retry
+                </Button>
+              )}
+            </p>
+          )}
+        </>
+      )}
       <div className="grid gap-1.5">
         <Label htmlFor={websiteId}>Website</Label>
         <Input
           id={websiteId}
           required
-          disabled={busy}
+          disabled={busy || !canSubmitSource}
+          readOnly={Boolean(selectedCloud || editing?.domainId)}
           autoFocus
           value={website}
           onChange={(event) => {
-            if (!editing) invalidateSource();
+            if (cloneId) invalidateSource();
             setWebsite(event.target.value);
             if (!brandEdited) setBrand(guessBrandName(event.target.value));
           }}
           placeholder="example.com"
         />
       </div>
-      {existingDomain ? (
+      {openOnly ? (
         <p role="status" className="text-sm text-muted-foreground">
-          <span>{existingDomain.hostname} is already added.</span>{" "}
+          <span>{openOnly.hostname} is already added.</span>{" "}
           <Button
             variant="link"
             disabled={busy}
             onClick={() => {
-              if (existingDomain) void openExisting(existingDomain);
+              void openExisting(openOnly);
             }}
           >
             Open it
@@ -473,330 +646,444 @@ export function NewDomainDialog({
         <Input
           id={brandId}
           value={brand}
+          disabled={busy || !canSubmitSource}
+          readOnly={Boolean(selectedCloud)}
           onChange={(event) => {
             setBrandEdited(true);
             setBrand(event.target.value);
           }}
         />
       </div>
-      <div className="am-domain-options">
-        <Collapsible open={requireMoreOptions || moreOptionsOpen} onOpenChange={setMoreOptionsOpen}>
-          <CollapsibleTrigger disabled={requireMoreOptions}>
-            <ChevronRight aria-hidden="true" />
-            <span>
-              <strong>More options</strong>{" "}
-              <span className="am-domain-options-summary">
-                · Runs on: {cmsLabel(cms)} · Site files: {filesSummary}
-              </span>
-            </span>
-          </CollapsibleTrigger>
-          <CollapsiblePanel animate={false}>
-            <div className="am-domain-options-body">
-              <CmsGrid
-                value={cms}
+      {editing && !editing.domainId && !cloudDomain && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={syncEdit}
+            disabled={
+              busy ||
+              (!syncEdit &&
+                !cloudWebsites.some((row) => row.domainId && row.hostname === editing.hostname) &&
+                creationBlock !== null)
+            }
+            onChange={(event) => setSyncEdit(event.target.checked)}
+          />
+          Sync this domain with AmICited cloud
+        </label>
+      )}
+    </>
+  );
+  const platform = (
+    <CmsGrid
+      value={cms}
+      disabled={busy}
+      onChange={(value) => {
+        setCms(value);
+        if (!editing && !["git", "headless", "unknown"].includes(value)) {
+          invalidateSource();
+          setFileChoice("skip");
+        }
+      }}
+    />
+  );
+  const files = (
+    <>
+      <fieldset className="flex min-w-0 max-w-full flex-col gap-2 [&>*]:min-w-0 [&>*]:max-w-full">
+        <legend className="sr-only">Site files</legend>
+        <p className="text-sm text-muted-foreground">
+          {editing
+            ? "New chats use the selected folder. Existing chats keep their original folder."
+            : "Lets your assistant edit pages directly"}
+        </p>
+        <div className="am-source-grid" role="radiogroup" aria-label="Site files">
+          {siteFileChoices.map(({ id, title, detail, Icon }) => (
+            <label key={id} className="am-cms-tile">
+              <input
+                type="radio"
+                name="site-files"
+                value={id}
+                checked={fileChoice === id}
                 disabled={busy}
-                onChange={(value) => {
-                  setCms(value);
-                  if (!editing && !["git", "headless", "unknown"].includes(value)) {
-                    invalidateSource();
-                    setFileChoice("skip");
-                  }
+                aria-labelledby={`${siteFilesId}-${id}`}
+                aria-describedby={`${siteFilesId}-${id}-detail`}
+                onChange={() => {
+                  invalidateSource();
+                  setFileChoice(id);
                 }}
               />
-              {editing ? (
-                <p className="text-sm text-muted-foreground">
-                  {editing.siteFiles ? `Folder: ${editing.siteFiles}` : "Site files: Not connected"}
-                  . Existing chats keep their original folder. To connect different site files,
-                  create a new domain from that folder.
-                </p>
-              ) : (
-                ["git", "headless", "unknown"].includes(cms) && (
-                  <fieldset className="flex min-w-0 max-w-full flex-col gap-2 [&>*]:min-w-0 [&>*]:max-w-full">
-                    <Label render={<legend />}>Site files (optional)</Label>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Lets your assistant edit pages directly
-                    </p>
-                    <div className="am-source-grid" role="radiogroup" aria-label="Site files">
-                      {siteFileChoices.map(({ id, title, detail, Icon }) => (
-                        <label key={id} className="am-cms-tile">
-                          <input
-                            type="radio"
-                            name="site-files"
-                            value={id}
-                            checked={fileChoice === id}
-                            disabled={busy}
-                            aria-labelledby={`${siteFilesId}-${id}`}
-                            aria-describedby={`${siteFilesId}-${id}-detail`}
-                            onChange={() => {
-                              invalidateSource();
-                              setFileChoice(id);
-                            }}
-                          />
-                          <Icon aria-hidden="true" className="size-5" />
-                          <span id={`${siteFilesId}-${id}`}>{title}</span>
-                          <small id={`${siteFilesId}-${id}-detail`}>{detail}</small>
-                        </label>
-                      ))}
-                    </div>
-                    {fileChoice === "folder" && (
-                      <>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => {
-                            void createLocalApi()
-                              .dialogs.pickFolder(
-                                desktopBackend !== null
-                                  ? { targetEnvironmentId: desktopBackend }
-                                  : undefined,
-                              )
-                              .then((path) => {
-                                if (path) return chooseFolder(path);
-                              })
-                              .catch(() => setSiteFilesError("Could not open the folder picker."));
-                          }}
-                        >
-                          {siteFiles ? "Change folder" : "Choose folder"}
-                        </Button>
-                        {siteFiles && (
-                          <p className="truncate text-sm text-muted-foreground">
-                            {siteFiles.split(/[\\/]/).pop()}
-                          </p>
-                        )}
-                        {!desktopFolderPicker && !validatedPath && (
-                          <Input
-                            disabled={busy}
-                            aria-label="Folder path"
-                            placeholder="/Users/you/Sites/acme"
-                            value={siteFiles}
-                            onChange={(event) => {
-                              sourceVersion.current++;
-                              if (pendingProject.current?.root !== event.target.value)
-                                pendingProject.current = null;
-                              setValidatedPath("");
-                              setSiteFiles(event.target.value);
-                              setFramework(null);
-                              setFolderNote("");
-                            }}
-                            onBlur={() => {
-                              void chooseFolder(siteFiles);
-                            }}
-                          />
-                        )}
-                      </>
-                    )}
-                    {fileChoice === "clone" && (
-                      <>
-                        <Input
-                          disabled={busy || clone?.phase === "running"}
-                          aria-label="Git URL"
-                          placeholder="https://github.com/team/site.git"
-                          value={gitUrl}
-                          onChange={(event) => {
-                            invalidateSource();
-                            setGitUrl(event.target.value);
-                          }}
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={!!cloneId || !gitUrl.trim()}
-                          onClick={() => {
-                            if (!environmentId) return;
-                            const root = configs.get(environmentId)?.newProjectsRoot;
-                            if (!root) {
-                              setSiteFilesError(
-                                "The folder for new sites is unavailable. Try again after reconnecting.",
-                              );
-                              return;
-                            }
-                            let hostname: string;
-                            try {
-                              hostname = normalizeDomain(website).hostname;
-                            } catch {
-                              setSiteFilesError(
-                                "Enter a website like example.com before copying site files.",
-                              );
-                              return;
-                            }
-                            const roots = new Set(
-                              projects
-                                .filter((p) => p.environmentId === environmentId)
-                                .map((p) => p.workspaceRoot),
-                            );
-                            let destinationPath = `${root}/${hostname}`;
-                            for (let suffix = 2; roots.has(destinationPath); suffix++)
-                              destinationPath = `${root}/${hostname}-${suffix}`;
-                            const projectId = newProjectId();
-                            silenceProjectCloneToasts(scopeProjectRef(environmentId, projectId));
-                            setSiteFilesError("");
-                            setBusy(true);
-                            void startClone({
-                              environmentId,
-                              input: {
-                                projectId,
-                                title: hostname,
-                                remoteUrl: gitUrl.trim(),
-                                destinationPath,
-                                createdAt: new Date().toISOString(),
-                              },
-                            })
-                              .then((result) => {
-                                if (result._tag !== "Success") {
-                                  setSiteFilesError(
-                                    /destination.*exists/i.test(
-                                      String(squashAtomCommandFailure(result)),
-                                    )
-                                      ? "A folder for this website already exists. Choose that folder, or use a different website name."
-                                      : "Could not copy the site. Check the Git URL and your access, then try again.",
-                                  );
-                                  return;
-                                }
-                                setCloneId(projectId);
-                                setSiteFiles(result.value.cwd);
-                                pendingProject.current = {
-                                  environmentId,
-                                  cloneId: projectId,
-                                  projectId,
-                                  root: result.value.cwd,
-                                };
-                              })
-                              .catch(() =>
-                                setSiteFilesError(
-                                  "Could not copy the site. Check the website and Git URL.",
-                                ),
-                              )
-                              .finally(() => setBusy(false));
-                          }}
-                        >
-                          Clone site files
-                        </Button>
-                        {clone && clone.phase === "running" && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            onClick={() => {
-                              if (environmentId && cloneId)
-                                void cancelClone({ environmentId, input: { projectId: cloneId } });
-                            }}
-                          >
-                            Cancel copy
-                          </Button>
-                        )}
-                        {clone && (clone.phase === "failed" || clone.phase === "cancelled") && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => {
-                              if (environmentId && cloneId)
-                                void retryClone({ environmentId, input: { projectId: cloneId } });
-                            }}
-                          >
-                            Try copying again
-                          </Button>
-                        )}
-                        {clone?.error && (
-                          <details>
-                            <summary>More</summary>
-                            <pre className="whitespace-pre-wrap text-xs">{clone.error}</pre>
-                          </details>
-                        )}
-                        {clone && (
-                          <p role="status" className="truncate text-sm text-muted-foreground">
-                            {clone.phase === "running"
-                              ? `Copying site files… ${clone.percent ?? 0}%`
-                              : clone.phase === "done"
-                                ? `Copied to ${displayFolder(siteFiles)}`
-                                : /destination.*exists/i.test(clone.error ?? "")
-                                  ? "A folder for this website already exists. Choose that folder, or use a different website name."
-                                  : "Could not copy the site. Check the Git URL and your access, then retry."}
-                          </p>
-                        )}
-                      </>
-                    )}
-                    {folderNote && (
-                      <p role="status" className="text-sm text-muted-foreground">
-                        {folderNote}
-                      </p>
-                    )}
-                    {siteFiles && (
-                      <p className="text-sm text-muted-foreground">
-                        Agents can edit files in this folder. Nothing is published or pushed for
-                        you. Review changes in the chat.
-                      </p>
-                    )}
-                    {savedCopies.some(
-                      (copy) => !registeredDomains.some((d) => d.projectId === copy.id),
-                    ) && (
-                      <details className="min-w-0 max-w-full">
-                        <summary>Reuse previously copied site files</summary>
-                        {savedCopies
-                          .filter((copy) => !registeredDomains.some((d) => d.projectId === copy.id))
-                          .map((copy) => (
-                            <div key={copy.id} className="flex min-w-0 items-center gap-2">
-                              <span className="min-w-0 flex-1 truncate">
-                                {displayFolder(copy.path)}
-                              </span>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="xs"
-                                onClick={() => {
-                                  invalidateSource();
-                                  setFileChoice("folder");
-                                  if (environmentId)
-                                    pendingProject.current = {
-                                      environmentId,
-                                      projectId: copy.id,
-                                      root: copy.path,
-                                    };
-                                  void chooseFolder(copy.path);
-                                }}
-                              >
-                                Use this copy
-                              </Button>
-                            </div>
-                          ))}
-                      </details>
-                    )}
-                  </fieldset>
-                )
+              <Icon aria-hidden="true" className="size-5" />
+              <span id={`${siteFilesId}-${id}`}>
+                {editing && id === "skip" ? "Use no site files" : title}
+              </span>
+              <small id={`${siteFilesId}-${id}-detail`}>{detail}</small>
+            </label>
+          ))}
+        </div>
+        {fileChoice === "folder" && (
+          <>
+            <div className="flex items-center gap-2">
+              {desktopFolderPicker && siteFiles && (
+                <code className="min-w-0 flex-1 text-xs wrap-anywhere select-text">
+                  {siteFiles}
+                </code>
               )}
-              {siteFilesError && <p role="alert">{siteFilesError}</p>}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  const version = ++sourceVersion.current;
+                  void createLocalApi()
+                    .dialogs.pickFolder(
+                      desktopBackend !== null ? { targetEnvironmentId: desktopBackend } : undefined,
+                    )
+                    .then((path) => {
+                      if (path && version === sourceVersion.current) return chooseFolder(path);
+                    })
+                    .catch(() => setSiteFilesError("Could not open the folder picker."));
+                }}
+              >
+                {siteFiles ? "Change folder" : "Choose folder"}
+              </Button>
             </div>
-          </CollapsiblePanel>
-        </Collapsible>
-      </div>
-      {editing && environmentId && (
-        <DomainChatDefaults
-          projectId={editing.projectId}
-          environmentId={environmentId}
-          hasSiteFolder={!!editing.siteFiles}
-        />
-      )}
-      {error && <p role="alert">{error}</p>}
-      <div className={inline ? "hidden" : "flex justify-end gap-2"}>
-        <Button type="button" variant="ghost" onClick={() => closeDialog(false)}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={!ready}>
-          {busy ? "Saving…" : editing ? "Save domain" : "Create domain"}
-        </Button>
-      </div>
-    </form>
+            {editing?.siteFiles && siteFiles !== editing.siteFiles && (
+              <p className="text-xs text-muted-foreground">
+                Currently <code className="wrap-anywhere select-text">{editing.siteFiles}</code>.
+                New chats switch when you save.
+              </p>
+            )}
+            {!desktopFolderPicker && (
+              <Input
+                disabled={busy}
+                aria-label="Folder path"
+                placeholder="/Users/you/Sites/acme"
+                value={siteFiles}
+                onChange={(event) => {
+                  sourceVersion.current++;
+                  copiedProject.current = undefined;
+                  setValidatedPath("");
+                  setSiteFiles(event.target.value);
+                  setFramework(null);
+                  setFolderNote("");
+                }}
+                onBlur={() => {
+                  void chooseFolder(siteFiles);
+                }}
+              />
+            )}
+          </>
+        )}
+        {fileChoice === "clone" && (
+          <>
+            <Input
+              disabled={busy || clone?.phase === "running"}
+              aria-label="Git URL"
+              placeholder="https://github.com/team/site.git"
+              value={gitUrl}
+              onChange={(event) => {
+                invalidateSource();
+                setGitUrl(event.target.value);
+              }}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || !canSubmitSource || !!cloneId || !gitUrl.trim()}
+              onClick={() => {
+                if (!environmentId) return;
+                const root = configs.get(environmentId)?.newProjectsRoot;
+                if (!root) {
+                  setSiteFilesError(
+                    "The folder for new sites is unavailable. Try again after reconnecting.",
+                  );
+                  return;
+                }
+                let hostname: string;
+                try {
+                  hostname = normalizeDomain(website).hostname;
+                } catch {
+                  setSiteFilesError("Enter a website like example.com before copying site files.");
+                  return;
+                }
+                const roots = new Set(
+                  projects
+                    .filter((p) => p.environmentId === environmentId)
+                    .map((p) => p.workspaceRoot),
+                );
+                let destinationPath = `${root}/${hostname}`;
+                for (let suffix = 2; roots.has(destinationPath); suffix++)
+                  destinationPath = `${root}/${hostname}-${suffix}`;
+                const projectId = newProjectId();
+                silenceProjectCloneToasts(scopeProjectRef(environmentId, projectId));
+                setSiteFilesError("");
+                setBusy(true);
+                void startClone({
+                  environmentId,
+                  input: {
+                    projectId,
+                    title: hostname,
+                    remoteUrl: gitUrl.trim(),
+                    destinationPath,
+                    createdAt: new Date().toISOString(),
+                  },
+                })
+                  .then((result) => {
+                    if (result._tag !== "Success") {
+                      setSiteFilesError(
+                        /destination.*exists/i.test(String(squashAtomCommandFailure(result)))
+                          ? "A folder for this website already exists. Choose that folder, or use a different website name."
+                          : "Could not copy the site. Check the Git URL and your access, then try again.",
+                      );
+                      return;
+                    }
+                    setCloneId(projectId);
+                    setSiteFiles(result.value.cwd);
+                    copiedProject.current = projectId;
+                  })
+                  .catch(() =>
+                    setSiteFilesError("Could not copy the site. Check the website and Git URL."),
+                  )
+                  .finally(() => setBusy(false));
+              }}
+            >
+              Clone site files
+            </Button>
+            {clone && clone.phase === "running" && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  if (environmentId && cloneId)
+                    void cancelClone({ environmentId, input: { projectId: cloneId } });
+                }}
+              >
+                Cancel copy
+              </Button>
+            )}
+            {clone && (clone.phase === "failed" || clone.phase === "cancelled") && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  if (environmentId && cloneId)
+                    void retryClone({ environmentId, input: { projectId: cloneId } });
+                }}
+              >
+                Try copying again
+              </Button>
+            )}
+            {clone?.error && (
+              <details>
+                <summary>More</summary>
+                <pre className="whitespace-pre-wrap text-xs">{clone.error}</pre>
+              </details>
+            )}
+            {clone && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {clone.phase === "running" ? (
+                  `Copying site files… ${clone.percent ?? 0}%`
+                ) : clone.phase === "done" ? (
+                  <>
+                    Copied to <code className="wrap-anywhere select-text">{siteFiles}</code>
+                  </>
+                ) : /destination.*exists/i.test(clone.error ?? "") ? (
+                  "A folder for this website already exists. Choose that folder, or use a different website name."
+                ) : (
+                  "Could not copy the site. Check the Git URL and your access, then retry."
+                )}
+              </p>
+            )}
+          </>
+        )}
+        {folderNote && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {folderNote}
+          </p>
+        )}
+        {siteFiles && (
+          <p className="text-sm text-muted-foreground">
+            Agents can edit files in this folder. Nothing is published or pushed for you. Review
+            changes in the chat.
+          </p>
+        )}
+        {savedCopies.some((copy) => !registeredDomains.some((d) => d.projectId === copy.id)) && (
+          <details className="min-w-0 max-w-full">
+            <summary>Reuse previously copied site files</summary>
+            {savedCopies
+              .filter((copy) => !registeredDomains.some((d) => d.projectId === copy.id))
+              .map((copy) => (
+                <div key={copy.id} className="flex min-w-0 items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate">{displayFolder(copy.path)}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => {
+                      invalidateSource();
+                      setFileChoice("folder");
+                      void chooseFolder(copy.path);
+                      copiedProject.current = copy.id;
+                    }}
+                  >
+                    Use this copy
+                  </Button>
+                </div>
+              ))}
+          </details>
+        )}
+      </fieldset>
+      {siteFilesError && <p role="alert">{siteFilesError}</p>}
+    </>
   );
-  return inline ? (
-    form
-  ) : (
+  const notices = (
+    <>
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          {error === domainCreationMessage.limit && (
+            <Button
+              type="button"
+              variant="link"
+              onClick={() => openCloudSubscription(environmentId)}
+            >
+              View plans
+            </Button>
+          )}
+        </p>
+      )}
+      {onBack && (
+        <Button type="button" variant="link" disabled={busy} onClick={onBack}>
+          Choose another website
+        </Button>
+      )}
+    </>
+  );
+  if (inline)
+    return (
+      <form id="amicited-onboarding-domain" className="flex flex-col gap-4" onSubmit={submit}>
+        {general}
+        <div className="am-domain-options">
+          <DomainSection label="Platform" summary={cmsLabel(cms)} {...sectionProps("platform")}>
+            {platform}
+          </DomainSection>
+          {showFiles && (
+            <DomainSection label="Site files" summary={filesSummary} {...sectionProps("files")}>
+              {files}
+            </DomainSection>
+          )}
+        </div>
+        {notices}
+      </form>
+    );
+  const title = editing ? "Edit domain" : "New domain";
+  const tabs = domainTabs.filter(
+    (tab) =>
+      tab.id === "general" ||
+      tab.id === "platform" ||
+      (tab.id === "files" && showFiles) ||
+      ((tab.id === "chat" || tab.id === "brand") && editing && environmentId),
+  );
+  const tab = tabs.find((candidate) => candidate.id === section) ?? domainTabs[0];
+  return (
     <Dialog open={open} onOpenChange={closeDialog}>
-      <DialogPopup>
-        <DialogHeader>
-          <DialogTitle>{editing ? "Edit domain" : "New domain"}</DialogTitle>
-          <DialogDescription>
-            Keep this website’s chats and AmICited connection together.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogPanel>{form}</DialogPanel>
+      <DialogPopup aria-label={title} className="max-w-2xl">
+        <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>
+          <div className="flex h-[28rem] max-h-full min-h-0">
+            <nav
+              aria-label="Domain sections"
+              className="flex w-44 shrink-0 flex-col rounded-ss-2xl border-e bg-sidebar text-sidebar-foreground max-sm:w-12"
+            >
+              <SidebarGroup>
+                <SidebarMenu>
+                  {tabs.map(({ id, label, Icon }) => (
+                    <SidebarMenuItem key={id}>
+                      <button
+                        type="button"
+                        className={sidebarMenuButtonVariants()}
+                        data-active={id === tab.id}
+                        aria-current={id === tab.id ? "page" : undefined}
+                        onClick={() => setSection(id)}
+                      >
+                        <Icon aria-hidden="true" />
+                        <span className="truncate max-sm:sr-only">{label}</span>
+                      </button>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroup>
+            </nav>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <header className="flex h-12 shrink-0 items-center border-b ps-5 pe-12">
+                <WorkspaceBreadcrumb ariaLabel="Domain breadcrumb">
+                  <WorkspaceBreadcrumbItem>{title}</WorkspaceBreadcrumbItem>
+                  <WorkspaceBreadcrumbSeparator />
+                  <WorkspaceBreadcrumbItem current className="truncate">
+                    {tab.label}
+                  </WorkspaceBreadcrumbItem>
+                </WorkspaceBreadcrumb>
+              </header>
+              <DialogPanel>
+                <div className="am-domain-pane flex flex-col gap-4">
+                  {tab.id === "general" && general}
+                  {tab.id === "platform" && platform}
+                  {tab.id === "files" && files}
+                  {tab.id === "brand" && (
+                    <>
+                      <p className="text-sm text-muted-foreground">
+                        Shared with your assistant in chats for this website.
+                      </p>
+                      {profileFields.map(([field, label]) => (
+                        <Label key={field} className="flex flex-col items-stretch">
+                          {label}
+                          <Textarea
+                            rows={2}
+                            maxLength={400}
+                            value={brandProfile[field]}
+                            onChange={(event) =>
+                              setBrandProfile({
+                                ...brandProfile,
+                                [field]: event.currentTarget.value,
+                              })
+                            }
+                          />
+                        </Label>
+                      ))}
+                    </>
+                  )}
+                  {tab.id === "chat" && editing && environmentId && (
+                    <DomainChatDefaults
+                      projectId={editing.projectId}
+                      environmentId={environmentId}
+                      hasSiteFolder={!!editing.siteFiles}
+                    />
+                  )}
+                  {notices}
+                </div>
+              </DialogPanel>
+            </div>
+          </div>
+          <DialogFooter>
+            {filesIncomplete && tab.id !== "files" && (
+              <Button type="button" variant="link" onClick={() => setSection("files")}>
+                Finish site files to save
+              </Button>
+            )}
+            <Button type="button" variant="ghost" onClick={() => closeDialog(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!ready}>
+              {busy
+                ? "Saving…"
+                : editing
+                  ? "Save domain"
+                  : cloud
+                    ? "Use domain"
+                    : localOnly
+                      ? "Add local domain"
+                      : "Create domain"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogPopup>
     </Dialog>
   );
@@ -900,10 +1187,8 @@ export function DomainConnection({
   destination,
   quiet = false,
   onboarding = false,
-  reports = false,
 }: {
   onboarding?: boolean;
-  reports?: boolean;
   domain: Domain;
   destination: EnvironmentId;
   quiet?: boolean;
@@ -913,37 +1198,12 @@ export function DomainConnection({
   const reuse = useAtomCommand(reuseCommand);
   const canConnect = useAtomValue(connectionCommand.permissionAtom(destination));
   const canReuse = useAtomValue(reuseCommand.permissionAtom(destination));
-  const readConnection = useAtomCommand(statusCommand);
-  const readReuseSources = useEffectEvent(
-    (domains: readonly Domain[], environmentId: EnvironmentId) => {
-      void Promise.all(
-        domains
-          .filter((row) => row.projectId !== domain.projectId)
-          .map(async (row) => {
-            const result = await readConnection({
-              environmentId,
-              input: { projectId: row.projectId },
-            });
-            if (result._tag === "Success")
-              connections.set(`${environmentId}:${row.projectId}`, result.value);
-          }),
-      ).then(() => listeners.forEach((listener) => listener()));
-    },
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read other domains' server connection status so key reuse works on a fresh Reports visit.
-  useEffect(() => {
-    if (reports) readReuseSources(rows, destination);
-  }, [reports, destination, rows]);
   const source = useSyncExternalStore(subscribe, () =>
-    reports
-      ? findReportKeySource(rows, domain.projectId, (projectId) =>
-          connections.get(`${destination}:${projectId}`),
-        )
-      : rows.find(
-          (row) =>
-            row.projectId !== domain.projectId &&
-            connections.get(`${destination}:${row.projectId}`)?.state === "connected",
-        ),
+    rows.find(
+      (row) =>
+        row.projectId !== domain.projectId &&
+        connections.get(`${destination}:${row.projectId}`)?.state === "connected",
+    ),
   );
   useSubscriptionRefresh(destination, domain.projectId, setConnection);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -953,13 +1213,12 @@ export function DomainConnection({
   if (domain.workspaceId) {
     const tracked = domain.domainId ? "In AmICited" : "Not in AmICited yet";
     if (quiet) return domain.domainId ? null : <span>{tracked}</span>;
-    return <span>{tracked} · connected through your workspace</span>;
+    return <span className="text-xs text-muted-foreground">{tracked}</span>;
   }
   const connectionPanel = connection && (
     <fieldset disabled={!canConnect}>
       <AmicitedConnectPanel
         connection={connection}
-        apiKeyOnly={reports}
         inline={onboarding}
         connectLabel={source ? "Connect a different account" : "Connect AmICited (free)"}
         ui={{
@@ -1004,28 +1263,6 @@ export function DomainConnection({
       />
     </fieldset>
   );
-  if (reports)
-    return (
-      <div className="flex flex-col gap-3">
-        {source && (
-          <Button
-            variant="outline"
-            disabled={!canReuse}
-            onClick={() => {
-              void reuse({
-                environmentId: destination,
-                input: { projectId: domain.projectId, sourceProjectId: source.projectId },
-              }).then((result) => {
-                if (result._tag === "Success") setConnection(result.value);
-              });
-            }}
-          >
-            Use the key connected to {source.hostname}
-          </Button>
-        )}
-        {connectionPanel}
-      </div>
-    );
   if (onboarding) return connectionPanel;
   if (quiet)
     return (
@@ -1180,61 +1417,71 @@ function DomainChatDefaults({
     </SettingsScopeProvider>
   );
 }
-export function DomainsSettings() {
+export function DomainsSettings({ onAdd }: { onAdd(): void }) {
   const { rows, environmentId, readFailed } = useDomains();
   const projects = useProjects();
+  const domains = rows.filter((domain) =>
+    projects.some(
+      (project) => project.id === domain.projectId && project.environmentId === environmentId,
+    ),
+  );
   return (
-    <section>
-      <h2>Domains</h2>
+    <SettingsSection
+      title="Domains"
+      headerAction={
+        <Button size="xs" variant="outline" onClick={onAdd}>
+          Add domain
+        </Button>
+      }
+    >
       {readFailed && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Couldn't read your domains. Try again to load their details.
-        </p>
+        <SettingsRow
+          title={<span role="status">Couldn't read your domains.</span>}
+          description="Try again to load their details."
+        />
       )}
-      <SettingsGroup>
-        {rows
-          .filter((domain) =>
-            projects.some(
-              (project) =>
-                project.id === domain.projectId && project.environmentId === environmentId,
-            ),
-          )
-          .map((domain) => (
-            <SettingsRow
-              key={domain.projectId}
-              title={domain.hostname}
-              description={
-                <span className="block min-w-0">
-                  <span>
-                    {[
-                      domain.brand,
-                      domain.framework ?? (domain.cms !== "unknown" ? cmsLabel(domain.cms) : ""),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                  <Tooltip>
-                    <TooltipTrigger render={<span className="block truncate" />}>
-                      {domain.siteFiles
-                        ? `Folder: ${displayFolder(domain.siteFiles)}`
-                        : "Site files: Not connected"}
-                    </TooltipTrigger>
-                    <TooltipPopup>{domain.siteFiles ?? "Site files: Not connected"}</TooltipPopup>
-                  </Tooltip>
-                </span>
-              }
-              control={
-                environmentId ? (
-                  <div className="flex items-center gap-2">
-                    <DomainConnection domain={domain} destination={environmentId} />
-                    <DomainProjectActions domain={domain} destination={environmentId} />
-                  </div>
-                ) : null
-              }
-            />
-          ))}
-      </SettingsGroup>
-    </section>
+      {!readFailed && domains.length === 0 && (
+        <SettingsRow title="No domains yet" description="Add a website to start a chat about it." />
+      )}
+      {domains.map((domain) => (
+        <SettingsRow
+          key={domain.projectId}
+          title={
+            <span className="flex min-w-0 items-center gap-2">
+              <DomainLogo
+                key={domain.hostname}
+                hostname={domain.hostname}
+                className="size-4 shrink-0 rounded-[25%] object-contain"
+                fallback={<Globe className="size-4 shrink-0 text-muted-foreground" />}
+              />
+              <span className="truncate">{domain.hostname}</span>
+            </span>
+          }
+          description={
+            <Tooltip>
+              <TooltipTrigger render={<span className="block truncate" />}>
+                {[
+                  domain.brand,
+                  domain.framework ?? (domain.cms !== "unknown" ? cmsLabel(domain.cms) : ""),
+                  domain.siteFiles ? displayFolder(domain.siteFiles) : "No site files",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </TooltipTrigger>
+              <TooltipPopup>{domain.siteFiles ?? "Site files: Not connected"}</TooltipPopup>
+            </Tooltip>
+          }
+          control={
+            environmentId ? (
+              <div className="flex items-center gap-2">
+                <DomainConnection domain={domain} destination={environmentId} />
+                <DomainProjectActions domain={domain} destination={environmentId} />
+              </div>
+            ) : null
+          }
+        />
+      ))}
+    </SettingsSection>
   );
 }
 
@@ -1309,7 +1556,6 @@ function DomainProjectActions({
   const update = useOrchestrationCommand(projectEnvironment.update);
   const remove = useOrchestrationCommand(projectEnvironment.delete);
   const [editing, setEditing] = useState(false);
-  const [newFromFolder, setNewFromFolder] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [title, setTitle] = useState("");
   if (!project) return null;
@@ -1324,9 +1570,6 @@ function DomainProjectActions({
         </MenuTrigger>
         <MenuPopup>
           <MenuItem onClick={() => setEditing(true)}>Edit domain</MenuItem>
-          <MenuItem onClick={() => setNewFromFolder(true)}>
-            Create a new domain from this folder
-          </MenuItem>
           <MenuItem
             onClick={() => {
               setTitle(project.title);
@@ -1350,15 +1593,24 @@ function DomainProjectActions({
             onClick={() => {
               void (async () => {
                 if (
-                  await createLocalApi().dialogs.confirm(
-                    `Remove ${domain.hostname} and its chats? Files in its folder are kept.`,
+                  !(await createLocalApi().dialogs.confirm(
+                    `Remove ${domain.hostname} and its chats? Files in its folders are kept.`,
                     { variant: "destructive", confirmLabel: "Remove domain" },
-                  )
+                  ))
                 )
-                  await remove({
+                  return;
+                const siteProjects =
+                  domain.chatProjects?.filter(({ projectId }) => projectId !== project.id) ?? [];
+                for (const item of [...siteProjects, { projectId: project.id }]) {
+                  const result = await remove({
                     environmentId: destination,
-                    input: { projectId: project.id, force: true },
+                    input: { projectId: ProjectId.make(item.projectId), force: true },
                   });
+                  if (result._tag !== "Success") {
+                    toastManager.add({ type: "error", title: "Could not remove this domain" });
+                    return;
+                  }
+                }
               })();
             }}
           >
@@ -1374,12 +1626,6 @@ function DomainProjectActions({
           editing={domain}
         />
       )}
-      <NewDomainDialog
-        open={newFromFolder}
-        onOpenChange={setNewFromFolder}
-        destination={destination}
-        fromFolder
-      />
       <Dialog open={renaming} onOpenChange={setRenaming}>
         <DialogPopup>
           <DialogHeader>
@@ -1424,8 +1670,17 @@ export function DomainFolderHeader({
     <SidebarProjectFolderHeader
       {...props}
       group={{ ...props.group, displayName: domain.hostname }}
+      icon={
+        <DomainLogo
+          key={domain.hostname}
+          hostname={domain.hostname}
+          className="size-4 shrink-0 rounded-[25%] object-contain"
+          fallback={<ProjectFavicon project={props.group} className="size-4 shrink-0" />}
+        />
+      }
       newThreadLabel="New chat"
       keepChevron
+      pinNewThread
       actions={<DomainProjectActions domain={domain} destination={destination} />}
     />
   );
@@ -1438,7 +1693,7 @@ function DomainHint({ website }: { website: string }) {
   } catch {
     /* Incomplete input. */
   }
-  return hostname ? (
+  return hostname && hostname !== website.trim() ? (
     <p role="status" className="text-xs text-muted-foreground">
       Detected · {hostname}
     </p>

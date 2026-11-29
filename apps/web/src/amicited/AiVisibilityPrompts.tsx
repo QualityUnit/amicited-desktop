@@ -1,11 +1,16 @@
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { LockIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import type {
   TrackingAnswer,
   TrackingConfig,
   TrackingEngine,
+  TrackingRun,
 } from "@amicited/cloud-client/tracking";
-import type { DomainVisibility, PromptVisibility } from "@amicited/cloud-client/visibility";
+import {
+  answerNamesBrand,
+  type DomainVisibility,
+  type PromptVisibility,
+} from "@amicited/cloud-client/visibility";
 import type { Domain } from "@amicited/cloud-client/domains";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { cn } from "../lib/utils";
@@ -23,7 +28,7 @@ import {
   TableRow,
 } from "../components/ui/table";
 import { aiAppIcons } from "./aiAppIcons";
-import { AnswerDialog, BudgetBar } from "./amicitedTracking";
+import { AnswerDialog, BudgetBar, type useTracking } from "./amicitedTracking";
 import {
   AddPromptsDialog,
   LimitNotice,
@@ -32,7 +37,8 @@ import {
   type SaveOutcome,
 } from "./AddPromptsDialog";
 import { newPrompts } from "./promptInput";
-import { engineLabel } from "./trackingPresentation";
+import { answerStatus, engineLabel } from "./trackingPresentation";
+import { dayLabel } from "./AiVisibilityDashboard";
 
 type Notice = Exclude<SaveOutcome, { status: "saved" }> | { status: "answer" };
 
@@ -152,6 +158,7 @@ export function AiVisibilityPrompts({
   adding,
   onAddingChange,
   onOpenPrompt,
+  evidenceRunId,
 }: {
   environmentId: EnvironmentId;
   domain: Domain;
@@ -159,6 +166,8 @@ export function AiVisibilityPrompts({
   adding: boolean;
   onAddingChange(open: boolean): void;
   onOpenPrompt(promptId: string): void;
+  /** A saved check to list, from an Issue's or the Dashboard's link. */
+  evidenceRunId?: string | undefined;
 }) {
   const { tracking, config, notice, setNotice, update, rename } = usePromptEdits(
     environmentId,
@@ -187,6 +196,16 @@ export function AiVisibilityPrompts({
 
   return (
     <div className="flex flex-col gap-4">
+      {evidenceRunId && (
+        <TrackingEvidence
+          key={evidenceRunId}
+          tracking={tracking}
+          environmentId={environmentId}
+          projectId={domain.projectId}
+          runId={evidenceRunId}
+          onAnswer={setAnswer}
+        />
+      )}
       {config.prompts.length === 0 ? (
         <div className="rounded-xl border">
           <Empty>
@@ -369,5 +388,69 @@ export function AiVisibilityPrompts({
       )}
       <AnswerDialog answer={answer} onClose={() => setAnswer(null)} />
     </div>
+  );
+}
+
+const coverage = (run: TrackingRun) => {
+  const answered = run.answers.filter((a) => a.status === "answered");
+  const named = answered.filter(answerNamesBrand).length;
+  return `${answered.length ? `Brand named in ${named} of ${answered.length} collected answers` : "No answers collected"} · ${answered.length} of ${run.total} planned checks answered`;
+};
+
+/** Every ask of one saved check, so an Issue's link shows the answers it was raised from. */
+function TrackingEvidence({
+  tracking,
+  environmentId,
+  projectId,
+  runId,
+  onAnswer,
+}: {
+  tracking: ReturnType<typeof useTracking>;
+  environmentId: EnvironmentId;
+  projectId: string;
+  runId: string;
+  onAnswer(answer: TrackingAnswer): void;
+}) {
+  const read = useEffectEvent(tracking.detail);
+  const [run, setRun] = useState<TrackingRun | null>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reads the saved check the link names.
+  useEffect(() => {
+    let active = true;
+    void read({ environmentId, input: { runId } }).then((result) => {
+      if (active)
+        setRun(
+          result._tag === "Success" && result.value?.projectId === projectId ? result.value : null,
+        );
+    });
+    return () => {
+      active = false;
+    };
+  }, [environmentId, projectId, runId]);
+  if (!run)
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        {run === undefined ? "Loading this check…" : "This saved check is unavailable."}
+      </p>
+    );
+  return (
+    <section aria-label="Saved check" className="rounded-xl border bg-card p-4">
+      <h2 className="text-sm font-semibold">Check on {dayLabel(run.day)}</h2>
+      <p className="text-xs text-muted-foreground">{coverage(run)}</p>
+      <ul className="mt-2 divide-y">
+        {run.answers.map((answer) => (
+          <li
+            key={`${answer.promptId}:${answer.engine}`}
+            className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm"
+          >
+            <span>
+              {answer.prompt} · {engineLabel(answer.engine)}
+            </span>
+            <Button size="xs" variant="ghost" onClick={() => onAnswer(answer)}>
+              {answerStatus(answer)}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

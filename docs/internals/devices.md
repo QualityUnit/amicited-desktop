@@ -2,8 +2,7 @@
 
 The environment server owns simulators and emulators the way it owns
 terminals: discovery, streaming, and agent access all run there, and every
-client reaches them through the environment connection. This is what makes the
-Device panel work over Tailscale and T3 Connect, including when an SSH host runs the devices.
+client reaches them through the environment connection.
 
 ## Two external tools, one seam
 
@@ -23,8 +22,8 @@ boots, and shuts down devices through the host's device operations, and the
 proxy and the MCP tools only see a hub origin and an agent-device endpoint.
 Hosts that run expo-device-hub share one hub-backed implementation of those
 operations, so a host whose devices live elsewhere only replaces them.
-SSH hosts forward both endpoints to server loopback. Every proxied request
-also carries the host id; device ids alone are not unique across hosts.
+Every proxied request also carries the host id; device ids alone are not unique
+across hosts.
 
 ## EAS Simulator hosts are billed sessions
 
@@ -127,7 +126,7 @@ Agents choose between these tools and ssh before they open anything, so
 sessions that hold `device` get a short block from
 [`orchestrationInstructions.ts`](../../packages/provider-core/src/server/orchestrationInstructions.ts)
 through their adapter's instruction channel. It points simulator and emulator UI
-work on local and SSH hosts at the tools; `simctl`, `adb` and ssh stay
+work at the tools; `simctl`, `adb` and ssh stay
 available for what the tools do not cover. Pi and Muse do not send it yet.
 Claude's native subagents never see the session's system prompt, so a
 `SubagentStart` hook passes them the block, where the runtime runs hooks and the
@@ -150,7 +149,7 @@ AVCC with a 409 naming the transport. The viewer still asks for AVCC first, so
 hubs that serve it pay nothing, and switches on that 409, or when its MJPEG
 image fails in a browser that has `RTCPeerConnection`. Offers are not trickled:
 serve-sim takes one offer with every candidate. The video element only feeds
-the same canvas sink, so the panel and the mobile WebView keep one surface.
+the same canvas sink, so the panel keeps one surface.
 Android asks serve-emu's `/api` before opening its video socket and streams
 WebRTC when it is advertised (EAS Simulator), keeping a separate `video=0`
 socket for input so input can reconnect without restarting video.

@@ -1,6 +1,6 @@
 import { WindowDragStrip } from "./WindowDragStrip";
 import { AccountGateScreen, BrowserSignInPreview } from "./AccountGateScreen";
-import { useIssues } from "../marketingIssues";
+import { useIssues } from "./siteAuditState";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited setup classes are owned by the marketing package. */
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useAtomValue } from "@effect/atom-react";
@@ -14,17 +14,17 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { AmICitedLoader, AmICitedMark, marketingNavigate } from "@amicited/ui-marketing";
-import { useTracking, BudgetBar } from "./amicitedTracking";
 import {
   Dialog,
   DialogPopup,
   DialogHeader,
   DialogTitle,
   DialogDescription,
-  DialogPanel,
+  DialogFooter,
 } from "../components/ui/dialog";
+import { SettingsRow, SettingsSection } from "../components/settings/settingsLayout";
+import { openCloudSubscription } from "../amicitedSubscription";
 import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
 import { useWorkspaceSearch } from "./workspaceSearch";
 import {
   Menu,
@@ -40,7 +40,8 @@ import {
   MenuTrigger,
 } from "../components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
-import { ChevronsUpDown, Plus, Settings } from "lucide-react";
+import { ChevronsUpDown, Plus } from "lucide-react";
+import { cn } from "../lib/utils";
 import { pluralize } from "@amicited/cloud-client/formatting";
 import { toastManager } from "../components/ui/toast";
 import { publish } from "../marketingDomainStore";
@@ -52,6 +53,7 @@ const stream = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime,
 });
 import type * as Schema from "effect/Schema";
 import type { AccountStatus } from "@amicited/cloud-client/rpc";
+import { DomainLogo } from "./DomainLogo";
 const absent = Atom.make<
   AsyncResult.AsyncResult<Schema.Schema.Type<typeof AccountStatus>, unknown>
 >(AsyncResult.initial());
@@ -71,10 +73,6 @@ export const switchCommand = createEnvironmentRpcCommand(connectionAtomRuntime, 
   tag: "amicited.account.switchWorkspace",
   label: "account:switch",
 });
-const remove = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  tag: "amicited.account.removeWorkspace",
-  label: "account:remove",
-});
 const signOut = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.account.signOut",
   label: "account:signOut",
@@ -92,8 +90,11 @@ const domains = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.domains.list",
   label: "account:domains",
 });
-export function useAmicitedAccount() {
-  const environmentId = usePrimaryEnvironmentId();
+export function useAmicitedAccount(
+  destination?: import("@t3tools/contracts").EnvironmentId | null,
+) {
+  const primary = usePrimaryEnvironmentId();
+  const environmentId = destination ?? primary;
   const value = useAtomValue(environmentId ? stream({ environmentId, input: undefined }) : absent);
   const saved = Option.getOrElse(AsyncResult.value(value), () => null);
   const issues = useIssues(environmentId);
@@ -118,7 +119,6 @@ function useAccountActions() {
     doCancel = useAtomCommand(cancel),
     doReopen = useAtomCommand(reopen),
     doSwitch = useAtomCommand(switchCommand),
-    doRemove = useAtomCommand(remove),
     doSignOut = useAtomCommand(signOut);
   const { environmentId } = state;
   const canManage = useAtomValue(environmentId ? add.permissionAtom(environmentId) : noPermission);
@@ -146,8 +146,6 @@ function useAccountActions() {
         marketingNavigate("/home");
       }
     },
-    remove: (workspaceId: string) =>
-      environmentId && doRemove({ environmentId, input: { workspaceId } }),
     signOut: () => environmentId && doSignOut({ environmentId, input: undefined }),
   };
 }
@@ -178,7 +176,7 @@ export function AmicitedAccountGate({ children }: { children: ReactNode }) {
       active = false;
     };
   }, [environmentId, currentId]);
-  if (["/pair", "/connect", "/connect-agent"].includes(pathname)) return children;
+  if (["/pair", "/connect-agent"].includes(pathname)) return children;
   if (!environmentId) return children;
   if (!account)
     return (
@@ -385,175 +383,110 @@ export function WorkspaceSwitcher({ compact = false }: { compact?: boolean }) {
               <Plus />
               Add another workspace
             </MenuItem>
-            <MenuItem onClick={() => marketingNavigate("/settings/general?section=workspaces")}>
-              <Settings />
-              Manage workspaces
-            </MenuItem>
           </div>
         </div>
       </MenuPopup>
     </Menu>
   );
 }
+const planLabel = (plan: string) => `${plan.charAt(0).toUpperCase()}${plan.slice(1)} plan`;
+
+export function AccountAvatar({ className }: { className?: string }) {
+  const { current } = useAmicitedAccount();
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!current) return null;
+  const label = current.userName || current.email;
+  return current.avatarUrl && failed !== current.avatarUrl ? (
+    <img
+      src={current.avatarUrl}
+      alt=""
+      referrerPolicy="no-referrer"
+      className={cn("shrink-0 rounded-full object-cover", className)}
+      onError={() => setFailed(current.avatarUrl ?? null)}
+    />
+  ) : (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex shrink-0 items-center justify-center rounded-full bg-muted font-medium text-muted-foreground",
+        className,
+      )}
+    >
+      {label.trim()[0]?.toUpperCase() ?? "?"}
+    </span>
+  );
+}
+
 export function AccountSettings() {
   const actions = useAccountActions();
-  const tracking = useTracking();
-  const workspaces = useLocation({
-    select: (location) => location.searchStr.includes("section=workspaces"),
-  });
-  const [confirmation, setConfirmation] = useState<{ workspaceId?: string } | null>(null);
-  const [query, setQuery] = useState("");
-  const found = useWorkspaceSearch(query);
-  if (!actions.account) return null;
-  const others = found.rows.filter(
-    (row) => !actions.account?.workspaces.some((workspace) => workspace.id === row.id),
-  );
+  const [confirming, setConfirming] = useState(false);
+  const { account, current } = actions;
+  if (!account || !current) return null;
+  const full = current.access === "full";
   return (
-    <section className="am-card">
-      <h2>Account</h2>
-      <Button
-        variant="ghost"
-        onClick={() =>
-          marketingNavigate(
-            workspaces ? "/settings/general" : "/settings/general?section=workspaces",
-          )
-        }
-      >
-        {workspaces ? "Back to Account" : "Workspaces"}
-      </Button>
-      <p>{actions.current?.email}</p>
-      <Button variant="outline" onClick={() => setConfirmation({})}>
-        Sign out
-      </Button>
-      <section className="am-card">
-        <h3>{actions.current?.plan} plan</h3>
-        <p>
-          {actions.current?.access === "full"
-            ? "Cloud tracking and connected reports, plus local website audits and up to 20 prompts a day on this computer."
-            : "Run website audits and track up to 20 prompts a day on this computer. Cloud tracking and connected reports require a plan."}
-        </p>
-        {actions.current?.access !== "full" && (
-          <a href="https://app.flowhunt.io/amicited/subscription">Start 7-day trial</a>
-        )}
-      </section>
-      <OlderWebsites />
-      {workspaces && (
-        <>
-          <h3>Workspaces on this computer</h3>
-          <Button disabled={!actions.canManage} onClick={() => void actions.add()}>
-            Add another workspace
-          </Button>
-          {actions.account.signingIn && (
-            <p>
-              Waiting for your browser…{" "}
-              <Button variant="link" onClick={() => void actions.cancel()}>
-                Cancel
+    <>
+      <SettingsSection title="Account">
+        <SettingsRow
+          title={
+            <span className="flex min-w-0 items-center gap-3">
+              <AccountAvatar className="size-9 text-sm" />
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate">{current.userName || current.email}</span>
+                {current.userName && (
+                  <span className="truncate text-xs font-normal text-muted-foreground">
+                    {current.email}
+                  </span>
+                )}
+              </span>
+            </span>
+          }
+          control={
+            <Button size="xs" variant="outline" onClick={() => setConfirming(true)}>
+              Sign out
+            </Button>
+          }
+        />
+        <SettingsRow
+          title={planLabel(current.plan)}
+          description={
+            full
+              ? "Cloud tracking, plus local audits and 20 prompts a day on this computer."
+              : "Local audits and 20 prompts a day on this computer. Cloud tracking needs a plan."
+          }
+          control={
+            full ? null : (
+              <Button size="xs" onClick={() => openCloudSubscription(actions.environmentId)}>
+                Start 7-day trial
               </Button>
-              <Button variant="link" onClick={() => void actions.reopen()}>
-                Open the sign-in page again
-              </Button>
-            </p>
-          )}
-          {actions.account.error && <p role="alert">{actions.account.error}</p>}
-          {actions.account.accountWide && (
-            <>
-              <Input
-                aria-label="Find another workspace"
-                placeholder="Find another workspace"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              {found.searching ? (
-                <p className="am-muted">Searching workspaces…</p>
-              ) : (
-                query.trim() &&
-                others.length === 0 && <p className="am-muted">No other matching workspaces.</p>
-              )}
-              {others.map((w) => (
-                <article key={w.id}>
-                  <h3>{w.name}</h3>
-                  <Button
-                    variant="outline"
-                    disabled={!actions.canManage}
-                    onClick={() => void actions.switch(w.id)}
-                  >
-                    Switch
-                  </Button>
-                </article>
-              ))}
-            </>
-          )}
-          {actions.account.workspaces.map((w) => (
-            <article key={w.id}>
-              <h3>
-                {w.name} · {w.plan}
-                {w.id === actions.current?.id ? " · Current" : ""}
-              </h3>
-              <p>
-                {w.websites.length} websites: {w.websites.join(", ")}
-              </p>
-              <p className="am-muted">
-                {`Tracks on this computer · ${tracking.snapshot.usage.domains.filter((d) => w.projectIds?.includes(d.projectId)).reduce((n, d) => n + d.count, 0)} prompts a day`}
-                {w.access === "full" ? " · synced to AmICited, which also tracks in the cloud" : ""}
-              </p>
-              {w.id !== actions.current?.id && (
-                <Button variant="outline" onClick={() => void actions.switch(w.id)}>
-                  Switch
-                </Button>
-              )}
-              <Button variant="ghost" onClick={() => setConfirmation({ workspaceId: w.id })}>
-                Remove from this computer
-              </Button>
-            </article>
-          ))}
-        </>
-      )}
-      <section className="am-card">
-        <h3>Tracking on this computer</h3>
-        <p>
-          {tracking.snapshot.usage.used} of 20 free prompts a day{" "}
-          <BudgetBar used={tracking.snapshot.usage.used} />
-        </p>
-        <p>
-          {tracking.snapshot.usage.domains.map((d) => `${d.hostname}: ${d.count}`).join(" · ") ||
-            "No prompts yet"}
-        </p>
-        <p>
-          {tracking.snapshot.usage.consumed} asked today. One limit for this computer, shared by
-          every workspace.
-        </p>
-      </section>
-      <Dialog open={confirmation !== null} onOpenChange={(open) => !open && setConfirmation(null)}>
+            )
+          }
+        />
+        {account.error && <SettingsRow title={<span role="alert">{account.error}</span>} />}
+      </SettingsSection>
+      <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>
-              {confirmation?.workspaceId ? "Remove from this computer?" : "Sign out?"}
-            </DialogTitle>
+            <DialogTitle>Sign out?</DialogTitle>
             <DialogDescription>
               Your chats and files stay on this computer. Tracking pauses until you sign in again.
             </DialogDescription>
           </DialogHeader>
-          <DialogPanel>
-            <Button variant="outline" onClick={() => setConfirmation(null)}>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirming(false)}>
               Cancel
             </Button>
             <Button
               onClick={() => {
-                if (confirmation?.workspaceId) void actions.remove(confirmation.workspaceId);
-                else void actions.signOut();
-                setConfirmation(null);
+                void actions.signOut();
+                setConfirming(false);
               }}
             >
-              Confirm
+              Sign out
             </Button>
-          </DialogPanel>
+          </DialogFooter>
         </DialogPopup>
       </Dialog>
-      <p>
-        Removing a workspace signs it out here and hides its websites. Its chats stay on this
-        computer and return when you add it again.
-      </p>
-    </section>
+    </>
   );
 }
 
@@ -666,9 +599,16 @@ export function OlderWebsites({
             className={onboarding ? "am-website-row" : "am-prompt-row"}
             key={`local:${row.hostname}`}
           >
-            <span className="am-brand-avatar" aria-hidden="true">
-              {row.brand[0]?.toUpperCase()}
-            </span>
+            <DomainLogo
+              key={row.hostname}
+              hostname={row.hostname}
+              className="am-brand-logo"
+              fallback={
+                <span className="am-brand-avatar" aria-hidden="true">
+                  {row.brand[0]?.toUpperCase()}
+                </span>
+              }
+            />
             <span className={onboarding ? "am-website-label" : undefined}>
               <strong>{row.hostname}</strong>
               <small className="block text-muted-foreground">

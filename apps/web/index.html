@@ -423,20 +423,136 @@
         color: var(--boot-foreground);
       }
 
+      /* Mirrors AmICitedLoader (packages/amicited-ui) so the React loader takes over mid-animation. */
       #boot-shell-card {
+        --boot-loader-bars: #ffffff;
         position: relative;
         z-index: 1;
         display: flex;
+        flex-direction: column;
         align-items: center;
-        justify-content: center;
-        gap: 16px;
+        gap: 20px;
         padding: 24px;
       }
 
-      #boot-shell-logo {
-        width: 64px;
-        height: 64px;
-        object-fit: contain;
+      html.dark #boot-shell-card {
+        --boot-loader-bars: #000000;
+      }
+
+      html[data-theme-selected="true"] #boot-shell-card {
+        --boot-loader-bars: var(--boot-background);
+      }
+
+      #boot-shell-card p {
+        margin: 0;
+        font-size: 13px;
+        line-height: 20px;
+        letter-spacing: -0.01em;
+        color: color-mix(in srgb, currentColor 60%, transparent);
+      }
+
+      .boot-loader-track {
+        fill: var(--boot-loader-bars);
+        opacity: 0.2;
+      }
+
+      .boot-loader-fill {
+        fill: var(--boot-loader-bars);
+        transform-box: fill-box;
+        animation: 3.2s cubic-bezier(0.45, 0, 0.25, 1) infinite both;
+      }
+
+      .boot-loader-fill[data-bar="1"] {
+        animation-name: boot-loader-1;
+      }
+
+      .boot-loader-fill[data-bar="2"] {
+        animation-name: boot-loader-2;
+      }
+
+      .boot-loader-fill[data-bar="3"] {
+        animation-name: boot-loader-3;
+      }
+
+      .boot-loader-fill[data-bar="4"] {
+        animation-name: boot-loader-4;
+      }
+
+      @keyframes boot-loader-1 {
+        0% {
+          transform: translateY(100%);
+          opacity: 1;
+        }
+        14%,
+        80% {
+          transform: translateY(0);
+          opacity: 1;
+        }
+        92%,
+        100% {
+          transform: translateY(0);
+          opacity: 0;
+        }
+      }
+
+      @keyframes boot-loader-2 {
+        0%,
+        14% {
+          transform: translateY(100%);
+          opacity: 1;
+        }
+        28%,
+        80% {
+          transform: translateY(0);
+          opacity: 1;
+        }
+        92%,
+        100% {
+          transform: translateY(0);
+          opacity: 0;
+        }
+      }
+
+      @keyframes boot-loader-3 {
+        0%,
+        28% {
+          transform: translateY(100%);
+          opacity: 1;
+        }
+        42%,
+        80% {
+          transform: translateY(0);
+          opacity: 1;
+        }
+        92%,
+        100% {
+          transform: translateY(0);
+          opacity: 0;
+        }
+      }
+
+      @keyframes boot-loader-4 {
+        0%,
+        42% {
+          transform: translateY(100%);
+          opacity: 1;
+        }
+        56%,
+        80% {
+          transform: translateY(0);
+          opacity: 1;
+        }
+        92%,
+        100% {
+          transform: translateY(0);
+          opacity: 0;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .boot-loader-fill {
+          animation: none;
+        }
       }
 
       /* App CSS locks body and #root scrolling once main loads, so the error screen scrolls itself. */
@@ -674,20 +790,51 @@
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="AmICited Desktop splash screen">
-          <svg id="boot-shell-logo" aria-label="AmICited" viewBox="0 0 32 32">
-            <rect width="32" height="32" rx="9" fill="#3b5cff" />
-            <path
-              d="M9 23v-4m5 4v-8m5 8V11m5 12V7"
-              stroke="white"
-              stroke-width="3"
-              stroke-linecap="round"
-            />
+        <div id="boot-shell-card" role="status">
+          <svg aria-hidden="true" width="64" height="64" viewBox="0 0 32 32">
+            <defs>
+              <clipPath id="boot-loader-0">
+                <rect x="7.5" y="17.5" width="3" height="7" rx="1.5" />
+              </clipPath>
+              <clipPath id="boot-loader-1">
+                <rect x="12.5" y="13.5" width="3" height="11" rx="1.5" />
+              </clipPath>
+              <clipPath id="boot-loader-2">
+                <rect x="17.5" y="9.5" width="3" height="15" rx="1.5" />
+              </clipPath>
+              <clipPath id="boot-loader-3">
+                <rect x="22.5" y="5.5" width="3" height="19" rx="1.5" />
+              </clipPath>
+            </defs>
+            <rect width="32" height="32" rx="9" fill="currentColor" />
+            <g clip-path="url(#boot-loader-0)">
+              <rect class="boot-loader-track" x="7.5" y="17.5" width="3" height="7" />
+              <rect class="boot-loader-fill" data-bar="1" x="7.5" y="17.5" width="3" height="7" />
+            </g>
+            <g clip-path="url(#boot-loader-1)">
+              <rect class="boot-loader-track" x="12.5" y="13.5" width="3" height="11" />
+              <rect class="boot-loader-fill" data-bar="2" x="12.5" y="13.5" width="3" height="11" />
+            </g>
+            <g clip-path="url(#boot-loader-2)">
+              <rect class="boot-loader-track" x="17.5" y="9.5" width="3" height="15" />
+              <rect class="boot-loader-fill" data-bar="3" x="17.5" y="9.5" width="3" height="15" />
+            </g>
+            <g clip-path="url(#boot-loader-3)">
+              <rect class="boot-loader-track" x="22.5" y="5.5" width="3" height="19" />
+              <rect class="boot-loader-fill" data-bar="4" x="22.5" y="5.5" width="3" height="19" />
+            </g>
           </svg>
-          <p>AmICited Desktop</p>
+          <p>Starting AmICited Desktop…</p>
         </div>
       </div>
     </div>
+    <script>
+      // Pin the loop to the document timeline; AmICitedLoader does the same, so it continues this one.
+      for (const animation of document
+        .getElementById("boot-shell")
+        .getAnimations({ subtree: true }))
+        animation.startTime = 0;
+    </script>
     <script type="module" src="/src/bootstrap.ts"></script>
   </body>
 </html>

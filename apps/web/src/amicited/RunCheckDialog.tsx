@@ -14,6 +14,7 @@ import {
   type TrackingEngine,
 } from "@amicited/cloud-client/tracking";
 import type { Domain } from "@amicited/cloud-client/domains";
+import { answerNamesBrand } from "@amicited/cloud-client/visibility";
 import { MarketingLink } from "@amicited/ui-marketing";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -56,7 +57,7 @@ const LiveShown = createContext(false);
 function resultBadge(answer: TrackingAnswer) {
   if (answer.status !== "answered")
     return <Badge variant="error">{failureLabels[answer.status]}</Badge>;
-  if (!answer.mentioned) return <Badge variant="outline">Not named</Badge>;
+  if (!answerNamesBrand(answer)) return <Badge variant="outline">Not named</Badge>;
   return (
     <Badge variant="success">{answer.position === null ? "Named" : `#${answer.position}`}</Badge>
   );

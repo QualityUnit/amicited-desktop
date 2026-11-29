@@ -1,13 +1,12 @@
-import { CloudPage } from "./rpc/amicitedCloud";
+import { domainByProject } from "@amicited/cloud-client/domainModel";
 import {
   WorkspaceAttention,
   WorkspaceSwitcher,
-  AccountSettings,
   useAmicitedAccount,
 } from "./amicited/amicitedAccount";
 import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts";
 import { useEnvironmentIdentificationMode, useEnvironmentSettings } from "./hooks/useSettings";
-import { lastDomains, readDefaultDomain } from "./marketingDomainStore";
+import { domainForChatProject, lastDomains, readDefaultDomain } from "./marketingDomainStore";
 import { MarketingSetupHost, readSetup } from "./marketingSetup";
 import { ProviderDriverKind } from "@t3tools/contracts";
 import { ProviderModelPicker } from "./components/chat/ProviderModelPicker";
@@ -17,11 +16,11 @@ import { getAppModelOptionsForInstance } from "./modelSelection";
 import ThreadSidebar from "./components/Sidebar";
 import {
   NewDomainDialog,
-  DomainsSettings,
   DomainMigration,
   DomainFolderHeader,
   useDomains,
 } from "./marketingDomains";
+import { LocalProjectFolderHeader, NewProjectDialog, useLocalProjects } from "./marketingProjects";
 import { CloudDisclosure } from "./rpc/amicitedApprovals";
 import { AppSidebarLayout, SidebarControl } from "./components/AppSidebarLayout";
 import { isElectron } from "./env";
@@ -37,7 +36,7 @@ import {
   WorkspaceBreadcrumbText,
   WorkspaceBreadcrumbSeparator,
 } from "./components/WorkspaceBreadcrumb";
-import { Settings, FileText } from "lucide-react";
+import { Settings } from "lucide-react";
 import { WorkLogButton, WorkLogDetails } from "./components/chat/WorkLog";
 import { Hammer } from "lucide-react";
 import { SidebarChromeHeader } from "./components/sidebar/SidebarChrome";
@@ -55,7 +54,7 @@ import {
   SidebarUpdateArchitectureWarning,
   SidebarUpdatePill,
 } from "./components/sidebar/SidebarUpdatePill";
-import { AmICitedMark } from "@amicited/ui-marketing";
+import { AmICitedMark, SignalMark } from "@amicited/ui-marketing";
 import { Archive } from "lucide-react";
 import { RelativeTime } from "./components/RelativeTime";
 import { useArchivedThreadSnapshots } from "./lib/archivedThreadsState";
@@ -65,7 +64,7 @@ import { useThreadActions } from "./hooks/useThreadActions";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { saveMarketingReport } from "./marketingContext";
 import { useThreadRouteRef } from "./hooks/useThreadRouteTarget";
-import { useThreadShell } from "./state/entities";
+import { useProject, useThreadShell } from "./state/entities";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "./components/ui/menu";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "./components/ui/tooltip";
 import { Button } from "./components/ui/button";
@@ -82,7 +81,6 @@ import {
   describeComposerEffort,
 } from "./components/chat/ComposerModelEffort";
 import type { TraitsSelectionInput } from "./components/chat/TraitsPicker";
-import { Switch } from "./components/ui/switch";
 import { Link } from "@tanstack/react-router";
 /* oxlint-disable shadcn/no-unknown-classes -- Marketing classes are supplied by @amicited/ui-marketing, independent of the upstream Tailwind theme. */
 import { ConnectionsHub } from "./amicited/amicitedConnections";
@@ -90,11 +88,7 @@ import { ConnectionsHub } from "./amicited/amicitedConnections";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { ConnectedAgentsStep } from "./components/onboarding/WelcomeWizard";
 import { getOnboardingProviderState } from "./onboarding/providerReadiness.logic";
-import {
-  MarketingSettings as MarketingSettingsView,
-  MarketingShell,
-  useWorkspaceMode,
-} from "@amicited/ui-marketing";
+import { MarketingShell, useWorkspaceMode } from "@amicited/ui-marketing";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -114,8 +108,12 @@ import {
 } from "./state/environments";
 import { useScratchProject } from "./hooks/useScratchProject";
 import { cn } from "./lib/utils";
+import { observeVisibleAnimation } from "./lib/visibleAnimation";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
-import { IssuesPage, IssuesSidebarRow } from "./marketingIssues";
+import { IssuesSidebarRow } from "./marketingIssues";
+import { Spotlight } from "./amicited/Spotlight";
+import { AgentsSidebarRow } from "./amicited/AgentsPage";
+import { MarketerSettingsDialog } from "./amicited/MarketerSettings";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
 
 const KitButton = ({
@@ -194,7 +192,18 @@ function KitWorkDisclosure({
         render={
           <WorkLogButton
             aria-expanded={expanded}
-            icon={<Hammer className="size-4 text-icon-muted" />}
+            icon={
+              pending ? (
+                <SignalMark
+                  ref={observeVisibleAnimation}
+                  size={16}
+                  state="working"
+                  className="shrink-0 text-foreground"
+                />
+              ) : (
+                <Hammer className="size-4 text-icon-muted" />
+              )
+            }
             label={
               pending ? (
                 <span className="relative">
@@ -228,12 +237,18 @@ function KitBreadcrumb({ children }: { children: ReactNode }) {
   const ref = useThreadRouteRef();
   const thread = useThreadShell(ref);
   const { rows } = useDomains(ref?.environmentId);
-  const domain = rows.find((row) => row.projectId === thread?.projectId);
+  const domain = domainByProject(rows, thread?.projectId);
+  const local = useLocalProjects(ref?.environmentId).rows.some(
+    (row) => row.projectId === thread?.projectId,
+  );
+  const project = useProject(
+    local && ref && thread ? scopeProjectRef(ref.environmentId, thread.projectId) : null,
+  );
   return (
     <WorkspaceBreadcrumb ariaLabel="Workspace">
       <WorkspaceBreadcrumbItem>
         <WorkspaceBreadcrumbText>
-          {domain?.hostname ?? current?.name ?? "Your workspace"}
+          {domain?.hostname ?? project?.title ?? current?.name ?? "Your workspace"}
         </WorkspaceBreadcrumbText>
       </WorkspaceBreadcrumbItem>
       <WorkspaceBreadcrumbSeparator />
@@ -290,6 +305,11 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
   const path = useLocation({ select: (location) => location.pathname });
   const hash = useLocation({ select: (location) => location.hash });
   const navigate = useNavigate();
+  // Settings opens as a dialog over the page that opened it, as in T3.
+  const settingsOpen = path === "/settings" || path.startsWith("/settings/");
+  const [mainPath, setMainPath] = useState(path);
+  if (!settingsOpen && mainPath !== path) setMainPath(path);
+  const page = settingsOpen ? mainPath : path;
   return mode === "marketer" ? (
     <MarketingUiContext value={marketingUi}>
       <MarketingSetupHost>
@@ -328,13 +348,19 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   void navigate({ to: "/visibility" });
                 }}
               />
+              <AgentsSidebarRow
+                active={path === "/agents" || path.startsWith("/agents/")}
+                onOpen={() => {
+                  setArchived(false);
+                  void navigate({ to: "/agents", search: {} });
+                }}
+              />
               <MarketingHistory archived={archived} setArchived={setArchived} />
               <SidebarFooter>
                 <SidebarUpdateArchitectureWarning />
                 <SidebarMenu className="flex-row items-center">
                   {[
                     ["Settings", "/settings/general", Settings],
-                    ["Reports", "/reports", FileText],
                     ["Connections", "/marketing-settings", PlugZap],
                   ].map(([label, href, Icon]) => (
                     <SidebarMenuItem key={String(label)} className="shrink-0">
@@ -358,23 +384,25 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
           }
         >
           <DomainMigration />
+          <Spotlight />
+          {settingsOpen && <MarketerSettingsDialog path={path} />}
           <MarketerShell
             externalSidebar
             desktop={isElectron}
             headerTitle={
               archived
                 ? "Archived chats"
-                : path === "/marketing-settings"
+                : page === "/marketing-settings"
                   ? "Connections"
-                  : path.startsWith("/reports")
-                    ? "Reports"
-                    : path.startsWith("/visibility") || path.startsWith("/prompts")
-                      ? "AI Visibility"
+                  : page.startsWith("/visibility") || page.startsWith("/prompts")
+                    ? "AI Visibility"
+                    : path === "/agents" || path.startsWith("/agents/")
+                      ? "Agents"
                       : undefined
             }
             mode={mode}
             taskView={taskTarget !== null}
-            path={path}
+            path={page}
             hash={hash}
             navigate={(path) => {
               setArchived(false);
@@ -383,19 +411,11 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
           >
             {archived ? (
               <MarketingArchive />
-            ) : path === "/issues" ? (
-              <IssuesPage />
-            ) : path === "/visibility" ? (
+            ) : page === "/visibility" ? (
               <AiVisibilityPage />
-            ) : path === "/marketing-settings" ? (
-              <>
-                <ConnectionsHub />
-              </>
-            ) : path === "/settings/general" ? (
-              <MarketingSettings />
-            ) : path.startsWith("/settings") ? (
-              <MarketingSettings />
-            ) : path === "/usage" ? (
+            ) : page === "/marketing-settings" ? (
+              <ConnectionsHub />
+            ) : page === "/usage" ? (
               <div className="am-page">
                 <h1>Your AI plan usage</h1>
                 <p>
@@ -406,7 +426,7 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   <MarketingSubscriptions usageLink={false} />
                 </section>
               </div>
-            ) : ["/pull-requests", "/source-control"].includes(path) ? (
+            ) : ["/pull-requests", "/source-control"].includes(page) ? (
               <MarketingHome />
             ) : (
               children
@@ -471,41 +491,6 @@ export function MarketingHome() {
       </div>
     );
   return error ? <p role="alert">{error}</p> : <p role="status">Opening your chat…</p>;
-}
-
-const renderModeSwitch = (checked: boolean, onChange: (checked: boolean) => void) => (
-  <Switch aria-label="Developer features" checked={checked} onCheckedChange={onChange} />
-);
-export function MarketingSettings() {
-  const navigate = useNavigate();
-  const [newDomainOpen, setNewDomainOpen] = useState(false);
-  return (
-    <>
-      <NewDomainDialog open={newDomainOpen} onOpenChange={setNewDomainOpen} />
-      <div className="flex gap-2 p-4">
-        <Button onClick={() => setNewDomainOpen(true)}>Add domain</Button>
-        <Button
-          variant="outline"
-          onClick={() => window.dispatchEvent(new Event("amicited-run-setup"))}
-        >
-          Run setup again
-        </Button>
-      </div>
-      <div className="am-page">
-        <AccountSettings />
-      </div>
-      <CloudPage />
-      <MarketingSettingsView
-        modeControl={(checked, change) =>
-          renderModeSwitch(checked, (next) => {
-            change(next);
-            if (next) void navigate({ to: "/" });
-          })
-        }
-        domains={<DomainsSettings />}
-      />
-    </>
-  );
 }
 
 export function MarketingFirstRun() {
@@ -747,21 +732,75 @@ function MarketingHistory({
   setArchived: (value: boolean) => void;
 }) {
   const domains = useDomains();
+  // Both lists read the primary environment, so their projects share one key space.
+  const localProjects = useLocalProjects();
   const navigate = useNavigate();
   const [newDomainOpen, setNewDomainOpen] = useState(false);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [routeReveal] = useState(() => ({ observedKey: null, pendingKey: null }));
   return (
     <>
       <NewDomainDialog open={newDomainOpen} onOpenChange={setNewDomainOpen} />
+      <NewProjectDialog
+        open={newProjectOpen}
+        onOpenChange={setNewProjectOpen}
+        onChooseDomain={() => setNewDomainOpen(true)}
+      />
       <ThreadSidebar
         routeReveal={routeReveal}
         allowedProjectKeys={
-          new Set(domains.rows.map((row) => `${domains.environmentId}:${row.projectId}`))
+          new Set(
+            [
+              ...domains.rows.flatMap(
+                (row) => row.chatProjects?.map((project) => project.projectId) ?? [row.projectId],
+              ),
+              ...localProjects.rows.map((row) => row.projectId),
+            ].map((id) => `${domains.environmentId}:${id}`),
+          )
         }
+        resolveProjectFolders={(groups) => {
+          const members = groups.flatMap((group) => group.memberProjects);
+          const domainsById = new Map(domains.rows.map((domain) => [domain.projectId, domain]));
+          const localIds = new Set(localProjects.rows.map((row) => row.projectId));
+          return groups.flatMap((group) =>
+            group.memberProjects.flatMap((canonical) => {
+              if (canonical.environmentId !== domains.environmentId || canonical.archivedAt)
+                return [];
+              const domain = domainsById.get(canonical.id);
+              if (!domain && !localIds.has(canonical.id)) return [];
+              const ids = new Set(
+                domain
+                  ? (domain.chatProjects?.map((project) => project.projectId) ?? [domain.projectId])
+                  : [canonical.id],
+              );
+              const memberProjects = members.filter(
+                (project) => ids.has(project.id) && project.environmentId === domains.environmentId,
+              );
+              return [
+                {
+                  ...group,
+                  ...canonical,
+                  projectKey:
+                    group.memberProjects.length === 1
+                      ? group.projectKey
+                      : canonical.physicalProjectKey,
+                  workspaceRoot:
+                    memberProjects.find((member) => member.id === domain?.chatProjectId)
+                      ?.workspaceRoot ?? canonical.workspaceRoot,
+                  groupedProjectCount: 1,
+                  memberProjects,
+                  memberProjectRefs: memberProjects.map((project) =>
+                    scopeProjectRef(project.environmentId, project.id),
+                  ),
+                },
+              ];
+            }),
+          );
+        }}
         beforeSettled={<WorkspaceAttention />}
-        onNewDomain={() => setNewDomainOpen(true)}
+        onNewDomain={() => setNewProjectOpen(true)}
         resolveThreadLocation={(thread) => {
-          const folder = domains.rows.find((row) => row.projectId === thread.projectId)?.siteFiles;
+          const folder = domainForChatProject(domains.rows, thread.projectId)?.siteFiles;
           const location = thread.worktreePath ?? folder;
           return location ? location.split(/[\\/]/).filter(Boolean).at(-1) : null;
         }}
@@ -778,10 +817,19 @@ function MarketingHistory({
         }
         renderProjectFolder={(props) => {
           const domain = domains.rows.find((row) => row.projectId === props.group.id);
-          return domain ? (
-            <DomainFolderHeader
+          if (domain)
+            return (
+              <DomainFolderHeader
+                {...props}
+                domain={domain}
+                destination={props.group.environmentId}
+              />
+            );
+          const local = localProjects.rows.find((row) => row.projectId === props.group.id);
+          return local ? (
+            <LocalProjectFolderHeader
               {...props}
-              domain={domain}
+              project={local}
               destination={props.group.environmentId}
             />
           ) : null;

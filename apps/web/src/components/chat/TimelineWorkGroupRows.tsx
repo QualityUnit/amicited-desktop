@@ -1,6 +1,6 @@
 import { useThreadVisibleTurnItems, useThreadShell } from "../../state/entities";
 import { MarketingTranscriptCard } from "../../marketingChat";
-import { useWorkspaceMode } from "@amicited/ui-marketing";
+import { SignalMark, useWorkspaceMode } from "@amicited/ui-marketing";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogButton, WorkLogList, WorkLogRow } from "./WorkLog";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
@@ -289,7 +289,15 @@ function MarketerThinkingRow() {
         (item.type === "dynamic_tool" && item.toolName?.endsWith("marketing_tools_run"))),
   );
   return pendingApprovals.size || hasContent ? null : (
-    <p className="px-1 py-2 text-sm text-muted-foreground">Thinking…</p>
+    <p className="flex items-center gap-2 px-1 py-2 text-sm font-medium text-info-foreground">
+      <SignalMark
+        ref={observeVisibleAnimation}
+        size={20}
+        state="working"
+        className="shrink-0 text-foreground"
+      />
+      Working
+    </p>
   );
 }
 

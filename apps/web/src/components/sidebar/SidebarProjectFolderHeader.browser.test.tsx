@@ -9,14 +9,13 @@ import { SidebarProjectFolderHeader } from "./SidebarProjectFolderHeader";
 
 it.each(
   [208, 640].flatMap((width) =>
-    ["flowhunt.io", "a-very-long-hostname-that-must-truncate.example.com"].map((displayName) => ({
-      width,
-      displayName,
-    })),
+    ["flowhunt.io", "a-very-long-hostname-that-must-truncate.example.com"].flatMap((displayName) =>
+      [false, true].map((pinNewThread) => ({ width, displayName, pinNewThread })),
+    ),
   ),
 )(
-  "keeps domain names readable and visible icons apart from actions ($displayName, $width px)",
-  async ({ displayName, width }) => {
+  "keeps domain names readable and visible icons apart from actions ($displayName, $width px, pinned $pinNewThread)",
+  async ({ displayName, width, pinNewThread }) => {
     const onToggle = vi.fn();
     const group: SidebarProjectSnapshot = {
       id: ProjectId.make("domain"),
@@ -52,6 +51,7 @@ it.each(
             onContextMenu={vi.fn()}
             newThreadLabel="New chat"
             keepChevron
+            pinNewThread={pinNewThread}
             actions={
               <button type="button" aria-label="Domain actions">
                 <MoreHorizontal className="size-4" />
@@ -102,8 +102,11 @@ it.each(
       }
     };
     const name = screen.getByText(displayName, { exact: true }).element();
-    if (displayName === "flowhunt.io" || width === 640)
+    if (width === 640 || (displayName === "flowhunt.io" && !pinNewThread))
       expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+    expect(getComputedStyle(action.element().parentElement!).opacity).toBe(
+      pinNewThread ? "1" : "0",
+    );
     verify();
     await row.hover();
     verify();

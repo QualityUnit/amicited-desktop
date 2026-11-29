@@ -24,22 +24,6 @@ describe("ElectronShell", () => {
     writeTextMock.mockReset();
   });
 
-  it.effect("opens remote SSH editor URLs", () =>
-    Effect.gen(function* () {
-      openExternalMock.mockResolvedValue(undefined);
-
-      const electronShell = yield* ElectronShell.ElectronShell;
-      const result = yield* electronShell.openExternal(
-        "vscode://vscode-remote/ssh-remote+user%40example.com/home/user/project",
-      );
-
-      assert.equal(result, true);
-      assert.deepEqual(openExternalMock.mock.calls, [
-        ["vscode://vscode-remote/ssh-remote+user%40example.com/home/user/project"],
-      ]);
-    }).pipe(Effect.provide(ElectronShell.layer)),
-  );
-
   it.effect("opens a support email draft", () =>
     Effect.gen(function* () {
       openExternalMock.mockResolvedValue(undefined);
@@ -53,55 +37,20 @@ describe("ElectronShell", () => {
     }).pipe(Effect.provide(ElectronShell.layer)),
   );
 
-  it.effect("opens the JetBrains Toolbox ssh deep link", () =>
-    Effect.gen(function* () {
-      openExternalMock.mockResolvedValue(undefined);
-
-      const url =
-        "jetbrains://gateway/ssh/environment?h=example.com&launchIde=true&ideHint=IU&projectHint=%2Fhome%2Fuser%2Fproject&u=user";
-      const electronShell = yield* ElectronShell.ElectronShell;
-      const result = yield* electronShell.openExternal(url);
-
-      assert.equal(result, true);
-      assert.deepEqual(openExternalMock.mock.calls, [[url]]);
-    }).pipe(Effect.provide(ElectronShell.layer)),
-  );
-
-  it.effect("does not open editor URLs that mix up link shapes", () =>
-    Effect.gen(function* () {
-      openExternalMock.mockResolvedValue(undefined);
-
-      const electronShell = yield* ElectronShell.ElectronShell;
-      const results = yield* Effect.all([
-        electronShell.openExternal("zed://extension/attacker"),
-        electronShell.openExternal("vscode://ssh/example.com/home/user/project"),
-        electronShell.openExternal("jetbrains://idea/navigate/reference?project=x&path=y"),
-        electronShell.openExternal("jetbrains://gateway/ssh/environment?launchIde=true"),
-        electronShell.openExternal("jetbrains://gateway/com.example.provider/connect?h=x"),
-      ]);
-
-      assert.deepEqual(results, [false, false, false, false, false]);
-      assert.equal(openExternalMock.mock.calls.length, 0);
-    }).pipe(Effect.provide(ElectronShell.layer)),
-  );
-
-  it.effect("does not open remote editor URLs with userinfo", () =>
+  it.effect("does not open editor deep links", () =>
     Effect.gen(function* () {
       openExternalMock.mockResolvedValue(undefined);
 
       const electronShell = yield* ElectronShell.ElectronShell;
       const results = yield* Effect.all([
         electronShell.openExternal(
-          "vscode://user@vscode-remote/ssh-remote+example.com/home/user/project",
+          "vscode://vscode-remote/ssh-remote+user%40example.com/home/user/project",
         ),
-        electronShell.openExternal(
-          "vscode://:secret@vscode-remote/ssh-remote+example.com/home/user/project",
-        ),
-        electronShell.openExternal("zed://ssh/user:secret@example.com/home/user/project"),
-        electronShell.openExternal("jetbrains://user@gateway/ssh/environment?h=example.com"),
+        electronShell.openExternal("jetbrains://gateway/ssh/environment?h=example.com"),
+        electronShell.openExternal("zed://ssh/example.com/home/user/project"),
       ]);
 
-      assert.deepEqual(results, [false, false, false, false]);
+      assert.deepEqual(results, [false, false, false]);
       assert.equal(openExternalMock.mock.calls.length, 0);
     }).pipe(Effect.provide(ElectronShell.layer)),
   );

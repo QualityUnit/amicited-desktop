@@ -46,12 +46,12 @@ it.each(["blur", "Enter"] as const)(
   "preserves a concurrent title update when an untouched rename ends with %s",
   async (finish) => {
     using _mode = (() => {
-      const previous = localStorage.getItem("amicited.workspace-mode");
-      localStorage.setItem("amicited.workspace-mode", "developer");
+      const previous = localStorage.getItem("amicited.developer-surface");
+      localStorage.setItem("amicited.developer-surface", "developer");
       return {
         [Symbol.dispose]() {
-          if (previous === null) localStorage.removeItem("amicited.workspace-mode");
-          else localStorage.setItem("amicited.workspace-mode", previous);
+          if (previous === null) localStorage.removeItem("amicited.developer-surface");
+          else localStorage.setItem("amicited.developer-surface", previous);
         },
       };
     })();

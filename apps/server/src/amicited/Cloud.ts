@@ -1,19 +1,21 @@
 import {
   AccountConnections,
   accountSignInEnabled,
+  createAccountDomain,
   readAccountDomains,
   readAccountUserinfo,
+  readAccountWorkspacePlan,
   readAccountWorkspaces,
 } from "@amicited/cloud-client/account";
 import { keyringSecrets } from "@amicited/cloud-client/keyring";
 import { AccountWorkspace } from "@amicited/cloud-client/rpc";
 import * as NodeModule from "node:module";
 import type * as Keyring from "@napi-rs/keyring";
-import * as Reports from "./Reports.ts";
 import { ProjectLifecycle } from "../project/ProjectService.ts";
 import * as Schema from "effect/Schema";
-import { DomainRecord } from "@amicited/cloud-client/rpc";
+import { DomainRecord, LocalProjectRecord } from "@amicited/cloud-client/rpc";
 import { DomainConnections } from "@amicited/cloud-client/domains";
+import { LocalProjects } from "@amicited/cloud-client/projects";
 import * as FileSystem from "effect/FileSystem";
 import { CloudClient } from "@amicited/cloud-client";
 import * as Config from "effect/Config";
@@ -35,6 +37,7 @@ const decodeSetup = Schema.decodeUnknownSync(
   Schema.Struct({
     finished: Schema.Boolean,
     trackingOffered: Schema.optionalKey(Schema.Boolean),
+    automaticCloudAudit: Schema.optionalKey(Schema.Boolean),
     lastDomain: Schema.optionalKey(Schema.String),
   }),
 );
@@ -45,6 +48,7 @@ const decodeAccount = Schema.decodeUnknownSync(
   }),
 );
 const decodeDomains = Schema.decodeUnknownSync(Schema.Array(DomainRecord));
+const decodeProjects = Schema.decodeUnknownSync(Schema.Array(LocalProjectRecord));
 
 export class AmicitedCloud extends Context.Service<AmicitedCloud, CloudClient>()(
   "t3/amicited/Cloud/AmicitedCloud",
@@ -121,20 +125,21 @@ export const layer = Layer.effect(
     const run = Effect.runPromiseWith(context);
     const setupPath = () =>
       `${config.stateDir}/amicited-setup-${encodeURIComponent(cloud.account?.currentId() ?? "signed-out")}.json`;
+    const readSetupAt = async (path: string) => {
+      try {
+        return decodeSetup(JSON.parse(await run(fs.readFileString(path))));
+      } catch {
+        return { finished: false };
+      }
+    };
     let setupWrites = Promise.resolve();
     cloud.setup = {
-      read: async () => {
-        if (!(await run(fs.exists(setupPath())))) return { finished: false };
-        try {
-          return decodeSetup(JSON.parse(await run(fs.readFileString(setupPath()))));
-        } catch {
-          return { finished: false };
-        }
-      },
+      read: () => readSetupAt(setupPath()),
       write: (state) => {
         const path = setupPath();
         const next = setupWrites.then(async () => {
-          await run(fs.writeFileString(`${path}.tmp`, JSON.stringify(state)));
+          const previous = await readSetupAt(path);
+          await run(fs.writeFileString(`${path}.tmp`, JSON.stringify({ ...previous, ...state })));
           await run(fs.rename(`${path}.tmp`, path));
         });
         setupWrites = next.catch(() => {});
@@ -180,8 +185,12 @@ export const layer = Layer.effect(
               mcpUrl: `${restUrl}/mcp/amicited`,
               workspaces: (token: string, filter?: { name?: string; workspaceId?: string }) =>
                 readAccountWorkspaces(token, restUrl, filter),
+              createDomain: (token: string, workspaceId: string, hostname: string, brand: string) =>
+                createAccountDomain(token, restUrl, workspaceId, hostname, brand),
               listDomains: (token: string, workspaceId: string) =>
                 readAccountDomains(token, restUrl, workspaceId),
+              workspacePlan: (token: string, workspaceId: string) =>
+                readAccountWorkspacePlan(token, restUrl, workspaceId),
             },
           }
         : {}),
@@ -217,6 +226,18 @@ export const layer = Layer.effect(
       },
       account: cloud.account,
     });
+    const projectsPath = `${config.stateDir}/amicited-projects.json`;
+    cloud.projects = new LocalProjects({
+      read: async () => {
+        if (!(await run(fs.exists(projectsPath)))) return [];
+        return [...decodeProjects(JSON.parse(await run(fs.readFileString(projectsPath))))];
+      },
+      write: async (rows) => {
+        await run(fs.writeFileString(`${projectsPath}.tmp`, JSON.stringify(rows)));
+        await run(fs.rename(`${projectsPath}.tmp`, projectsPath));
+      },
+      currentWorkspaceId: () => cloud.account?.currentId(),
+    });
     yield* Effect.addFinalizer(() => Effect.promise(() => cloud.close()));
     return cloud;
   }),
@@ -226,7 +247,6 @@ export const projectLifecycleLayer = Layer.effect(
   ProjectLifecycle,
   Effect.gen(function* () {
     const cloud = yield* AmicitedCloud;
-    const reports = yield* Reports.Reports;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -234,8 +254,8 @@ export const projectLifecycleLayer = Layer.effect(
       onProjectDeleted: Effect.fn("AmicitedCloud.onProjectDeleted")(function* (
         projectId: import("@t3tools/contracts").ProjectId,
       ) {
-        yield* reports.deleteProject(projectId).pipe(Effect.orDie);
         if (cloud.domains) yield* Effect.promise(() => cloud.domains!.forget(projectId));
+        if (cloud.projects) yield* Effect.promise(() => cloud.projects!.forget(projectId));
         // Resolved per call: the issues layer needs ProjectService, which reads this lifecycle.
         const issues = yield* Effect.serviceOption(AmicitedIssues);
         if (Option.isSome(issues))

@@ -73,11 +73,23 @@ it("only appends valid marketer website context and current report data", async 
     [{ kind: "marketing-website", payload: { website: "broken" } }],
   ])
     expect(marketingWebsiteInstructions(records)).toBe("");
-  expect(
-    marketingWebsiteInstructions([
-      { kind: "marketing-website", payload: { website: "https://example.com/path" } },
-    ]),
-  ).toContain("https://example.com");
+  const websiteInstructions = marketingWebsiteInstructions([
+    {
+      kind: "marketing-website",
+      payload: {
+        website: "https://example.com/path",
+        brandProfile: {
+          audience: "First-time buyers",
+          avoid: "Guaranteed results",
+          unexpected: "Exclude me",
+        },
+      },
+    },
+  ]);
+  expect(websiteInstructions).toContain("https://example.com");
+  expect(websiteInstructions).toContain("First-time buyers");
+  expect(websiteInstructions).toContain("Guaranteed results");
+  expect(websiteInstructions).not.toContain("Exclude me");
   expect(marketingReportInstructions([{ kind: "other", payload: { score: 41 } }])).toBe("");
   expect(
     marketingReportInstructions([
