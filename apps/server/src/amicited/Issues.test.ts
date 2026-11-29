@@ -2,18 +2,27 @@ import { CloudClient } from "@amicited/cloud-client";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
+  CommandId,
+  EventId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   ScheduledTaskId,
+  ThreadId,
+  type OrchestrationV2AppThread,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+import { TestClock } from "effect/testing";
 
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as OrchestrationRuntime from "../orchestration-v2/runtimeLayer.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { ProjectService } from "../project/ProjectService.ts";
 import { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.ts";
@@ -27,7 +36,10 @@ const layer = Issues.layer.pipe(
     Layer.mergeAll(
       SqlitePersistence.layerMemory,
       NodeCrypto.layer,
-      Layer.mock(ScheduledTaskService)({ list: () => Effect.succeed({ tasks: [] }) }),
+      Layer.mock(ScheduledTaskService)({
+        list: () => Effect.succeed({ tasks: [] }),
+        subscribeList: () => Stream.make({ tasks: [] }),
+      }),
       Layer.mock(ProjectService)({}),
       Layer.mock(ServerSettingsService)({}),
       Layer.mock(ProviderInstanceRegistry)({}),
@@ -50,6 +62,119 @@ const problem = {
   report: "Website audit",
   priority: "high",
 } as const;
+
+const createIssueThread = Effect.fn("IssuesTest.createIssueThread")(function* (name: string) {
+  const sink = yield* EventSink.EventSinkV2;
+  const issues = yield* Issues.AmicitedIssues;
+  const issue = yield* issues.upsert("domain", { ...problem, fingerprint: name });
+  const threadId = ThreadId.make(`issue-thread:${name}`);
+  const providerInstanceId = ProviderInstanceId.make("codex");
+  const now = yield* DateTime.now;
+  const thread: OrchestrationV2AppThread = {
+    id: threadId,
+    projectId: ProjectId.make(issue.projectId),
+    title: issue.title,
+    providerInstanceId,
+    modelSelection: { instanceId: providerInstanceId, model: "test-model" },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    activeProviderThreadId: null,
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+    forkedFrom: null,
+    createdBy: "user",
+    creationSource: "web",
+    createdAt: now,
+    updatedAt: now,
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    lastVisitedAt: null,
+    deletedAt: null,
+  };
+  yield* sink.write({
+    events: [
+      {
+        id: EventId.make(`${threadId}:created`),
+        type: "thread.created",
+        threadId,
+        occurredAt: now,
+        payload: thread,
+      },
+    ],
+  });
+  yield* issues.update({ id: issue.id, threadId });
+  return { issue, thread };
+});
+
+const settleIssueThread = Effect.fn("IssuesTest.settleIssueThread")(function* (
+  thread: OrchestrationV2AppThread,
+  commandType: "thread.settle" | "thread.auto-settle" = "thread.settle",
+) {
+  const sink = yield* EventSink.EventSinkV2;
+  const now = yield* DateTime.now;
+  yield* sink.commitCommand({
+    commandId: CommandId.make(`${thread.id}:${commandType}`),
+    threadId: thread.id,
+    commandType,
+    acceptedAt: now,
+    events: [
+      {
+        id: EventId.make(`${thread.id}:settled`),
+        type: "thread.settled",
+        threadId: thread.id,
+        occurredAt: now,
+        payload: { ...thread, settledOverride: "settled", settledAt: now, updatedAt: now },
+      },
+    ],
+    effects: [],
+  });
+});
+
+const settlementLayer = Layer.merge(
+  layer,
+  OrchestrationRuntime.layerEventSink.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("completes linked issues for new and previously committed explicit settlements", () =>
+  Effect.gen(function* () {
+    const issues = yield* Issues.AmicitedIssues;
+    const previous = yield* createIssueThread("previously-settled");
+    const reopened = yield* createIssueThread("reopened");
+    const automatic = yield* createIssueThread("automatic");
+    const dismissed = yield* createIssueThread("dismissed");
+    const live = yield* createIssueThread("live");
+    yield* issues.update({ id: dismissed.issue.id, status: "dismissed" });
+    yield* issues.update({ id: reopened.issue.id, status: "done" });
+    yield* settleIssueThread(previous.thread);
+    yield* settleIssueThread(reopened.thread);
+    yield* TestClock.adjust("1 second");
+    yield* issues.update({ id: reopened.issue.id, status: "open" });
+
+    const waitForDone = (id: string) =>
+      issues.subscribe().pipe(
+        Stream.filter(({ issues }) =>
+          issues.some((issue) => issue.id === id && issue.status === "done"),
+        ),
+        Stream.take(1),
+        Stream.runDrain,
+      );
+    yield* Effect.gen(function* () {
+      yield* waitForDone(previous.issue.id);
+      yield* settleIssueThread(automatic.thread, "thread.auto-settle");
+      yield* settleIssueThread(dismissed.thread);
+      yield* settleIssueThread(live.thread);
+      yield* waitForDone(live.issue.id);
+      const completed = yield* issues.forThread(live.thread.id);
+      assert.strictEqual(completed?.resolution, "user");
+      assert.strictEqual(completed?.resolvedAt, DateTime.formatIso(yield* DateTime.now));
+      assert.strictEqual((yield* issues.forThread(automatic.thread.id))?.status, "open");
+      assert.strictEqual((yield* issues.forThread(dismissed.thread.id))?.status, "dismissed");
+      assert.strictEqual((yield* issues.forThread(reopened.thread.id))?.status, "open");
+    }).pipe(Effect.provide(Issues.layerSettlementWorker));
+  }).pipe(Effect.provide(settlementLayer)),
+);
 
 it.effect(
   "an audit updates a known problem and only reopens it when the user closed it as done",

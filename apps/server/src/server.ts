@@ -1216,6 +1216,9 @@ const layerMakeServer = Layer.unwrap(
     }).pipe(
       Layer.provideMerge(AmicitedTracking.layerWorker),
       Layer.provideMerge(AmicitedTracking.layer),
+      Layer.provide(
+        AmicitedIssues.layerSettlementWorker.pipe(Layer.provide(RuntimeLayer.layerEventSink)),
+      ),
       Layer.provideMerge(AmicitedIssues.layer),
       Layer.provideMerge(layerConnectionsBrowser),
       Layer.provideMerge(AmicitedDomainFavicons.layer),
