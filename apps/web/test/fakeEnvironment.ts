@@ -38,6 +38,7 @@ import type {
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import type { Domain } from "@amicited/cloud-client/domains";
+import type { LocalProject } from "@amicited/cloud-client/projects";
 import { APP_VERSION } from "~/branding";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -361,6 +362,17 @@ export function withFakeDomains(rows: ReadonlyArray<Domain>): Disposable {
   };
 }
 
+let localProjects: ReadonlyArray<LocalProject> = [];
+/** Replaces what `amicited.projects.list` returns: projects added without a domain. */
+export function withFakeLocalProjects(rows: ReadonlyArray<LocalProject>): Disposable {
+  localProjects = rows;
+  return {
+    [Symbol.dispose]: () => {
+      localProjects = [];
+    },
+  };
+}
+
 const handlers: Record<string, (input: never) => unknown> = {
   "amicited.setup.read": () => Effect.succeed({ finished: true, trackingOffered: true }),
   "amicited.setup.write": () => Effect.succeed({ finished: true }),
@@ -386,6 +398,7 @@ const handlers: Record<string, (input: never) => unknown> = {
       },
     ]),
   "amicited.domains.list": () => Effect.succeed(domains),
+  "amicited.projects.list": () => Effect.succeed(localProjects),
   "amicited.domains.status": () => Effect.succeed({ state: "disconnected" }),
   "amicited.tools.run": ({ name, input }: { name: string; input: { url: string } }) =>
     Effect.succeed({

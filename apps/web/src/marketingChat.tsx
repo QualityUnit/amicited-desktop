@@ -12,7 +12,9 @@ import { useDomains, NewDomainDialog, DomainConnection } from "./marketingDomain
 import { WorkLogRow } from "./components/chat/WorkLog";
 import { ComposerPendingApprovalActions } from "./components/chat/ComposerPendingApprovalActions";
 import { Shield } from "lucide-react";
-import { Globe } from "lucide-react";
+import { Folder, Globe } from "lucide-react";
+import { useLocalProject } from "./marketingDomainStore";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { whatYouAreMissing } from "@amicited/cloud-client/upsell";
 import { createMarketingResend } from "./marketingRecovery";
 import { useOrchestrationCommand } from "./state/use-orchestration-command";
@@ -23,7 +25,7 @@ import {
   marketingApprovalTool,
   marketingApprovalInput,
 } from "./marketingContext";
-import { useThreadVisibleTurnItems, useThreadShell } from "./state/entities";
+import { useProject, useThreadVisibleTurnItems, useThreadShell } from "./state/entities";
 import { CloudPendingApprovals, openCloudSubscription } from "./rpc/amicitedCloud";
 import { CloudFooter } from "./rpc/amicitedCloud";
 import type { ScopedThreadRef, RunId } from "@t3tools/contracts";
@@ -142,6 +144,12 @@ export function MarketingComposerContext({
   const { rows: domains } = useDomains(environmentId);
   const domain = domains.find((row) => row.projectId === projectId);
   const [newDomainOpen, setNewDomainOpen] = useState(false);
+  const localProject = useLocalProject(environmentId, projectId ?? undefined);
+  const project = useProject(
+    localProject && environmentId && projectId
+      ? scopeProjectRef(environmentId, ProjectId.make(projectId))
+      : null,
+  );
   const site = domain ? (
     <Tooltip>
       <TooltipTrigger render={<span className="am-context-domain" />}>
@@ -150,6 +158,11 @@ export function MarketingComposerContext({
       </TooltipTrigger>
       <TooltipPopup>{domain.hostname}</TooltipPopup>
     </Tooltip>
+  ) : project ? (
+    <span className="am-context-domain">
+      <Folder size={14} aria-hidden="true" />
+      <span>{project.title}</span>
+    </span>
   ) : (
     <MarketingButton type="button" size="xs" variant="link" onClick={() => setNewDomainOpen(true)}>
       <Globe size={14} />
@@ -162,7 +175,7 @@ export function MarketingComposerContext({
       {headerTarget
         ? createPortal(
             <div className="am-composer-context">
-              {domain ? <span>Working on</span> : null}
+              {domain || project ? <span>Working on</span> : null}
               {site}
               <CloudConnectedChip destination={environmentId ?? undefined} />
             </div>,

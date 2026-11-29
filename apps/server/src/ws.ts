@@ -2,6 +2,7 @@ import * as AmicitedTracking from "./amicited/Tracking.ts";
 import * as AmicitedConnections from "./amicited/Connections.ts";
 import { inspectSiteFiles } from "@amicited/cloud-client/siteFiles";
 import { configureDomain } from "./amicited/ConfigureDomain.ts";
+import { addProject } from "./amicited/AddProject.ts";
 import { CloudDomainError } from "@amicited/cloud-client/domains";
 import { DomainFailure, CloudApprovalExpired } from "@amicited/cloud-client/rpc";
 import * as MarketingToolsLive from "./marketing/MarketingToolsLive.ts";
@@ -2210,6 +2211,14 @@ export const layerWsRpc = (
           ),
         "amicited.domains.configure": (input) =>
           configureDomain(input, cloud, projectService, managedFolders),
+        "amicited.projects.list": () =>
+          Effect.tryPromise({
+            try: () => cloud.projects?.scoped() ?? Promise.resolve([]),
+            catch: () =>
+              new DomainFailure({ message: "Could not read your projects. Please try again." }),
+          }),
+        "amicited.projects.add": (input) =>
+          addProject(input, cloud, projectService, managedFolders),
         "amicited.domains.status": ({ projectId }) =>
           Effect.tryPromise({
             try: async () => {

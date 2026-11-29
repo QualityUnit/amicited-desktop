@@ -23,6 +23,12 @@ import {
   DomainFolderHeader,
   useDomains,
 } from "./marketingDomains";
+import {
+  LocalProjectFolderHeader,
+  LocalProjectsSettings,
+  NewProjectDialog,
+  useLocalProjects,
+} from "./marketingProjects";
 import { CloudDisclosure } from "./rpc/amicitedApprovals";
 import { AppSidebarLayout, SidebarControl } from "./components/AppSidebarLayout";
 import { isElectron } from "./env";
@@ -66,7 +72,7 @@ import { useThreadActions } from "./hooks/useThreadActions";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { saveMarketingReport } from "./marketingContext";
 import { useThreadRouteRef } from "./hooks/useThreadRouteTarget";
-import { useThreadShell } from "./state/entities";
+import { useProject, useThreadShell } from "./state/entities";
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "./components/ui/menu";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "./components/ui/tooltip";
 import { Button } from "./components/ui/button";
@@ -234,11 +240,17 @@ function KitBreadcrumb({ children }: { children: ReactNode }) {
   const thread = useThreadShell(ref);
   const { rows } = useDomains(ref?.environmentId);
   const domain = domainByProject(rows, thread?.projectId);
+  const local = useLocalProjects(ref?.environmentId).rows.some(
+    (row) => row.projectId === thread?.projectId,
+  );
+  const project = useProject(
+    local && ref && thread ? scopeProjectRef(ref.environmentId, thread.projectId) : null,
+  );
   return (
     <WorkspaceBreadcrumb ariaLabel="Workspace">
       <WorkspaceBreadcrumbItem>
         <WorkspaceBreadcrumbText>
-          {domain?.hostname ?? current?.name ?? "Your workspace"}
+          {domain?.hostname ?? project?.title ?? current?.name ?? "Your workspace"}
         </WorkspaceBreadcrumbText>
       </WorkspaceBreadcrumbItem>
       <WorkspaceBreadcrumbSeparator />
@@ -485,10 +497,12 @@ export function MarketingHome() {
 
 export function MarketingSettings() {
   const [newDomainOpen, setNewDomainOpen] = useState(false);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
   const fontSize = useClientSettings((settings) => settings.fontSizeInterface);
   return (
     <div className="am-settings flex flex-col gap-8 pb-10">
       <NewDomainDialog open={newDomainOpen} onOpenChange={setNewDomainOpen} />
+      <NewProjectDialog open={newProjectOpen} onOpenChange={setNewProjectOpen} />
       <SettingsSection title="Appearance">
         <SettingsRow
           title="Interface font size"
@@ -519,6 +533,7 @@ export function MarketingSettings() {
       </SettingsSection>
       <AccountSettings />
       <DomainsSettings onAdd={() => setNewDomainOpen(true)} />
+      <LocalProjectsSettings onAdd={() => setNewProjectOpen(true)} />
       <SettingsSection title="General">
         <TrialOffersRow />
         <SettingsRow
@@ -778,34 +793,46 @@ function MarketingHistory({
   setArchived: (value: boolean) => void;
 }) {
   const domains = useDomains();
+  // Both lists read the primary environment, so their projects share one key space.
+  const localProjects = useLocalProjects();
   const navigate = useNavigate();
   const [newDomainOpen, setNewDomainOpen] = useState(false);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [routeReveal] = useState(() => ({ observedKey: null, pendingKey: null }));
   return (
     <>
       <NewDomainDialog open={newDomainOpen} onOpenChange={setNewDomainOpen} />
+      <NewProjectDialog
+        open={newProjectOpen}
+        onOpenChange={setNewProjectOpen}
+        onChooseDomain={() => setNewDomainOpen(true)}
+      />
       <ThreadSidebar
         routeReveal={routeReveal}
         allowedProjectKeys={
           new Set(
-            domains.rows.flatMap((row) =>
-              (row.chatProjects?.map((project) => project.projectId) ?? [row.projectId]).map(
-                (id) => `${domains.environmentId}:${id}`,
+            [
+              ...domains.rows.flatMap(
+                (row) => row.chatProjects?.map((project) => project.projectId) ?? [row.projectId],
               ),
-            ),
+              ...localProjects.rows.map((row) => row.projectId),
+            ].map((id) => `${domains.environmentId}:${id}`),
           )
         }
         resolveProjectFolders={(groups) => {
           const members = groups.flatMap((group) => group.memberProjects);
           const domainsById = new Map(domains.rows.map((domain) => [domain.projectId, domain]));
+          const localIds = new Set(localProjects.rows.map((row) => row.projectId));
           return groups.flatMap((group) =>
             group.memberProjects.flatMap((canonical) => {
               if (canonical.environmentId !== domains.environmentId || canonical.archivedAt)
                 return [];
               const domain = domainsById.get(canonical.id);
-              if (!domain) return [];
+              if (!domain && !localIds.has(canonical.id)) return [];
               const ids = new Set(
-                domain.chatProjects?.map((project) => project.projectId) ?? [domain.projectId],
+                domain
+                  ? (domain.chatProjects?.map((project) => project.projectId) ?? [domain.projectId])
+                  : [canonical.id],
               );
               const memberProjects = members.filter(
                 (project) => ids.has(project.id) && project.environmentId === domains.environmentId,
@@ -819,7 +846,7 @@ function MarketingHistory({
                       ? group.projectKey
                       : canonical.physicalProjectKey,
                   workspaceRoot:
-                    memberProjects.find((member) => member.id === domain.chatProjectId)
+                    memberProjects.find((member) => member.id === domain?.chatProjectId)
                       ?.workspaceRoot ?? canonical.workspaceRoot,
                   groupedProjectCount: 1,
                   memberProjects,
@@ -832,7 +859,7 @@ function MarketingHistory({
           );
         }}
         beforeSettled={<WorkspaceAttention />}
-        onNewDomain={() => setNewDomainOpen(true)}
+        onNewDomain={() => setNewProjectOpen(true)}
         resolveThreadLocation={(thread) => {
           const folder = domainForChatProject(domains.rows, thread.projectId)?.siteFiles;
           const location = thread.worktreePath ?? folder;
@@ -851,10 +878,19 @@ function MarketingHistory({
         }
         renderProjectFolder={(props) => {
           const domain = domains.rows.find((row) => row.projectId === props.group.id);
-          return domain ? (
-            <DomainFolderHeader
+          if (domain)
+            return (
+              <DomainFolderHeader
+                {...props}
+                domain={domain}
+                destination={props.group.environmentId}
+              />
+            );
+          const local = localProjects.rows.find((row) => row.projectId === props.group.id);
+          return local ? (
+            <LocalProjectFolderHeader
               {...props}
-              domain={domain}
+              project={local}
               destination={props.group.environmentId}
             />
           ) : null;

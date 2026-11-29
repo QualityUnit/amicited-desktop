@@ -3050,7 +3050,7 @@ export default function Sidebar({
               hasProjects={marketer || projectGroups.length > 0}
               {...(marketer
                 ? {
-                    newProjectLabel: "New domain",
+                    newProjectLabel: "Add domain or project",
                     hideNewThread: true,
                     searchLabel: "Search chats",
                   }
@@ -3747,7 +3747,7 @@ export default function Sidebar({
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
                   >
                     <PlusIcon className="-mx-0.5 size-3" />
-                    {marketer ? "Add website" : "Add project"}
+                    {marketer ? "Add a domain or project" : "Add project"}
                   </button>
                 </>
               ) : scopedProjectGroups.length > 1 ? (

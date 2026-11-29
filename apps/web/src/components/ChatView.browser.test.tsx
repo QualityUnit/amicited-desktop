@@ -1,4 +1,4 @@
-import { publish } from "~/marketingDomainStore";
+import { publish, publishLocalProjects } from "~/marketingDomainStore";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { ThreadId, type OrchestrationV2Command } from "@t3tools/contracts";
@@ -23,6 +23,7 @@ import {
   assistantItem,
   type FakeDriver,
   withFakeDomains,
+  withFakeLocalProjects,
 } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
 import { threadEnvironment } from "~/state/threads";
@@ -192,6 +193,46 @@ it.each([false, true])("shows marketer thread location with site files=%s", asyn
   await expect
     .element(page.getByRole("button", { name: "Add project script" }))
     .not.toBeInTheDocument();
+});
+
+it("lists a marketer project without a domain and names it in the chat", async () => {
+  await page.viewport(1344, 1016);
+  const previous = localStorage.getItem("amicited.developer-surface");
+  localStorage.setItem("amicited.developer-surface", "marketer");
+  using _mode = {
+    [Symbol.dispose]() {
+      if (previous === null) localStorage.removeItem("amicited.developer-surface");
+      else localStorage.setItem("amicited.developer-surface", previous);
+      publish(ENVIRONMENT_ID, []);
+      publishLocalProjects(ENVIRONMENT_ID, []);
+    },
+  };
+  const fixture = threadWithHistory("domainless", 0);
+  using _environment = installFakeEnvironment([fixture]);
+  using _domains = withFakeDomains([]);
+  using _projects = withFakeLocalProjects([
+    { projectId: PROJECT_ID, folder: "/workspace/render", workspaceId: "workspace" },
+  ]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${fixture.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    router: false /* AppRoot owns the router */,
+  });
+  await expect
+    .element(page.getByRole("button", { name: "Project actions for render", exact: true }))
+    .toBeInTheDocument();
+  const breadcrumb = page.getByRole("navigation", { name: "Task breadcrumb" });
+  await expect.element(breadcrumb.getByText("render", { exact: true })).toBeVisible();
+  await expect.element(breadcrumb.getByText("No domain", { exact: true })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Toggle thread details panel" }))
+    .toBeVisible();
 });
 
 it.each([

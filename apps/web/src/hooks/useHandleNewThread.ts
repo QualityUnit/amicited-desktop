@@ -1,5 +1,10 @@
 import { effectiveMarketingAssistant } from "../marketingAssistant";
-import { readDomain, lastDomains, readDefaultDomain } from "../marketingDomainStore";
+import {
+  readDomain,
+  lastDomains,
+  readDefaultDomain,
+  readLocalProject,
+} from "../marketingDomainStore";
 import { readWorkspaceMode } from "@amicited/ui-marketing/mode";
 import {
   scopedProjectKey,
@@ -101,7 +106,9 @@ export function createNewThreadHandler(router: AnyRouter) {
     const domain =
       readWorkspaceMode() === "marketer"
         ? (readDomain(projectRef.environmentId, projectRef.projectId) ??
-          readDefaultDomain(projectRef.environmentId))
+          (readLocalProject(projectRef.environmentId, projectRef.projectId)
+            ? undefined
+            : readDefaultDomain(projectRef.environmentId)))
         : undefined;
     if (domain) {
       lastDomains.set(projectRef.environmentId, domain.projectId);
