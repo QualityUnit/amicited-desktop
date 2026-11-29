@@ -829,7 +829,9 @@ it("finishes paid setup without creating a first-check thread", async () => {
   state.firstCheckCalls.length = 0;
   try {
     await using screen = await render(<MarketingSetupHost />);
-    await expect.element(screen.getByRole("heading", { name: /is already tracked/ })).toBeVisible();
+    await expect
+      .element(screen.getByRole("heading", { name: "AI agents that grow your sales" }))
+      .toBeVisible();
     await screen.getByRole("button", { name: "Continue", exact: true }).click();
     await screen.getByRole("button", { name: "Set up later", exact: true }).click();
     await expect

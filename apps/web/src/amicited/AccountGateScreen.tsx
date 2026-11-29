@@ -6,6 +6,7 @@ import { AmICitedMark } from "@amicited/ui-marketing";
 import { Button } from "../components/ui/button";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../components/ui/collapsible";
 import { Spinner } from "../components/ui/spinner";
+import { SetupSteps } from "./SetupSteps";
 import { WindowDragStrip } from "./WindowDragStrip";
 type Account = Schema.Schema.Type<typeof AccountStatus>;
 export function AccountGateScreen({
@@ -28,17 +29,7 @@ export function AccountGateScreen({
         <div data-am="am-setup-brand">
           <AmICitedMark />
         </div>
-        {ended ? (
-          workspaceSwitcher
-        ) : (
-          <nav data-am="am-setup-progress" aria-label="Setup progress">
-            <span aria-current="step">Account</span>
-            <span>Website</span>
-            <span>Assistant</span>
-            <span>AI apps</span>
-            <span>Prompts</span>
-          </nav>
-        )}
+        {ended ? workspaceSwitcher : <SetupSteps step="account" />}
         <header>
           <h1>
             {waiting
