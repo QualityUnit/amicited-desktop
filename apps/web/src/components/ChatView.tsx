@@ -1,3 +1,4 @@
+import { SiteChangeReview } from "../amicited/SiteChangeReview";
 import { PRODUCT_NAME } from "@amicited/identity";
 import { MarketingSitePreview } from "../marketingSitePreview";
 import { MarketingBranchSlot, MarketingComposerHeader } from "../marketingChat";
@@ -3832,6 +3833,32 @@ export default function ChatView(props: ChatViewProps) {
                         <ComposerSurface.ContextStrip className="am-composer-strip">
                           <div className="flex w-full flex-col">
                             <div className="w-full" ref={setMarketingContextTarget} />
+                            {activeThreadRef &&
+                              detailDomain &&
+                              activeLatestRun?.status === "completed" && (
+                                <SiteChangeReview
+                                  key={activeLatestRun.runId}
+                                  threadRef={activeThreadRef}
+                                  domain={detailDomain}
+                                  canOpenPreview={canOperatePreview}
+                                  reply={
+                                    serverProjection?.messages.findLast(
+                                      (message) =>
+                                        message.role === "assistant" &&
+                                        message.runId === activeLatestRun.runId &&
+                                        message.text.trim(),
+                                    )?.text
+                                  }
+                                  changedRun={
+                                    turnDiffSummaries.findLast(
+                                      (entry) =>
+                                        entry.runId === activeLatestRun.runId &&
+                                        entry.status === "ready" &&
+                                        entry.files.length > 0,
+                                    )?.runId
+                                  }
+                                />
+                              )}
                             <MarketingSitePreview threadRef={activeThreadRef} />
                           </div>
                         </ComposerSurface.ContextStrip>

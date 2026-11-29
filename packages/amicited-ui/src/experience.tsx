@@ -211,9 +211,11 @@ export function MarketingResult({
   rerun,
   fix,
   title,
+  renderFindingAction,
 }: {
   title?: string;
   result: ToolResult;
+  renderFindingAction?: (finding: ReturnType<typeof rankedFindings>[number]) => ReactNode;
   retry?: () => void;
   rerun?: () => Promise<void>;
   fix?: ((prompt: string, result: ToolResult) => Promise<void>) | undefined;
@@ -271,6 +273,7 @@ export function MarketingResult({
                 <p>{f.why}</p>
                 <p>{f.fix}</p>
                 {f.evidence && <p>{f.evidence}</p>}
+                {renderFindingAction?.(f)}
               </article>
             ))}
           </div>

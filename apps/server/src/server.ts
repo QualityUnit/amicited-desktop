@@ -5,6 +5,7 @@ import * as AmicitedBrowserSessions from "./amicited/browser/BrowserSessions.ts"
 import * as AmicitedCloud from "./amicited/Cloud.ts";
 import * as AmicitedDomainFavicons from "./amicited/DomainFavicons.ts";
 import * as AmicitedIssues from "./amicited/Issues.ts";
+import * as LocalMarketingTools from "@amicited/tools/service";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
 import * as Random from "effect/Random";
@@ -1209,7 +1210,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.provide(
         AmicitedIssues.layerSettlementWorker.pipe(Layer.provide(RuntimeLayer.layerEventSink)),
       ),
-      Layer.provideMerge(AmicitedIssues.layer),
+      Layer.provideMerge(AmicitedIssues.layer.pipe(Layer.provide(LocalMarketingTools.layer))),
       Layer.provideMerge(layerConnectionsBrowser),
       Layer.provideMerge(AmicitedDomainFavicons.layer),
       Layer.provideMerge(layerRuntimeDependencies),

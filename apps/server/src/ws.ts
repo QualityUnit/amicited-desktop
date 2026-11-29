@@ -2280,11 +2280,12 @@ export const layerWsRpc = (
         "amicited.cloud.connectApiKey": ({ apiKey }) =>
           Effect.promise(() => cloud.connectApiKey(apiKey)),
         "amicited.cloud.disconnect": () => Effect.promise(() => cloud.disconnect()),
-        "amicited.issues.subscribe": () => issues.subscribe(),
-        "amicited.issues.update": ({ id, status, threadId }) =>
-          issues.update({ id, status, threadId }),
-        "amicited.issues.configureAudit": (input) => issues.configureAudit(input),
-        "amicited.issues.runAudit": ({ projectId }) => issues.runAudit(projectId),
+        "amicited.issues.subscribe": () => issues.subscribe(true),
+        "amicited.issues.update": (input) => issues.updateScoped(input),
+        "amicited.issues.configureAudit": (input) => issues.configureAuditScoped(input),
+        "amicited.issues.runAudit": ({ projectId }) => issues.runAuditScoped(projectId),
+        "amicited.issues.localAudit": (input) => issues.localAudit(input),
+        "amicited.issues.addFinding": (input) => issues.addFinding(input),
         "amicited.tools.list": () =>
           marketingTools.list.pipe(Effect.map((cards) => cards.map((card) => ({ ...card })))),
         "amicited.tools.run": ({ name, input }) =>

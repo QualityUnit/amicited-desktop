@@ -44,11 +44,15 @@ it("measures share of voice and citation like the dashboard, per day and over th
       ]),
     ],
     domain,
-    "2026-11-19",
+    "2026-11-20",
   );
   expect(result).toMatchObject({
-    from: "2026-10-21",
-    to: "2026-11-19",
+    from: "2026-10-22",
+    to: "2026-11-20",
+    namedAnswers: 2,
+    checked: 4,
+    planned: 4,
+    lastCheckDay: "2026-11-19",
     answers: 3,
     lastDay: "2026-11-19",
     // Acme 2 of 4 mentions (Acme, HubSpot, Zoho, Acme); 3 of 5 links on acme.com.

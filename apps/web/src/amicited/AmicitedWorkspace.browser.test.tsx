@@ -23,16 +23,25 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
-it("runs a website audit in Issues on a free workspace without a cloud connection", async () => {
-  const key = "amicited.developer-surface";
-  const previous = localStorage.getItem(key);
-  localStorage.setItem(key, "marketer");
-  using _mode = {
+function temporaryStorage(entries: readonly (readonly [string, string | null])[]): Disposable {
+  const saved = entries.map(([key]) => [key, localStorage.getItem(key)] as const);
+  for (const [key, value] of entries)
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  return {
     [Symbol.dispose]() {
-      if (previous === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, previous);
+      for (const [key, value] of saved)
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
     },
   };
+}
+
+it("runs a website audit in Issues on a free workspace without a cloud connection", async () => {
+  using _mode = temporaryStorage([
+    ["amicited.developer-surface", "marketer"],
+    ["amicited:spotlight-seen", "1"],
+  ]);
   using _environment = installFakeEnvironment([]);
   const router = getRouter(createMemoryHistory({ initialEntries: ["/issues"] }));
   await router.load();
@@ -43,18 +52,10 @@ it("runs a website audit in Issues on a free workspace without a cloud connectio
 });
 
 it("tours Issues first once after setup", async () => {
-  const saved = ["amicited.workspace-mode", "amicited:spotlight-seen"].map(
-    (key) => [key, localStorage.getItem(key)] as const,
-  );
-  localStorage.setItem("amicited.workspace-mode", "marketer");
-  localStorage.removeItem("amicited:spotlight-seen");
-  using _storage = {
-    [Symbol.dispose]() {
-      for (const [key, value] of saved)
-        if (value === null) localStorage.removeItem(key);
-        else localStorage.setItem(key, value);
-    },
-  };
+  using _mode = temporaryStorage([
+    ["amicited.developer-surface", "marketer"],
+    ["amicited:spotlight-seen", null],
+  ]);
   await page.viewport(1344, 900);
   using _environment = installFakeEnvironment([]);
   const router = getRouter(createMemoryHistory({ initialEntries: ["/visibility"] }));
@@ -64,9 +65,9 @@ it("tours Issues first once after setup", async () => {
   // The tour is portaled outside the rendered tree.
   const tour = page.getByRole("dialog");
   await expect.element(tour.getByText("Start here: Issues")).toBeVisible();
-  await expect.element(tour.getByText(/setting up your account right now/)).toBeVisible();
+  await expect.element(tour.getByText(/Add a finding from your website audit/)).toBeVisible();
   await tour.getByRole("button", { name: "Next" }).click();
-  await expect.element(tour.getByText("Watch it work")).toBeVisible();
+  await expect.element(tour.getByText("Check your website")).toBeVisible();
   expect(router.state.location.pathname).toBe("/issues");
   await tour.getByRole("button", { name: "Next" }).click();
   await expect.element(tour.getByText("AI Visibility")).toBeVisible();

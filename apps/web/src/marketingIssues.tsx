@@ -3,23 +3,16 @@ import {
   issuePrompt,
   type Issue,
   type IssueAudit,
-  type IssuesSnapshot,
 } from "@amicited/cloud-client/issues";
-import { ProjectId, type EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { ProjectId, ThreadId, EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  createEnvironmentRpcCommand,
-  createEnvironmentRpcSubscriptionAtomFamily,
-} from "@t3tools/client-runtime/state/runtime";
+import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
-import { AsyncResult, Atom } from "effect/reactivity";
-import * as Option from "effect/Option";
 import { MarketingIcon, marketingNavigate, marketingStarters } from "@amicited/ui-marketing";
 import {
-  ArrowRight,
   Check,
   ChevronDown,
   ChevronRight,
@@ -75,16 +68,16 @@ import {
   useDomainLinks,
   useDomains,
 } from "./marketingDomains";
-import { usePrimaryEnvironmentId } from "./state/environments";
+import { useEnvironmentProviders, usePrimaryEnvironmentId } from "./state/environments";
 import { useThreadShells } from "./state/entities";
 import { useAtomCommand } from "./state/use-atom-command";
 import { LocalSiteAudit } from "./amicited/LocalSiteAudit";
 
-const issuesStream = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
-  tag: "amicited.issues.subscribe",
-  label: "issues:subscribe",
-  idleTtlMs: 0,
-});
+import { domainByProject } from "@amicited/cloud-client/domainModel";
+import { localAuditCommand, useIssues } from "./amicited/siteAuditState";
+import { useComposerDraftStore } from "./composerDraftStore";
+import { hasReadyMarketingAssistant } from "./marketingContext";
+
 const updateCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.issues.update",
   label: "issues:update",
@@ -98,29 +91,27 @@ const runAuditCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "issues:run-audit",
 });
 
-const emptySnapshot: IssuesSnapshot = { issues: [], audits: [] };
-const noIssues = Atom.make(AsyncResult.success(emptySnapshot));
-
-export function useIssues(environmentId: EnvironmentId | null | undefined) {
-  const value = useAtomValue(
-    environmentId ? issuesStream({ environmentId, input: undefined }) : noIssues,
-  );
-  return Option.getOrElse(AsyncResult.value(value), () => emptySnapshot);
-}
-
-/** Working and review come from the linked thread, so a stale stored status can never lie. */
-type IssueStage = "todo" | "working" | "review" | "done" | "dismissed";
+type IssueStage =
+  | "todo"
+  | "working"
+  | "approval"
+  | "input"
+  | "failed"
+  | "review"
+  | "done"
+  | "dismissed";
 function issueStage(issue: Issue, thread: EnvironmentThreadShell | undefined): IssueStage {
   if (issue.status !== "open") return issue.status;
-  if (!issue.threadId || !thread) return "todo";
-  if (thread.hasPendingApprovals || thread.hasPendingUserInput || isThreadWorking(thread))
-    return "working";
-  return thread.latestRun ? "review" : "working";
+  if (!thread) return "todo";
+  if (thread.hasPendingApprovals) return "approval";
+  if (thread.hasPendingUserInput) return "input";
+  if (isThreadWorking(thread)) return "working";
+  if (thread.latestRun?.status === "completed") return "review";
+  return thread.latestRun ? "failed" : "todo";
 }
 
-function useThreadsById() {
-  const threads = useThreadShells();
-  return new Map(threads.map((thread) => [thread.id as string, thread]));
+function isLocalIssue(issue: Issue) {
+  return issue.fingerprint.startsWith("local-audit:") || issue.fingerprint.startsWith("tracking:");
 }
 
 function openThreadRoute(environmentId: EnvironmentId, threadId: string) {
@@ -134,7 +125,38 @@ function useIssueActions(environmentId: EnvironmentId | null) {
   const newThread = useNewThreadHandler();
   const navigate = useNavigate();
   const update = useAtomCommand(updateCommand);
-  const threads = useThreadsById();
+  const shells = useThreadShells();
+  const threads = new Map(
+    shells
+      .filter((thread) => thread.environmentId === environmentId)
+      .map((thread) => [thread.id as string, thread]),
+  );
+  const providers = useEnvironmentProviders();
+  const runLocalAudit = useAtomCommand(localAuditCommand);
+  const canRecheck = useAtomValue(localAuditCommand.permissionAtom(environmentId));
+  const [rechecking, setRechecking] = useState<string>();
+  const recheck = async (issue: Issue) => {
+    if (!environmentId || !canRecheck || rechecking) return;
+    setRechecking(issue.id);
+    const response = await runLocalAudit({
+      environmentId,
+      input: { projectId: issue.projectId, issueId: issue.id },
+    });
+    setRechecking(undefined);
+    if (response._tag !== "Success") {
+      toastManager.add({
+        type: "error",
+        title: "Could not recheck the website. The previous result is still saved.",
+      });
+      return;
+    }
+    const title = {
+      clear: "The public website passed this check.",
+      present: "The public website still shows this issue.",
+      unknown: "The audit could not verify this finding.",
+    }[response.value.verdict];
+    toastManager.add({ type: response.value.verdict === "clear" ? "success" : "info", title });
+  };
   const setStatus = async (issue: Issue, status: Issue["status"]) => {
     if (!environmentId) return;
     const result = await update({ environmentId, input: { id: issue.id, status } });
@@ -154,17 +176,33 @@ function useIssueActions(environmentId: EnvironmentId | null) {
       await navigate(openThreadRoute(environmentId, issue.threadId));
       return;
     }
+    const existingDraftId = issue.threadId
+      ? useComposerDraftStore
+          .getState()
+          .getDraftIdByRef(scopeThreadRef(environmentId, ThreadId.make(issue.threadId)))
+      : null;
+    if (existingDraftId) {
+      await navigate({ to: "/draft/$draftId", params: { draftId: existingDraftId } });
+      return;
+    }
+    const ready = hasReadyMarketingAssistant(providers.get(environmentId) ?? []);
     const draft = await newThread(scopeProjectRef(environmentId, ProjectId.make(issue.projectId)), {
       prompt: issuePrompt(issue),
-      sendImmediately: true,
+      sendImmediately: ready,
     });
     if (!draft) {
       toastManager.add({ type: "error", title: "Could not open a thread for this issue." });
       return;
     }
-    await update({ environmentId, input: { id: issue.id, threadId: draft.threadId } });
+    const result = await update({
+      environmentId,
+      input: { id: issue.id, threadId: draft.threadId },
+    });
+    if (result._tag !== "Success")
+      toastManager.add({ type: "error", title: "Could not link this chat to the issue." });
+    if (!ready) toastManager.add({ type: "info", title: "Choose an assistant to start this fix." });
   };
-  return { start, setStatus, threads };
+  return { start, setStatus, threads, recheck, rechecking, canRecheck };
 }
 
 function priorityBadge(issue: Issue): ReactNode {
@@ -177,6 +215,9 @@ function priorityBadge(issue: Issue): ReactNode {
 const stageLabel: Record<IssueStage, string> = {
   todo: "To do",
   working: "In progress",
+  approval: "Needs approval",
+  input: "Needs your reply",
+  failed: "Run did not finish",
   review: "Ready for review",
   done: "Done",
   dismissed: "Dismissed",
@@ -222,8 +263,21 @@ function StageIcon({ stage }: { stage: IssueStage }) {
 
 function issueProgress(issue: Issue, stage: IssueStage): string | null {
   if (stage === "working") return "agent working";
-  if (stage === "review") return "agent finished";
-  if (stage === "done") return issue.resolution === "audit" ? "verified by the audit" : "done";
+  if (stage === "approval") return "waiting for approval";
+  if (stage === "input") return "waiting for your reply";
+  if (stage === "failed") return "run did not finish";
+  if (stage === "review") return "assistant finished · live status unverified";
+  if (stage === "done") {
+    if (issue.resolution === "audit")
+      return issue.fingerprint.startsWith("local-audit:")
+        ? issue.lastRecheck?.verdict === "unknown"
+          ? "previously verified on the public website"
+          : "verified on the public website"
+        : "verified by the audit";
+    if (issue.resolution === "settled") return "chat settled · unverified";
+    if (issue.resolution === "agent") return "assistant marked done · unverified";
+    return "marked done · unverified";
+  }
   if (stage === "dismissed") return "dismissed";
   return issue.effort ? effortLabel[issue.effort] : null;
 }
@@ -257,7 +311,9 @@ function IssueMeta({
 
 function primaryLabel(issue: Issue, stage: IssueStage, long: boolean): string | null {
   if (stage === "todo") return issue.kind === "connect" ? "Connect" : long ? "Start fix" : "Start";
-  if (stage === "working") return "Open thread";
+  if (stage === "working" || stage === "input") return "Open chat";
+  if (stage === "approval") return "Review approval";
+  if (stage === "failed") return "Open run";
   if (stage === "review") return long ? "Review changes" : "Review";
   return null;
 }
@@ -265,6 +321,26 @@ function primaryLabel(issue: Issue, stage: IssueStage, long: boolean): string | 
 type StagedIssue = { issue: Issue; stage: IssueStage };
 
 /** `embedded` sits under its own row, which already shows the title and the main action. */
+function RecheckButton({
+  issue,
+  actions,
+}: {
+  issue: Issue;
+  actions: ReturnType<typeof useIssueActions>;
+}) {
+  if (!issue.fingerprint.startsWith("local-audit:") || issue.status === "dismissed") return null;
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      disabled={!actions.canRecheck || actions.rechecking !== undefined}
+      onClick={() => void actions.recheck(issue)}
+    >
+      {actions.rechecking === issue.id ? "Rechecking…" : "Recheck"}
+    </Button>
+  );
+}
+
 function IssueDetail({
   issue,
   stage,
@@ -315,6 +391,22 @@ function IssueDetail({
           </Button>
         </div>
       ) : null}
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span>{issueProgress(issue, stage)}</span>
+        <RecheckButton issue={issue} actions={actions} />
+      </div>
+      {issue.lastRecheck && (
+        <p className="text-xs text-muted-foreground">
+          {day(issue.lastRecheck.at)} ·{" "}
+          {
+            {
+              clear: "Public website passed",
+              present: "Still present on the public website",
+              unknown: "Could not verify this finding",
+            }[issue.lastRecheck.verdict]
+          }
+        </p>
+      )}
       {issue.status === "open" ? (
         <div className="flex flex-wrap items-center gap-2 border-t pt-4">
           {!embedded && primary ? (
@@ -415,8 +507,8 @@ function auditSummary(audit: IssueAudit): string {
     ? `last ran ${new Date(audit.lastRunAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
     : "has not run yet";
   return audit.enabled
-    ? `Daily audit at ${audit.timeOfDay} · ${when}`
-    : `Daily audit is off · ${when}`;
+    ? `Daily AmICited audit at ${audit.timeOfDay} · ${when}`
+    : `Daily AmICited audit is off · ${when}`;
 }
 
 function AuditSettingsDialog({
@@ -540,11 +632,11 @@ function DomainAuditSetup({
   const connected = connection?.state === "connected";
   return (
     <section className="rounded-lg border bg-card p-4">
-      <h2 className="text-sm font-semibold">See what to fix on {domain.hostname}</h2>
+      <h2 className="text-sm font-semibold">Daily AmICited audit for {domain.hostname}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         {connected
-          ? "The daily audit is off for this domain. Turn it on and an agent reads every AmICited report each morning and lists what to fix, most important first."
-          : "Connect AmICited once. Every morning an agent reads all your AmICited reports and turns each problem into an issue. Reports you have not connected yet come first."}
+          ? "An assistant reviews connected AmICited reports and ranks what to fix each morning."
+          : "Connect AmICited to let an assistant find issues in your cloud reports."}
       </p>
       <div className="mt-3">
         {connected ? (
@@ -676,18 +768,30 @@ function AuditBar({
   );
 }
 
-const listStages = ["review", "working", "todo"] as const;
-const boardColumns = ["todo", "working", "review", "done"] as const;
+const listStages = ["approval", "input", "review", "failed", "working", "todo"] as const;
+const boardColumns = ["todo", "working", "approval", "input", "failed", "review", "done"] as const;
 const emptyLane: Record<(typeof boardColumns)[number], string> = {
   todo: "Nothing to do. The next audit checks again.",
   working: "Issues you start move here while an agent works on them.",
+  approval: "No approvals pending.",
+  input: "No replies needed.",
+  failed: "No unfinished runs.",
   review: "Finished work waits here until you check it.",
   done: "Fixed issues land here.",
 };
 const doneLanePreview = 4;
 
-export function IssuesPage() {
-  const environmentId = usePrimaryEnvironmentId();
+export function IssuesPage({
+  destination,
+  site,
+  issueId,
+}: {
+  destination?: string | undefined;
+  site?: string | undefined;
+  issueId?: string | undefined;
+}) {
+  const primary = usePrimaryEnvironmentId();
+  const environmentId = destination ? EnvironmentId.make(destination) : primary;
   const domains = useDomains(environmentId);
   const snapshot = useIssues(environmentId);
   const actions = useIssueActions(environmentId);
@@ -696,10 +800,10 @@ export function IssuesPage() {
     domains.rows.map((domain) => domain.projectId),
   );
   const wide = useMediaQuery("xl");
-  const [domainFilter, setDomainFilter] = useState<string | null>(null);
+  const [domainFilter, setDomainFilter] = useState<string | null>(site ?? null);
   const [view, setView] = useState<"list" | "board">("list");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [closedOpen, setClosedOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(issueId ?? null);
+  const [closedOpen, setClosedOpen] = useState(Boolean(issueId));
   const [doneOpen, setDoneOpen] = useState(false);
   const [newDomainOpen, setNewDomainOpen] = useState(false);
   if (!environmentId) return <p role="status">Connecting…</p>;
@@ -726,9 +830,7 @@ export function IssuesPage() {
   const linkedIds = new Set(linked.map((domain) => domain.projectId));
   const staged: ReadonlyArray<StagedIssue> = snapshot.issues
     .filter((issue) =>
-      issue.fingerprint.startsWith("tracking:")
-        ? shownIds.has(issue.projectId)
-        : linkedIds.has(issue.projectId),
+      isLocalIssue(issue) ? shownIds.has(issue.projectId) : linkedIds.has(issue.projectId),
     )
     .toSorted(compareIssues)
     .map((issue) => ({
@@ -861,8 +963,9 @@ export function IssuesPage() {
       </div>
       {shown.map((domain) => (
         <LocalSiteAudit
-          key={domain.projectId}
+          key={domain.projectId + ":" + domain.hostname}
           environmentId={environmentId}
+          projectId={domain.projectId}
           hostname={domain.hostname}
         />
       ))}
@@ -870,7 +973,11 @@ export function IssuesPage() {
         <AuditBar
           key={audit.projectId}
           running={running}
-          settingUp={!snapshot.issues.some((issue) => issue.projectId === audit.projectId)}
+          settingUp={
+            !snapshot.issues.some(
+              (issue) => issue.projectId === audit.projectId && !isLocalIssue(issue),
+            )
+          }
           environmentId={environmentId}
           audit={audit}
           hostname={hostname}
@@ -983,6 +1090,7 @@ function BoardCard({
           {issueProgress(issue, stage)}
         </span>
         <div className="ml-auto flex items-center gap-1.5">
+          <RecheckButton issue={issue} actions={actions} />
           {stage === "review" ? (
             <Button
               size="xs"
@@ -1029,7 +1137,7 @@ export function IssuesSidebarRow({ active, onOpen }: { active: boolean; onOpen: 
     (issue) =>
       issue.status === "open" &&
       (linked(issue.projectId) ||
-        (issue.fingerprint.startsWith("tracking:") &&
+        (isLocalIssue(issue) &&
           domains.rows.some((domain) => domain.projectId === issue.projectId))),
   ).length;
   const audited = snapshot.audits.some((audit) => audit.enabled && linked(audit.projectId));
@@ -1061,14 +1169,7 @@ const landingHeading =
   "flex h-5 items-center gap-2 px-2 text-caption font-semibold uppercase tracking-wide text-muted-foreground";
 const landingRow = "flex min-h-11 items-center gap-2.5 rounded-lg px-2 py-1.5";
 
-function priorityDot(issue: Issue) {
-  if (issue.kind === "connect") return { label: "Connect next", color: "bg-info" };
-  if (issue.priority === "high") return { label: "High priority", color: "bg-destructive" };
-  if (issue.priority === "medium") return { label: "Medium priority", color: "bg-warning" };
-  return { label: "Low priority", color: "bg-muted-foreground/50" };
-}
-
-/** Under a new chat's composer: this domain's top open issues beside prompts that start new work. */
+/** The website's work stays reachable from the regular new-chat composer. */
 export function MarketingLanding({
   environmentId,
   projectId,
@@ -1081,63 +1182,103 @@ export function MarketingLanding({
   const snapshot = useIssues(environmentId);
   const actions = useIssueActions(environmentId ?? null);
   const navigate = useNavigate();
-  const links = useDomainLinks(environmentId, projectId ? [projectId] : []);
-  const linked = projectId ? links.get(projectId) === "linked" : false;
+  const domains = useDomains(environmentId);
+  const domain = domainByProject(domains.rows, projectId ?? undefined);
+  const websiteId = domain?.projectId;
+  const links = useDomainLinks(environmentId, websiteId ? [websiteId] : []);
+  const link = websiteId ? links.get(websiteId) : undefined;
   const open = snapshot.issues
     .filter(
       (issue) =>
-        linked &&
-        issue.projectId === projectId &&
+        issue.projectId === websiteId &&
         issue.status === "open" &&
-        issueStage(issue, issue.threadId ? actions.threads.get(issue.threadId) : undefined) ===
-          "todo",
+        (isLocalIssue(issue) || link === "linked"),
     )
     .toSorted(compareIssues);
+  const next = open.find((issue) => issue.kind === "fix");
+  const blocker = open.find((issue) => issue.kind === "connect");
+  const latest = snapshot.localAudits?.find(
+    (audit) => audit.projectId === websiteId && audit.hostname === domain?.hostname,
+  );
+  const approvals = [...actions.threads.values()].filter(
+    (thread) =>
+      thread.hasPendingApprovals &&
+      domainByProject(domains.rows, thread.projectId)?.projectId === websiteId &&
+      websiteId,
+  );
+  const openIssues = () =>
+    void navigate({
+      to: "/issues",
+      search: {
+        ...(environmentId ? { environment: environmentId } : {}),
+        ...(websiteId ? { site: websiteId } : {}),
+      },
+    });
+  const [brief, setBrief] = useState<{
+    task: string;
+    source: string;
+    audience: string;
+    outcome: string;
+  } | null>(null);
+  const nextStage = next
+    ? issueStage(next, next.threadId ? actions.threads.get(next.threadId) : undefined)
+    : null;
+
   return (
     <div className="grid gap-x-5 gap-y-4 pt-3 pb-1 text-left @lg/composer-surface:auto-cols-fr @lg/composer-surface:grid-flow-col">
-      {open.length > 0 ? (
-        <section aria-label="Fix what’s holding you back" className="flex min-w-0 flex-col gap-1">
-          <div className={landingHeading}>
-            <span>Fix what’s holding you back</span>
-            <Badge variant="secondary" size="sm">
-              {open.length}
-            </Badge>
-          </div>
-          <ol className="flex flex-col">
-            {open.slice(0, 3).map((issue, index) => {
-              const dot = priorityDot(issue);
-              return (
-                <li key={issue.id} className={landingRow}>
-                  <span
-                    role="img"
-                    aria-label={dot.label}
-                    className={cn("mx-0.5 size-1.5 shrink-0 rounded-full", dot.color)}
-                  />
-                  <span className="line-clamp-3 min-w-0 flex-1 text-sm font-medium text-foreground">
-                    {issue.title}
-                  </span>
-                  <Button
-                    size="xs"
-                    variant={index === 0 ? "default" : "outline"}
-                    onClick={() => void actions.start(issue)}
-                  >
-                    {issue.kind === "connect" ? "Connect" : "Start fix"}
-                  </Button>
-                </li>
-              );
-            })}
-          </ol>
-          <div>
-            <Button size="xs" variant="ghost" onClick={() => void navigate({ to: "/issues" })}>
-              All {open.length} issues
-              <ArrowRight />
+      {domain && (
+        <section aria-label="Website activity" className="flex min-w-0 flex-col gap-1">
+          <h2 className={landingHeading}>Website activity</h2>
+          {next && nextStage && (
+            <div className={landingRow}>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">{next.title}</p>
+                <p className="text-xs text-muted-foreground">
+                  {priorityLabel[next.priority]} priority · {stageLabel[nextStage]}
+                </p>
+              </div>
+              <Button size="xs" onClick={() => void actions.start(next)}>
+                {primaryLabel(next, nextStage, true)}
+              </Button>
+            </div>
+          )}
+          <div className={landingRow}>
+            <p className="flex-1 text-xs text-muted-foreground">
+              {latest
+                ? `Last local check ${new Date(latest.checkedAt).toLocaleString()}`
+                : "No local website audit yet"}
+            </p>
+            <Button size="xs" variant="outline" onClick={openIssues}>
+              {latest ? "Open Issues" : "Run local audit"}
             </Button>
           </div>
+          {environmentId && approvals.length > 0 && (
+            <div className={landingRow}>
+              <span className="flex-1 text-sm">
+                {approvals.length} {approvals.length === 1 ? "chat needs" : "chats need"} approval
+              </span>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => void navigate(openThreadRoute(environmentId, approvals[0]!.id))}
+              >
+                Review approval
+              </Button>
+            </div>
+          )}
+          {blocker && (
+            <div className={landingRow}>
+              <span className="flex-1 text-sm">{blocker.title}</span>
+              <Button size="xs" variant="outline" onClick={() => void actions.start(blocker)}>
+                Connect
+              </Button>
+            </div>
+          )}
         </section>
-      ) : null}
+      )}
       <section aria-label="Start something new" className="flex min-w-0 flex-col gap-1">
-        <div className={landingHeading}>Start something new</div>
-        <ul className={cn("grid", open.length === 0 && "gap-x-5 @lg/composer-surface:grid-cols-2")}>
+        <h2 className={landingHeading}>Start something new</h2>
+        <ul className={cn("grid", !domain && "gap-x-5 @lg/composer-surface:grid-cols-2")}>
           {marketingStarters.map((starter) => (
             <li key={starter.prompt}>
               <button
@@ -1146,7 +1287,14 @@ export function MarketingLanding({
                   landingRow,
                   "w-full cursor-pointer text-left text-sm font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
                 )}
-                onClick={() => onStarter(starter.prompt)}
+                onClick={() =>
+                  setBrief({
+                    task: starter.prompt,
+                    source: domain ? `https://${domain.hostname}/` : "",
+                    audience: domain?.brandProfile?.audience ?? "",
+                    outcome: "",
+                  })
+                }
               >
                 <span
                   aria-hidden="true"
@@ -1160,6 +1308,68 @@ export function MarketingLanding({
           ))}
         </ul>
       </section>
+      {brief && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setBrief(null);
+          }}
+        >
+          <DialogPopup>
+            <DialogHeader>
+              <DialogTitle>Edit brief</DialogTitle>
+            </DialogHeader>
+            <DialogPanel>
+              <label className="flex flex-col gap-1 text-sm">
+                Task
+                <Input
+                  value={brief.task}
+                  onChange={(event) => setBrief({ ...brief, task: event.target.value })}
+                />
+              </label>
+              {(
+                [
+                  ["source", "Source page or material"],
+                  ["audience", "Audience"],
+                  ["outcome", "Desired outcome"],
+                ] as const
+              ).map(([field, label]) => (
+                <label key={field} className="mt-3 flex flex-col gap-1 text-sm">
+                  {label}
+                  <Textarea
+                    rows={2}
+                    value={brief[field]}
+                    onChange={(event) => setBrief({ ...brief, [field]: event.target.value })}
+                  />
+                </label>
+              ))}
+            </DialogPanel>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setBrief(null)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={!brief.task.trim()}
+                onClick={() => {
+                  onStarter(
+                    [
+                      brief.task.trim(),
+                      brief.source.trim() && `Source: ${brief.source.trim()}`,
+                      brief.audience.trim() && `Audience: ${brief.audience.trim()}`,
+                      brief.outcome.trim() && `Desired outcome: ${brief.outcome.trim()}`,
+                    ]
+                      .filter(Boolean)
+                      .join("\n\n"),
+                  );
+                  setBrief(null);
+                }}
+              >
+                Use brief in chat
+              </Button>
+            </DialogFooter>
+          </DialogPopup>
+        </Dialog>
+      )}
     </div>
   );
 }
@@ -1171,7 +1381,8 @@ export function MarketingIssueStrip({ threadRef }: { threadRef: ScopedThreadRef 
   const navigate = useNavigate();
   const issue = snapshot.issues.find((row) => row.threadId === threadRef?.threadId);
   const links = useDomainLinks(threadRef?.environmentId, issue ? [issue.projectId] : []);
-  if (!issue || !threadRef || links.get(issue.projectId) !== "linked") return null;
+  if (!issue || !threadRef || (!isLocalIssue(issue) && links.get(issue.projectId) !== "linked"))
+    return null;
   const stage = issueStage(issue, actions.threads.get(issue.threadId!));
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs">
@@ -1180,6 +1391,7 @@ export function MarketingIssueStrip({ threadRef }: { threadRef: ScopedThreadRef 
         Issue: <span className="font-medium">{issue.title}</span>
       </span>
       <Badge variant="outline">{stageLabel[stage]}</Badge>
+      <RecheckButton issue={issue} actions={actions} />
       {issue.status === "open" ? (
         <>
           <Button size="xs" variant="outline" onClick={() => void actions.setStatus(issue, "done")}>
@@ -1198,7 +1410,20 @@ export function MarketingIssueStrip({ threadRef }: { threadRef: ScopedThreadRef 
           Reopen
         </Button>
       )}
-      <Button size="xs" variant="ghost" onClick={() => void navigate({ to: "/issues" })}>
+      <Button
+        size="xs"
+        variant="ghost"
+        onClick={() =>
+          void navigate({
+            to: "/issues",
+            search: {
+              environment: threadRef.environmentId,
+              site: issue.projectId,
+              issue: issue.id,
+            },
+          })
+        }
+      >
         All issues
       </Button>
     </div>

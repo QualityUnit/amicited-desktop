@@ -890,6 +890,11 @@ on the changed line only.
 - `scripts/release-smoke.ts`, `pnpm-lock.yaml` and `knip.jsonc`: register `packages/amicited-visibility` and `apps/amicited-connector`.
 - `vite.config.ts`: lists `packages/amicited-visibility` in `TEST_CONFIG_PACKAGES`, so its own config gives page-script tests a jsdom environment.
 
+## Website workflow
+
+- `apps/web/src/components/ChatView.tsx` mounts the marketer review and its existing preview and diff controls. `apps/web/src/components/chat/ChatComposer.tsx` sends editable brief text through the normal composer and displays website activity.
+- The existing Issues RPC, authorization, and instrumentation extension points also carry the standalone local audit and evidence-backed finding actions.
+
 ## Onboarding first check
 
 - `components/chat/MessagesTimeline.tsx` mounts the persisted tracking activity card in marketer chats; provider turns remain on the normal thread path.

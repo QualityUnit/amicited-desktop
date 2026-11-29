@@ -1,6 +1,6 @@
 import { WindowDragStrip } from "./WindowDragStrip";
 import { AccountGateScreen, BrowserSignInPreview } from "./AccountGateScreen";
-import { useIssues } from "../marketingIssues";
+import { useIssues } from "./siteAuditState";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited setup classes are owned by the marketing package. */
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useAtomValue } from "@effect/atom-react";

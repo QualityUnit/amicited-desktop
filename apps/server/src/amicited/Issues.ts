@@ -1,5 +1,11 @@
+import * as MarketingTools from "@amicited/tools/service";
+import type { Domain } from "@amicited/cloud-client/domains";
+import { domainByProject } from "@amicited/cloud-client/domainModel";
 import {
   Issue,
+  LocalAudit,
+  auditFindings,
+  auditFindingVerdict,
   IssueEvidence,
   type IssueAudit,
   IssueFailure,
@@ -26,8 +32,9 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schedule from "effect/Schedule";
-import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
@@ -70,7 +77,21 @@ export class AmicitedIssues extends Context.Service<
   AmicitedIssues,
   {
     readonly snapshot: () => Effect.Effect<IssuesSnapshot, IssueFailure>;
-    readonly subscribe: () => Stream.Stream<IssuesSnapshot, IssueFailure>;
+    readonly subscribe: (scoped?: boolean) => Stream.Stream<IssuesSnapshot, IssueFailure>;
+    readonly canonicalProject: (projectId: string) => Effect.Effect<string, IssueFailure>;
+    readonly localAudit: (input: { projectId: string; issueId?: string }) => Effect.Effect<
+      {
+        audit: LocalAudit;
+        verdict: ReturnType<typeof auditFindingVerdict>;
+      },
+      IssueFailure
+    >;
+    readonly addFinding: (input: {
+      projectId: string;
+      fingerprint: string;
+      auditId: string;
+    }) => Effect.Effect<Issue, IssueFailure>;
+    readonly updateScoped: (input: IssueUpdate) => Effect.Effect<Issue, IssueFailure>;
     readonly list: (
       projectId: string,
       status: IssueStatus | "all",
@@ -79,6 +100,8 @@ export class AmicitedIssues extends Context.Service<
     readonly upsert: (projectId: string, input: IssueUpsert) => Effect.Effect<Issue, IssueFailure>;
     readonly update: (input: IssueUpdate) => Effect.Effect<Issue, IssueFailure>;
     readonly completeSettledIssues: (threadId?: ThreadId) => Effect.Effect<void, IssueFailure>;
+    readonly configureAuditScoped: (input: AuditConfig) => Effect.Effect<IssueAudit, IssueFailure>;
+    readonly runAuditScoped: (projectId: string) => Effect.Effect<IssueAudit, IssueFailure>;
     readonly configureAudit: (input: AuditConfig) => Effect.Effect<IssueAudit, IssueFailure>;
     readonly runAudit: (projectId: string) => Effect.Effect<IssueAudit, IssueFailure>;
     /** Starts the daily audit for a connected domain that never had one; a turned-off audit stays off. */
@@ -143,6 +166,25 @@ const migrations: ReadonlyArray<
     (sql) => sql`ALTER TABLE amicited_issue_audits ADD COLUMN model_set INTEGER NOT NULL DEFAULT 0`,
   ],
   [3, "Issue evidence", (sql) => sql`ALTER TABLE amicited_issues ADD COLUMN evidence TEXT`],
+  [
+    4,
+    "Local site audits",
+    (sql) => sql`
+    CREATE TABLE amicited_local_audits (
+      project_id TEXT PRIMARY KEY,
+      audit_json TEXT NOT NULL
+    )
+  `,
+  ],
+  [
+    5,
+    "Local issue rechecks",
+    (sql) =>
+      Effect.all([
+        sql`ALTER TABLE amicited_issues ADD COLUMN rechecked_at TEXT`,
+        sql`ALTER TABLE amicited_issues ADD COLUMN recheck_verdict TEXT`,
+      ]),
+  ],
 ];
 
 // Audits read every report and rank the fixes, so they need a flagship model, never a fast one.
@@ -168,6 +210,8 @@ function auditModelFor(
 interface IssueRow {
   readonly evidence: string | null;
   readonly issue_id: string;
+  readonly rechecked_at: string | null;
+  readonly recheck_verdict: string | null;
   readonly project_id: string;
   readonly fingerprint: string;
   readonly kind: string;
@@ -192,6 +236,16 @@ interface AuditRow {
   readonly model_set: number;
 }
 
+function canonicalIssue(issue: Issue, domains: readonly Domain[]) {
+  const domain = domainByProject(domains, issue.projectId);
+  return domain && domain.projectId !== issue.projectId
+    ? { ...issue, projectId: domain.projectId }
+    : issue;
+}
+
+const encodeProjectAliases = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Array(Schema.Tuple([Schema.String, Schema.String]))),
+);
 const decodeEvidence = Schema.decodeEffect(Schema.fromJsonString(IssueEvidence));
 const encodeEvidence = Schema.encodeEffect(Schema.fromJsonString(IssueEvidence));
 const decodeIssue = Schema.decodeUnknownEffect(Issue);
@@ -199,6 +253,9 @@ const toIssue = Effect.fn("AmicitedIssues.toIssue")(function* (row: IssueRow) {
   const evidence = row.evidence ? yield* decodeEvidence(row.evidence) : undefined;
   return yield* decodeIssue({
     ...(evidence ? { evidence } : {}),
+    ...(row.rechecked_at && row.recheck_verdict
+      ? { lastRecheck: { at: row.rechecked_at, verdict: row.recheck_verdict } }
+      : {}),
     id: row.issue_id,
     projectId: row.project_id,
     fingerprint: row.fingerprint,
@@ -229,7 +286,7 @@ function auditPrompt(hostname: string, instructions: string): string {
     "Keep this domain's Issues list complete, current and ranked so the user can fix problems one by one. Every AmICited tool is pre-approved in this thread, so run them without asking.",
     "",
     "1. Call issues_list with status all to see what is already tracked.",
-    "2. If it returns no issues at all, this is the first audit: set the account up before reading reports. Skip a step that fails and say why in the summary.",
+    "2. If it returns no cloud audit issues (ignore Local website audit and local prompt tracking), this is the first audit: set the account up before reading reports. Skip a step that fails and say why in the summary.",
     `   a. Run the free local website audit: marketing_tools_run with seo.site.audit for https://${hostname}.`,
     `   b. Start the free cloud checks for ${hostname} with amicited_cloud_call: free_site_health_start, free_llms_txt_start, free_brand_visibility_start and free_query_fanout_start. Read each schema with describe_tool first.`,
     `   c. AI visibility: call list_prompts for this domain. If it has none, create ${SETUP_PROMPTS} prompts a real buyer would ask an AI assistant when looking for what this business offers, with create_prompt. If the plan refuses prompts, call amicited_tracking with action results instead, and start a run with action run when it has saved prompts.`,
@@ -252,6 +309,8 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const settings = yield* ServerSettings.ServerSettingsService;
   const cloud = yield* AmicitedCloud;
+  const tools = yield* MarketingTools.MarketingTools;
+  const localAuditLock = yield* Semaphore.make(1);
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const changes = yield* PubSub.sliding<void>(1);
   const notify = PubSub.publish(changes, undefined);
@@ -326,16 +385,82 @@ const make = Effect.gen(function* () {
     Effect.mapError((error) => new IssueFailure({ message: error.message })),
   );
 
-  const snapshot = Effect.fn("AmicitedIssues.snapshot")(function* () {
+  const allDomains = Effect.tryPromise({
+    try: async () => (await cloud.domains?.metadata()) ?? [],
+    catch: fail("Could not read websites."),
+  });
+  const scopedDomains = Effect.tryPromise({
+    try: async () => {
+      const account = await cloud.account?.status();
+      if (cloud.account && account?.state !== "signed_in") return [];
+      return (await cloud.domains?.scoped()) ?? [];
+    },
+    catch: fail("Could not read websites in this workspace."),
+  });
+  const encodeProjectIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
+  const requireDomain = Effect.fn("AmicitedIssues.requireDomain")(function* (projectId: string) {
+    const website = domainByProject(yield* scopedDomains, projectId);
+    if (!website) return yield* fail("This website is unavailable in the active workspace.")();
+    return website;
+  });
+  const canonicalProject = Effect.fn("AmicitedIssues.canonicalProject")(function* (
+    projectId: string,
+  ) {
+    return (yield* requireDomain(projectId)).projectId;
+  });
+
+  const decodeLocalAudit = Schema.decodeEffect(Schema.fromJsonString(LocalAudit));
+  const encodeLocalAudit = Schema.encodeEffect(Schema.fromJsonString(LocalAudit));
+  const localAuditRows = sql<{
+    audit_json: string;
+  }>`SELECT audit_json FROM amicited_local_audits`.pipe(
+    NodeSqliteClient.readOnly,
+    Effect.flatMap(Effect.forEach((row) => decodeLocalAudit(row.audit_json))),
+    Effect.mapError(fail("Could not read local website audits.")),
+  );
+
+  const snapshot = Effect.fn("AmicitedIssues.snapshot")(function* (scoped = false) {
     const issues = yield* issueRows(
       sql<IssueRow>`SELECT * FROM amicited_issues ORDER BY first_seen_at`,
     );
     const audits = yield* auditRows;
     const byId = yield* tasks;
-    return { issues, audits: audits.map((row) => toAudit(row, byId.get(row.task_id))) };
+    const localAudits = yield* localAuditRows;
+    const domains = scoped ? yield* scopedDomains : yield* allDomains;
+    const inScope = (projectId: string) =>
+      !scoped || domains.some((domain) => domain.projectId === projectId);
+    return {
+      issues: issues.flatMap((issue) => {
+        const canonical = canonicalIssue(issue, domains);
+        return inScope(canonical.projectId) ? [canonical] : [];
+      }),
+      audits: audits
+        .filter((row) => inScope(row.project_id))
+        .map((row) => toAudit(row, byId.get(row.task_id))),
+      localAudits: localAudits.filter(
+        (audit) =>
+          !scoped ||
+          domains.some(
+            (domain) => domain.projectId === audit.projectId && domain.hostname === audit.hostname,
+          ),
+      ),
+    };
   });
 
-  const subscribe = () =>
+  const accountChanges = cloud.account
+    ? Stream.callback<void>((queue) =>
+        Effect.acquireRelease(
+          Effect.sync(() =>
+            cloud.account!.subscribe(() => {
+              Queue.offerUnsafe(queue, undefined);
+            }),
+          ),
+          (unsubscribe) => Effect.sync(unsubscribe),
+        ),
+      )
+    : Stream.empty;
+
+  const subscribe = (scoped = false) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const subscription = yield* PubSub.subscribe(changes);
@@ -344,9 +469,10 @@ const make = Effect.gen(function* () {
           Stream.map(() => undefined),
           Stream.mapError((error) => new IssueFailure({ message: error.message })),
         );
-        return Stream.merge(taskChanges, Stream.fromSubscription(subscription)).pipe(
-          Stream.mapEffect(() => snapshot()),
-        );
+        return Stream.mergeAll(
+          [taskChanges, Stream.fromSubscription(subscription), ...(scoped ? [accountChanges] : [])],
+          { concurrency: "unbounded" },
+        ).pipe(Stream.mapEffect(() => snapshot(scoped)));
       }),
     );
 
@@ -354,26 +480,52 @@ const make = Effect.gen(function* () {
     projectId: string,
     status: IssueStatus | "all",
   ) {
-    return yield* status === "all"
-      ? issueRows(sql<IssueRow>`SELECT * FROM amicited_issues WHERE project_id = ${projectId}`)
-      : issueRows(
-          sql<IssueRow>`SELECT * FROM amicited_issues WHERE project_id = ${projectId} AND status = ${status}`,
-        );
+    const domains = yield* allDomains;
+    const domain = domainByProject(domains, projectId);
+    const projectIds = yield* encodeProjectIds(
+      domain
+        ? [domain.projectId, ...(domain.chatProjects ?? []).map((project) => project.projectId)]
+        : [projectId],
+    ).pipe(Effect.mapError(fail("Could not read the website’s chat projects.")));
+    const rows = yield* issueRows(sql<IssueRow>`
+      SELECT * FROM amicited_issues
+      WHERE project_id IN (SELECT value FROM json_each(${projectIds}))
+      ${status === "all" ? sql`` : sql`AND status = ${status}`}
+    `);
+    return rows.map((issue) => canonicalIssue(issue, domains));
   });
 
   const forThread = Effect.fn("AmicitedIssues.forThread")(function* (threadId: string) {
     const [issue] = yield* issueRows(
       sql<IssueRow>`SELECT * FROM amicited_issues WHERE thread_id = ${threadId} LIMIT 1`,
     );
-    return issue ?? null;
+    return issue ? canonicalIssue(issue, yield* allDomains) : null;
   });
 
   const upsert = Effect.fn("AmicitedIssues.upsert")(
     function* (projectId: string, input: IssueUpsert) {
       const now = yield* nowIso;
-      const [existing] = yield* issueRows(
-        sql<IssueRow>`SELECT * FROM amicited_issues WHERE fingerprint = ${input.fingerprint} AND (project_id = ${projectId} OR ${input.fingerprint.startsWith("tracking:connection:")}) LIMIT 1`,
-      );
+      const sharedConnection = input.fingerprint.startsWith("tracking:connection:");
+      const domains = yield* allDomains;
+      const website = domainByProject(domains, projectId);
+      const related =
+        sharedConnection && website
+          ? domains.filter((domain) => domain.workspaceId === website.workspaceId)
+          : website
+            ? [website]
+            : [];
+      const peerProjects = yield* encodeProjectIds(
+        related.flatMap((domain) => [
+          domain.projectId,
+          ...(domain.chatProjects ?? []).map((project) => project.projectId),
+        ]),
+      ).pipe(Effect.mapError(fail("Could not read this workspace’s websites.")));
+      const [existing] = yield* issueRows(sql<IssueRow>`
+        SELECT * FROM amicited_issues WHERE fingerprint = ${input.fingerprint}
+          AND (project_id = ${projectId} OR ${sharedConnection && !cloud.domains}
+            OR project_id IN (SELECT value FROM json_each(${peerProjects})))
+        ORDER BY (project_id = ${projectId}) DESC LIMIT 1
+      `);
       const effort = input.effort ?? null;
       let id: string;
       if (existing === undefined) {
@@ -383,14 +535,14 @@ const make = Effect.gen(function* () {
           issue_id, project_id, fingerprint, kind, title, body, report, priority, effort,
           status, resolution, thread_id, first_seen_at, last_seen_at, resolved_at, updated_at
         ) VALUES (
-          ${id}, ${projectId}, ${input.fingerprint}, ${input.kind}, ${input.title}, ${input.body},
+          ${id}, ${website?.projectId ?? projectId}, ${input.fingerprint}, ${input.kind}, ${input.title}, ${input.body},
           ${input.report}, ${input.priority}, ${effort}, 'open', NULL, NULL, ${now}, ${now}, NULL, ${now}
         )
       `.pipe(Effect.mapError(fail("Could not save the issue.")));
       } else {
         id = existing.id;
         // A problem seen again is not fixed, but a dismissal is the user's call.
-        const reopen = existing.status === "done";
+        const reopen = existing.status === "done" && !input.fingerprint.startsWith("local-audit:");
         yield* sql`
         UPDATE amicited_issues
         SET kind = ${input.kind}, title = ${input.title}, body = ${input.body},
@@ -413,7 +565,11 @@ const make = Effect.gen(function* () {
       return id;
     },
     saveIssue,
-    Effect.flatMap(findIssue),
+    Effect.flatMap((id) =>
+      Effect.all([findIssue(id), allDomains]).pipe(
+        Effect.map(([issue, domains]) => canonicalIssue(issue, domains)),
+      ),
+    ),
   );
 
   const update = Effect.fn("AmicitedIssues.update")(
@@ -443,13 +599,144 @@ const make = Effect.gen(function* () {
     Effect.flatMap(findIssue),
   );
 
+  const updateScoped = Effect.fn("AmicitedIssues.updateScoped")(function* (input: IssueUpdate) {
+    const issue = yield* findIssue(input.id);
+    const website = yield* requireDomain(issue.projectId);
+    if (input.threadId) {
+      const [thread] = yield* sql<{ project_id: string }>`
+        SELECT project_id FROM orchestration_v2_projection_threads
+        WHERE thread_id = ${input.threadId} AND deleted_at IS NULL
+      `.pipe(Effect.mapError(fail("Could not read the issue chat.")));
+      if (thread && !domainByProject([website], thread.project_id))
+        return yield* new IssueFailure({ message: "This chat belongs to another website." });
+    }
+    return yield* update(input);
+  });
+
+  const localAudit = Effect.fn("AmicitedIssues.localAudit")(function* ({
+    projectId,
+    issueId,
+  }: {
+    projectId: string;
+    issueId?: string;
+  }) {
+    const website = yield* requireDomain(projectId);
+    const issue = issueId ? yield* findIssue(issueId) : undefined;
+    if (
+      issue &&
+      (issue.projectId !== website.projectId || !issue.fingerprint.startsWith("local-audit:"))
+    )
+      return yield* new IssueFailure({ message: "This issue does not support a local recheck." });
+    const url = `https://${website.hostname}`;
+    if (issue && issue.body.split("\n", 1)[0] !== `Page: ${url}/`)
+      return yield* new IssueFailure({
+        message: "This finding was recorded for a different website address.",
+      });
+    const result = yield* tools.run("seo.site.audit", { url });
+    const findings = result.status === "success" ? auditFindings(result.output) : null;
+    if (!findings)
+      return yield* new IssueFailure({
+        message: "Could not check the website. Check that it is reachable and try again.",
+      });
+    const current = yield* requireDomain(projectId);
+    if (current.hostname !== website.hostname)
+      return yield* new IssueFailure({ message: "The website address changed during the audit." });
+    const audit = {
+      projectId: website.projectId,
+      hostname: website.hostname,
+      checkedAt: result.startedAt,
+      result: { ...result },
+    };
+    const json = yield* encodeLocalAudit(audit).pipe(
+      Effect.mapError(fail("Could not encode the website audit.")),
+    );
+    const verdict: ReturnType<typeof auditFindingVerdict> = issue
+      ? auditFindingVerdict(findings, issue.fingerprint)
+      : "unknown";
+    const checkedAt = yield* nowIso;
+    yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* sql`
+          INSERT INTO amicited_local_audits (project_id, audit_json) VALUES (${website.projectId}, ${json})
+          ON CONFLICT (project_id) DO UPDATE SET audit_json = excluded.audit_json
+        `.pipe(Effect.mapError(fail("Could not save the website audit.")));
+          if (issue) {
+            yield* sql`
+            UPDATE amicited_issues SET
+              status = CASE WHEN ${verdict} = 'clear' THEN 'done' WHEN ${verdict} = 'present' THEN 'open' ELSE status END,
+              resolution = CASE WHEN ${verdict} = 'clear' THEN 'audit' WHEN ${verdict} = 'present' THEN NULL ELSE resolution END,
+              resolved_at = CASE WHEN ${verdict} = 'clear' THEN ${audit.checkedAt} WHEN ${verdict} = 'present' THEN NULL ELSE resolved_at END,
+              last_seen_at = CASE WHEN ${verdict} = 'present' THEN ${audit.checkedAt} ELSE last_seen_at END,
+              updated_at = ${checkedAt},
+              rechecked_at = ${audit.checkedAt}, recheck_verdict = ${verdict}
+            WHERE issue_id = ${issue.id} AND status != 'dismissed' AND updated_at = ${issue.updatedAt}
+          `.pipe(Effect.mapError(fail("Could not save the issue recheck.")));
+          }
+        }),
+      )
+      .pipe(Effect.mapError(fail("Could not save the website audit.")));
+    yield* notify;
+    return { audit, verdict } as const;
+  }, localAuditLock.withPermits(1));
+
+  const addFinding = Effect.fn("AmicitedIssues.addFinding")(function* ({
+    projectId,
+    fingerprint,
+    auditId,
+  }: {
+    projectId: string;
+    fingerprint: string;
+    auditId: string;
+  }) {
+    const website = yield* requireDomain(projectId);
+    const [row] = yield* sql<{ audit_json: string }>`
+      SELECT audit_json FROM amicited_local_audits WHERE project_id = ${website.projectId}
+    `.pipe(NodeSqliteClient.readOnly, Effect.mapError(fail("Could not read the website audit.")));
+    const audit = row
+      ? yield* decodeLocalAudit(row.audit_json).pipe(
+          Effect.mapError(fail("Could not read the website audit.")),
+        )
+      : undefined;
+    if (!audit || audit.result.id !== auditId || audit.hostname !== website.hostname)
+      return yield* new IssueFailure({ message: "Open the latest website audit and try again." });
+    const findings = auditFindings(audit.result.output)?.filter(
+      (finding) =>
+        finding.fingerprint === fingerprint &&
+        (finding.status === "fail" || finding.status === "warn"),
+    );
+    if (!findings?.length)
+      return yield* new IssueFailure({ message: "This finding has no confirmed issue." });
+    const finding = findings[0]!;
+    return yield* upsert(website.projectId, {
+      fingerprint,
+      title: finding.title,
+      body: `Page: https://${website.hostname}/
+
+${finding.why}
+
+${[...new Set(findings.map((entry) => entry.fix))].join("\n\n")}`,
+      report: "Local website audit",
+      kind: "fix",
+      priority: findings.some((entry) => entry.status === "fail") ? "high" : "medium",
+    });
+  }, localAuditLock.withPermits(1));
+
   const completeSettledIssues = Effect.fn("AmicitedIssues.completeSettledIssues")(function* (
     threadId?: ThreadId,
   ) {
+    const domains = yield* allDomains;
+    const aliases = yield* encodeProjectAliases(
+      domains.flatMap((domain) =>
+        (domain.chatProjects ?? []).map(
+          (project) => [domain.projectId, project.projectId] as const,
+        ),
+      ),
+    ).pipe(Effect.mapError(fail("Could not read websites for settled chats.")));
     // A thread may have been resumed or the issue reopened before this worker catches up.
     const completed = yield* sql<{ readonly issue_id: string }>`
       UPDATE amicited_issues AS issue
-      SET status = 'done', resolution = 'user',
+      SET status = 'done', resolution = 'settled',
           resolved_at = settlement.occurred_at, updated_at = settlement.occurred_at
       FROM orchestration_v2_projection_threads AS thread
       JOIN orchestration_events AS settlement ON settlement.sequence = (
@@ -461,7 +748,13 @@ const make = Effect.gen(function* () {
         ORDER BY event.sequence DESC LIMIT 1
       )
       JOIN orchestration_command_receipts AS command ON command.command_id = settlement.command_id
-      WHERE issue.thread_id = thread.thread_id AND issue.project_id = thread.project_id
+      WHERE issue.thread_id = thread.thread_id AND (
+        issue.project_id = thread.project_id OR EXISTS (
+          SELECT 1 FROM json_each(${aliases}) AS alias
+          WHERE json_extract(alias.value, '$[0]') = issue.project_id
+            AND json_extract(alias.value, '$[1]') = thread.project_id
+        )
+      )
         AND issue.status = 'open' AND issue.updated_at <= settlement.occurred_at
         AND thread.deleted_at IS NULL AND json_extract(thread.payload_json, '$.settledOverride') = 'settled'
         AND command.command_type = 'thread.settle'
@@ -524,14 +817,6 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const hostname = (projectId: string) =>
-    Effect.promise(async () => (await cloud.domains?.metadata()) ?? []).pipe(
-      Effect.map(
-        (domains) =>
-          domains.find((domain) => domain.projectId === projectId)?.hostname ?? "this domain",
-      ),
-    );
-
   // The audit reads AmICited reports, so without a connection it has nothing to check.
   const requireConnection = Effect.fn("AmicitedIssues.requireConnection")(function* (
     projectId: string,
@@ -557,7 +842,9 @@ const make = Effect.gen(function* () {
     const timeOfDay =
       input.timeOfDay ??
       (task?.schedule.type === "fixed_time" ? task.schedule.timeOfDay : DEFAULT_AUDIT_TIME);
-    const host = yield* hostname(input.projectId);
+    const domain = domainByProject(yield* allDomains, input.projectId);
+    const host = domain?.hostname ?? "this domain";
+    const chatProjectId = domain?.chatProjectId ?? input.projectId;
     const result = yield* scheduled
       .upsert({
         ...(task ? { id: task.id } : {}),
@@ -565,7 +852,7 @@ const make = Effect.gen(function* () {
         prompt: auditPrompt(host, instructions),
         enabled: input.enabled,
         schedule: { type: "fixed_time", timeOfDay, catchUp: true },
-        projectId: ProjectId.make(input.projectId),
+        projectId: ProjectId.make(chatProjectId),
         threadMode: "fresh_session",
         workspaceStrategy: { type: "root" },
         modelSelection:
@@ -604,8 +891,16 @@ const make = Effect.gen(function* () {
   const ensureAudit = Effect.fn("AmicitedIssues.ensureAudit")(function* (projectId: string) {
     yield* ensureLock.withPermits(1)(
       Effect.gen(function* () {
-        if (yield* auditRow(projectId)) return;
-        yield* configureAudit({ projectId, enabled: true });
+        if (cloud.setup) {
+          const setup = yield* Effect.tryPromise({
+            try: () => cloud.setup!.read(),
+            catch: fail("Could not read website setup."),
+          });
+          if (!setup.finished || setup.automaticCloudAudit === false) return;
+        }
+        const websiteId = cloud.account ? yield* canonicalProject(projectId) : projectId;
+        if (yield* auditRow(websiteId)) return;
+        yield* configureAudit({ projectId: websiteId, enabled: true });
       }),
     );
   });
@@ -643,6 +938,7 @@ const make = Effect.gen(function* () {
         Effect.all([
           sql`DELETE FROM amicited_issue_audits WHERE project_id = ${projectId}`,
           sql`DELETE FROM amicited_issues WHERE project_id = ${projectId}`,
+          sql`DELETE FROM amicited_local_audits WHERE project_id = ${projectId}`,
         ]),
       )
       .pipe(Effect.mapError(fail("Could not remove this domain's issues.")));
@@ -686,6 +982,10 @@ const make = Effect.gen(function* () {
   return AmicitedIssues.of({
     snapshot,
     subscribe,
+    canonicalProject,
+    updateScoped,
+    localAudit,
+    addFinding,
     list,
     forThread,
     upsert,
@@ -695,6 +995,17 @@ const make = Effect.gen(function* () {
     runAudit,
     ensureAudit,
     isAuditThread,
+    configureAuditScoped: Effect.fn("AmicitedIssues.configureAuditScoped")(function* (
+      input: AuditConfig,
+    ) {
+      return yield* configureAudit({
+        ...input,
+        projectId: yield* canonicalProject(input.projectId),
+      });
+    }),
+    runAuditScoped: Effect.fn("AmicitedIssues.runAuditScoped")(function* (projectId: string) {
+      return yield* runAudit(yield* canonicalProject(projectId));
+    }),
     setConnected,
     forgetProject,
   });

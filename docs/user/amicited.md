@@ -41,23 +41,18 @@ directories and history. **Settings → Domains** shows the folder for new chats
 Issues lists what to fix on your websites, most important first. Open it from
 the top of the sidebar or with Open issues in the command palette.
 
-After setup, a short tour shows Issues, AI Visibility and your chats. The
-compass button at the bottom of the sidebar replays it.
+After setup, a short tour shows Issues, AI Visibility and your chats.
 
-Every website in your AmICited workspace gets a daily audit: every day at 06:00
-an agent reads all of that domain's AmICited reports and adds an issue for each
-problem it finds. A report you have not connected yet becomes a Connect issue
-at the top of the list. The first audit starts as soon as the website is added
-and sets up your account first: it runs a site audit and the free AmICited
-checks, and starts AI visibility tracking with five prompts (on a free plan, the
-prompts you chose run on this computer). It waits for those results and turns
-what they find into issues. Audits run AmICited tools without asking. Turning the audit off in its Settings keeps it off. If the
-computer was off or asleep at the audit time, it runs once when the app is open
-again; on the desktop app, Settings in the audit line can open AmICited when the
-computer starts. Change the time or add instructions there too.
+Run a free local website audit during setup or from Issues. The saved result
+shows what was checked and lets you add individual findings to Issues.
 
-Start opens a thread on the issue's domain where an agent does the fix. The
-issue shows In progress while the agent works and Ready for review when it is
-done. Mark it as done, or let the next audit confirm the fix. Dismiss hides an
-issue the audit should not raise again; Restore brings it back. A new chat shows
-the next issue to fix under the message box.
+Daily AmICited audits are available through cloud setup and in Issues. An
+assistant reads the connected reports and adds what it finds. Cloud checks can
+use workspace credits. Turn off the daily audit or change its time in the
+audit's Settings.
+
+Start fix opens a chat with the finding's evidence. Review changes shows what
+visitors would see, along with available preview and file changes. Use Recheck
+on a local audit issue to verify the finding against the public website.
+Marking an issue done or settling its chat records the decision. Use Dismiss
+to hide a finding and Restore to bring it back.

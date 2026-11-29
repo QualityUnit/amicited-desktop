@@ -1,3 +1,4 @@
+import "~/index.css";
 import { publish, publishLocalProjects } from "~/marketingDomainStore";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -46,13 +47,18 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 it.each(["developer", "marketer"] as const)(
   "a new %s draft does not load its reserved thread before the server lists it",
   async (mode) => {
+    await page.viewport(1344, 900);
     using _mode = (() => {
       const previous = localStorage.getItem("amicited.developer-surface");
+      const tourSeen = localStorage.getItem("amicited:spotlight-seen");
       localStorage.setItem("amicited.developer-surface", mode);
+      localStorage.setItem("amicited:spotlight-seen", "1");
       return {
         [Symbol.dispose]() {
           if (previous === null) localStorage.removeItem("amicited.developer-surface");
           else localStorage.setItem("amicited.developer-surface", previous);
+          if (tourSeen === null) localStorage.removeItem("amicited:spotlight-seen");
+          else localStorage.setItem("amicited:spotlight-seen", tourSeen);
         },
       };
     })();
@@ -92,9 +98,13 @@ it.each(["developer", "marketer"] as const)(
       await expect.element(page.getByText(/Open in/)).not.toBeInTheDocument();
       await expect.element(page.getByText(/Publish repository/)).not.toBeInTheDocument();
       await page.getByRole("button", { name: "Audit my website for AI search" }).click();
-      await expect
-        .element(page.getByTestId("composer-editor"))
-        .toHaveTextContent("Audit my website for AI search");
+      const brief = page.getByRole("dialog", { name: "Edit brief" });
+      await brief.getByRole("button", { name: "Use brief in chat" }).click();
+      await vi.waitFor(() =>
+        expect(page.getByTestId("composer-editor").element().textContent).toContain(
+          "Audit my website for AI search",
+        ),
+      );
     }
 
     const threadRequests = fetchSpy.mock.calls
@@ -245,11 +255,15 @@ it.each([
   ["developer", "queue"],
 ] as const)("dispatches the effective saved access mode in %s mode via %s", async (mode, path) => {
   const previous = localStorage.getItem("amicited.developer-surface");
+  const tourSeen = localStorage.getItem("amicited:spotlight-seen");
   localStorage.setItem("amicited.developer-surface", mode);
+  localStorage.setItem("amicited:spotlight-seen", "1");
   using _mode = {
     [Symbol.dispose]() {
       if (previous === null) localStorage.removeItem("amicited.developer-surface");
       else localStorage.setItem("amicited.developer-surface", previous);
+      if (tourSeen === null) localStorage.removeItem("amicited:spotlight-seen");
+      else localStorage.setItem("amicited:spotlight-seen", tourSeen);
     },
   };
   for (const savedMode of [

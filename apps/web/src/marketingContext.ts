@@ -1,3 +1,4 @@
+import type { BrandProfile } from "@amicited/cloud-client/rpc";
 import { getOnboardingProviderState } from "./onboarding/providerReadiness.logic";
 import type { ServerProvider } from "@t3tools/contracts";
 import { domainInstruction, type Cms } from "@amicited/cloud-client/domainModel";
@@ -10,7 +11,12 @@ export function withMarketingWebsite(
   website: string | undefined,
   _firstMessage: boolean,
   marketer = false,
-  domain?: { cms?: Cms; siteFiles?: string | null; framework?: string | null },
+  domain?: {
+    cms?: Cms;
+    siteFiles?: string | null;
+    framework?: string | null;
+    brandProfile?: BrandProfile;
+  },
 ): OrchestrationMessageContext | undefined {
   const storage = typeof localStorage === "undefined" ? undefined : localStorage;
   const promotion = {
@@ -47,6 +53,10 @@ export function withMarketingWebsite(
           website,
           cms: domain?.cms ?? "unknown",
           siteFilesConnected: !!domain?.siteFiles,
+          ...(domain?.brandProfile &&
+          Object.values(domain.brandProfile).some((field) => field.trim())
+            ? { brandProfile: domain.brandProfile }
+            : {}),
           instruction:
             "Use this website as the default for local marketing checks unless the user names another. " +
             domainInstruction(domain),

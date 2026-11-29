@@ -4,6 +4,7 @@ import type { CloudWebsite } from "./rpc.ts";
 export interface SetupState {
   finished: boolean;
   trackingOffered?: boolean;
+  automaticCloudAudit?: boolean;
   lastDomain?: string;
 }
 export function shouldShowSetup(loaded: boolean, _domainCount: number, finished: boolean) {
@@ -17,7 +18,7 @@ export function defaultDomain<T extends { projectId: string }>(
 }
 
 export function setupAfterWebsite(access: string | undefined) {
-  return access === "full" ? "cloud" : "assistant";
+  return access === "full" ? "cloud" : "apps";
 }
 
 function record(value: unknown): Record<string, unknown> {
