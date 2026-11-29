@@ -253,7 +253,7 @@ a recorded migration id whose name differs from its own.
 
 ## Launch branding
 
-- `apps/web/index.html`: AmICited boot title and splash label, with upstream attribution retained.
+- `apps/web/index.html`: AmICited boot title and an animated splash that copies `AmICitedLoader`, with upstream attribution retained.
 - `apps/desktop/package.json`: packaged product name is AmICited Desktop.
 - `apps/desktop/src/app/DesktopEnvironment.ts`: AmICited window name with existing stage suffixes.
 - `apps/desktop/src/app/DesktopAppIdentity.test.ts`, `apps/desktop/src/app/DesktopPreReadyPlatform.test.ts`: expect the AmICited name in the runtime name, About panel and Linux desktop entry.
