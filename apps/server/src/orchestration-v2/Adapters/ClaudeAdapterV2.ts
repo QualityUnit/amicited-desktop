@@ -1999,7 +1999,6 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   `${CLAUDE_T3_MCP_TOOL_PREFIX}t3_thread_search`,
   `${CLAUDE_T3_MCP_TOOL_PREFIX}t3_preview_list`,
   `${CLAUDE_T3_MCP_TOOL_PREFIX}t3_environment_read`,
-  `${CLAUDE_T3_MCP_TOOL_PREFIX}t3_environment_links`,
   `${CLAUDE_T3_MCP_TOOL_PREFIX}html_preview`,
   `${CLAUDE_T3_MCP_TOOL_PREFIX}html_render`,
 ];

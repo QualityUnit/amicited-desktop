@@ -2694,7 +2694,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   useThreadContextDrop(composerFormRef, environmentId, attachmentTargetKey, (refs, isActive) => {
     const records = refs.flatMap((ref) => {
-      // Another machine's thread comes in as its transcript.
+      // Another environment's thread, such as WSL's, comes in as its transcript.
       if (ref.environmentId !== environmentId) {
         void importDroppedThread(
           ref,
