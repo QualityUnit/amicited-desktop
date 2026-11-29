@@ -4,6 +4,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { availableEngines } from "@amicited/cloud-client/tracking";
 import { ConnectAiAppsGrid, useConnections } from "./amicited/amicitedConnections";
 import { useFirstCheckChat } from "./amicited/amicitedTracking";
+import { SetupAgentShowcase } from "./amicited/SetupAgentShowcase";
+import { SetupSteps } from "./amicited/SetupSteps";
 import { SetupTrackingPrompts } from "./amicited/SetupTrackingPrompts";
 import {
   OlderWebsites,
@@ -430,7 +432,20 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
         : showWorkspacePicker
           ? "Pick a workspace"
           : "Pick a website",
-    cloud: `${domain?.hostname ?? "Your website"} is already tracked`,
+    cloud: (
+      <>
+        <span className="am-grow-word">AI</span>{" "}
+        <span className="am-grow-word" style={{ animationDelay: "0.06s" }}>
+          agents
+        </span>{" "}
+        <span className="am-grow-word" style={{ animationDelay: "0.12s" }}>
+          that
+        </span>{" "}
+        <em className="am-grow-ink" style={{ animationDelay: "0.18s" }}>
+          grow your sales
+        </em>
+      </>
+    ),
     apps: "Connect your AI apps",
     prompts: "Choose prompts to track",
   };
@@ -452,15 +467,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
           <AmICitedMark />
           <WorkspaceSwitcher compact />
         </div>
-        <nav aria-label="Setup progress" data-am="am-setup-progress">
-          <span>✓ Account</span>
-          {(["website", "assistant", "apps", "prompts"] as const).map((item, i) => (
-            <span key={item} aria-current={step === item ? "step" : undefined}>
-              {["website", "assistant", "apps", "prompts"].indexOf(step) > i ? "✓ " : ""}
-              {["Website", "Assistant", "AI apps", "Prompts"][i]}
-            </span>
-          ))}
-        </nav>
+        <SetupSteps step={step} paid={currentWorkspaceAccess === "full"} />
         {step !== "assistant" && (
           <header>
             {step === "website" && !showAddWebsite && selectedWorkspace && (
@@ -483,7 +490,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
                   ? websitePickerSubtitle
                   : "We'll use this to check how AI talks about your brand."
                 : step === "cloud"
-                  ? "Your plan tracks prompts every day in the cloud. You can also check up to 20 a day on this computer later, from Prompts."
+                  ? `${domain?.hostname ?? "Your website"} is already tracked, so your agents start from today’s real results.`
                   : step === "prompts"
                     ? "Start with 10 suggested questions, edit them or add your own."
                     : "AmICited asks them your prompts in its built-in browser, signed in as you. Sign in once to each, right here."}
@@ -599,31 +606,10 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
             </div>
           )}
           {step === "cloud" && (
-            <section data-am="am-setup-cloud">
-              <ul>
-                {summary?.promptCount != null || initialPrompts.length > 0 ? (
-                  <li>
-                    {summary?.promptCount ?? initialPrompts.length} prompts, checked every day in
-                    the cloud
-                  </li>
-                ) : null}
-                {summary?.countries?.length ? (
-                  <li>
-                    {summary.countries.length} countries: {summary.countries.join(", ")}
-                  </li>
-                ) : null}
-                <li>
-                  Your {current?.plan} plan does the tracking. There is nothing to set up on this
-                  computer and no AI apps to sign in to.
-                </li>
-              </ul>
-              <p>Your assistant starts from today’s results.</p>
-              <p>
-                <a href="https://app.flowhunt.io/amicited" target="_blank" rel="noreferrer">
-                  Manage prompts in AmICited
-                </a>
-              </p>
-            </section>
+            <SetupAgentShowcase
+              hostname={domain?.hostname}
+              promptCount={summary?.promptCount ?? (initialPrompts.length || null)}
+            />
           )}
           {step === "apps" && (
             <ConnectAiAppsGrid
