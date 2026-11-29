@@ -845,27 +845,39 @@ ${[...new Set(findings.map((entry) => entry.fix))].join("\n\n")}`,
     const domain = domainByProject(yield* allDomains, input.projectId);
     const host = domain?.hostname ?? "this domain";
     const chatProjectId = domain?.chatProjectId ?? input.projectId;
-    const result = yield* scheduled
-      .upsert({
-        ...(task ? { id: task.id } : {}),
-        title: `Daily audit · ${host}`,
-        prompt: auditPrompt(host, instructions),
-        enabled: input.enabled,
-        schedule: { type: "fixed_time", timeOfDay, catchUp: true },
-        projectId: ProjectId.make(chatProjectId),
-        threadMode: "fresh_session",
-        workspaceStrategy: { type: "root" },
-        modelSelection:
-          task && existing?.model_set ? task.modelSelection : yield* auditModel(input.projectId),
-        runtimeMode: "approval-required",
-        interactionMode: "default",
-      })
-      .pipe(Effect.mapError((error) => new IssueFailure({ message: error.message })));
-    yield* sql`
+    const modelSelection =
+      task && existing?.model_set ? task.modelSelection : yield* auditModel(input.projectId);
+    const result = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const result = yield* scheduled
+            .upsert({
+              ...(task ? { id: task.id } : {}),
+              title: `Daily audit · ${host}`,
+              prompt: auditPrompt(host, instructions),
+              enabled: input.enabled,
+              schedule: { type: "fixed_time", timeOfDay, catchUp: true },
+              projectId: ProjectId.make(chatProjectId),
+              threadMode: "fresh_session",
+              workspaceStrategy: { type: "root" },
+              modelSelection,
+              runtimeMode: "approval-required",
+              interactionMode: "default",
+            })
+            .pipe(Effect.mapError((error) => new IssueFailure({ message: error.message })));
+          yield* sql`
       INSERT INTO amicited_issue_audits (project_id, task_id, instructions, model_set)
       VALUES (${input.projectId}, ${result.task.id}, ${instructions}, 1)
       ON CONFLICT (project_id) DO UPDATE SET task_id = excluded.task_id, instructions = excluded.instructions, model_set = 1
     `.pipe(Effect.mapError(fail("Could not save the audit.")));
+          return result;
+        }),
+      )
+      .pipe(
+        Effect.mapError((error) =>
+          error._tag === "IssueFailure" ? error : fail("Could not save the audit.")(),
+        ),
+      );
     yield* notify;
     // The first audit runs right away so a new connection is not an empty list until tomorrow.
     if (task === undefined && input.enabled)

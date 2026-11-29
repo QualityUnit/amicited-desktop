@@ -112,6 +112,7 @@ import { observeVisibleAnimation } from "./lib/visibleAnimation";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { IssuesSidebarRow } from "./marketingIssues";
 import { Spotlight } from "./amicited/Spotlight";
+import { AgentsSidebarRow } from "./amicited/AgentsPage";
 import { MarketerSettingsDialog } from "./amicited/MarketerSettings";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
 
@@ -347,6 +348,13 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   void navigate({ to: "/visibility" });
                 }}
               />
+              <AgentsSidebarRow
+                active={path === "/agents" || path.startsWith("/agents/")}
+                onOpen={() => {
+                  setArchived(false);
+                  void navigate({ to: "/agents", search: {} });
+                }}
+              />
               <MarketingHistory archived={archived} setArchived={setArchived} />
               <SidebarFooter>
                 <SidebarUpdateArchitectureWarning />
@@ -388,7 +396,9 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   ? "Connections"
                   : page.startsWith("/visibility") || page.startsWith("/prompts")
                     ? "AI Visibility"
-                    : undefined
+                    : path === "/agents" || path.startsWith("/agents/")
+                      ? "Agents"
+                      : undefined
             }
             mode={mode}
             taskView={taskTarget !== null}

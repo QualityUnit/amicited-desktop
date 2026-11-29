@@ -1,5 +1,5 @@
 import { Globe } from "lucide-react";
-import { useId, useState, type Ref } from "react";
+import { useId, useState, type CSSProperties, type Ref } from "react";
 export type Brand = { website: string; name: string };
 export function readBrand(): Brand | null {
   try {
@@ -96,8 +96,10 @@ export function SignalMark({
   levels,
   face = size >= 18,
   surface = "solid",
+  warningBar = true,
   label,
   className,
+  style,
   ref,
 }: {
   size: number;
@@ -106,8 +108,10 @@ export function SignalMark({
   /** Two eyes above the bars; off by default below 18px, where they are not legible. */
   face?: boolean;
   surface?: "solid" | "card";
+  warningBar?: boolean;
   label?: string;
   className?: string;
+  style?: CSSProperties;
   /** A working mark moves only while this ref is the app's visible-animation observer. */
   ref?: Ref<SVGSVGElement> | undefined;
 }) {
@@ -118,7 +122,7 @@ export function SignalMark({
   const [baseline, tallest] = face ? [25, 8.5] : [23, 16];
   const bar = (height: number, index: number) =>
     `M${heights.length > 1 ? 9 + index * gap : 16.5} ${baseline}v${-tallest * height}`;
-  const flagged = state === "attention" ? heights.length - 1 : -1;
+  const flagged = state === "attention" && warningBar ? heights.length - 1 : -1;
   const features = heights.flatMap((height, index) =>
     index === flagged ? [] : [bar(height, index)],
   );
@@ -145,6 +149,7 @@ export function SignalMark({
       {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
       ref={ref}
       className={className}
+      style={style}
       width={size}
       height={size}
       viewBox="0 0 32 32"

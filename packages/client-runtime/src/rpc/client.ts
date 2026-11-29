@@ -53,6 +53,8 @@ export type EnvironmentSubscriptionRpcTag =
   | "amicited.tracking.subscribe"
   | "amicited.account.subscribe"
   | "amicited.cloud.subscribeApprovals"
+  | "amicited.agents.subscribe"
+  | "amicited.agents.subscribeDraft"
   | "amicited.issues.subscribe"
   | typeof WS_METHODS.providerAuthSubscribe
   | typeof WS_METHODS.providerInstallSubscribe

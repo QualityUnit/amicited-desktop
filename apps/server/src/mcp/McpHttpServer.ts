@@ -9,6 +9,7 @@ import { MarketingToolkit } from "./toolkits/marketing/tools.ts";
 import * as MarketingHandlers from "./toolkits/marketing/handlers.ts";
 import * as MarketingToolsLive from "../marketing/MarketingToolsLive.ts";
 import { CloudToolkit, layer as cloudHandlers } from "../amicited/CloudToolkit.ts";
+import * as AgentsToolkit from "../amicited/AgentsToolkit.ts";
 import { IssuesToolkit, layer as issuesHandlers } from "../amicited/IssuesToolkit.ts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -1197,6 +1198,7 @@ export const layerTools = Layer.mergeAll(
   // AmICited cloud uses the same authenticated transport as provider tools.
   toolkitRegistration(CloudToolkit, cloudHandlers),
   toolkitRegistration(IssuesToolkit, issuesHandlers),
+  toolkitRegistration(AgentsToolkit.toolkit, AgentsToolkit.layer),
   toolkitRegistration(TrackingToolkit, trackingHandlers),
   layerPreviewToolkit,
   layerOrchestratorToolkit,

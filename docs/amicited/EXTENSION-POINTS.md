@@ -877,6 +877,21 @@ on the changed line only.
 - Existing marketing setup, domain, command palette and account RPC extension points assemble the account-first onboarding journey and its tracking offer marker.
 - `apps/web/src/amicited/SetupWebsitePicker.tsx` groups workspace catalogs and supplies the shared domain editor's cross-workspace notice. The existing cloud RPC, authorization, and instrumentation extension points also carry the picked website's prompt lookup.
 
+## Scheduled agents
+
+- `scheduledTasks/ScheduledTaskService.ts` calls an optional run observer at attempt start,
+  dispatch and missed-time rescheduling. The list subscription can coalesce updates and
+  omits trigger and chat identity. The observer lets AmICited commit its journal with the
+  scheduler state using the same SQLite transaction. It defaults to a no-op.
+- Audit setup commits its scheduler row and internal-task marker together so the roster
+  cannot surface a new audit as a marketer agent.
+- The server's runtime wiring provides the observer and the AmICited Agents service to RPC
+  and MCP. `mcp/McpHttpServer.ts` registers `amicited_agent_draft`.
+- Existing RPC contracts, authorization, instrumentation, subscription and client command
+  permission extension points carry `amicited.agents.*`.
+- `routeTree.gen.ts` registers the agent roster and detail routes.
+  `components/chat/MessagesTimeline.tsx` mounts the persisted agent draft card in marketer chats.
+
 ## Status mark and visibility summary
 
 `SignalMark` (`@amicited/ui-marketing`) and the per-engine counts (`@amicited/cloud-client/visibility`) are package-owned. Marketer mode only; developer mode keeps the upstream icons and heading.

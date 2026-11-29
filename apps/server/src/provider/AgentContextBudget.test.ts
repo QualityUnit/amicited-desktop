@@ -5,6 +5,7 @@ import { TerminalManager } from "../terminal/Manager.ts";
 import { ProviderInstanceRegistry } from "./ProviderInstanceRegistry.ts";
 import { CloudClient } from "@amicited/cloud-client";
 import { AmicitedCloud } from "../amicited/Cloud.ts";
+import { AmicitedAgents } from "../amicited/Agents.ts";
 import { AmicitedIssues } from "../amicited/Issues.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -61,6 +62,7 @@ const toolHandlerServices = Layer.mergeAll(
       clearCookies: async () => {},
     }),
   }),
+  Layer.mock(AmicitedAgents)({}),
   Layer.mock(AmicitedIssues)({}),
   Layer.mock(Tracking)({}),
   Layer.mock(AssetSigner)({}),
@@ -146,6 +148,7 @@ it.effect("only request_secret asks Claude Code to load it up front", () =>
         "amicited_connection",
         "amicited_cloud_discover",
         "amicited_cloud_call",
+        "amicited_agent_draft",
       ]),
     );
     expect(alwaysLoad).toEqual([["request_secret", { "anthropic/alwaysLoad": true }]]);

@@ -8,6 +8,7 @@ import { DomainFailure, CloudApprovalExpired } from "@amicited/cloud-client/rpc"
 import * as MarketingToolsLive from "./marketing/MarketingToolsLive.ts";
 import * as AmicitedCloud from "./amicited/Cloud.ts";
 import * as AmicitedDomainFavicons from "./amicited/DomainFavicons.ts";
+import * as AmicitedAgents from "./amicited/Agents.ts";
 import * as AmicitedIssues from "./amicited/Issues.ts";
 import * as MarketingTools from "@amicited/tools/service";
 import { OrchestrationDispatchCommandError } from "@t3tools/contracts";
@@ -1952,6 +1953,7 @@ export const layerWsRpc = (
       const tracking = yield* AmicitedTracking.Tracking;
       const cloud = yield* AmicitedCloud.AmicitedCloud;
       const domainFavicons = yield* AmicitedDomainFavicons.DomainFavicons;
+      const agents = yield* AmicitedAgents.AmicitedAgents;
       const issues = yield* AmicitedIssues.AmicitedIssues;
       // The daily audit follows the domain's connection, so connecting is the only setup.
       const syncAudit =
@@ -2212,6 +2214,12 @@ export const layerWsRpc = (
         "amicited.cloud.connectApiKey": ({ apiKey }) =>
           Effect.promise(() => cloud.connectApiKey(apiKey)),
         "amicited.cloud.disconnect": () => Effect.promise(() => cloud.disconnect()),
+        "amicited.agents.subscribe": (input) => agents.subscribe(input),
+        "amicited.agents.subscribeDraft": ({ threadId }) => agents.subscribeDraft(threadId),
+        "amicited.agents.save": (input) => agents.save(input),
+        "amicited.agents.setEnabled": (input) => agents.setEnabled(input),
+        "amicited.agents.delete": (input) => agents.delete(input),
+        "amicited.agents.runNow": (input) => agents.runNow(input),
         "amicited.issues.subscribe": () => issues.subscribe(true),
         "amicited.issues.update": (input) => issues.updateScoped(input),
         "amicited.issues.configureAudit": (input) => issues.configureAuditScoped(input),

@@ -1,3 +1,4 @@
+import { AgentDraftCard } from "../../amicited/AgentsPage";
 import { TrackingThreadCard, useThreadTrackingRun } from "../../amicited/amicitedTracking";
 import { ConnectionChatCards } from "../../amicited/amicitedConnections";
 import { CloudUnclaimedApprovals } from "../../rpc/amicitedCloud";
@@ -1257,6 +1258,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       {marketer && (
         <div className="messages-timeline-row-frame">
           <div className="chat-content-lane">
+            <AgentDraftCard threadRef={citationThreadRef} />
             <TrackingThreadCard threadRef={citationThreadRef} run={trackingRun} />
           </div>
         </div>

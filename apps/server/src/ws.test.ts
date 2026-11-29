@@ -4,6 +4,7 @@ import { Connections } from "./amicited/Connections.ts";
 import { CloudClient } from "@amicited/cloud-client";
 import { AmicitedCloud } from "./amicited/Cloud.ts";
 import { DomainFavicons } from "./amicited/DomainFavicons.ts";
+import { AmicitedAgents } from "./amicited/Agents.ts";
 import { AmicitedIssues } from "./amicited/Issues.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -600,6 +601,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
       clearCookies: async () => {},
     }),
   }),
+  Layer.mock(AmicitedAgents)({}),
   Layer.mock(AmicitedIssues)({}),
   Layer.mock(Tracking)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),

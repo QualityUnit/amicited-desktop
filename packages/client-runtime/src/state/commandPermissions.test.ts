@@ -235,6 +235,10 @@ describe("command permissions", () => {
   it.effect.each([
     WS_METHODS.scheduledTasksDelete,
     ORCHESTRATION_V2_WS_METHODS.stopWorkflow,
+    "amicited.agents.save",
+    "amicited.agents.setEnabled",
+    "amicited.agents.runNow",
+    "amicited.agents.delete",
   ] as const)("uses the target grant for both availability and execution of %s", (method) =>
     Effect.scoped(
       Effect.gen(function* () {

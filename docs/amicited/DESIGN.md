@@ -53,6 +53,11 @@ rise and fall in a slow wave, paused off screen and still for reduced motion.
 Every other state is still. On the AI Visibility row the bars are the same
 per-assistant results as the new-chat summary.
 
+A scheduled agent is that face made its own: a tile in one of eight agent
+colours (never red or amber, which belong to Failed and Needs your OK) with its
+own bar shape as the mouth, and eyes that follow its latest run. Status colours
+in the run strip stay semantic and never take the agent's colour.
+
 Secondary pages render T3 SettingsGroup and SettingsRow through the UI adapter.
 Categories use T3 ToggleGroup; disclosures use Collapsible and WorkLogButton.
 The composer context is a portal into ContextStrip outside the painted Host.
