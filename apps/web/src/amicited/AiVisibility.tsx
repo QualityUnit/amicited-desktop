@@ -1,19 +1,29 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { ScanEye } from "lucide-react";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
-import { availableEngines, type TrackingRun } from "@amicited/cloud-client/tracking";
+import { ThreadId, type EnvironmentId } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  createEnvironmentRpcCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  availableEngines,
+  trackingBrowserThread,
+  type TrackingRun,
+} from "@amicited/cloud-client/tracking";
 import type { DomainVisibility } from "@amicited/cloud-client/visibility";
 import type { Domain } from "@amicited/cloud-client/domains";
 import { marketingNavigate } from "@amicited/ui-marketing";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { usePrimaryEnvironmentId } from "../state/environments";
-import { useDomains } from "../marketingDomains";
+import { NewDomainDialog, useDomains } from "../marketingDomains";
 import { Button } from "../components/ui/button";
 import { SidebarMenuButton } from "../components/ui/sidebar";
+import { usePreviewSession } from "../components/preview/usePreviewSession";
+import { useThreadPreviewState } from "../previewStateStore";
 import { SyncStatus, useTracking } from "./amicitedTracking";
-import { useConnections } from "./amicitedConnections";
+import { ConnectionBrowserPage, useConnections } from "./amicitedConnections";
 import { SetupTrackingPrompts } from "./SetupTrackingPrompts";
 
 const visibilityCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -23,7 +33,7 @@ const visibilityCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
 
 const configured = (tracking: ReturnType<typeof useTracking>, projectId: string) =>
   tracking.snapshot.configs.some(
-    (c) => c.projectId === projectId && c.prompts.some((p) => p.enabled),
+    (c) => c.projectId === projectId && c.engines.length > 0 && c.prompts.some((p) => p.enabled),
   );
 
 /** Sits under Issues; says "Set up" until a website tracks prompts. */
@@ -61,30 +71,52 @@ export function AiVisibilitySidebarRow({
 
 function useVisibility(environmentId: EnvironmentId | null, refreshKey: string) {
   const read = useEffectEvent(useAtomCommand(visibilityCommand));
-  const [rows, setRows] = useState<readonly DomainVisibility[] | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    environmentId: EnvironmentId;
+    rows: readonly DomainVisibility[];
+    failed: boolean;
+  }>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Rereads the server's computed shares whenever a tracking run changes.
   useEffect(() => {
     if (!environmentId) return;
     let active = true;
     void read({ environmentId, input: {} }).then((r) => {
-      if (active && r._tag === "Success") setRows(r.value);
+      if (!active) return;
+      setResult((previous) => ({
+        environmentId,
+        rows:
+          r._tag === "Success"
+            ? r.value
+            : previous?.environmentId === environmentId
+              ? previous.rows
+              : [],
+        failed: r._tag === "Failure",
+      }));
     });
     return () => {
       active = false;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A tracking run changing is what changes the shares, so it rereads them.
-  }, [environmentId, refreshKey]);
-  return rows;
+  }, [environmentId, refreshKey, attempt]);
+  return {
+    result: result?.environmentId === environmentId ? result : undefined,
+    retry: () => setAttempt((value) => value + 1),
+  };
 }
 
 export function AiVisibilityPage() {
   const environmentId = usePrimaryEnvironmentId();
   const domains = useDomains(environmentId);
   const tracking = useTracking(environmentId ?? undefined);
+  const [newDomainOpen, setNewDomainOpen] = useState(false);
   const refreshKey = tracking.snapshot.runs
     .map((r) => `${r.id}:${r.status}:${r.answered ?? r.answers.length}`)
     .join(";");
-  const visibility = useVisibility(environmentId, refreshKey);
+  const visibility = useVisibility(
+    domains.loaded && domains.rows.length ? environmentId : null,
+    refreshKey,
+  );
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <header>
@@ -94,23 +126,57 @@ export function AiVisibilityPage() {
           30 days.
         </p>
       </header>
-      {!domains.loaded || !tracking.loaded ? (
+      {domains.readFailed || tracking.failed ? (
+        <div>
+          <p role="alert">Could not load AI visibility.</p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (domains.readFailed) void domains.refresh();
+              if (tracking.failed) tracking.retry();
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : !environmentId || !domains.loaded || !tracking.loaded ? (
         <p role="status" className="text-sm text-muted-foreground">
           Loading AI visibility…
         </p>
       ) : domains.rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Add a website to track its AI visibility.</p>
+        <div className="flex flex-col items-start gap-3">
+          <p className="text-sm text-muted-foreground">Add a website to track its AI visibility.</p>
+          <Button size="sm" onClick={() => setNewDomainOpen(true)}>
+            Add website
+          </Button>
+          <NewDomainDialog
+            destination={environmentId}
+            open={newDomainOpen}
+            onOpenChange={setNewDomainOpen}
+          />
+        </div>
       ) : (
-        environmentId &&
         domains.rows.map((domain) => (
           <DomainVisibilityCard
             key={domain.projectId}
             domain={domain}
             environmentId={environmentId}
             tracking={tracking}
-            visibility={visibility?.find((v) => v.projectId === domain.projectId) ?? null}
+            visibility={
+              visibility.result?.rows.find((v) => v.projectId === domain.projectId) ?? null
+            }
+            loadingResults={!visibility.result}
           />
         ))
+      )}
+      {visibility.result?.failed && (
+        <div>
+          <p role="alert">Could not refresh visibility results.</p>
+          <Button variant="outline" size="sm" onClick={visibility.retry}>
+            Retry results
+          </Button>
+        </div>
       )}
     </div>
   );
@@ -121,19 +187,48 @@ function DomainVisibilityCard({
   environmentId,
   tracking,
   visibility,
+  loadingResults,
 }: {
   domain: Domain;
   environmentId: EnvironmentId;
   tracking: ReturnType<typeof useTracking>;
   visibility: DomainVisibility | null;
+  loadingResults: boolean;
 }) {
   const connections = useConnections(environmentId);
   const [settingUp, setSettingUp] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [watching, setWatching] = useState(false);
+  const [alreadyChecked, setAlreadyChecked] = useState(false);
   const config = tracking.snapshot.configs.find((c) => c.projectId === domain.projectId);
   const sync = tracking.snapshot.sync?.find((s) => s.projectId === domain.projectId);
-  const latest = tracking.snapshot.runs.find((r) => r.projectId === domain.projectId);
+  const latest = tracking.snapshot.runs.find(
+    (r) => r.projectId === domain.projectId && r.status !== "missed",
+  );
   const running = latest?.status === "running";
-  const run = () => void tracking.run({ environmentId, input: { projectId: domain.projectId } });
+  const ready = configured(tracking, domain.projectId);
+  const usesConnector = connections.snapshot.browser?.use === "connector";
+  const run = async (stop = false) => {
+    setError("");
+    setAlreadyChecked(false);
+    setPending(true);
+    if (!stop) setWatching(true);
+    const response = await tracking.run({
+      environmentId,
+      input: { projectId: domain.projectId, ...(stop ? { stop } : { watch: true }) },
+    });
+    setPending(false);
+    if (response._tag === "Failure") {
+      const failure = squashAtomCommandFailure(response);
+      setError(
+        failure instanceof Error ? failure.message : "Could not update the check. Try again.",
+      );
+      if (!stop) setWatching(false);
+    } else if (!stop && latest?.outcome === "ok" && latest.id === response.value) {
+      setAlreadyChecked(true);
+    }
+  };
   const openPrompts = () =>
     marketingNavigate(`/prompts?site=${encodeURIComponent(domain.projectId)}`);
   const brand = domain.brand || domain.hostname;
@@ -142,7 +237,7 @@ function DomainVisibilityCard({
       <header className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold">{domain.hostname}</h2>
-          {config && (
+          {config && ready && (
             <p className="text-xs text-muted-foreground">
               {plural(config.prompts.filter((p) => p.enabled).length, "prompt")} · checked daily at{" "}
               {config.time} on this computer
@@ -154,9 +249,20 @@ function DomainVisibilityCard({
             <Button variant="outline" size="sm" onClick={openPrompts}>
               Prompts and answers
             </Button>
-            <Button size="sm" disabled={!tracking.canRun || running} onClick={run}>
-              {running ? "Checking…" : "Run now"}
-            </Button>
+            {running ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!tracking.canRun || pending}
+                onClick={() => void run(true)}
+              >
+                Stop check
+              </Button>
+            ) : ready ? (
+              <Button size="sm" disabled={!tracking.canRun || pending} onClick={() => void run()}>
+                {pending ? "Starting…" : "Run and watch"}
+              </Button>
+            ) : null}
           </div>
         )}
       </header>
@@ -168,34 +274,93 @@ function DomainVisibilityCard({
           initialPrompts={[]}
           onBack={() => setSettingUp(false)}
           onComplete={async (saved) => {
-            if (saved)
-              await tracking.run({ environmentId, input: { projectId: domain.projectId } });
             setSettingUp(false);
+            if (saved) await run();
           }}
         />
-      ) : !config || !config.prompts.some((p) => p.enabled) ? (
+      ) : !config || !ready ? (
         <div className="flex flex-col items-start gap-3">
           <p className="text-sm">
-            See how often ChatGPT, Gemini, Perplexity and Google name {brand} and cite{" "}
-            {domain.hostname} when your buyers ask. Your assistant suggests the questions; the
-            checks run on this computer, up to 20 prompts a day, free.
+            Track how often AI answers mention {brand} and cite {domain.hostname}. Add your own
+            questions or use suggestions. Up to 20 prompts a day run free on this computer.
           </p>
           <Button disabled={!tracking.canSave} onClick={() => setSettingUp(true)}>
             Set up AI visibility
           </Button>
         </div>
+      ) : loadingResults && !running ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading visibility results…
+        </p>
       ) : !visibility || visibility.answers === 0 ? (
         <p className="text-sm text-muted-foreground">
           {running
             ? "The first check is running on this computer. Results appear here as answers arrive."
-            : `No answers yet. The first check runs at ${config.time}, or run it now.`}
+            : latest
+              ? "This check has no answers yet."
+              : `The first check runs at ${config.time}, or run it now.`}
         </p>
       ) : (
         <VisibilityResults visibility={visibility} />
       )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {alreadyChecked && !running && (
+        <p role="status" className="text-sm text-muted-foreground">
+          These prompts have already been checked today.
+        </p>
+      )}
+      {(running || pending) &&
+        watching &&
+        (usesConnector ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Watch the check in the browser connected through AmICited Connector.
+          </p>
+        ) : (
+          <LiveCheckBrowser environmentId={environmentId} projectId={domain.projectId} />
+        ))}
       {config && latest && <RunStatus run={latest} />}
       {config && <SyncStatus sync={sync} />}
     </section>
+  );
+}
+
+function LiveCheckBrowser({
+  environmentId,
+  projectId,
+}: {
+  environmentId: EnvironmentId;
+  projectId: string;
+}) {
+  const threadId = ThreadId.make(trackingBrowserThread(projectId));
+  const threadRef = scopeThreadRef(environmentId, threadId);
+  usePreviewSession(threadRef);
+  const preview = useThreadPreviewState(threadRef);
+  const tab = Object.values(preview.sessions)[0];
+  return (
+    <div
+      role="region"
+      aria-label="Live check browser"
+      className="overflow-hidden rounded-lg border"
+    >
+      {tab ? (
+        <div className="aspect-video">
+          <ConnectionBrowserPage
+            key={tab.tabId}
+            environmentId={environmentId}
+            threadId={threadId}
+            tabId={tab.tabId}
+          />
+        </div>
+      ) : (
+        <p role="status" className="p-3 text-sm text-muted-foreground">
+          Waiting for the next browser step…
+        </p>
+      )}
+    </div>
   );
 }
 

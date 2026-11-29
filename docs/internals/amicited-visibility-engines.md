@@ -56,8 +56,9 @@ entry and works from snap and flatpak browsers.
 `connections` browser profile:
 
 - **With the desktop app**, sign-in opens a server tab in that profile, which the app renders
-  as a webview in the profile's persistent partition; Connect shows it in the dialog. Checks
-  ask the desktop for a hidden window in the same partition (`openHidden` on the desktop
+  as a webview in the profile's persistent partition; Connect shows it in the dialog. Run and
+  watch uses that same tab path with a separate preview session for each website. Background
+  checks ask the desktop for a hidden window in the same partition (`openHidden` on the desktop
   browser channel, `HiddenBrowserTabs` in the desktop app) and drive it over the CDP relay,
   one window per ask. Sign-in and checks therefore share cookies, storage and Electron's own
   user agent, and need no Chromium sandbox on the host. The desktop closes a hidden window its

@@ -164,6 +164,9 @@ export class AccountConnections {
   currentId() {
     return this.saved.currentWorkspaceId;
   }
+  workspaceAccess(id: string) {
+    return this.saved.workspaces.find((workspace) => workspace.id === id)?.access;
+  }
   private secretsFor(id: string) {
     return this.options.secrets(this.options.accountSignIn ? ACCOUNT_SECRET : id);
   }

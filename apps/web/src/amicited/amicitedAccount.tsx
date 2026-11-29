@@ -399,10 +399,12 @@ export function AccountSettings() {
         <h3>{actions.current?.plan} plan</h3>
         <p>
           {actions.current?.access === "full"
-            ? "Daily tracking in the cloud, plus up to 20 prompts a day on this computer"
-            : "Daily tracking on this computer, through your own AI accounts"}
+            ? "Cloud tracking and connected reports, plus local website audits and up to 20 prompts a day on this computer."
+            : "Run website audits and track up to 20 prompts a day on this computer. Cloud tracking and connected reports require a plan."}
         </p>
-        <a href="https://app.flowhunt.io/amicited/subscription">Start 7-day trial</a>
+        {actions.current?.access !== "full" && (
+          <a href="https://app.flowhunt.io/amicited/subscription">Start 7-day trial</a>
+        )}
       </section>
       <OlderWebsites />
       {workspaces && (

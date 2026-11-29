@@ -76,8 +76,8 @@ function IndexDraftLanding() {
       });
   }, [attempt, handleNewThread, mostRecentProject]);
 
-  if (mostRecentProject !== null) {
-    return startState.failed ? (
+  if (mostRecentProject !== null && startState.failed)
+    return (
       <DraftStartError
         onRetry={() => {
           setStartState((state) => ({
@@ -86,10 +86,19 @@ function IndexDraftLanding() {
           }));
         }}
       />
-    ) : null;
-  }
+    );
   // A pending environment cannot prove the workspace is empty.
-  return bootstrapped ? <NoProjectsHero /> : null;
+  if (mostRecentProject === null && bootstrapped) return <NoProjectsHero />;
+  return (
+    <SidebarInset
+      {...workspaceAreaProps("home", 1, "Home")}
+      className="flex h-dvh items-center justify-center"
+    >
+      <p role="status" className="text-sm text-muted-foreground">
+        {mostRecentProject ? "Opening a thread…" : "Loading projects…"}
+      </p>
+    </SidebarInset>
+  );
 }
 
 function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {

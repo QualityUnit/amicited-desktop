@@ -318,6 +318,7 @@ it("stops a paid workspace on a refused cloud domain and keeps a free one local"
     } as unknown as CloudClient;
     const { domains: linked } = fixture(undefined, [], {
       currentId: () => "w",
+      workspaceAccess: () => access,
       client: () => client,
       status: async () => ({ workspaces: [{ id: "w", access }] }),
     });
@@ -330,4 +331,5 @@ it("stops a paid workspace on a refused cloud domain and keeps a free one local"
   expect(paid.calls).toEqual(["create_domain", "list_domains"]);
   const free = setup("free");
   expect((await free.linked.register("p", "acme.com", "Acme")).domainId).toBeUndefined();
+  expect(free.calls).toEqual([]);
 });

@@ -77,14 +77,13 @@ function TrackingPromptsSetupForm({
             ? failure.message
             : `Couldn't suggest prompts for ${domain.hostname}. Add your own, or try again.`,
         );
-      setPrompts(
-        suggestions.map((text) => ({
-          id: newMessageId(),
-          text,
-          enabled: true,
-          created: new Date().toISOString(),
-        })),
-      );
+      const suggested = suggestions.map((text) => ({
+        id: newMessageId(),
+        text,
+        enabled: true,
+        created: new Date().toISOString(),
+      }));
+      setPrompts((current) => (current.length ? current : suggested));
     });
     return () => {
       active = false;
@@ -92,6 +91,12 @@ function TrackingPromptsSetupForm({
   }, [destination, domain.projectId, domain.hostname, wantsSuggestions, suggestionAttempt]);
   const usedElsewhere =
     state.snapshot.usage.used - (saved?.prompts.filter((p) => p.enabled).length ?? 0);
+  const canFinish =
+    !busy &&
+    state.canSave &&
+    engines.length > 0 &&
+    prompts.some((p) => p.enabled) &&
+    prompts.every((p) => p.text.trim());
   const finish = async (run: boolean) => {
     setBusy(true);
     setError("");
@@ -128,8 +133,8 @@ function TrackingPromptsSetupForm({
         {initialPrompts.length
           ? `We started with the ${initialPrompts.length} prompts you already have in AmICited for ${domain.hostname}.`
           : suggesting
-            ? `Reading ${domain.hostname} and drafting the questions your buyers ask AI…`
-            : `Questions your buyers ask AI, drafted from ${domain.hostname}. Edit them or add your own.`}
+            ? `Drafting suggestions from ${domain.hostname}. You can add your own prompts now.`
+            : "Choose questions your buyers might ask AI."}
       </p>
       <p>
         {usedElsewhere + prompts.filter((p) => p.enabled).length} of 20 free prompts a day · One
@@ -214,6 +219,7 @@ function TrackingPromptsSetupForm({
       <p>
         Other countries and more than 20 prompts a day run in the cloud. <LockPill />
       </p>
+      {engines.length === 0 && <p role="status">Choose at least one AI app to track.</p>}
       {error && (
         <p role="alert">
           {error}{" "}
@@ -233,26 +239,10 @@ function TrackingPromptsSetupForm({
           Back
         </Button>
         <div className="flex gap-2">
-          <Button
-            variant="ghost"
-            disabled={
-              busy || !state.canSave || !prompts.length || prompts.some((p) => !p.text.trim())
-            }
-            onClick={() => void finish(false)}
-          >
+          <Button variant="ghost" disabled={!canFinish} onClick={() => void finish(false)}>
             Wait until {time}
           </Button>
-          <Button
-            disabled={
-              busy ||
-              !state.canRun ||
-              !state.canSave ||
-              !engines.length ||
-              !prompts.length ||
-              prompts.some((p) => !p.text.trim())
-            }
-            onClick={() => void finish(true)}
-          >
+          <Button disabled={!canFinish || !state.canRun} onClick={() => void finish(true)}>
             Run first check
           </Button>
         </div>

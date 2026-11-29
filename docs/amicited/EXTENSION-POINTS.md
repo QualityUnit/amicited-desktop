@@ -89,9 +89,10 @@ workspace; saved sessions remain usable offline. Websites belong to that workspa
 and older local websites require explicit adoption. This supersedes the optional
 connection policy in the specification snapshot.
 
-AI-visibility checks run in hidden windows of the desktop app's signed-in `connections`
-profile; the user sees sign-in, not each check. This supersedes "no headless mode for
-logged-in profiles" in the snapshot's safety rails for that profile only.
+Scheduled and unwatched AI-visibility checks run in hidden windows of the desktop app's
+signed-in `connections` profile. A user who chooses Run and watch in AI Visibility
+sees the active browser tab. This supersedes "no headless mode for logged-in profiles"
+in the snapshot's safety rails for that profile only.
 
 ## Wave 1B marketer experience
 
@@ -100,7 +101,7 @@ and settings routing. It replaces the developer settings surface as a whole;
 upstream settings and navigation remain available through Developer features.
 
 - `apps/web/src/routes/__root.tsx`: routes fresh local launches through website setup, returning launches to Home, and suppresses developer onboarding in marketer mode.
-- `apps/web/src/routes/_chat.index.tsx`: prevents draft creation on the marketer landing path.
+- `apps/web/src/routes/_chat.index.tsx`: prevents draft creation on the marketer landing path and shows loading feedback while Developer features opens the workspace.
 - `apps/web/src/routes/_chat.new.tsx`: empty links open a task composer and invalid links offer recovery.
 - `apps/web/src/components/onboarding/WelcomeWizard.tsx`: exports a provider-filtered connection step for direct marketer sign-in.
 - `apps/web/src/components/chat/ChatComposer.tsx`: provides the marketer composer prompt and portals website and connection controls to the composer header on a new chat, or to that context strip in a thread; disconnected assistants disable sending.

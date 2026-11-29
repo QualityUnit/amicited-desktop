@@ -49,10 +49,10 @@ export function AccountGateScreen({
           </h1>
           <p className="am-muted">
             {waiting
-              ? "We opened the AmICited sign-in page. This screen moves on by itself when you are done."
+              ? "This screen updates when you finish signing in."
               : ended
-                ? "Your AmICited session ended. Sign in again; your local data is safe."
-                : "Your AI workspace for marketing. From a question to a useful next step."}
+                ? "Your AmICited session ended. Sign in again to resume."
+                : "Audit your website and track how AI answers mention it."}
           </p>
         </header>
         <section data-am="am-setup-cloud">
@@ -82,26 +82,12 @@ export function AccountGateScreen({
                     Daily checks are paused until you sign in. Last signed in as {current?.email}.
                   </p>
                 </>
-              ) : (
-                <>
-                  <ul>
-                    <li>
-                      Track 20 prompts a day in ChatGPT, Perplexity, Gemini and more, free, on this
-                      computer
-                    </li>
-                    <li>Works through the accounts you already have, signed in on this computer</li>
-                    <li>Your assistant turns what it finds into fixes for your website</li>
-                  </ul>
-                  <p>
-                    Sign in with a free AmICited account to start. The same button creates your
-                    account if you don't have one yet. No card needed.
-                  </p>
-                </>
-              )}
-              <div className="flex justify-end">
+              ) : null}
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <Button disabled={!actions.canManage} onClick={() => void actions.add()}>
                   Continue with AmICited
                 </Button>
+                {!ended && <span className="am-muted">Free account · No card needed</span>}
               </div>
             </>
           )}
@@ -125,8 +111,9 @@ export function AccountGateScreen({
               <Collapsible>
                 <CollapsibleTrigger>› What is free and what needs a plan</CollapsibleTrigger>
                 <CollapsiblePanel>
-                  Up to 20 prompts a day on this computer, shared across workspaces. More prompts,
-                  other countries and cloud tracking need an AmICited plan.
+                  Up to 20 prompts a day on this computer, shared across workspaces, plus one-time
+                  website audits. Cloud tracking and reports depend on your AmICited plan. AI apps
+                  and assistants have their own sign-in and usage limits.
                 </CollapsiblePanel>
               </Collapsible>
               <Collapsible>
@@ -147,17 +134,6 @@ export function AccountGateScreen({
             workspaces={account.workspaces.map((w) => w.name)}
           />
         )}
-        <div className="flex-1" />
-        <footer data-am="am-setup-footer">
-          <Button variant="ghost" disabled>
-            Back
-          </Button>
-          <span className="am-muted">
-            {ended
-              ? "No internet? The app keeps working offline while you are signed in."
-              : "Sign in to continue. Your browser opens to finish."}
-          </span>{" "}
-        </footer>
       </div>
     </main>
   );

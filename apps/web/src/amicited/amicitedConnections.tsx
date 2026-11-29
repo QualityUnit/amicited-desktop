@@ -489,16 +489,16 @@ function BrowserChoiceCard({ state }: { state: ReturnType<typeof useConnections>
   );
 }
 /** The desktop app shows its own tab; elsewhere the server streams the page. */
-function SignInPage({
+export function ConnectionBrowserPage({
   environmentId,
   threadId,
   tabId,
-  layoutVersion,
+  zIndex = 30,
 }: {
   environmentId: EnvironmentId;
   threadId: string;
   tabId: string;
-  layoutVersion: number;
+  zIndex?: number;
 }) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const threadRef = scopeThreadRef(environmentId, ThreadId.make(threadId));
@@ -515,14 +515,12 @@ function SignInPage({
       />
     );
   const runtimeTabId = previewRuntimeTabId(threadRef, preview.serverEpoch, tabId);
-  // Above the dialog, which would otherwise cover the page.
   return (
     <BrowserSurfaceSlot
       key={runtimeTabId}
       tabId={runtimeTabId}
       visible
-      zIndex={70}
-      layoutVersion={layoutVersion}
+      zIndex={zIndex}
       className="h-full w-full"
     />
   );
@@ -581,11 +579,11 @@ function ConnectionSignIn({ state }: { state: ReturnType<typeof useConnections> 
           </Button>
         </header>
         <div className="min-h-0 flex-1">
-          <SignInPage
+          <ConnectionBrowserPage
             environmentId={state.environmentId}
             threadId={pending.threadId}
             tabId={pending.tabId}
-            layoutVersion={0}
+            zIndex={70}
           />
         </div>
       </div>,

@@ -10,7 +10,7 @@ import { useDomains } from "../marketingDomains";
 import { newMessageId, newThreadId } from "../lib/utils";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited owns these marketing styles. */
 import { useId, useState, useEffect, useEffectEvent } from "react";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Option from "effect/Option";
@@ -96,9 +96,9 @@ const suggestCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
 export function useTracking(destination?: EnvironmentId) {
   const primary = usePrimaryEnvironmentId();
   const environmentId = destination ?? primary;
-  const result = useAtomValue(
-    environmentId ? subscription({ environmentId, input: undefined }) : empty,
-  );
+  const atom = environmentId ? subscription({ environmentId, input: undefined }) : empty;
+  const result = useAtomValue(atom);
+  const retry = useAtomRefresh(atom);
   const snapshot = Option.getOrElse(AsyncResult.value(result), () => emptySnapshot);
   const save = useAtomCommand(saveCommand),
     run = useAtomCommand(runCommand),
@@ -108,6 +108,8 @@ export function useTracking(destination?: EnvironmentId) {
   return {
     snapshot,
     loaded: Option.isSome(AsyncResult.value(result)),
+    failed: AsyncResult.isFailure(result),
+    retry,
     environmentId,
     canSave,
     canRun,
