@@ -669,6 +669,24 @@ shares the same domain editor across setup, New domain and Edit domain.
 - `apps/web/src/components/chat/ProviderModelPicker.tsx`: optional effort suffix for the marketer assistant setup preview.
 - `apps/web/src/components/settings/ProjectDefaultsSettings.tsx`: marketer domain model wording and recommended automatic defaults.
 
+## Projects without a domain
+
+Marketers can add a project with no website: a name and, optionally, a folder.
+Without a folder the project gets a new managed folder like a domain does. The
+project itself is upstream's; `@amicited/cloud-client/projects` keeps only which
+projects were added this way and in which AmICited workspace, in
+`amicited-projects.json` beside the domain metadata, so the sidebar can show them
+without showing orphaned clones or other workspaces' projects. Chats in these
+projects carry no website context.
+
+- `apps/server/src/ws.ts` and `apps/server/src/amicited/AddProject.ts`: list and add handlers; a folder already used by a domain is refused.
+- `apps/server/src/amicited/Cloud.ts`: project deletion also forgets the project.
+- `packages/contracts/src/clientRpcPermissions.ts`, `apps/server/src/auth/RpcAuthorization.ts`, `apps/server/src/observability/RpcInstrumentation.ts`: adding needs settings write and orchestration operate, like configuring a domain.
+- `apps/web/src/hooks/useHandleNewThread.ts`: new chats in such a project stay there instead of moving to the last domain.
+- `apps/web/src/components/chat/ChatHeader.tsx`, `ChatView.tsx`, `TimelinePendingApprovalRow.tsx`: the breadcrumb names the project, and a chosen folder counts as the site folder for thread details and approval copy.
+- `apps/web/src/components/Sidebar.tsx`: the marketer folder-plus button and empty state read "Add domain or project"; they open one dialog whose first step chooses a domain or a project. `scripts/amicited/*` captures pick Domain there.
+- `apps/web/test/fakeEnvironment.ts`: `withFakeLocalProjects` sets the project list.
+
 ## Domain favicons
 
 `apps/server/src/amicited/DomainFavicons.ts` downloads each domain's live `/favicon.ico` once and sets it as the project's existing external `faviconPath` override, so every upstream project icon surface (web, desktop and mobile) shows it without client changes. Icons the user picked, and a reset to Automatic, are kept.

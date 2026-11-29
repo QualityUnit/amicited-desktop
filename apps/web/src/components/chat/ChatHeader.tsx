@@ -1,5 +1,6 @@
 import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { useDomains } from "../../marketingDomains";
+import { useLocalProject } from "../../marketingDomainStore";
 import { useWorkspaceMode } from "@amicited/ui-marketing";
 import {
   AuthOrchestrationOperateScope,
@@ -90,6 +91,7 @@ export const ChatHeader = memo(function ChatHeader({
   const marketer = useWorkspaceMode() === "marketer";
   const { rows: domains } = useDomains(activeThreadEnvironmentId);
   const domain = domainByProject(domains, activeProject?.id);
+  const localProject = useLocalProject(activeThreadEnvironmentId, activeProject?.id);
   const shownTitle =
     marketer && activeThreadTitle === "New thread" ? "New chat" : activeThreadTitle;
   const activeProjectName = activeProject?.isScratch
@@ -308,7 +310,11 @@ export const ChatHeader = memo(function ChatHeader({
         {marketer && (
           <>
             <WorkspaceBreadcrumbItem>
-              <WorkspaceBreadcrumbText>{domain?.hostname ?? "No domain"}</WorkspaceBreadcrumbText>
+              <WorkspaceBreadcrumbText>
+                {domain?.hostname ??
+                  (localProject ? activeProject?.title : undefined) ??
+                  "No domain"}
+              </WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator />
           </>

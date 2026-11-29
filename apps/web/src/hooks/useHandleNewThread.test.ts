@@ -258,7 +258,7 @@ vi.mock("./useSettings", () => ({ getClientSettings: () => ({}) }));
 vi.mock("@amicited/ui-marketing/mode", () => ({
   readWorkspaceMode: testState.readWorkspaceMode,
 }));
-import { publish } from "../marketingDomainStore";
+import { publish, publishLocalProjects } from "../marketingDomainStore";
 import { useNewThreadHandler } from "./useHandleNewThread";
 
 describe.each([
@@ -430,5 +430,34 @@ it("starts new marketer chats in the active site project when opened from an ori
     );
   } finally {
     publish(environmentId, []);
+  }
+});
+
+it("keeps new marketer chats in a project without a domain", async () => {
+  testState.reset(null);
+  testState.useMarketerMode();
+  const environmentId = "environment-ssh";
+  publish(environmentId, [
+    {
+      projectId: "domain-project",
+      hostname: "example.com",
+      brand: "Example",
+      connectionRef: "domain-project",
+    },
+  ]);
+  publishLocalProjects(environmentId, [{ projectId: "project-remote", folder: null }]);
+  try {
+    const pending = useNewThreadHandler()({ environmentId, projectId: "project-remote" } as never);
+    testState.completeProjectFileRead(null);
+    await pending;
+    expect(testState.draftStore.setLogicalProjectDraftThreadId).toHaveBeenCalledWith(
+      "remote-project",
+      { environmentId, projectId: "project-remote" },
+      "draft-delayed",
+      expect.any(Object),
+    );
+  } finally {
+    publish(environmentId, []);
+    publishLocalProjects(environmentId, []);
   }
 });

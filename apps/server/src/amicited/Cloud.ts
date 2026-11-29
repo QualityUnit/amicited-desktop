@@ -13,8 +13,9 @@ import * as NodeModule from "node:module";
 import type * as Keyring from "@napi-rs/keyring";
 import { ProjectLifecycle } from "../project/ProjectService.ts";
 import * as Schema from "effect/Schema";
-import { DomainRecord } from "@amicited/cloud-client/rpc";
+import { DomainRecord, LocalProjectRecord } from "@amicited/cloud-client/rpc";
 import { DomainConnections } from "@amicited/cloud-client/domains";
+import { LocalProjects } from "@amicited/cloud-client/projects";
 import * as FileSystem from "effect/FileSystem";
 import { CloudClient } from "@amicited/cloud-client";
 import * as Config from "effect/Config";
@@ -46,6 +47,7 @@ const decodeAccount = Schema.decodeUnknownSync(
   }),
 );
 const decodeDomains = Schema.decodeUnknownSync(Schema.Array(DomainRecord));
+const decodeProjects = Schema.decodeUnknownSync(Schema.Array(LocalProjectRecord));
 
 export class AmicitedCloud extends Context.Service<AmicitedCloud, CloudClient>()(
   "t3/amicited/Cloud/AmicitedCloud",
@@ -222,6 +224,18 @@ export const layer = Layer.effect(
       },
       account: cloud.account,
     });
+    const projectsPath = `${config.stateDir}/amicited-projects.json`;
+    cloud.projects = new LocalProjects({
+      read: async () => {
+        if (!(await run(fs.exists(projectsPath)))) return [];
+        return [...decodeProjects(JSON.parse(await run(fs.readFileString(projectsPath))))];
+      },
+      write: async (rows) => {
+        await run(fs.writeFileString(`${projectsPath}.tmp`, JSON.stringify(rows)));
+        await run(fs.rename(`${projectsPath}.tmp`, projectsPath));
+      },
+      currentWorkspaceId: () => cloud.account?.currentId(),
+    });
     yield* Effect.addFinalizer(() => Effect.promise(() => cloud.close()));
     return cloud;
   }),
@@ -239,6 +253,7 @@ export const projectLifecycleLayer = Layer.effect(
         projectId: import("@t3tools/contracts").ProjectId,
       ) {
         if (cloud.domains) yield* Effect.promise(() => cloud.domains!.forget(projectId));
+        if (cloud.projects) yield* Effect.promise(() => cloud.projects!.forget(projectId));
         // Resolved per call: the issues layer needs ProjectService, which reads this lifecycle.
         const issues = yield* Effect.serviceOption(AmicitedIssues);
         if (Option.isSome(issues))

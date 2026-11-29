@@ -178,7 +178,19 @@ const siteFileChoices = [
   },
 ] as const;
 
-function displayFolder(path: string) {
+/** The desktop backend whose native folder picker can choose folders on this environment. */
+export function useDesktopFolderBackend(environmentId: EnvironmentId | null | undefined) {
+  const environment = useEnvironment(environmentId ?? null);
+  return environment && window.desktopBridge
+    ? (desktopLocalBackendId(environment.entry.target) ??
+        (environment.entry.target._tag === "PrimaryConnectionTarget" &&
+        readPrimaryEnvironmentTarget()?.source === "desktop-managed"
+          ? PRIMARY_LOCAL_ENVIRONMENT_ID
+          : null))
+    : null;
+}
+
+export function displayFolder(path: string) {
   const homePath = path.replace(/^(?:\/Users\/[^/]+|\/home\/[^/]+)(?=\/|$)/, "~");
   return homePath.length > 64 ? `${homePath.slice(0, 24)}…${homePath.slice(-36)}` : homePath;
 }
@@ -253,15 +265,7 @@ function NewDomainForm({
 }: NewDomainFormProps & { workspace: ReturnType<typeof useAmicitedAccount>["current"] }) {
   const { environmentId, refresh, rows: registeredDomains, loaded } = useDomains(destination);
   const projects = useProjects();
-  const environment = useEnvironment(environmentId);
-  const desktopBackend =
-    environment && window.desktopBridge
-      ? (desktopLocalBackendId(environment.entry.target) ??
-        (environment.entry.target._tag === "PrimaryConnectionTarget" &&
-        readPrimaryEnvironmentTarget()?.source === "desktop-managed"
-          ? PRIMARY_LOCAL_ENVIRONMENT_ID
-          : null))
-      : null;
+  const desktopBackend = useDesktopFolderBackend(environmentId);
   const desktopFolderPicker = desktopBackend !== null;
   const startClone = useAtomCommand(sourceControlEnvironment.startProjectClone);
   const retryClone = useAtomCommand(sourceControlEnvironment.retryProjectClone);

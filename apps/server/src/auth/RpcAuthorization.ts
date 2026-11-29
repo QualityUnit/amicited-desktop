@@ -57,6 +57,7 @@ export const RPC_REQUIRED_SCOPES = {
   "amicited.setup.read": AuthOrchestrationReadScope,
   "amicited.domains.status": AuthOrchestrationReadScope,
   "amicited.domains.list": AuthOrchestrationReadScope,
+  "amicited.projects.list": AuthOrchestrationReadScope,
   "amicited.cloud.status": AuthOrchestrationReadScope,
   "amicited.cloud.summary": AuthOrchestrationReadScope,
   "amicited.tools.list": AuthOrchestrationReadScope,

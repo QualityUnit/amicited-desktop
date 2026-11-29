@@ -131,6 +131,7 @@ export function toolFailure(message: string) {
 }
 export class CloudClient {
   domains?: DomainConnections;
+  projects?: import("./projects.ts").LocalProjects;
   account?: import("./account.ts").AccountConnections;
   setup?: {
     read(): Promise<import("./setup.ts").SetupState>;

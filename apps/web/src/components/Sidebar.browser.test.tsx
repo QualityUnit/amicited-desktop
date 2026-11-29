@@ -133,7 +133,7 @@ it("offers to add a website when the marketer workspace only has an unlisted pro
     </SidebarProvider>,
   );
   await expect
-    .element(screen.getByRole("button", { name: "Add website", exact: true }))
+    .element(screen.getByRole("button", { name: "Add a domain or project", exact: true }))
     .toBeVisible();
 });
 

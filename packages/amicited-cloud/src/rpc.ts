@@ -78,6 +78,13 @@ export const DomainRecord = Schema.Struct({
   domainId: Schema.optionalKey(Schema.String),
   workspaceId: Schema.optionalKey(Schema.String),
 });
+// A marketer project with no website; the project itself is upstream's.
+export const LocalProjectRecord = Schema.Struct({
+  projectId: Schema.String,
+  /** The folder the user chose, or null for a managed folder. */
+  folder: Schema.NullOr(Schema.String),
+  workspaceId: Schema.optionalKey(Schema.String),
+});
 const SetupState = Schema.Struct({
   finished: Schema.Boolean,
   trackingOffered: Schema.optionalKey(Schema.Boolean),
@@ -199,6 +206,19 @@ export const cloudRpcs = [
       brand: Schema.optionalKey(Schema.String),
     },
     success: DomainRecord,
+    error: DomainFailure,
+  }),
+  Rpc.make("amicited.projects.list", {
+    success: Schema.Array(LocalProjectRecord),
+    error: DomainFailure,
+  }),
+  Rpc.make("amicited.projects.add", {
+    payload: {
+      workspaceId: Schema.String,
+      name: Schema.String,
+      folder: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    },
+    success: LocalProjectRecord,
     error: DomainFailure,
   }),
   Rpc.make("amicited.domains.configure", {
