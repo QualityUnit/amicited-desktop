@@ -197,11 +197,21 @@ const LOADER_BARS = [
   { x: 17.5, y: 9.5, height: 15 },
   { x: 22.5, y: 5.5, height: 19 },
 ] as const;
+// The boot splash in apps/web/index.html pins its copy the same way, so this one continues it.
+function pinToDocumentTimeline(node: SVGSVGElement | null) {
+  for (const animation of node?.getAnimations?.({ subtree: true }) ?? []) animation.startTime = 0;
+}
 export function AmICitedLoader({ label }: { label: string }) {
   const id = useId();
   return (
     <div className="am-loader" role="status">
-      <svg aria-hidden="true" width="64" height="64" viewBox="0 0 32 32">
+      <svg
+        ref={pinToDocumentTimeline}
+        aria-hidden="true"
+        width="64"
+        height="64"
+        viewBox="0 0 32 32"
+      >
         <defs>
           {LOADER_BARS.map((bar, index) => (
             <clipPath key={bar.x} id={`${id}-${index}`}>
