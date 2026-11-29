@@ -8,28 +8,24 @@ to keep a terminal open.
 Install the `amicited` CLI first ([Install AmICited Desktop](./install.md#command-line)), then
 run these commands on the machine that will host AmICited Desktop:
 
-| Task                                  | Command                      |
-| ------------------------------------- | ---------------------------- |
-| Set up access from your other devices | `amicited up`                |
-| See how your other devices reach it   | `amicited status`            |
-| Install and start                     | `amicited service install`   |
-| Inspect status and log location       | `amicited service status`    |
-| Move to a newer release               | `amicited update`            |
-| Restart                               | `amicited service restart`   |
-| Stop and remove from startup          | `amicited service uninstall` |
+| Task                            | Command                      |
+| ------------------------------- | ---------------------------- |
+| Install and start               | `amicited service install`   |
+| Inspect status and log location | `amicited service status`    |
+| Move to a newer release         | `amicited update`            |
+| Restart                         | `amicited service restart`   |
+| Stop and remove from startup    | `amicited service uninstall` |
 
 Uninstalling the service leaves your projects, threads, and settings intact.
 Running `amicited service install` again repairs a service that `amicited service status`
 reports as broken.
 
 `amicited update` downloads the newest release on your channel and switches `amicited`
-and the service to it. Restarting interrupts running agent turns, terminals,
-and remote clients, so it asks first; answer no and the service keeps running
+and the service to it. Restarting interrupts running agent turns and terminals,
+so it asks first; answer no and the service keeps running
 the old version until you run `amicited service restart`. Pass `--yes` from a
 script. A server you started by hand is left running; stop and start it again
-to pick up the new version. Wait for any remote update already in progress
-before updating; to match a remote client's version, follow
-[Updating AmICited Desktop](./updating.md).
+to pick up the new version.
 
 Pass an exact version (`amicited update 0.0.42`) to pin one, `--channel nightly` to
 switch trains, or `--allow-downgrade` to move backwards. `preview` is a
@@ -41,20 +37,6 @@ installing one.
 downloaded versions after showing you the list and asking once. Your projects,
 threads, and settings under `~/.amicited/userdata` are kept, along with `service.env`
 under AmICited home. Pass `--yes` from a script.
-
-## Local network access
-
-A new service answers only on this machine. Other devices reach it through
-AmICited Link, or directly once you choose the local network in `amicited up` (or run
-`amicited up --lan`, which sets `AMICITED_LAN=true` in `service.env`). It then listens on
-your local network and Tailscale addresses, so the desktop and mobile apps on
-the same network connect directly instead of through AmICited Link. It still does
-not answer on public addresses. Anyone on the same network can reach the port,
-so a pairing code is all that keeps them out.
-
-A service installed before `AMICITED_LAN` existed keeps listening on the local
-network. `amicited status` says so, and `amicited up --no-lan` turns it off. Any
-`AMICITED_HOST` value replaces this setting.
 
 ## Configure the service environment
 
@@ -88,18 +70,13 @@ boot and keeps running after logout. If this needs administrator permission,
 setup prints a recovery command before changing the service.
 
 macOS starts the service when you log in and stops it when you log out. Keep the
-Mac logged in and awake for unattended remote access. Installing over SSH while
+Mac logged in and awake for unattended work. Installing over SSH while
 nobody is logged in at the Mac's screen can fail at the final start step; the
 service is still installed and will start at the next login.
 
-Windows background services are not supported. To keep a Windows host available
-through AmICited Link, leave the desktop app running with its local environment
-enabled, or keep `amicited serve` running in a terminal. Minimize the desktop app rather
-than closing its last window, which stops its local server. Linking AmICited Link
-does not configure automatic startup at Windows sign-in.
-
-`amicited up` installs the service when you set up AmICited Link, but the two are managed
-separately. Signing out of AmICited Link does not stop or uninstall the service.
+Windows background services are not supported. Leave the desktop app running, or
+keep `amicited serve` running in a terminal. Minimize the desktop app rather than
+closing its last window, which stops its local server.
 
 ## Keep the server responsive when agents use all memory
 
@@ -113,8 +90,7 @@ amicited service protect
 ```
 
 It shows the system settings it will change, asks before applying them, and
-then asks for your sudo password. If the machine runs Tailscale or SSH, it
-also offers to protect them, so you can still reach the machine. Memory
+then asks for your sudo password. Memory
 protection takes effect at once. The server's protection from the kernel's
 out-of-memory killer takes effect after `amicited service restart`. `amicited service status` reports whether
 the protection is in place, and `amicited service protect --undo` removes it.
@@ -139,8 +115,7 @@ ssh -t your-server 'sudo loginctl enable-linger "$(id -un)"'
 ```
 
 Then retry service setup as your normal user. Run only the `loginctl` command
-with sudo; running AmICited Desktop as root creates a separate installation and AmICited Link
-identity. Without administrator access, run `amicited serve` in a terminal and keep
+with sudo; running AmICited Desktop as root creates a separate installation. Without administrator access, run `amicited serve` in a terminal and keep
 that session open.
 
 | Status problem                          | Next step                                                                                                                      |
@@ -156,16 +131,12 @@ Downloads, it may need Full Disk Access for the `amicited` executable listed in
 `ProgramArguments` in
 `~/Library/LaunchAgents/com.amicited.desktop.service.plist`.
 
-For failures after signing in to AmICited Link, see
-[connection troubleshooting](./amicited-link-troubleshooting.md).
-
 ## Reclaim database space
 
 AmICited Desktop removes internal history older than a day on its own while it runs;
 your conversations are kept. Databases created before this shrank automatically
 still hold the freed space on disk until a one-time offline repair returns it
-and turns on automatic shrinking. Settings > Maintenance (web and desktop) or
-Settings > Maintenance (mobile) suggests the repair when at least 1 GiB can be
+and turns on automatic shrinking. Settings > Maintenance suggests the repair when at least 1 GiB can be
 reclaimed.
 
 Run `amicited doctor` on the machine that hosts the environment. It reports the

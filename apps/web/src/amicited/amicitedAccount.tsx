@@ -184,7 +184,7 @@ export function AmicitedAccountGate({ children }: { children: ReactNode }) {
       active = false;
     };
   }, [environmentId, currentId]);
-  if (["/pair", "/connect", "/connect-agent"].includes(pathname)) return children;
+  if (["/pair", "/connect-agent"].includes(pathname)) return children;
   if (!environmentId) return children;
   if (!account)
     return (

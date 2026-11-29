@@ -65,8 +65,6 @@ jobs:
 
       # The publish workflow derives the same version from this run's number,
       # so the version baked into the bundle matches the packaged app.
-      # The bundle gets no .env, so previews ship with AmICited Link disabled.
-      # TODO(amicited-infra): pass our relay and Clerk identifiers once they exist.
       - name: Set preview version
         shell: bash
         env:

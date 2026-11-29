@@ -1,10 +1,6 @@
-import { toAmicitedEnvName, toUpstreamEnvName } from "@amicited/identity/env";
-import * as NodeUtil from "node:util";
-
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
@@ -13,7 +9,7 @@ import { FetchHttpClient } from "effect/http";
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
 import * as ServiceProtection from "../cloud/serviceProtection.ts";
-import { compareExactServiceVersions, SERVICE_ENV_FILE } from "../cloud/serviceProtocol.ts";
+import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
@@ -37,88 +33,14 @@ export type ServiceReconcileResult =
       readonly plan: BootService.BootServicePlan;
     };
 
-const SERVICE_ENV_KEY = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/u;
-
-/**
- * Sets or removes (`undefined`) entries in `service.env` text and keeps every
- * other line, including comments, as the user wrote it.
- */
-export const upsertServiceEnv = (
-  contents: string,
-  entries: Readonly<Record<string, string | undefined>>,
-): string => {
-  const written = new Set<string>();
-  const lines = contents.split("\n").flatMap((line) => {
-    const key = SERVICE_ENV_KEY.exec(line)?.[1];
-    if (key === undefined || !Object.hasOwn(entries, key)) return [line];
-    const value = entries[key];
-    if (value === undefined || written.has(key)) return [];
-    written.add(key);
-    return [`${key}=${value}`];
-  });
-  while (lines.at(-1) === "") lines.pop();
-  for (const [key, value] of Object.entries(entries)) {
-    if (value !== undefined && !written.has(key)) lines.push(`${key}=${value}`);
-  }
-  return lines.length === 0 ? "" : `${lines.join("\n")}\n`;
-};
-
-/**
- * `service.env` under `baseDir`, parsed as the service launcher parses it. Entries use upstream's
- * T3CODE_* names, whether the file spells them AMICITED_* or not.
- */
-export const readServiceEnv = Effect.fn("cli.service.read_env")(function* (baseDir: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = (yield* Path.Path).join(baseDir, SERVICE_ENV_FILE);
-  const contents = (yield* fs.exists(path)) ? yield* fs.readFileString(path) : "";
-  const entries = Object.entries(NodeUtil.parseEnv(contents)).flatMap(([key, value]) =>
-    value === undefined ? [] : [[toUpstreamEnvName(key), value] as const],
-  );
-  return { path, contents, entries: Object.fromEntries(entries) };
-});
-
-export const writeServiceEnv = Effect.fn("cli.service.write_env")(function* (
-  baseDir: string,
-  entries: Readonly<Record<string, string | undefined>>,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const current = yield* readServiceEnv(baseDir);
-  // Users edit this file, so it uses AmICited's names; a T3CODE_* spelling of the same entry is replaced.
-  const next = upsertServiceEnv(
-    current.contents,
-    Object.fromEntries(
-      Object.entries(entries).flatMap(([key, value]) => {
-        const name = toAmicitedEnvName(key);
-        return name === key
-          ? [[key, value]]
-          : [
-              [name, value],
-              [key, undefined],
-            ];
-      }),
-    ),
-  );
-  if (next === current.contents) return;
-  yield* fs.makeDirectory(baseDir, { recursive: true });
-  yield* fs.writeFileString(current.path, next);
-});
-
-export const reconcileService = Effect.fn("cli.service.reconcile")(function* (options?: {
+const reconcileService = Effect.fn("cli.service.reconcile")(function* (options?: {
   readonly allowDowngrade?: boolean;
   readonly start?: boolean;
 }) {
-  const { baseDir } = yield* ServerConfig.ServerConfig;
   const service = yield* BootService.BootService;
   const status = yield* service.status;
   if (status.installed && status.current) {
     return { changed: false, status } satisfies ServiceReconcileResult;
-  }
-  if (status.supported && !status.installed) {
-    // A new service listens on this machine only, until `amicited up` opens the local network.
-    const { entries } = yield* readServiceEnv(baseDir);
-    if (entries.T3CODE_LAN === undefined && entries.T3CODE_HOST === undefined) {
-      yield* writeServiceEnv(baseDir, { T3CODE_LAN: "false" });
-    }
   }
   if (
     status.installedVersion !== undefined &&
@@ -138,7 +60,7 @@ export const reconcileService = Effect.fn("cli.service.reconcile")(function* (op
   } satisfies ServiceReconcileResult;
 });
 
-export function formatServiceChange(
+function formatServiceChange(
   result: Extract<ServiceReconcileResult, { readonly changed: true }>,
 ): string {
   if (result.plan.handedOff === true) {
@@ -357,7 +279,7 @@ const serviceProtectCommand = Command.make("protect", {
     Flag.withDefault(false),
   ),
   yes: Flag.Boolean("yes").pipe(
-    Flag.withDescription("Answer yes to every question, including SSH and Tailscale."),
+    Flag.withDescription("Answer yes to every question."),
     Flag.withDefault(false),
   ),
 }).pipe(
@@ -378,9 +300,9 @@ const serviceProtectCommand = Command.make("protect", {
         flags,
         Effect.gen(function* () {
           const uid = yield* HostProcess.UserId;
-          const remote = yield* ServiceProtection.detectRemoteAccessUnits;
+          const systemd = yield* ServiceProtection.systemManagerAvailable;
           const { unitPath } = yield* (yield* BootService.BootService).status;
-          if (uid === undefined || remote === undefined || unitPath === "") {
+          if (uid === undefined || !systemd || unitPath === "") {
             return yield* Console.log(unsupported);
           }
           const userUnitDir = (yield* Path.Path).dirname(unitPath);
@@ -390,7 +312,7 @@ const serviceProtectCommand = Command.make("protect", {
               ServiceProtection.protectionPlan({
                 uid,
                 userUnitDir,
-                remoteAccessUnits: ServiceProtection.REMOTE_ACCESS_UNITS,
+                remoteAccessUnits: ServiceProtection.LEGACY_REMOTE_ACCESS_UNITS,
               }),
             );
             if (installed === undefined) {
@@ -420,18 +342,7 @@ const serviceProtectCommand = Command.make("protect", {
               "It adds systemd drop-in files and changes nothing else. Undo with `amicited service protect --undo`.",
             ].join("\n"),
           );
-          const names = remote.map((unit) => unit.replace(/\.service$/, "")).join(" and ");
-          const protectRemote =
-            remote.length > 0 &&
-            (yield* confirm(
-              flags.yes,
-              `Also protect ${names} so you can still reach this machine under memory pressure?`,
-            ));
-          const plan = ServiceProtection.protectionPlan({
-            uid,
-            userUnitDir,
-            remoteAccessUnits: protectRemote ? remote : [],
-          });
+          const plan = ServiceProtection.protectionPlan({ uid, userUnitDir });
           yield* Console.log(
             [
               "Drop-ins it writes, as root through sudo:",

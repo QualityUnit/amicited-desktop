@@ -3,7 +3,7 @@
 A managed policy lets an administrator configure AmICited Desktop for every user on a machine. It sets
 defaults and locks for settings, and limits such as the broadest permission mode or which
 providers may run. The AmICited Desktop server on the machine enforces it for every app that connects:
-the desktop app, a browser, or the mobile app.
+the desktop app or a browser on the same machine.
 
 ## Roll out a policy
 
@@ -75,8 +75,8 @@ Administrative Templates > AmICited Desktop. Set **Organization** whenever you s
 Locks and provider fields go in the two JSON policies, as the same objects a policy file would hold.
 Machines pick up a change at the next Group Policy refresh; run `gpupdate /target:computer /force`
 to apply it now, then restart AmICited Desktop.
-Setting **Allow AmICited Link**, **Allow webhook tasks**, **Allow importing browser cookies**, or
-**Allow usage data** to **Disabled** turns that feature off. Setting any other AmICited Desktop policy to
+Setting **Allow webhook tasks**, **Allow importing browser cookies**, or **Allow usage data** to
+**Disabled** turns that feature off. Setting any other AmICited Desktop policy to
 **Disabled** restricts nothing, the same as **Not Configured**.
 
 **Windows registry value.** Instead of the template, set the `Policy` value (`REG_SZ`) to the whole policy as one line of JSON,
@@ -103,8 +103,7 @@ and each locked control shows **Managed by**.
 
 After you deploy, change, or remove a policy, restart the AmICited Desktop server on the machine: quit and
 reopen the desktop app, or run `amicited service restart` for the
-[background service](./background-service.md). Reconnecting a phone or browser does not reload the
-policy.
+[background service](./background-service.md). Reloading a browser does not reload the policy.
 
 To remove a policy, delete the file, remove the profile, set the Group Policy settings to
 **Not Configured**, or delete the registry value, then restart
@@ -164,7 +163,6 @@ A few settings need care:
   "limits": {
     "maxRuntimeMode": "auto-accept-edits",
     "clients": ["desktop"],
-    "connect": false,
     "webhookTasks": false,
     "browserCookieImport": false,
     "telemetry": false,
@@ -210,37 +208,16 @@ AmICited Desktop can place under the limit. Users still choose which ACP Registr
 The limit decides which modes AmICited Desktop asks the provider for. It is not a sandbox; see
 [What a policy does not cover](#what-a-policy-does-not-cover).
 
-### Clients and AmICited Link
+### Clients
 
 `clients` lists how the server may run:
 
 - `desktop`: as the desktop app's own server.
 - `local-browser`: as a server only browsers on this machine reach, such as `amicited serve`.
-- `remote`: reachable from phones and other computers over the network.
 
-`remote` is the line that matters. A server reachable from the network also accepts browsers on
-this machine, and the two local kinds differ only in how AmICited Desktop was started. On machines with the
-desktop app, keep `desktop` in the list, or the app cannot start.
-
-Without `remote`, the server listens only on a loopback address, creates no pairing links, and
-signs out devices that paired earlier. It does not start with a host other than a loopback
-address or `localhost`. A [background service](./background-service.md) installed before
-`AMICITED_LAN` existed keeps private-network access, so without `remote` it refuses to start.
-Run `amicited up --no-lan` when its `service.env` sets no `AMICITED_HOST`, or set
-`AMICITED_HOST=127.0.0.1` in `service.env`, then run `amicited service restart`. The desktop app starts
-with network access and Tailscale Serve off, whatever the user chose. That also turns off
-AmICited Link. To keep other remote access but turn off AmICited Link alone, set `"connect": false`.
-
-When it starts, the server also turns off each Tailscale Serve route, HTTPS or TCP, that forwards
-to it, such as one `amicited pair --tailscale` set up, and leaves other routes alone. It does not start
-while such a route stays on, or while Tailscale's answer cannot be read; the error names the
-command that turns the route off. A route whose target is a name, such as `localhost` or another
-machine on the same port, also stops it, since a name can resolve to this server; change the route
-or AmICited Desktop's port. If Tailscale is installed but does not answer, as on a Mac where it was never set up, the
-server does not start until Tailscale is set up or removed. It does start when Tailscale is not
-installed, not running, or
-logged out, since nothing forwards then; a route Tailscale kept returns when Tailscale runs again,
-so restart AmICited Desktop after that.
+On machines with the desktop app, keep `desktop` in the list, or the app cannot start. The server
+always listens only on a loopback address. Policies written for earlier versions may still list
+`remote` or set `connect`; neither has an effect.
 
 ### Other capabilities
 
@@ -248,8 +225,8 @@ so restart AmICited Desktop after that.
   but do not run, and cannot be turned back on. Users can still edit or delete them.
 - `browserCookieImport: false`: users cannot import cookies from another browser into AmICited Desktop's
   browser.
-- `telemetry: false`: the server and desktop app send no [product usage data](./telemetry.md) or
-  relay connection traces. A policy cannot turn them on.
+- `telemetry: false`: the server and desktop app send no [product usage data](./telemetry.md). A
+  policy cannot turn it on.
 
 ### Providers
 
@@ -273,8 +250,7 @@ starts the binary you set.
 
 - `mode`: `auto` keeps the normal update flow. `off` stops AmICited Desktop from checking for updates, for
   machines that get AmICited Desktop through device management.
-- `feedUrl`: AmICited Desktop updates from your own mirror instead of GitHub: the desktop app, `amicited update`,
-  and updates started from another device. Publish only the versions you have approved, laid out
+- `feedUrl`: AmICited Desktop updates from your own mirror instead of GitHub: the desktop app and `amicited update`. Publish only the versions you have approved, laid out
   as on a GitHub release. The release's update files (`latest.yml`, `latest-mac.yml`,
   `latest-linux.yml`, `latest-linux-arm64.yml`, and their `nightly` versions if you allow nightly)
   and the desktop installers they list go at the URL's root. The release's `amicited-*` archives and
@@ -291,7 +267,7 @@ On a managed Windows machine, the desktop app does not run a WSL environment. An
 user starts inside WSL reads `/etc/amicited/policy.json` in that distro, not the Windows policy.
 Deploy the policy file there too if your users run AmICited Desktop in WSL.
 
-Without `remote`, AmICited Desktop does not expose the server, but a user can still forward its local port
+AmICited Desktop does not expose the server to the network, but a user can still forward its local port
 with other tools.
 
 A user with administrator rights on the machine can edit or remove the policy. AmICited Desktop enforces

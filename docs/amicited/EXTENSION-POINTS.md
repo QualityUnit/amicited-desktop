@@ -32,15 +32,10 @@ No patch files are required; this supersedes section 2 of the specification.
 - `apps/web/src/components/settings/SettingsPanels.tsx` and `settingsSearch.ts`: Privacy switch under Maintenance; usage-data copy names the product.
 - `apps/web/src/components/onboarding/WelcomeWizard.tsx`: usage-data notice names the product and points to the switch.
 - `apps/web/src/legalLinks.ts`: privacy policy is FlowHunt's.
-- `packages/amicited-identity`: product identity constants shared by every rebrand; `src/index.ts` is identical on every branch, and each slice adds a sibling file (`src/mobile.ts` for mobile).
-- `apps/mobile/app.config.ts`, `eas.json`, `package.json` scripts and `README.md`: AmICited names, IDs (`com.amicited.desktop.mobile*`) and schemes; EAS project, owner, Apple team and Clerk domain come only from `AMICITED_*` env.
-- `apps/mobile/src/**` user-visible copy, deep-link prefixes, QR pairing and thread copy: read `@amicited/identity` instead of hard-coding T3 Code, T3 Connect or `app.t3.codes`.
-- `apps/mobile/modules/*`: podspec and Gradle metadata, clipboard labels, the notification fallback scheme and thread-link paste detection.
+- `packages/amicited-identity`: product identity constants shared by every rebrand; `src/index.ts` is identical on every branch, and each slice adds a sibling file.
 - `apps/web/public/.well-known/*`: list no apps until AmICited hosts a web app domain.
-- `scripts/mobile-*`: dev and screenshot harness IDs, schemes and the showcase fixture.
-- Brand artwork (binary or SVG replaced in place, same paths; on conflict keep ours and rerun `node scripts/amicited/render-brand-icons.ts`): `assets/{dev,nightly,prod}/**`, `apps/web/public` favicons, `apps/mobile/assets/android-*.png`, `apps/mobile/assets/widget/T3Mark.svg` and `apps/desktop/resources/dmg/dmg-background-*.svg`.
-- `apps/web/src/components/T3Wordmark.tsx` and `apps/mobile/src/components/T3Wordmark.tsx`: draw the AmICited bar mark under the upstream export name.
-- `scripts/export-android-icons.ts`: the mark's bounding box and safe-zone fraction.
+- Brand artwork (binary or SVG replaced in place, same paths; on conflict keep ours and rerun `node scripts/amicited/render-brand-icons.ts`): `assets/{dev,nightly,prod}/**`, `apps/web/public` favicons and `apps/desktop/resources/dmg/dmg-background-*.svg`.
+- `apps/web/src/components/T3Wordmark.tsx`: draws the AmICited bar mark under the upstream export name.
 - `apps/web/src/components/ui/standalone-page.tsx`: the lockup next to the mark reads the product name.
 
 New web adapter files (`src/marketing.tsx` and `routes/_chat.{home,tasks,marketing-settings,issues,visibility,prompts}.tsx`)
@@ -60,8 +55,8 @@ AmICited must run beside a real T3 Code install without sharing anything. New
 values come from `@amicited/identity` (`index.ts`, plus `env.ts` and `policy.ts`).
 
 - Entry points `apps/server/src/bin.ts`, `apps/desktop/src/main.ts`, `scripts/dev-runner.ts` and `scripts/npm-launcher/t3.mjs` (inlined, it ships without dependencies) call `applyAmicitedEnv`: inherited `T3CODE_*` are dropped and `AMICITED_X` is copied to `T3CODE_X`, so upstream readers stay unchanged; the `AMICITED_ENV_MAPPED` marker keeps the values the app sets for its own children.
-- Writers that start a fresh entry point use `AMICITED_*`: `apps/server/src/cloud/bootService.ts` (unit and plist), `apps/desktop/src/app/DesktopCliShim.ts`, `packages/ssh/src/tunnel.ts`, `apps/server/src/cli/service.ts` and `apps/server/src/serviceLauncher.ts` (`service.env`), `apps/desktop/src/shell/DesktopShellEnvironment.ts` (login-shell names), and the scripts that launch the app (`scripts/amicited/*`, `scripts/smoke-*.ts`, `scripts/profile-startup.mjs`). `apps/desktop/scripts/electron-launcher.mjs` and `apps/desktop/src/backend/DesktopBackendConfiguration.ts` (WSL) forward the marker. `apps/server/src/terminal/Manager.ts` strips `AMICITED_*` from terminals as it strips `T3CODE_*`.
-- Data home `~/.amicited`: `apps/server/src/os-jank.ts`, `apps/desktop/src/app/DesktopStatePaths.ts`, `apps/server/src/cli/browser.ts`, `packages/shared/src/devHome.ts`, `scripts/dev-runner.ts` and `apps/server/scripts/migrate-dev-db.ts` (dev seed source), `apps/server/src/device/*` and `packages/ssh/src/tunnel.ts` (remote hosts), `apps/desktop/src/wsl/DesktopWslEnvironment.ts`, `apps/server/src/project/AgentSessionScanner.ts`, `scripts/install.{sh,ps1}`; project-local `.amicited/vcs.json` in `apps/server/src/vcs/VcsProjectConfig.ts`.
+- Writers that start a fresh entry point use `AMICITED_*`: `apps/server/src/cloud/bootService.ts` (unit and plist), `apps/desktop/src/app/DesktopCliShim.ts`, `apps/server/src/cli/service.ts` and `apps/server/src/serviceLauncher.ts` (`service.env`), `apps/desktop/src/shell/DesktopShellEnvironment.ts` (login-shell names), and the scripts that launch the app (`scripts/amicited/*`, `scripts/smoke-*.ts`, `scripts/profile-startup.mjs`). `apps/desktop/scripts/electron-launcher.mjs` and `apps/desktop/src/backend/DesktopBackendConfiguration.ts` (WSL) forward the marker. `apps/server/src/terminal/Manager.ts` strips `AMICITED_*` from terminals as it strips `T3CODE_*`.
+- Data home `~/.amicited`: `apps/server/src/os-jank.ts`, `apps/desktop/src/app/DesktopStatePaths.ts`, `apps/server/src/cli/browser.ts`, `packages/shared/src/devHome.ts`, `scripts/dev-runner.ts` and `apps/server/scripts/migrate-dev-db.ts` (dev seed source), `apps/server/src/device/*`, `apps/desktop/src/wsl/DesktopWslEnvironment.ts`, `apps/server/src/project/AgentSessionScanner.ts`, `scripts/install.{sh,ps1}`; project-local `.amicited/vcs.json` in `apps/server/src/vcs/VcsProjectConfig.ts`.
 - Electron profile `amicited`/`amicited-dev` with no T3 profile or `Local State` copy: `apps/desktop/src/app/DesktopUserData.ts`; `apps/desktop/src/app/DesktopLegacyLocalStorage.ts` imports no V1 profile.
 - Service, slices, IPC, caches, port: `apps/server/src/cloud/bootService.ts`, `serviceProtection.ts`, `apps/server/src/cli/update.ts`, `apps/server/src/process/agentScope.ts`, `packages/shared/src/desktopAppControl.ts`, `apps/desktop/src/compileCache.ts` (with `apps/desktop/vite.config.ts` inlining the identity package into the boot bundle), `apps/server/src/cliCompileCache.ts`, `apps/server/src/config.ts` and `apps/desktop/src/app/DesktopApp.ts` (port 3873).
 - Managed policy locations and template identities: `packages/shared/src/managedPolicyFile.ts`, `apps/server/src/policy/policyTemplates.ts`, `apps/server/src/cli/policy.ts`.
@@ -184,7 +179,7 @@ RPC names: `amicited.cloud.status`, `amicited.cloud.connectOAuth`,
 `amicited.cloud.summary`. Connection methods return the discriminated connection
 state, including plain-language errors. Summary returns connection, domains and,
 when available, analytics and headlines. OAuth opens the browser on the server's
-machine; remote users must complete sign-in there or use a workspace key. A second
+machine. A second
 connection request sees `connecting`; disconnect cancels the pending callback.
 
 Agents use existing provider-injected local MCP access. `amicited_cloud_discover`
@@ -345,8 +340,8 @@ The existing cloud and web adapters retain their behavior and free-tool gating.
 - `apps/web/src/rpc/amicitedCloud.tsx`: selects the dedicated variable-height promotional row layout.
 
 The marketer adapter uses upstream variants. Provider adapters,
-contracts and mobile UI retain their existing behavior. Marketer navigation and
-results share their web/desktop entry points, including local and remote RPC.
+and contracts retain their existing behavior. Marketer navigation and results share
+their web/desktop entry points.
 
 The web marketing adapter supplies the T3 menu to result export and
 authenticates the tool registry for marketer search;
@@ -689,7 +684,7 @@ projects carry no website context.
 
 ## Domain favicons
 
-`apps/server/src/amicited/DomainFavicons.ts` downloads each domain's live `/favicon.ico` once and sets it as the project's existing external `faviconPath` override, so every upstream project icon surface (web, desktop and mobile) shows it without client changes. Icons the user picked, and a reset to Automatic, are kept.
+`apps/server/src/amicited/DomainFavicons.ts` downloads each domain's live `/favicon.ico` once and sets it as the project's existing external `faviconPath` override, so every upstream project icon surface shows it without client changes. Icons the user picked, and a reset to Automatic, are kept.
 
 - `apps/server/src/server.ts`: provides the domain favicon service with the runtime services, where project updates are available.
 - `apps/server/src/ws.ts`: domain list starts a background favicon sync.
@@ -717,21 +712,15 @@ accounts, and each job is gated in the file as well. A job runs only in
 `QualityUnit/amicited-desktop` and only when a maintainer sets its repository
 variable to `true`, so enabling a workflow in settings does not start it:
 
-| Variable                           | Workflows                                                                                                                                            |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AMICITED_RELEASES_ENABLED`        | `release.yml` (with `release-desktop.yml`), `publish-aur.yml`                                                                                        |
-| `AMICITED_AUR_ENABLED`             | `publish-aur.yml` and the `publish_aur` release job, on top of the releases variable                                                                 |
-| `AMICITED_NPM_ENABLED`             | the `publish_cli` release job (and so the Discord announcement), on top of the releases variable                                                     |
-| `AMICITED_DESKTOP_PREVIEW_ENABLED` | `desktop-macos-preview.yml`, `desktop-macos-preview-publish.yml`                                                                                     |
-| `AMICITED_WEB_PREVIEW_ENABLED`     | `web-preview.yml`                                                                                                                                    |
-| `AMICITED_RELAY_ENABLED`           | `deploy-relay.yml`, `relay-preview.yml`, `relay-preview-cleanup.yml`                                                                                 |
-| `AMICITED_MOBILE_ENABLED`          | `mobile-eas-preview.yml`, `mobile-eas-preview-fork.yml`, `mobile-eas-production.yml`, `mobile-fingerprint-check.yml`, `mobile-fingerprint-label.yml` |
+| Variable                           | Workflows                                                                                        |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `AMICITED_RELEASES_ENABLED`        | `release.yml` (with `release-desktop.yml`), `publish-aur.yml`                                    |
+| `AMICITED_AUR_ENABLED`             | `publish-aur.yml` and the `publish_aur` release job, on top of the releases variable             |
+| `AMICITED_NPM_ENABLED`             | the `publish_cli` release job (and so the Discord announcement), on top of the releases variable |
+| `AMICITED_DESKTOP_PREVIEW_ENABLED` | `desktop-macos-preview.yml`, `desktop-macos-preview-publish.yml`                                 |
 
-Inside a release, the hosted web jobs also skip until `AMICITED_WEB_ROUTER_URL`,
-`AMICITED_WEB_LATEST_DOMAIN` and `AMICITED_WEB_NIGHTLY_DOMAIN` are set, and the
-marketing jobs until `VERCEL_MARKETING_PROJECT` is set. None has a default. The
-`relay_public_config` job builds with AmICited Link disabled while the relay and
-Clerk variables are unset. Apart from `release.yml` and `release-desktop.yml`, these
+Inside a release, the marketing jobs also skip until `VERCEL_MARKETING_PROJECT` is set; it has
+no default. Apart from `release.yml` and `release-desktop.yml`, these
 workflows still use `blacksmith-*` runner labels; convert them before enabling one.
 `pr-vouch.yml` stays disabled.
 
@@ -741,42 +730,23 @@ These upstream paths are rewritten for AmICited, not patched at a point. On an u
 keep our version and port only upstream changes that still apply to AmICited.
 
 - `apps/marketing/**`: AmICited home, download and legal pages; values come from `@amicited/identity`.
-- `docs/user/**`, `docs/README.md`, `docs/operations/connect-setup.md`, `README.md`,
+- `docs/user/**`, `docs/README.md`, `README.md`,
   `CONTRIBUTING.md`, `.github/SECURITY.md`, `.github/ISSUE_TEMPLATE/*`,
   `.github/pull_request_template.md`. `LICENSE` adds our copyright line above T3 Tools' notice.
-- `docs/user/t3-connect-troubleshooting.md` is renamed to `amicited-link-troubleshooting.md`. Its
-  heading anchors are listed in `packages/contracts/src/environmentHttp.ts`
-  (`T3_CONNECT_TROUBLESHOOTING_SECTIONS`, the guide URL) and returned by
-  `packages/client-runtime/src/connection/diagnosis.ts`; `apps/server/src/cloud/ConnectReachability.test.ts`,
-  `scripts/check-changed.ts` and `.github/scripts/ci-changes.cjs` read the file by name.
 
-## AmICited Link and hosted links
+## Remote access and the mobile app are removed
 
-T3 Connect is renamed AmICited Link (`REMOTE_ACCESS_NAME` from `@amicited/identity`), and
-it ships off. AmICited runs no hosted web app, relay or Clerk instance yet, so no build
-carries a default for them: Link stays disabled until all of its values are configured.
-Each open decision is marked `TODO(amicited-infra)` in code.
+Remote access between machines and the mobile app are deleted from this fork, not
+disabled: T3 Connect (relay, Clerk sign-in, managed cloudflared tunnel), LAN and
+Tailscale sharing, pairing links and QR codes, SSH environments and SSH device hosts,
+peer links (Linked environments), guest links, the hosted web app, and `apps/mobile`
+with its workflows, scripts, patches and docs. `infra/relay`, `packages/ssh` and
+`packages/tailscale` are gone. The server listens only on loopback. Local MCP sign-in
+for outside agents keeps one-time pairing codes.
 
-- Hosted web app origin: `packages/shared/src/connectAuth.ts` (`DEFAULT_HOSTED_APP_URL` is
-  null), `apps/server/src/cloud/publicConfig.ts` (`AMICITED_HOSTED_APP_URL` only),
-  `apps/web/src/hostedPairing.ts` (`VITE_HOSTED_APP_URL` only). Without one, copied thread
-  links are in-app links, prompt links open the desktop app, outside MCP clients get in-app
-  links (`apps/server/src/auth/McpOAuth.ts`), hosted pairing links are not offered, and the
-  CLI signs in with a device code (`apps/server/src/cloud/CliTokenManager.ts`).
-  `packages/shared/src/{threadLinks,promptLinks,providerAuthReturnUrl}.ts`,
-  `packages/client-runtime/src/threadReference.ts` and the mobile `App.tsx` and
-  `ThreadFeed.tsx` follow it.
-- Hosted web router: `apps/web/vercel.ts` reads `AMICITED_HOSTED_WEB_ROUTER_HOST`,
-  `AMICITED_HOSTED_WEB_LATEST_ORIGIN` and `AMICITED_HOSTED_WEB_NIGHTLY_ORIGIN`.
-- Relay and Clerk: `.env.example` holds empty `AMICITED_*` placeholders, which
-  `scripts/lib/public-config.ts` reads before the upstream `T3CODE_*` names.
-- T3 Chat account linking is removed from the web client (`TunnelUsage.tsx`,
-  `T3ConnectAccountPages.tsx`, `T3ConnectUserProfilePage.tsx`, `managedRelayState.ts`;
-  `T3ChatUserProfilePage.tsx` and `useT3ChatLink.ts` are deleted) and off in the relay
-  unless both `T3CHAT_LINK_SECRET` and `T3CHAT_URL` are set (`infra/relay/src/worker.ts`).
-- Product copy: user-visible "T3 Connect" strings in `apps/server/src`, `apps/web/src`,
-  `packages/client-runtime/src` and `packages/contracts/src` use `REMOTE_ACCESS_NAME`.
-  Comments, identifiers, file names and test titles keep the upstream name.
+On an upstream merge, drop upstream changes to these areas: resolve modify/delete
+conflicts by keeping the deletion, and remove any new upstream code that only serves
+them. Shared code that upstream changes keeps its local-only shape here.
 
 ## The `amicited` CLI, releases and self-update
 
@@ -790,7 +760,6 @@ Names come from `@amicited/identity` (`index.ts`) and `@amicited/identity/cli` (
 - `apps/server/package.json`: the `amicited` bin and repository. The workspace name stays `t3`: the Effect language service derives the `t3/...` service keys from it, and renaming it would rewrite about 200 of them.
 - `apps/server/vite.config.ts`, `apps/server/scripts/cli.ts`, `scripts/build-cli-archive.ts`, `scripts/build-npm-launcher.ts`, `scripts/npm-launcher/amicited.mjs` (was `t3.mjs`), `scripts/npm-launcher/bin.mjs`, `scripts/build-desktop-artifact.ts` (WSL runtime): the executable, archive and npm package names.
 - `scripts/install.sh`, `scripts/install.ps1`: our repository, `AMICITED_*` variables, `~/.amicited` and the `amicited` link.
-- `packages/ssh/src/tunnel.ts`: the remote bootstrap fetches and runs `amicited` archives.
 - `apps/desktop/src/app/DesktopCliShim.ts`, `DesktopCliCommand.ts`: the launcher is `amicited` with its own marker, so the app never claims or removes T3 Code's `t3`.
 - `apps/desktop/src/wsl/DesktopWslEnvironment.ts`, `apps/desktop/src/backend/DesktopBackendConfiguration.ts`: the WSL runtime executable name.
 - `apps/desktop/src/app/DesktopStartupRecovery.ts`, `apps/web/src/components/desktopUpdate.logic.ts`, `apps/web/vite.config.ts`: release links fall back to our repository and download page; the restart prompt and Apple Silicon warning name the product.
@@ -818,7 +787,7 @@ Every package that imports it lists `@amicited/identity` in its `package.json`.
 - `packages/shared/src/t3McpToolPresentation.ts`, `packages/provider-acp/src/server/runtimeModel.ts`: tool-name parsing accepts `amicited-local` and still accepts the upstream `t3-code` names so recorded replays resolve.
 - Agent-facing copy names the product through `PRODUCT_NAME` / `PRODUCT_SHORT_NAME`: `packages/provider-core/src/server/orchestrationInstructions.ts` (also the `<amicited_instructions>` tags), `runtimeInstructions.ts`, `textGenerationPrompts.ts`, `apps/server/src/provider/CodexDeveloperInstructions.ts` (`amicited_*` context keys), `apps/server/src/mcp/` tool titles, descriptions and errors, `apps/server/src/device/AgentDeviceShim.ts`, and the orchestration wake and status messages in `apps/server/src/orchestration-v2/`.
 - Client names sent to agent runtimes use `USER_AGENT_PRODUCT` or `CLIENT_NAME`: `packages/effect-acp/src/client.ts`, `packages/provider-acp/src/server/adapter.ts`, `packages/provider-acp-registry/src/server/auth.ts`, `probe.ts`, `packages/provider-grok/src/server/status.ts`, `textGeneration.ts`, `packages/provider-kiro/src/server/status.ts`, `packages/provider-muse/src/server/sdk.ts`, `apps/server/src/mcp/AcpMcpStdioBridge.ts`, MCP Apps host context in `apps/web/src/components/chat/McpAppFrame.tsx`, `apps/mobile/src/features/threads/McpAppWebView.tsx` and `packages/client-runtime/src/mcpApps/host.ts`.
-- Objects created in users' accounts use `PRODUCT_NAME`: `packages/provider-cursor/src/server/auth.ts`, `adapter.ts`, `packages/provider-opencode/src/server/textGeneration.ts`, `v2/textGeneration.ts`, `apps/server/src/peer/PeerLinks.ts` (and `PeerLinks.testkit.ts`), `apps/server/src/device/EasDeviceHost.ts`.
+- Objects created in users' accounts use `PRODUCT_NAME`: `packages/provider-cursor/src/server/auth.ts`, `adapter.ts`, `packages/provider-opencode/src/server/textGeneration.ts`, `v2/textGeneration.ts`, `apps/server/src/device/EasDeviceHost.ts`.
 - Git identity and refs in users' repositories use `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL` and the `amicited` namespace: `apps/server/src/vcs/GitVcsDriver.ts`, `GitVcsDriverCore.ts`, `apps/server/src/git/GitManager.ts`, `apps/server/src/orchestration-v2/CheckpointService.ts`, `apps/server/src/pullRequest/PullRequestReviewGuideService.ts`, `packages/shared/src/git.ts`, `packages/source-control-bitbucket/src/server/BitbucketApi.ts`, `packages/source-control-github/src/server/githubStackRebase.ts`.
 - `packages/shared/src/usageLimits.ts`: the ChatGPT workspace admin request names `PRODUCT_NAME`.
 - `knip.jsonc`: `packages/amicited-identity` ignores its unused `vite-plus` devDependency.
@@ -844,7 +813,7 @@ on the changed line only.
 - About 60 `apps/web/src` components, settings panels and logic files: "T3 Code" in copy becomes `PRODUCT_NAME` (`PRODUCT_SHORT_NAME` for "Sent by", the assistant author heading and the default theme label).
 - `apps/web/src/components/sidebar/SidebarChrome.tsx` and `onboarding/WelcomeWizard.tsx`: pair the AmICited mark (`T3Wordmark.tsx`, redrawn by the brand art change) with the product name instead of "Code".
 - `apps/web/src/components/chat/useComposerSend.ts`: no longer calls the GitHub star prompt. `GitHubStarPrompt.tsx` and its test are deleted.
-- `apps/web/src/components/settings/SettingsPanels.tsx` and `settingsSearch.ts`: the mobile app row (T3's store QR codes) is removed until AmICited ships mobile apps. `MobileAppSettingsRow.tsx` is deleted.
+- `apps/web/src/components/settings/SettingsPanels.tsx` and `settingsSearch.ts`: the mobile app row (T3's store QR codes) is removed. `MobileAppSettingsRow.tsx` is deleted.
 - `apps/web/src/components/settings/MultipleAccountsNote.tsx`: drops the T3 FAQ link.
 - `apps/web/src/lib/bootError.ts`: bug reports go by email to support, reinstall points to the AmICited site, and the triage command uses the AmICited CLI name.
 - `apps/desktop/src/electron/ElectronShell.ts`: `parseSafeExternalUrl` also accepts `mailto:`, so the boot screen's support email link opens the mail client.
@@ -857,11 +826,11 @@ on the changed line only.
 - User-visible copy in `apps/server/src/**`, `apps/desktop/src/**` and `packages/*/src/**` (error messages, notifications, provider status, connection diagnosis, recovery page, Codex sign-in callback pages): string literals read `PRODUCT_NAME` (and `CLI_NAME` for command hints) from `@amicited/identity` instead of hard-coding T3 Code. Each touched package lists `@amicited/identity` in its `package.json`. Desktop screen-capture messages say "screen capture" instead of "SnapShot".
 - `packages/amicited-identity/src/projectFile.ts`, `packages/contracts/src/t3ProjectFile.ts`: the project file is `amicited.json`, schema `https://amicited.com/schema/amicited.json`; `t3.json` is still read when it is missing.
 - `apps/server/src/project/T3ProjectFileLoader.ts`, `apps/server/src/vcs/GitVcsDriverCore.ts`: read `amicited.json`, then `t3.json`.
-- `apps/server/src/workspace/WorkspaceFileSystem.ts`: an optional (`allowMissing`) read of `amicited.json` falls back to `t3.json`, so web and mobile clients load either file.
+- `apps/server/src/workspace/WorkspaceFileSystem.ts`: an optional (`allowMissing`) read of `amicited.json` falls back to `t3.json`, so clients load either file.
 - `apps/web/src/components/ProjectScriptsControl.tsx`, `settings/ProjectActionsSettings.tsx`, `ProjectDefaultsSettings.tsx`, `SettingInheritance.tsx`, `settingsLayout.tsx`: project-file labels say `amicited.json`.
 - `packages/shared/src/themePalettes.ts`: the `t3-chat` theme is labelled "Orchid" (id unchanged).
 - `apps/web/src/components/settings/SnapShotSettings.tsx`, `SnapShotSetupDialog.tsx`, `settingsSearch.ts`: the settings page and nav say "Screen capture", matching the desktop messages and the GNOME extension name.
-- `apps/server/src/policy/policyTemplates.ts` (allowed-clients help), `packages/client-runtime/src/relay/errorPresentation.ts`, `apps/server/src/preview/PreviewBrowserHost.ts` (AppArmor profile comment): the last "T3 Code" mentions left after the Link and CLI rebrands.
+- `apps/server/src/policy/policyTemplates.ts` (allowed-clients help), `apps/server/src/preview/PreviewBrowserHost.ts` (AppArmor profile comment): the last "T3 Code" mentions left after the Link and CLI rebrands.
 
 ## Required account and workspaces
 

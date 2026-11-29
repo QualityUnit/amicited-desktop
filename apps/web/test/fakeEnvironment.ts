@@ -533,8 +533,7 @@ export const fakeDriver = {
       },
       session,
     }),
-  preflight: () => Effect.succeed(true),
-  checkHost: () => Effect.succeed<RouteCheck>("unchecked"),
+  checkHost: () => Effect.succeed<RouteCheck>("silent"),
 };
 export type FakeDriver = typeof fakeDriver;
 

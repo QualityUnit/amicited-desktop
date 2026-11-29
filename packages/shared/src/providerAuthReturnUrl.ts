@@ -1,6 +1,6 @@
 import { PROTOCOL_SCHEME, PROTOCOL_SCHEME_DEV } from "@amicited/identity";
 
-import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
+import { DEFAULT_HOSTED_APP_URL } from "./hostedApp.ts";
 import { isLoopbackHost } from "./preview.ts";
 
 export function providerAuthReturnUrl(value: string | undefined): string | undefined {
