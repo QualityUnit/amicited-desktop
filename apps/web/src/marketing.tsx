@@ -125,7 +125,7 @@ import {
 import { useScratchProject } from "./hooks/useScratchProject";
 import { cn } from "./lib/utils";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
-import { IssuesPage, IssuesSidebarRow } from "./marketingIssues";
+import { IssuesSidebarRow } from "./marketingIssues";
 import { Spotlight } from "./amicited/Spotlight";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
 
@@ -398,8 +398,6 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
           >
             {archived ? (
               <MarketingArchive />
-            ) : path === "/issues" ? (
-              <IssuesPage />
             ) : path === "/visibility" ? (
               <AiVisibilityPage />
             ) : path === "/marketing-settings" ? (
@@ -529,7 +527,7 @@ export function MarketingSettings() {
         <TrialOffersRow />
         <SettingsRow
           title="Setup guide"
-          description="Go through website, assistant and tracking setup again."
+          description="Review website and tracking setup."
           control={
             <Button
               size="xs"

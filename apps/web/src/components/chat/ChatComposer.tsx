@@ -1,7 +1,5 @@
 import { getOnboardingProviderState } from "../../onboarding/providerReadiness.logic";
 import { createPortal } from "react-dom";
-import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { MarketingComposerContext } from "../../marketingChat";
 import { MarketingIssueStrip, MarketingLanding } from "../../marketingIssues";
 import { useWorkspaceMode } from "@amicited/ui-marketing";
@@ -2153,7 +2151,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
   };
   const submitComposerStable = useStableCallback(submitComposer);
-  const openMarketingDraft = useNewThreadHandler();
   const [marketingPendingSend, setMarketingPendingSend] = useState<ModelSelection | null>(null);
   const marketingSentSelection = useRef<ModelSelection | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A subscription connection hands the preserved prompt back to the mounted composer after model selection commits.
@@ -3664,14 +3661,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 <MarketingLanding
                   environmentId={environmentId}
                   projectId={activeProjectId}
-                  onStarter={(prompt) => {
-                    setPrompt(prompt);
-                    if (activeProjectId && environmentId)
-                      void openMarketingDraft(scopeProjectRef(environmentId, activeProjectId), {
-                        prompt,
-                        sendImmediately: true,
-                      });
-                  }}
+                  onStarter={setPrompt}
                 />
               ) : (
                 <MarketingIssueStrip threadRef={routeThreadRef} />

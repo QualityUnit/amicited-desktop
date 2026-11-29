@@ -4,14 +4,14 @@ const LABELS = {
   account: "Account",
   website: "Website",
   cloud: "Tracking",
-  assistant: "Assistant",
+  audit: "Website audit",
   apps: "AI apps",
   prompts: "Prompts",
 };
 type SetupStep = keyof typeof LABELS;
-const FREE: readonly SetupStep[] = ["account", "website", "assistant", "apps", "prompts"];
+const FREE: readonly SetupStep[] = ["account", "website", "audit", "apps", "prompts"];
 // Paid workspaces are tracked in the cloud, so they skip the AI apps and Prompts steps.
-const PAID: readonly SetupStep[] = ["account", "website", "cloud", "assistant"];
+const PAID: readonly SetupStep[] = ["account", "website", "audit", "cloud"];
 
 export function SetupSteps({ step, paid = false }: { step: SetupStep; paid?: boolean }) {
   const flow = paid && PAID.includes(step) ? PAID : FREE;

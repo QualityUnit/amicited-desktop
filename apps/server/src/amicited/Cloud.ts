@@ -37,6 +37,7 @@ const decodeSetup = Schema.decodeUnknownSync(
   Schema.Struct({
     finished: Schema.Boolean,
     trackingOffered: Schema.optionalKey(Schema.Boolean),
+    automaticCloudAudit: Schema.optionalKey(Schema.Boolean),
     lastDomain: Schema.optionalKey(Schema.String),
   }),
 );
@@ -124,20 +125,21 @@ export const layer = Layer.effect(
     const run = Effect.runPromiseWith(context);
     const setupPath = () =>
       `${config.stateDir}/amicited-setup-${encodeURIComponent(cloud.account?.currentId() ?? "signed-out")}.json`;
+    const readSetupAt = async (path: string) => {
+      try {
+        return decodeSetup(JSON.parse(await run(fs.readFileString(path))));
+      } catch {
+        return { finished: false };
+      }
+    };
     let setupWrites = Promise.resolve();
     cloud.setup = {
-      read: async () => {
-        if (!(await run(fs.exists(setupPath())))) return { finished: false };
-        try {
-          return decodeSetup(JSON.parse(await run(fs.readFileString(setupPath()))));
-        } catch {
-          return { finished: false };
-        }
-      },
+      read: () => readSetupAt(setupPath()),
       write: (state) => {
         const path = setupPath();
         const next = setupWrites.then(async () => {
-          await run(fs.writeFileString(`${path}.tmp`, JSON.stringify(state)));
+          const previous = await readSetupAt(path);
+          await run(fs.writeFileString(`${path}.tmp`, JSON.stringify({ ...previous, ...state })));
           await run(fs.rename(`${path}.tmp`, path));
         });
         setupWrites = next.catch(() => {});

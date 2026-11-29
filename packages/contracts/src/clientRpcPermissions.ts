@@ -48,6 +48,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   "amicited.issues.update": AuthOrchestrationOperateScope,
   "amicited.issues.configureAudit": AuthSettingsWriteScope,
   "amicited.issues.runAudit": AuthOrchestrationOperateScope,
+  "amicited.issues.localAudit": AuthOrchestrationOperateScope,
+  "amicited.issues.addFinding": AuthOrchestrationOperateScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,

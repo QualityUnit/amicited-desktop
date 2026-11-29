@@ -1,3 +1,4 @@
+import { LocalSiteAudit } from "./amicited/LocalSiteAudit";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited marketing styles own these classes. */
 import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { useNavigate } from "@tanstack/react-router";
@@ -43,7 +44,6 @@ import {
   useEnvironment,
   useEnvironmentProviders,
 } from "./state/environments";
-import { getOnboardingProviderState } from "./onboarding/providerReadiness.logic";
 import { useDomains, NewDomainDialog } from "./marketingDomains";
 import { MarketingSubscriptions } from "./marketing";
 import {
@@ -144,37 +144,17 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
   const canRegister = useAtomValue(configureDomain.permissionAtom(environmentId));
   const providers = useEnvironmentProviders();
   const settings = usePrimarySettings();
-  const [selectedModel, setSelectedModel] = useState<ModelSelection | null>(null);
-  const preferredModel =
-    selectedModel ??
-    effectiveMarketingAssistant(
-      settings,
-      environmentId ? (providers.get(environmentId) ?? []) : [],
-    );
-  const [selectedReady, setSelectedReady] = useState(true);
-  const setupModel = preferredModel;
-  const environment = useEnvironment(environmentId);
-  const phase = environment?.connection.phase;
-  const ready =
-    selectedReady &&
-    environmentId &&
-    providers
-      .get(environmentId)
-      ?.some(
-        (p) =>
-          ["claudeAgent", "codex"].includes(p.driver) &&
-          p.instanceId === preferredModel?.instanceId &&
-          getOnboardingProviderState(p) === "ready",
-      );
+  const setupModel = effectiveMarketingAssistant(
+    settings,
+    environmentId ? (providers.get(environmentId) ?? []) : [],
+  );
+  const phase = useEnvironment(environmentId)?.connection.phase;
   const load = useAtomCommand(readSetup);
   const save = useAtomCommand(writeSetup);
   const createThread = useFirstCheckChat();
   const navigate = useNavigate();
-  const [step, setStep] = useState<"assistant" | "website" | "cloud" | "apps" | "prompts" | null>(
-    null,
-  );
+  const [step, setStep] = useState<"website" | "audit" | "cloud" | "apps" | "prompts" | null>(null);
   const [finished, setFinished] = useState<boolean | null>(null);
-  const [trackingOffer, setTrackingOffer] = useState(false);
   const route = useThreadRouteTarget();
   const thread = useThreadShell(route?.kind === "server" ? route.threadRef : null);
   const draft = useComposerDraftStore((s) =>
@@ -183,19 +163,24 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
   const activeProject = thread?.projectId ?? draft?.projectId;
   const [assistant, setAssistant] = useState(false);
   const [error, setError] = useState("");
+  const [setupDomainId, setSetupDomainId] = useState<string | null>(null);
 
   const currentWorkspaceAccess = current?.access;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Composer and Settings invoke the shared assistant/setup dialogs through shell events.
   useEffect(() => {
     const setup = () => setAssistant(true);
-    const again = () => setStep("website");
+    const again = () => {
+      const selected = environmentId && lastDomains.get(environmentId);
+      setSetupDomainId(selected || null);
+      setStep(selected ? setupAfterWebsite(currentWorkspaceAccess) : "website");
+    };
     window.addEventListener("amicited-assistant-setup", setup);
     window.addEventListener("amicited-run-setup", again);
     return () => {
       window.removeEventListener("amicited-assistant-setup", setup);
       window.removeEventListener("amicited-run-setup", again);
     };
-  }, []);
+  }, [environmentId, currentWorkspaceAccess]);
   const saveSetup = useEffectEvent(save);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist the last viewed domain in the environment so New chat survives client profile resets.
   useEffect(() => {
@@ -207,8 +192,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
       input: { finished, trackingOffered: finished, lastDomain: activeDomain.projectId },
     });
   }, [environmentId, finished, activeProject, domains.rows]);
-  const [setupDomainId, setSetupDomainId] = useState<string | null>(null);
-  const domain = domains.rows.find((row) => row.projectId === setupDomainId) ?? domains.rows.at(-1);
+  const domain = domainByProject(domains.rows, setupDomainId ?? undefined) ?? domains.rows.at(-1);
   const workspaces = current
     ? [
         current,
@@ -309,8 +293,10 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     void loadSetup({ environmentId, input: undefined }).then((result) => {
       if (active && result._tag === "Success") {
         setFinished(result.value.finished && result.value.trackingOffered === true);
-        if (result.value.finished && !result.value.trackingOffered) setTrackingOffer(true);
-        if (result.value.lastDomain) lastDomains.set(environmentId, result.value.lastDomain);
+        if (result.value.lastDomain) {
+          lastDomains.set(environmentId, result.value.lastDomain);
+          setSetupDomainId((previous) => previous ?? result.value.lastDomain ?? null);
+        }
         if (resumeWebsite()) return;
         if (
           shouldShowSetup(
@@ -323,9 +309,9 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
             (current) =>
               current ??
               (domains.rows.length
-                ? currentWorkspaceAccess === "full"
-                  ? "cloud"
-                  : "apps"
+                ? result.value.finished
+                  ? setupAfterWebsite(currentWorkspaceAccess)
+                  : "audit"
                 : "website"),
           );
       }
@@ -358,7 +344,18 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     setAddingWebsite(false);
     setInitialPrompts([]);
     setSetupDomainId(projectId);
-    setStep(setupAfterWebsite(currentWorkspaceAccess));
+    setStep("audit");
+    if (environmentId) {
+      lastDomains.set(environmentId, projectId);
+      void save({
+        environmentId,
+        input: {
+          finished: finished ?? false,
+          trackingOffered: finished ?? false,
+          lastDomain: projectId,
+        },
+      });
+    }
     if (website?.domainId && environmentId) {
       void readPrompts({
         environmentId,
@@ -370,7 +367,10 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
         .catch(() => {});
     }
   };
-  const finish = async (config?: import("@amicited/cloud-client/tracking").TrackingConfig) => {
+  const finish = async (
+    config?: import("@amicited/cloud-client/tracking").TrackingConfig,
+    destination: "/home" | "/issues" = "/home",
+  ) => {
     if (!environmentId || !domain || !current || current.sessionEnded) return;
     const threadModel = setupModel ?? settings.textGenerationModelSelection;
     const threadId = config ? await createThread(domain.projectId, threadModel, config) : null;
@@ -383,7 +383,12 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
       input: {
         finished: true,
         trackingOffered: true,
-        ...(domain ? { lastDomain: domain.projectId } : {}),
+        ...(step === "cloud"
+          ? { automaticCloudAudit: true }
+          : !finished
+            ? { automaticCloudAudit: false }
+            : {}),
+        lastDomain: domain.projectId,
       },
     });
     if (result._tag !== "Success") {
@@ -394,6 +399,8 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     setStep(null);
     if (threadId)
       await navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
+    else if (destination === "/issues")
+      await navigate({ to: "/issues", search: { site: domain.projectId } });
     else await navigate({ to: "/home" });
   };
   const loadSummary = useEffectEvent(summaryRead);
@@ -424,7 +431,6 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
       </>
     );
   const titles = {
-    assistant: "Choose your AI assistant",
     website: selectedWebsite
       ? `Set up ${selectedWebsite.hostname}`
       : showAddWebsite
@@ -432,6 +438,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
         : showWorkspacePicker
           ? "Pick a workspace"
           : "Pick a website",
+    audit: "Check your website",
     cloud: (
       <>
         <span className="am-grow-word">AI</span>{" "}
@@ -454,8 +461,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     : selectedWorkspace
       ? `${selectedWorkspace.name} · ${selectedWorkspace.plan}`
       : "These websites are already in your AmICited account.";
-  const back = () =>
-    setStep(step === "prompts" ? "apps" : step === "apps" ? "assistant" : "website");
+  const back = () => setStep(step === "prompts" ? "apps" : step === "audit" ? "website" : "audit");
   const engines = availableEngines(connections.snapshot.connections).filter(
     (engine) => !excludedEngines.includes(engine),
   );
@@ -468,50 +474,36 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
           <WorkspaceSwitcher compact />
         </div>
         <SetupSteps step={step} paid={currentWorkspaceAccess === "full"} />
-        {step !== "assistant" && (
-          <header>
-            {step === "website" && !showAddWebsite && selectedWorkspace && (
-              <Button
-                type="button"
-                variant="link"
-                onClick={() => {
-                  pickedWorkspace = undefined;
-                  setSelectedWorkspaceId(null);
-                }}
-                disabled={importing}
-              >
-                <ChevronLeft aria-hidden="true" /> Workspaces
-              </Button>
-            )}
-            <h1>{titles[step]}</h1>
-            <p className="text-sm text-muted-foreground" hidden={step === "prompts"}>
-              {step === "website"
-                ? !showAddWebsite
-                  ? websitePickerSubtitle
-                  : "We'll use this to check how AI talks about your brand."
+        <header>
+          {step === "website" && !showAddWebsite && selectedWorkspace && (
+            <Button
+              type="button"
+              variant="link"
+              onClick={() => {
+                pickedWorkspace = undefined;
+                setSelectedWorkspaceId(null);
+              }}
+              disabled={importing}
+            >
+              <ChevronLeft aria-hidden="true" /> Workspaces
+            </Button>
+          )}
+          <h1>{titles[step]}</h1>
+          <p className="text-sm text-muted-foreground" hidden={step === "prompts"}>
+            {step === "website"
+              ? !showAddWebsite
+                ? websitePickerSubtitle
+                : "We'll use this to check how AI talks about your brand."
+              : step === "audit"
+                ? "See what needs attention. This check works without an assistant or tracking setup."
                 : step === "cloud"
-                  ? `${domain?.hostname ?? "Your website"} is already tracked, so your agents start from today’s real results.`
+                  ? `Cloud tracking for ${domain?.hostname ?? "your website"} lets your assistant work from collected results.`
                   : step === "prompts"
                     ? "Start with 10 suggested questions, edit them or add your own."
                     : "AmICited asks them your prompts in its built-in browser, signed in as you. Sign in once to each, right here."}
-            </p>
-          </header>
-        )}
+          </p>
+        </header>
         <div data-am="am-setup-body">
-          {step === "assistant" && (
-            <MarketingSubscriptions
-              usageLink={false}
-              showIntro={false}
-              onSelected={setSelectedModel}
-              onReadyChange={setSelectedReady}
-            />
-          )}
-          {step === "assistant" && (
-            <p className="am-muted">
-              Your assistant writes your first tracking prompts from your website, then explains the
-              results and helps make the fixes.
-            </p>
-          )}
           {step === "website" && current && (
             <div className="am-website-picker-body">
               {showWorkspacePicker && (
@@ -605,11 +597,26 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
               )}
             </div>
           )}
-          {step === "cloud" && (
-            <SetupAgentShowcase
-              hostname={domain?.hostname}
-              promptCount={summary?.promptCount ?? (initialPrompts.length || null)}
+          {step === "audit" && domain && environmentId && (
+            <LocalSiteAudit
+              key={domain.projectId + ":" + domain.hostname}
+              environmentId={environmentId}
+              projectId={domain.projectId}
+              hostname={domain.hostname}
+              expandedInitially
             />
+          )}
+          {step === "cloud" && (
+            <>
+              <SetupAgentShowcase
+                hostname={domain?.hostname}
+                promptCount={summary?.promptCount ?? (initialPrompts.length || null)}
+              />
+              <p className="text-sm text-muted-foreground">
+                Continuing also enables daily AmICited audits. Cloud checks can use workspace
+                credits.
+              </p>
+            </>
           )}
           {step === "apps" && (
             <ConnectAiAppsGrid
@@ -645,17 +652,23 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
                   {engines.length} of 6 connected
                 </span>
               )}
-              {step === "apps" && trackingOffer && (
+              {step === "audit" && (
+                <>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setStep(setupAfterWebsite(currentWorkspaceAccess))}
+                  >
+                    Set up tracking
+                  </Button>
+                  <Button onClick={() => void finish(undefined, "/issues")}>Open Issues</Button>
+                  <Button variant="outline" onClick={() => void finish()}>
+                    Go to chat
+                  </Button>
+                </>
+              )}
+              {step === "apps" && (
                 <Button variant="ghost" onClick={() => void finish()}>
                   Set up tracking later
-                </Button>
-              )}
-              {step === "assistant" && (
-                <Button
-                  variant="ghost"
-                  onClick={() => (current?.access === "full" ? void finish() : setStep("apps"))}
-                >
-                  Set up later
                 </Button>
               )}
               {step === "website" && showAddWebsite ? (
@@ -666,21 +679,10 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
                 >
                   Continue
                 </Button>
-              ) : step === "website" ? null : (
+              ) : step === "website" || step === "audit" ? null : (
                 <Button
-                  disabled={
-                    (step === "assistant" && (!ready || !setupModel)) ||
-                    (step === "apps" && engines.length === 0)
-                  }
-                  onClick={() =>
-                    step === "cloud"
-                      ? setStep("assistant")
-                      : step === "assistant"
-                        ? current?.access === "full"
-                          ? void finish()
-                          : setStep("apps")
-                        : setStep("prompts")
-                  }
+                  disabled={step === "apps" && engines.length === 0}
+                  onClick={() => (step === "cloud" ? void finish() : setStep("prompts"))}
                 >
                   Continue
                 </Button>

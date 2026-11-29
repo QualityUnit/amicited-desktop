@@ -21,14 +21,18 @@ const steps: ReadonlyArray<Step> = [
     targets: ['[data-spotlight="issues"]'],
     title: "Start here: Issues",
     body: (site) =>
-      `Your to-do list for ${site}, most important first. An agent is setting up your account right now: it runs a site audit, starts AI visibility checks and reads your AmICited reports. Every problem it finds becomes an issue. Anything that needs your login, like Search Console, shows up as a Connect issue.`,
+      `Your to-do list for ${site}, most important first. Add a finding from your website audit, or open an existing issue to work on it in chat.`,
   },
   {
-    targets: ['[data-spotlight="audit"]', '[data-spotlight="issues-page"]'],
+    targets: [
+      '[data-spotlight="local-audit"]',
+      '[data-spotlight="audit"]',
+      '[data-spotlight="issues-page"]',
+    ],
     path: "/issues",
-    title: "Watch it work",
+    title: "Check your website",
     body: () =>
-      "Setup runs now, then the audit repeats every morning. Issues appear as they are found. Press Start on one and an agent works on the fix with you.",
+      "Open the saved audit to see what was checked. Start a fix from its issue, then recheck it against the public website.",
   },
   {
     targets: ['[data-spotlight="visibility"]'],

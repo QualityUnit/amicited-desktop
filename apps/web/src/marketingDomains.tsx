@@ -75,7 +75,8 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./components/
 import { AlreadyElsewhereNotice, useWebsiteLists } from "./amicited/SetupWebsitePicker";
 import { useAmicitedAccount } from "./amicited/amicitedAccount";
 import { domainCreationBlock, domainCreationMessage } from "@amicited/cloud-client/setup";
-import type { CloudWebsite } from "@amicited/cloud-client/rpc";
+import type { BrandProfile, CloudWebsite } from "@amicited/cloud-client/rpc";
+import { Textarea } from "./components/ui/textarea";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import {
@@ -194,12 +195,20 @@ export function displayFolder(path: string) {
   const homePath = path.replace(/^(?:\/Users\/[^/]+|\/home\/[^/]+)(?=\/|$)/, "~");
   return homePath.length > 64 ? `${homePath.slice(0, 24)}…${homePath.slice(-36)}` : homePath;
 }
-type DomainSectionId = "general" | "platform" | "files" | "chat";
+type DomainSectionId = "general" | "platform" | "files" | "brand" | "chat";
+const emptyBrandProfile: BrandProfile = { voice: "", audience: "", facts: "", avoid: "" };
+const profileFields = [
+  ["voice", "Voice"],
+  ["audience", "Audience"],
+  ["facts", "Facts to use"],
+  ["avoid", "Claims to avoid"],
+] as const;
 
 const domainTabs = [
   { id: "general", label: "General", Icon: Settings2Icon },
   { id: "platform", label: "Platform", Icon: PanelsTopLeftIcon },
   { id: "files", label: "Site files", Icon: FolderTreeIcon },
+  { id: "brand", label: "Brand profile", Icon: Globe },
   { id: "chat", label: "Chat defaults", Icon: MessagesSquareIcon },
 ] as const;
 
@@ -272,6 +281,7 @@ function NewDomainForm({
   const cancelClone = useAtomCommand(sourceControlEnvironment.cancelProjectClone);
   const inspectFolder = useAtomCommand(inspect);
   const configs = useServerConfigs();
+  const [brandProfile, setBrandProfile] = useState(editing?.brandProfile ?? emptyBrandProfile);
   const [cms, setCms] = useState<Cms>(editing?.cms ?? "unknown");
   const [siteFiles, setSiteFiles] = useState(editing?.siteFiles ?? "");
   const { lists, retry } = useWebsiteLists(
@@ -345,6 +355,7 @@ function NewDomainForm({
         guessBrandName(cloudDomain?.hostname ?? initialWebsite),
     );
     setBrandEdited(Boolean(editing));
+    setBrandProfile(editing?.brandProfile ?? emptyBrandProfile);
     setCms(editing?.cms ?? "unknown");
     setSiteFiles(editing?.siteFiles ?? "");
     setFramework(editing?.framework ?? null);
@@ -477,6 +488,9 @@ function NewDomainForm({
           ...(existing ? { projectId: existing.projectId } : {}),
           ...(cloud?.domainId ? { domainId: cloud.domainId } : {}),
           ...(copiedProject.current ? { copiedProjectId: copiedProject.current } : {}),
+          ...(editing && brandProfile !== (editing.brandProfile ?? emptyBrandProfile)
+            ? { brandProfile }
+            : {}),
           website: domain.hostname,
           brand: domain.brand || guessBrandName(domain.hostname),
           cms: linkOnly ? (linkOnly.cms ?? "unknown") : cms,
@@ -967,7 +981,7 @@ function NewDomainForm({
       tab.id === "general" ||
       tab.id === "platform" ||
       (tab.id === "files" && showFiles) ||
-      (tab.id === "chat" && editing && environmentId),
+      ((tab.id === "chat" || tab.id === "brand") && editing && environmentId),
   );
   const tab = tabs.find((candidate) => candidate.id === section) ?? domainTabs[0];
   return (
@@ -1013,6 +1027,29 @@ function NewDomainForm({
                   {tab.id === "general" && general}
                   {tab.id === "platform" && platform}
                   {tab.id === "files" && files}
+                  {tab.id === "brand" && (
+                    <>
+                      <p className="text-sm text-muted-foreground">
+                        Shared with your assistant in chats for this website.
+                      </p>
+                      {profileFields.map(([field, label]) => (
+                        <Label key={field} className="flex flex-col items-stretch">
+                          {label}
+                          <Textarea
+                            rows={2}
+                            maxLength={400}
+                            value={brandProfile[field]}
+                            onChange={(event) =>
+                              setBrandProfile({
+                                ...brandProfile,
+                                [field]: event.currentTarget.value,
+                              })
+                            }
+                          />
+                        </Label>
+                      ))}
+                    </>
+                  )}
                   {tab.id === "chat" && editing && environmentId && (
                     <DomainChatDefaults
                       projectId={editing.projectId}

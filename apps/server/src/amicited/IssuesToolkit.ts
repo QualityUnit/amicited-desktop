@@ -67,7 +67,10 @@ const callerProject = Effect.fn("AmicitedIssues.callerProject")(function* () {
   const caller = yield* readCaller();
   const projectId = caller.caller?.projectId;
   if (!projectId) return yield* failure("Run this from a thread in a domain.");
-  return { projectId: projectId as string, threadId: caller.scope.thread?.threadId };
+  const canonical = yield* (yield* AmicitedIssues)
+    .canonicalProject(projectId)
+    .pipe(Effect.mapError((error) => failure(error.message)));
+  return { projectId: canonical, threadId: caller.scope.thread?.threadId };
 });
 
 const asFailure = <A, R>(effect: Effect.Effect<A, { readonly message: string }, R>) =>
@@ -83,6 +86,8 @@ const list = Effect.fn("AmicitedIssues.mcpList")(function* (params: {
 
 const upsert = Effect.fn("AmicitedIssues.mcpUpsert")(function* (params: IssueUpsert) {
   const { projectId } = yield* callerProject();
+  if (params.fingerprint.startsWith("local-audit:"))
+    return yield* failure("Add local findings from the website audit.");
   return yield* asFailure((yield* AmicitedIssues).upsert(projectId, params));
 });
 
@@ -105,7 +110,9 @@ const setStatus = Effect.fn("AmicitedIssues.mcpSetStatus")(function* (params: {
     issues.update({
       id: issue.id,
       status: params.status,
-      resolution: params.resolution ?? "agent",
+      resolution: issue.fingerprint.startsWith("local-audit:")
+        ? "agent"
+        : (params.resolution ?? "agent"),
     }),
   );
 });

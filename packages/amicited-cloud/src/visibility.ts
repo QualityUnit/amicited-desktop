@@ -14,6 +14,20 @@ export const DomainVisibility = Schema.Struct({
   to: Schema.String,
   answers: Schema.Number,
   lastDay: Schema.NullOr(Schema.String),
+  namedAnswers: Schema.optionalKey(Schema.Number),
+  checked: Schema.optionalKey(Schema.Number),
+  planned: Schema.optionalKey(Schema.Number),
+  lastCheckDay: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  history: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        day: Schema.String,
+        answers: Schema.Number,
+        total: Schema.Number,
+      }),
+    ),
+  ),
   shareOfVoice: Schema.NullOr(Schema.Number),
   previousShareOfVoice: Schema.NullOr(Schema.Number),
   shareOfCitation: Schema.NullOr(Schema.Number),
@@ -24,6 +38,9 @@ export const DomainVisibility = Schema.Struct({
   ),
 });
 export type DomainVisibility = typeof DomainVisibility.Type;
+
+export const answerNamesBrand = (answer: TrackingAnswer) =>
+  answer.status === "answered" && (answer.brand?.mentioned ?? answer.mentioned);
 
 const bare = (host: string) => host.toLowerCase().replace(/^www\./, "");
 const hostOf = (url: string) => {
@@ -68,17 +85,44 @@ export function domainVisibility(
   const onDomain = (host: string) => !!host && (host === domain || host.endsWith(`.${domain}`));
   const brand = subject.brand.trim() || subject.hostname;
   const latest = new Map<string, { day: string; answer: TrackingAnswer }>();
-  for (const run of runs)
-    for (const answer of run.answers)
-      if (answer.status === "answered" && run.day >= previousFrom && run.day <= today)
-        latest.set(`${run.day}|${answer.promptId}|${answer.engine}`, { day: run.day, answer });
+  const plans = new Map<string, number>();
+  const record = new Map<string, { day: string; answer: TrackingAnswer }>();
+  const history = [];
+  for (const run of runs) {
+    if (
+      run.projectId !== projectId ||
+      run.status === "missed" ||
+      run.day < previousFrom ||
+      run.day > today
+    )
+      continue;
+    if (run.day >= from) plans.set(run.day, Math.max(plans.get(run.day) ?? 0, run.total));
+    history.push({
+      id: run.id,
+      day: run.day,
+      answers: run.answers.filter((answer) => answer.status === "answered").length,
+      total: run.total,
+    });
+    for (const answer of run.answers) {
+      const key = JSON.stringify([run.day, answer.promptId, answer.engine]);
+      const entry = { day: run.day, answer };
+      const newer = (previous?: TrackingAnswer) =>
+        !previous?.capturedAt || !answer.capturedAt || answer.capturedAt >= previous.capturedAt;
+      if (newer(record.get(key)?.answer)) record.set(key, entry);
+      // A failed rerun adds coverage evidence without erasing a collected answer.
+      if (answer.status === "answered" && newer(latest.get(key)?.answer)) latest.set(key, entry);
+    }
+  }
+  const checkedByDay = new Map<string, number>();
+  for (const { day } of record.values())
+    if (day >= from) checkedByDay.set(day, (checkedByDay.get(day) ?? 0) + 1);
 
   const current = empty();
   const previous = empty();
   const byDay = new Map<string, Tally>();
   const brands = new Map<string, number>();
   for (const { day, answer } of latest.values()) {
-    const named = answer.brand?.mentioned || answer.domain?.mentioned || answer.mentioned;
+    const named = answerNamesBrand(answer);
     const others = [...new Set(answer.competitorsMentioned)].filter(
       (name) => name.trim() && name.toLowerCase() !== brand.toLowerCase(),
     );
@@ -113,6 +157,14 @@ export function domainVisibility(
     to: today,
     answers: [...latest.values()].filter((v) => v.day >= from).length,
     lastDay: days.at(-1)?.day ?? null,
+    namedAnswers: current.mentions,
+    checked: [...checkedByDay.values()].reduce((sum, count) => sum + count, 0),
+    planned: [...plans].reduce(
+      (sum, [day, total]) => sum + Math.max(total, checkedByDay.get(day) ?? 0),
+      0,
+    ),
+    lastCheckDay: [...plans.keys()].sort().at(-1) ?? null,
+    history: history.reverse(),
     shareOfVoice: pct(current.mentions, current.allMentions),
     previousShareOfVoice: pct(previous.mentions, previous.allMentions),
     shareOfCitation: pct(current.citations, current.allCitations),

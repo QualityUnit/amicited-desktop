@@ -1,3 +1,4 @@
+import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { useEnvironmentSettings } from "./hooks/useSettings";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -108,8 +109,11 @@ export function MarketingComposerContext({
   const settings = useEnvironmentSettings(
     EnvironmentIdValue.make(environmentId ?? PRIMARY_LOCAL_ENVIRONMENT_ID),
   );
-  const projectSettings = projectId
-    ? resolveProjectSettings(settings, ProjectId.make(projectId))
+  const { rows: domains } = useDomains(environmentId);
+  const domain = domainByProject(domains, projectId ?? undefined);
+  const settingsProjectId = domain?.projectId ?? projectId;
+  const projectSettings = settingsProjectId
+    ? resolveProjectSettings(settings, ProjectId.make(settingsProjectId))
     : null;
   const projectSelection =
     projectSettings?.sources.defaultModelSelection === "project"
@@ -141,8 +145,6 @@ export function MarketingComposerContext({
     window.addEventListener("amicited-assistant-selected", recoverAssistant);
     return () => window.removeEventListener("amicited-assistant-selected", recoverAssistant);
   }, []);
-  const { rows: domains } = useDomains(environmentId);
-  const domain = domains.find((row) => row.projectId === projectId);
   const [newDomainOpen, setNewDomainOpen] = useState(false);
   const localProject = useLocalProject(environmentId, projectId ?? undefined);
   const project = useProject(
