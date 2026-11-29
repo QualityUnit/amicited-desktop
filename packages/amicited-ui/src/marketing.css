@@ -1553,6 +1553,11 @@
 [data-am="am-ws-actions"] > [data-slot="menu-item"] > svg {
   margin-inline: 4px;
 }
+[data-am="am-ws-empty"] {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
 [data-am="am-ws-email"] {
   display: block;
   overflow: hidden;

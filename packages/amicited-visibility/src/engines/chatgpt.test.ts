@@ -213,6 +213,25 @@ describe("ChatGPT engine", () => {
       status: "failed",
       reason: expect.stringContaining("reached our limit of messages per hour"),
     });
+    // ChatGPT's own failure card sits where the answer would be, with its Retry button.
+    const refused = await engine.run(
+      domPage(`${asked}<div><p>Unable to connect</p><button>Retry</button></div></main>`),
+      query,
+      context(),
+    );
+    expect(refused).toMatchObject({
+      status: "failed",
+      reason: "ChatGPT did not answer: Unable to connect",
+    });
+    const stopped = await engine.run(
+      domPage(`${asked}<div><p>Chat stopped unexpectedly</p><button>Retry</button></div></main>`),
+      query,
+      context(),
+    );
+    expect(stopped).toMatchObject({
+      status: "failed",
+      reason: "ChatGPT did not answer: Chat stopped unexpectedly",
+    });
     const wall = await engine.run(
       domPage(`${asked}</main><dialog id="mobile-auth-dialog" open>Log in or sign up</dialog>`),
       query,

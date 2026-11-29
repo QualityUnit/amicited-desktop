@@ -124,3 +124,21 @@ export function issuePrompt(issue: Pick<Issue, "title" | "body" | "report" | "ki
     "When it is fixed, call issue_set_status with status done.",
   ].join("\n");
 }
+
+/** The first message of the Dashboard's "Analyze with agent" chat. */
+export function analyzeVisibilityPrompt(hostname: string): string {
+  return [
+    `Analyze the AI visibility of ${hostname} and file Issues for what to change on the website.`,
+    "",
+    "The data is this computer's daily answers from AI apps to the website's tracked prompts. Read it with amicited_tracking (action results), and read the existing Issues with issues_list (status all).",
+    "",
+    "Look at:",
+    `- prompts where ${hostname} is not cited or ranks low`,
+    "- the domains the answers cite instead",
+    "- the competitors the answers name",
+    "",
+    'Then file three to five concrete Issues with issue_upsert (kind fix, report "AI visibility", fingerprint starting with ai-visibility:). Each one is a change to the website\'s content, with the evidence from the data: the prompts, AI apps, and cited domains or competitors it rests on. Skip anything an existing Issue already covers.',
+    "",
+    "Use only numbers that are in the data; do not estimate or invent any. Do not change the website yet. End with a short list of the Issues you filed.",
+  ].join("\n");
+}

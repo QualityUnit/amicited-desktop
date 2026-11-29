@@ -73,10 +73,10 @@ export const layer = Layer.effect(
       }),
     );
     yield* Effect.addFinalizer(() => Effect.promise(() => engine.close()));
-    yield* Effect.promise(() => engine.finishPendingSignIns()).pipe(
-      Effect.repeat(Schedule.spaced("2 seconds")),
-      Effect.forkScoped,
-    );
+    yield* Effect.promise(async () => {
+      await engine.finishPendingSignIns();
+      await engine.resumeVerifications();
+    }).pipe(Effect.repeat(Schedule.spaced("2 seconds")), Effect.forkScoped);
     const snapshot = Effect.map(sessions.mode, (browser) => ({ ...engine.snapshot(), browser }));
     return {
       engine,

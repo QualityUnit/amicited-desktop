@@ -442,6 +442,7 @@ text-wrapped failures and partial results. The controlled marketing Replay
 fixture now supplies partial coverage for UI evidence.
 
 - `apps/web/src/components/ui/sidebar.tsx`: adds the thread row size for a full-width native selection surface with inset content.
+- `apps/web/src/components/ui/table.tsx`: adds `size="lg"`, a `text-sm` table for the AI Visibility prompt list; the default stays `text-xs`.
 - `apps/web/src/components/sidebar/SidebarChrome.tsx`: optional brand slot lets marketer mode reuse the complete T3 header backdrop and height.
 - `apps/web/src/components/sidebar/SidebarThreadHeader.tsx`: optional labels and project-action visibility reuse T3 search and icon actions for chats and archives.
 - `apps/web/src/index.css`: scans marketer components and registers their aliases to existing T3 tokens; no secondary palette.
@@ -877,8 +878,8 @@ on the changed line only.
 - Existing cloud RPC contracts, authorization, instrumentation and subscription registration carry `amicited.connections.*`; `amicited/Connections.ts` adapts the isolated cloud-client engine to server services.
 - `preview/ServerBrowser.ts`: exposes the shared `connections` profile, a visible tab for sign-in (the desktop app renders it in that profile's webview partition), and `connectionPage`, a hidden desktop page in the same partition for checks; `connectDesktop` takes a tab key so that page can reuse it. The stream test fixtures supply these methods.
 - `packages/contracts/src/desktopBrowser.ts`, `preview/DesktopBrowserChannel.ts` (and the `ServerBrowser.test.ts` channel fixture): `openHidden`/`closeHidden` commands, sent by the scoped `hiddenTab`, ask the desktop for a page no window shows.
-- `apps/desktop/src/preview/DesktopBrowserHost.ts`: forwards those commands on `hiddenTabs`; `apps/desktop/src/amicited/HiddenBrowserTabs.ts` opens each as a hidden auxiliary window in the profile's partition and attaches it to the host. `apps/desktop/src/main.ts` provides that layer beside the preview manager.
-- The connections RPC extension points (`ws.ts`, `RpcInstrumentation.ts`, `clientRpcPermissions.ts` and its permission test) carry `amicited.connections.useBrowser`, the advanced switch to the AmICited Connector.
+- `apps/desktop/src/preview/DesktopBrowserHost.ts`: forwards those commands on `hiddenTabs`; `apps/desktop/src/amicited/HiddenBrowserTabs.ts` opens each as a hidden auxiliary window in the profile's partition and attaches it to the host. `apps/desktop/src/main.ts` provides that layer beside the preview manager, and provides `amicited/ConnectionsUserAgent.ts` in place of `BrowserSession.layer`: it wraps upstream's sessions so the `connections` partition alone drops the `Electron/` token from its User-Agent (ChatGPT refuses signed-out chats with it), while other profiles keep the native one upstream needs for Turnstile.
+- The connections RPC extension points (`ws.ts`, `RpcInstrumentation.ts`, `clientRpcPermissions.ts` and its permission test) carry `amicited.connections.useBrowser`, the advanced switch to the AmICited Connector, and `amicited.connections.verify`/`stopVerify`, the per-app checks on AI Visibility.
 - `server.ts`: shares that connections service between runtime RPC and MCP. `amicited/CloudToolkit.ts` adds the connection status/request tool; its fixtures and advertised-tool budget account for it.
 - `marketing.tsx`, the marketing settings route and `CommandPalette.tsx`: open Connections. `chat/MessagesTimeline.tsx`: mounts pending connection cards through the AmICited RPC adapter.
 

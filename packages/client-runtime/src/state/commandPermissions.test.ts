@@ -76,16 +76,19 @@ describe("command permissions", () => {
         const tracking = createCommandPermissions(runtime, "amicited.tracking.run");
         const recovery = createCommandPermissions(runtime, "amicited.tracking.checkMissing");
         const dismissal = createCommandPermissions(runtime, "amicited.tracking.dismiss");
+        const report = createCommandPermissions(runtime, "amicited.tracking.reportIssue");
         registry.set(sessions(env), AsyncResult.success(grant(false)));
         expect(registry.get(marketing.permissionAtom(env))).toBe(false);
         expect(registry.get(tracking.permissionAtom(env))).toBe(false);
         expect(registry.get(recovery.permissionAtom(env))).toBe(false);
         expect(registry.get(dismissal.permissionAtom(env))).toBe(false);
+        expect(registry.get(report.permissionAtom(env))).toBe(false);
         registry.set(sessions(env), AsyncResult.success(grant(true)));
         expect(registry.get(marketing.permissionAtom(env))).toBe(true);
         expect(registry.get(tracking.permissionAtom(env))).toBe(true);
         expect(registry.get(recovery.permissionAtom(env))).toBe(true);
         expect(registry.get(dismissal.permissionAtom(env))).toBe(true);
+        expect(registry.get(report.permissionAtom(env))).toBe(true);
         yield* marketing.authorize(registry, env);
         registry.set(sessions(env), AsyncResult.success(grant(true)));
         expect(registry.get(refresh.permissionAtom(env))).toBe(false);
@@ -153,6 +156,8 @@ describe("command permissions", () => {
     "amicited.connections.disconnect",
     "amicited.connections.check",
     "amicited.connections.useBrowser",
+    "amicited.connections.verify",
+    "amicited.connections.stopVerify",
     "amicited.account.addWorkspace",
     "amicited.account.cancelSignIn",
     "amicited.account.reopenSignIn",

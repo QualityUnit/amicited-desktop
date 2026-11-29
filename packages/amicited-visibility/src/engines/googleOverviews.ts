@@ -38,7 +38,8 @@ export class GoogleOverviewsEngine extends VisibilityEngine {
     organic: "h3",
     exclude:
       "#tads, #tadsb, #bottomads, [data-text-ad], [data-initq], .related-question-pair, g-scrolling-carousel, g-section-with-header",
-    skipText: 'button, [role="button"], script, style, noscript, svg',
+    // `data-skip-highlighting` marks screen-reader text such as "[Start of highlight]".
+    skipText: 'button, [role="button"], script, style, noscript, svg, [data-skip-highlighting]',
     formula: "[data-xpm-copy-root]",
     expand:
       '[jsname="rPRdsc"][aria-expanded="false"], [data-subtree="aimc"] [role="button"][aria-expanded="false"]',

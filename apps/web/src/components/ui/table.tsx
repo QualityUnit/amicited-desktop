@@ -2,12 +2,16 @@ import * as React from "react";
 
 import { cn } from "~/lib/utils";
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+function Table({
+  className,
+  size = "default",
+  ...props
+}: React.ComponentProps<"table"> & { size?: "default" | "lg" }) {
   return (
     <div data-slot="table-container" className="relative w-full overflow-x-auto">
       <table
         data-slot="table"
-        className={cn("w-full caption-bottom text-xs", className)}
+        className={cn("w-full caption-bottom", size === "lg" ? "text-sm" : "text-xs", className)}
         {...props}
       />
     </div>

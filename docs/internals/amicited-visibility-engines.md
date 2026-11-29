@@ -60,8 +60,9 @@ entry and works from snap and flatpak browsers.
   watch uses that same tab path with a separate preview session for each website. Background
   checks ask the desktop for a hidden window in the same partition (`openHidden` on the desktop
   browser channel, `HiddenBrowserTabs` in the desktop app) and drive it over the CDP relay,
-  one window per ask. Sign-in and checks therefore share cookies, storage and Electron's own
-  user agent, and need no Chromium sandbox on the host. The desktop closes a hidden window its
+  one window per ask. Sign-in and checks therefore share cookies, storage and the profile's
+  user agent (Electron's, without its `Electron/` token; see ChatGPT), and need no Chromium
+  sandbox on the host. The desktop closes a hidden window its
   server never closed after 15 minutes.
 - **Without it** (a headless or remote server), both use Playwright's Chromium with the
   `connections` profile directory, and the Connect dialog streams the page.
@@ -89,6 +90,33 @@ onboarding and new tracking configs). Connections reads a site's sign-in through
 signed-out asks get "Sign up and repeat your request." instead of an answer, and the engine
 reports that as `logged_out` rather than scoring it.
 
+## Verified apps
+
+An AI app is verified on this computer once its engine has run a test prompt in a visible
+tab and read an answer. Google AI Mode is not offered: `supportedEngines` in
+`@amicited/cloud-client/tracking` leaves it out of both the AI apps list and tracking, since
+its engine cannot ask on Google's changed page. Checks are keyed by engine, not by
+connection: Gemini, Google AI Mode and Google AI Overviews share the `google` sign-in but are three apps with three engines, so
+each has its own check (`Connection.verifications[engine]` on its site's row, started by
+`amicited.connections.verify` and stopped by `stopVerify`) and its own tab
+(`ConnectionVerification.tabId`; the row's `tabId` is Connect's). That is stricter than
+`ConnectionStatus`, which only reads sign-in markers. A check that hits a sign-in wall, a
+CAPTCHA or any other failure keeps its tab open, because the fix happens on that live page;
+the next check picks the sign-in up from the shared browser profile. Those tabs live outside
+`BrowserConnections.pending`, which the 2-second sign-in loop finishes and closes. Checks of
+one site run one at a time, but a stopped check's open tab does not hold up the next.
+Verification asks do not use the daily prompt budget, and a check still running at shutdown
+restores as stopped. A check runs in the browser tracking will use: with the connector chosen
+it runs there, so the app shows no live page for it. A check waiting for the user is retried
+by the same 2-second loop once an open page of its site reads as signed in or past the
+challenge, one automatic retry per stop, so a site that keeps refusing is not asked in a loop.
+
+AI Overviews shows no overview for many queries, and its engine reads that as an empty answer
+(`timing.answerOptional`), so an empty answer verifies it; for every other app an empty answer
+fails the check. A stop files the site's `tracking:connection:<site>` Issue, titled with the
+app's name, since signing in is the fix for all of the site's apps. A pass closes it only when
+no other app of that site is still stopped.
+
 ## Runs
 
 `Tracking` asks in prompt-major order, so consecutive asks go to different sites. It waits
@@ -114,6 +142,11 @@ as missed. Runs are persisted before they start, so a day never runs twice.
   sends the prompt, with no synthetic typing; prompts over 1,500 characters are typed.
   `temporary-chat` keeps checks out of a signed-in user's history and is ignored signed out,
   where no history is kept. Nothing is deleted afterwards.
+- **No `Electron/` token.** Signed out, `sentinel/chat-requirements/prepare` answers 401 to a
+  user agent containing `Electron/`, and the page shows "Unable to connect" or "Chat stopped
+  unexpectedly". `apps/desktop/src/amicited/ConnectionsUserAgent.ts` drops that token for the
+  `connections` session only, on the session so headers, `navigator.userAgent`, frames and
+  workers agree; a per-target CDP override would leave them disagreeing.
 - **Search is ChatGPT's choice.** The engine does not force web search, so the answer is the
   one the user would get; `webSearch` records whether ChatGPT searched (the "Searching the
   web" phase, citation pills or a Sources button).
@@ -140,10 +173,15 @@ page of organic results from the same page (`VisibilityResult.search`). Things t
 
 ## Gemini
 
-- **Signed out works.** Gemini answers signed-out visitors with sources, so `requiresLogin` is
-  false. The engine answers Google's consent dialog with "Reject all". A redirect to
-  `accounts.google.com` or `consent.google.com` stops the check with a sign-in message; the
-  connector cannot run scripts on `accounts.google.com`.
+- **Signed out usually works.** Gemini answers signed-out visitors at `/app` with sources, so
+  `requiresLogin` is false. Some browsers get a welcome page instead ("Chat with Gemini",
+  `landing-page-variant-a`), signed out or even signed in: Gemini moves `/app` to `/` on the
+  client, and its button only pushes `/app` to be moved back. The engine stops there as
+  `logged_out` so the check waits for the user, and `probe` reads it as signed out. A redirect to `accounts.google.com` or `consent.google.com` also stops the
+  check with a sign-in message; the connector cannot run scripts on `accounts.google.com`.
+- **Consent comes late.** Until a browser has answered Google's consent (the `SOCS` cookie),
+  Gemini opens the dialog a few seconds after loading, over the prompt box. Signed out, the
+  engine waits up to 10 seconds for it and answers "Reject all" before typing.
 - **Sources hide behind chips.** Inline citation chips carry no URLs; each opens a popover of
   source cards on a keyboard Enter (untrusted clicks do nothing). The engine opens every chip
   right after the answer settles, because Gemini removes the chips about 25 seconds later.

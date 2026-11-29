@@ -1,4 +1,5 @@
 import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../components/ui/menu";
+import { LockIcon } from "lucide-react";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited owns the setup layout. */
 import { useState, useEffect, useEffectEvent } from "react";
 import * as Cause from "effect/Cause";
@@ -157,7 +158,8 @@ function TrackingPromptsSetupForm({
                 )
               }
             >
-              Other countries · 🔒 AmICited
+              <LockIcon aria-hidden />
+              Other countries · AmICited
             </MenuItem>
           </MenuPopup>
         </Menu>

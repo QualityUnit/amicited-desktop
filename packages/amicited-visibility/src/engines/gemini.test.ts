@@ -34,27 +34,55 @@ const context = (): EngineContext => {
 };
 
 /**
- * Stands in for gemini.google.com: a prompt box, a consent dialog, and an answer that appears
- * on send. Citation chips open their source cards on Enter and close them on Escape, as on
- * the real page, except for chips listed in `stuck`.
+ * Stands in for gemini.google.com: a consent dialog that blocks sending (opened after the first
+ * read with `consent: "late"`), or, with `landing`, consent answered and the welcome page drawn
+ * after the first read. Chips open their source cards on Enter, except those in `stuck`.
  */
-function geminiPage(name: string, options: { readonly stuck?: readonly number[] } = {}) {
+function geminiPage(
+  name: string,
+  options: {
+    readonly stuck?: readonly number[];
+    readonly consent?: "late";
+    readonly landing?: "signed_out" | "signed_in";
+  } = {},
+) {
   const { xhtml, sources } = fixture(name);
-  document.body.innerHTML = `
-    <button data-test-id="reject-button">Reject all</button>
+  document.cookie = "SOCS=; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+  // The welcome page's markup, from Gemini's own component template.
+  const landing = `<landing-page-variant-a><div class="landing-page-wrapper"><div class="welcome-content">
+        <h1 data-test-id="bard-title">Gemini</h1>
+        <h2 data-test-id="bard-subtitle">Supercharge your creativity and productivity</h2>
+        <p data-test-id="bard-content">Chat to start writing, planning, learning and more with Google AI</p>
+        <button data-test-id="action-button">Chat with Gemini</button>
+      </div></div></landing-page-variant-a>${
+        options.landing === "signed_in"
+          ? '<a href="https://accounts.google.com/SignOutOptions?hl=en" hidden>Google Account</a>'
+          : ""
+      }`;
+  document.body.innerHTML = options.landing
+    ? ""
+    : `
     <rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea>
     <div data-test-id="send-button-container"><div class="send-button"><button>Send</button></div></div>
     <main></main>`;
-  const main = document.querySelector("main")!;
-  const reject = document.querySelector('[data-test-id="reject-button"]')!;
-  reject.addEventListener("click", () => reject.remove());
+  const main = document.querySelector("main");
+  const reject = document.createElement("button");
+  reject.dataset.testId = "reject-button";
+  reject.addEventListener("click", () => {
+    reject.remove();
+    document.cookie = "SOCS=CAESHAgB";
+  });
+  if (options.landing) document.cookie = "SOCS=CAESHAgB";
+  else if (!options.consent) document.body.prepend(reject);
+  let lateShown = false;
   document
-    .querySelector('[data-test-id="send-button-container"] button')!
-    .addEventListener("click", () => {
+    .querySelector('[data-test-id="send-button-container"] button')
+    ?.addEventListener("click", () => {
+      if (reject.isConnected) return;
       const answer = new DOMParser().parseFromString(xhtml, "application/xhtml+xml");
-      main.replaceChildren(document.importNode(answer.documentElement, true));
+      main?.replaceChildren(document.importNode(answer.documentElement, true));
     });
-  main.addEventListener("keydown", (event: KeyboardEvent) => {
+  main?.addEventListener("keydown", (event: KeyboardEvent) => {
     const chip = (event.target as Element).closest("source-inline-chip");
     if (!chip) return;
     const index = [...document.querySelectorAll("source-inline-chip")].indexOf(chip);
@@ -72,7 +100,15 @@ function geminiPage(name: string, options: { readonly stuck?: readonly number[] 
     driver: "fake",
     browser: "jsdom",
     goto: async () => {},
-    run: async (script, arg) => script.fn(arg),
+    run: async (script, arg) => {
+      const value = await script.fn(arg);
+      if (script.name === "prepareGemini" && !lateShown) {
+        lateShown = true;
+        if (options.landing) document.body.innerHTML = landing;
+        else if (options.consent === "late") document.body.prepend(reject);
+      }
+      return value;
+    },
     type: async (selector, text) => {
       document.querySelector(selector)!.textContent = text;
     },
@@ -83,15 +119,21 @@ function geminiPage(name: string, options: { readonly stuck?: readonly number[] 
     close: async () => {},
     isClosed: () => false,
   };
-  return { page, sources, consentAnswered: () => !document.contains(reject) };
+  return { page, sources, consentAnswered: () => document.cookie.includes("SOCS=") };
 }
 
-const ask = async (name: string, prompt: string, brand: string, domain: string) => {
+const ask = async (
+  name: string,
+  prompt: string,
+  brand: string,
+  domain: string,
+  options: Parameters<typeof geminiPage>[1] = {},
+) => {
   // jsdom lays nothing out; give every element a box so visibility checks pass.
   using _layout = vi
     .spyOn(Element.prototype, "getBoundingClientRect")
     .mockReturnValue({ width: 10, height: 10 } as DOMRect);
-  const site = geminiPage(name);
+  const site = geminiPage(name, options);
   const result = await new GeminiEngine().run(
     site.page,
     { prompt, brand, domain, country: "SK" },
@@ -155,6 +197,38 @@ describe("Gemini", () => {
     expect(result.text).not.toMatch(/1\.Install|Bash|Download code/);
   });
 
+  it("waits for the consent dialog Gemini opens after loading before it types", async () => {
+    const { result, consentAnswered } = await ask(
+      "multi-chip",
+      "What are the best email marketing platforms for ecommerce brands?",
+      "Klaviyo",
+      "klaviyo.com",
+      { consent: "late" },
+    );
+    expect(consentAnswered()).toBe(true);
+    expect(result).toMatchObject({ status: "answered", brand: { mentioned: true } });
+  });
+
+  it.each([
+    ["signed_out", "Gemini asks you to sign in."],
+    [
+      "signed_in",
+      "Gemini shows its welcome page instead of a chat for this Google account. Start a chat in the page below, or sign in with another account.",
+    ],
+  ] as const)(
+    "stops on the %s welcome page for the user, and probes it as signed out",
+    async (landing, reason) => {
+      const { page, result } = await ask("table", "Which CRM is best?", "HubSpot", "hubspot.com", {
+        landing,
+      });
+      expect(result).toMatchObject({ status: "logged_out", session: "logged_out", reason });
+      using _layout = vi
+        .spyOn(Element.prototype, "getBoundingClientRect")
+        .mockReturnValue({ width: 10, height: 10 } as DOMRect);
+      expect(await new GeminiEngine().probe(page)).toBe("logged_out");
+    },
+  );
+
   it("reports Gemini's own error reply as a failure, not an answer", async () => {
     const { result } = await ask("error", "Which CRM is best?", "HubSpot", "hubspot.com");
     expect(result).toMatchObject({
@@ -167,6 +241,7 @@ describe("Gemini", () => {
 
   it("gives up on a chip whose sources never open and reads the rest", async () => {
     const { page, sources } = geminiPage("table", { stuck: [0] });
+    document.querySelector<HTMLElement>('[data-test-id="reject-button"]')!.click();
     document.querySelector<HTMLElement>('[data-test-id="send-button-container"] button')!.click();
     expect(await page.run(openGeminiSources, { openMs: 0 })).toEqual([[], sources[1]]);
   });
