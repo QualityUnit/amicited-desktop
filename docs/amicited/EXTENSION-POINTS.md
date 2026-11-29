@@ -47,6 +47,9 @@ New web adapter files (`src/marketing.tsx` and `routes/_chat.{home,tasks,marketi
 only bridge upstream environment RPC, routing and task creation to `@amicited/ui-marketing`.
 Home Ask and New task seed the selected assistant and send through the upstream
 composer once it mounts. Fix this with AI opens the same composer for review.
+`marketing.tsx` also mounts the post-setup tour (`amicited/Spotlight.tsx`); it
+finds its targets by `data-spotlight` and the existing `data-sidebar-row` folder
+attribute, so no upstream sidebar file changes.
 The marketer sidebar footer mounts upstream's desktop update pill and architecture
 warning, because marketer mode hides the upstream footer that carries them.
 
@@ -226,7 +229,10 @@ and a quiet connection link after a persisted first win otherwise.
 
 Issues replace the Tools page. Each connected domain gets one upstream scheduled
 task, the daily audit, that walks every AmICited report and keeps that domain's
-issues current through three MCP tools. An issue links to at most one thread;
+issues current through three MCP tools. Its first run, recognised by an empty
+issue list, also starts the free checks and up to five tracked prompts. Nobody
+watches the audit thread, so `CloudToolkit` runs every AmICited call it makes,
+deletes included, without approval; AmICited's local MCP tools are already pre-approved. An issue links to at most one thread;
 In progress and Ready for review are read from that thread, so only open, done
 and dismissed are stored. AmICited tables run their own migration list
 (`amicited_migrations`) inside the existing database, because upstream refuses
@@ -234,11 +240,11 @@ a recorded migration id whose name differs from its own.
 
 - `packages/contracts/src/scheduledTask.ts`, `apps/server/src/scheduledTasks/Schedule.ts`: optional `catchUp` on fixed-time schedules runs a time missed while the machine was off or asleep once, instead of skipping it.
 - `packages/contracts/src/{rpc,clientRpcPermissions}.ts`, `apps/server/src/auth/RpcAuthorization.ts`, `apps/server/src/observability/RpcInstrumentation.ts`, `packages/client-runtime/src/rpc/client.ts`: register `amicited.issues.*`.
-- `apps/server/src/ws.ts`: thin issue handlers; connecting or disconnecting a domain turns its daily audit on or off.
+- `apps/server/src/ws.ts`: thin issue handlers; connecting or disconnecting a domain turns its daily audit on or off. Saving, adopting or reading the status of a connected domain without an audit starts one, because websites joined through the account never pass the per-domain connect; an audit the user turned off stays off.
 - `apps/server/src/server.ts`: provides the issues service and starts its settlement worker on the shared orchestration event sink. Explicit settlement completes linked open issues, while automatic settlement can move inactive threads out of the sidebar without completing their issues.
 - `apps/server/src/mcp/McpHttpServer.ts`: registers `issues_list`, `issue_upsert` and `issue_set_status`; `agentContextBudget.json` records them.
 - `apps/web/src/components/chat/ChatComposer.tsx`: mounts the top issues and starter prompts under a new chat and the issue strip in an issue's thread.
-- `apps/web/src/components/CommandPalette.tsx`: Open issues replaces Open Tools.
+- `apps/web/src/components/CommandPalette.tsx`: Open issues replaces Open Tools; Show me around replays the marketer tour.
 - `packages/contracts/src/ipc.ts`, `apps/desktop/src/{preload.ts,ipc/channels.ts,ipc/DesktopIpcHandlers.ts}`: optional open-at-login bridge so a missed audit runs at startup (XDG autostart on Linux).
 
 ## Launch branding

@@ -27,6 +27,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
@@ -80,6 +81,10 @@ export class AmicitedIssues extends Context.Service<
     readonly completeSettledIssues: (threadId?: ThreadId) => Effect.Effect<void, IssueFailure>;
     readonly configureAudit: (input: AuditConfig) => Effect.Effect<IssueAudit, IssueFailure>;
     readonly runAudit: (projectId: string) => Effect.Effect<IssueAudit, IssueFailure>;
+    /** Starts the daily audit for a connected domain that never had one; a turned-off audit stays off. */
+    readonly ensureAudit: (projectId: string) => Effect.Effect<void, IssueFailure>;
+    /** Audit threads may use every non-destructive AmICited tool without asking. */
+    readonly isAuditThread: (threadId: string) => Effect.Effect<boolean, IssueFailure>;
     /** Turns the daily audit on when a domain connects and off when it disconnects. */
     readonly setConnected: (
       projectId: string,
@@ -215,19 +220,26 @@ const toIssue = Effect.fn("AmicitedIssues.toIssue")(function* (row: IssueRow) {
 
 const fail = (message: string) => () => new IssueFailure({ message });
 
+const SETUP_PROMPTS = 5;
+
 function auditPrompt(hostname: string, instructions: string): string {
   const lines = [
     `Daily AmICited audit for ${hostname}.`,
     "",
-    "Keep this domain's Issues list complete, current and ranked so the user can fix problems one by one.",
+    "Keep this domain's Issues list complete, current and ranked so the user can fix problems one by one. Every AmICited tool is pre-approved in this thread, so run them without asking.",
     "",
     "1. Call issues_list with status all to see what is already tracked.",
-    "2. Call amicited_cloud_discover with list_toolsets, then go through EVERY AmICited report for this domain. Do not stop early.",
-    "3. For a report that is not connected or not set up (for example Search Console, Analytics or prompt tracking), call issue_upsert with kind connect and priority high, saying what connecting unlocks.",
-    "4. For a connected report, read it with read-only amicited_cloud_call tools. For each real problem call issue_upsert with kind fix: a concrete title, a body with the evidence (URLs, numbers) and the steps to fix it, the report name, priority and effort.",
-    "5. Give each problem a stable fingerprint such as report:check:scope, so a problem seen again updates its issue instead of adding one.",
-    "6. For an open issue from a report you read that no longer shows the problem, call issue_set_status with status done and resolution audit. Dismissed issues stay dismissed.",
-    "7. Do not edit files, publish, or change anything in AmICited. End with a short summary: reports checked, new issues, fixed issues.",
+    "2. If it returns no issues at all, this is the first audit: set the account up before reading reports. Skip a step that fails and say why in the summary.",
+    `   a. Run the free local website audit: marketing_tools_run with seo.site.audit for https://${hostname}.`,
+    `   b. Start the free cloud checks for ${hostname} with amicited_cloud_call: free_site_health_start, free_llms_txt_start, free_brand_visibility_start and free_query_fanout_start. Read each schema with describe_tool first.`,
+    `   c. AI visibility: call list_prompts for this domain. If it has none, create ${SETUP_PROMPTS} prompts a real buyer would ask an AI assistant when looking for what this business offers, with create_prompt. If the plan refuses prompts, call amicited_tracking with action results instead, and start a run with action run when it has saved prompts.`,
+    "   d. Continue with step 3 while they run. Then read each started check with its matching _get tool until it finishes, and turn every real problem it found into an issue as in step 4. If a check is still running once everything else is done, say so; the next audit reads it.",
+    "3. Call amicited_cloud_discover with list_toolsets, then go through EVERY AmICited report for this domain. Do not stop early.",
+    "4. For a report that is not connected or not set up (for example Search Console, Analytics or prompt tracking), call issue_upsert with kind connect and priority high, saying what connecting unlocks.",
+    "5. For a connected report, read it with read-only amicited_cloud_call tools. For each real problem call issue_upsert with kind fix: a concrete title, a body with the evidence (URLs, numbers) and the steps to fix it, the report name, priority and effort.",
+    "6. Give each problem a stable fingerprint such as report:check:scope, so a problem seen again updates its issue instead of adding one.",
+    "7. For an open issue from a report you read that no longer shows the problem, call issue_set_status with status done and resolution audit. Dismissed issues stay dismissed.",
+    "8. Do not edit files, publish, delete anything or change AmICited beyond the setup in step 2. End with a short summary: checks started, reports checked, new issues, fixed issues.",
   ];
   const extra = instructions.trim();
   return extra ? [...lines, "", "Instructions from the user:", extra].join("\n") : lines.join("\n");
@@ -587,15 +599,37 @@ const make = Effect.gen(function* () {
     return toAudit(row, (yield* tasks).get(row.task_id));
   });
 
+  // Status reads arrive together for every domain; one at a time keeps a domain to one audit task.
+  const ensureLock = yield* Semaphore.make(1);
+  const ensureAudit = Effect.fn("AmicitedIssues.ensureAudit")(function* (projectId: string) {
+    yield* ensureLock.withPermits(1)(
+      Effect.gen(function* () {
+        if (yield* auditRow(projectId)) return;
+        yield* configureAudit({ projectId, enabled: true });
+      }),
+    );
+  });
+
+  const isAuditThread = Effect.fn("AmicitedIssues.isAuditThread")(function* (threadId: string) {
+    const rows = yield* auditRows;
+    if (rows.length === 0) return false;
+    const byId = yield* tasks;
+    return rows.some((row) => byId.get(row.task_id)?.threadId === threadId);
+  });
+
   const setConnected = Effect.fn("AmicitedIssues.setConnected")(function* (
     projectId: string,
     connected: boolean,
   ) {
-    const row = yield* auditRow(projectId);
-    if (!row && !connected) return;
-    const task = row ? (yield* tasks).get(row.task_id) : undefined;
-    if (task?.enabled === connected) return;
-    yield* configureAudit({ projectId, enabled: connected });
+    yield* ensureLock.withPermits(1)(
+      Effect.gen(function* () {
+        const row = yield* auditRow(projectId);
+        if (!row && !connected) return;
+        const task = row ? (yield* tasks).get(row.task_id) : undefined;
+        if (task?.enabled === connected) return;
+        yield* configureAudit({ projectId, enabled: connected });
+      }),
+    );
   });
 
   const forgetProject = Effect.fn("AmicitedIssues.forgetProject")(function* (projectId: string) {
@@ -659,6 +693,8 @@ const make = Effect.gen(function* () {
     completeSettledIssues,
     configureAudit,
     runAudit,
+    ensureAudit,
+    isAuditThread,
     setConnected,
     forgetProject,
   });

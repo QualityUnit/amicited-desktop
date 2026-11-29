@@ -116,6 +116,7 @@ import { useScratchProject } from "./hooks/useScratchProject";
 import { cn } from "./lib/utils";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { IssuesPage, IssuesSidebarRow } from "./marketingIssues";
+import { Spotlight } from "./amicited/Spotlight";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
 
 const KitButton = ({
@@ -358,6 +359,7 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
           }
         >
           <DomainMigration />
+          <Spotlight />
           <MarketerShell
             externalSidebar
             desktop={isElectron}

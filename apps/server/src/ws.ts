@@ -2037,6 +2037,10 @@ export const layerWsRpc = (
                 : Effect.void,
             ),
           );
+      // Websites joined through the account never pass the per-domain connect, so any
+      // connected domain without an audit gets one; detached so status reads stay fast.
+      const ensureAudit = (projectId: string) =>
+        Effect.forkDetach(issues.ensureAudit(projectId).pipe(Effect.ignoreCause({ log: true })));
       const marketingTools = yield* MarketingTools.MarketingTools.pipe(
         Effect.provide(MarketingToolsLive.layer),
       );
@@ -2151,7 +2155,7 @@ export const layerWsRpc = (
           Effect.tryPromise({
             try: () => cloud.domains!.adopt(projectId),
             catch: () => new DomainFailure({ message: "Could not add this website to AmICited." }),
-          }),
+          }).pipe(Effect.tap(() => ensureAudit(projectId))),
         "amicited.domains.cloudEvidence": ({ projectId, tool, arguments: args }) =>
           Effect.tryPromise({
             try: () => cloud.account?.cloudEvidence(projectId, tool, args) ?? Promise.resolve(null),
@@ -2227,6 +2231,7 @@ export const layerWsRpc = (
                   }),
               }),
             ),
+            Effect.tap(() => ensureAudit(projectId)),
           ),
         "amicited.domains.status": ({ projectId }) =>
           Effect.tryPromise({
@@ -2235,7 +2240,11 @@ export const layerWsRpc = (
               return cloud.forProject(projectId).status();
             },
             catch: () => new DomainFailure({ message: "Could not read the domain connection." }),
-          }),
+          }).pipe(
+            Effect.tap((connection) =>
+              connection.state === "connected" ? ensureAudit(projectId) : Effect.void,
+            ),
+          ),
         "amicited.domains.reuse": ({ projectId, sourceProjectId }) =>
           Effect.tryPromise({
             try: async () => {

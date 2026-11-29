@@ -46,10 +46,17 @@ the website, brand and CMS; Settings → Domains shows which folder is connected
 Issues lists what to fix on your websites, most important first. Open it from
 the top of the sidebar or with Open issues in the command palette.
 
-Connecting AmICited for a domain turns on its daily audit: every day at 06:00 an
-agent reads all of that domain's AmICited reports and adds an issue for each
+After setup, a short tour shows Issues, AI Visibility and your chats. Show me
+around in the command palette replays it.
+
+Every website in your AmICited workspace gets a daily audit: every day at 06:00
+an agent reads all of that domain's AmICited reports and adds an issue for each
 problem it finds. A report you have not connected yet becomes a Connect issue
-at the top of the list. The first audit starts as soon as you connect. If the
+at the top of the list. The first audit starts as soon as the website is added
+and sets up your account first: it runs a site audit and the free AmICited
+checks, and starts AI visibility tracking with five prompts (on a free plan, the
+prompts you chose run on this computer). It waits for those results and turns
+what they find into issues. Audits run AmICited tools without asking. Turning the audit off in its Settings keeps it off. If the
 computer was off or asleep at the audit time, it runs once when the app is open
 again; on the desktop app, Settings in the audit line can open AmICited when the
 computer starts. Change the time or add instructions there too.
