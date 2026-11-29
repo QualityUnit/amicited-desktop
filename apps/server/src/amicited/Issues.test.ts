@@ -256,6 +256,63 @@ const ready = {
   status: "ready",
   auth: { status: "authenticated" },
 };
+
+it.effect("starts one audit for a connected domain and leaves a turned-off audit off", () => {
+  const tasks: Array<ScheduledTask> = [];
+  let runs = 0;
+  const deps = Layer.mergeAll(
+    SqlitePersistence.layerMemory,
+    NodeCrypto.layer,
+    Layer.mock(ScheduledTaskService)({
+      list: () => Effect.sync(() => ({ tasks: [...tasks] })),
+      upsert: (input) =>
+        Effect.sync(() => {
+          const id = input.id ?? ScheduledTaskId.make(`task-${tasks.length + 1}`);
+          const task = { ...input, id, threadId: ThreadId.make("audit-thread") } as ScheduledTask;
+          const index = tasks.findIndex((existing) => existing.id === id);
+          if (index === -1) tasks.push(task);
+          else tasks[index] = task;
+          return { task, created: index === -1 };
+        }),
+      runNow: () =>
+        Effect.sync(() => {
+          runs += 1;
+          return {} as never;
+        }),
+    }),
+    Layer.mock(ProjectService)({
+      getById: () => Effect.succeedSome({ defaultModelSelection: undefined } as never),
+    }),
+    Layer.mock(ServerSettingsService)({
+      getSettings: Effect.succeed({
+        textGenerationModelSelection: { instanceId: "claude", model: "default" },
+      } as never),
+    }),
+    Layer.mock(ProviderInstanceRegistry)({ listInstances: Effect.succeed([]) }),
+    Layer.succeed(AmicitedCloud, {
+      domains: { metadata: async () => [{ projectId: "domain", hostname: "example.com" }] },
+      forProject: () => ({ status: () => ({ state: "connected" }) }),
+    } as never),
+  );
+  return Effect.gen(function* () {
+    const issues = yield* Issues.AmicitedIssues;
+    yield* Effect.all([issues.ensureAudit("domain"), issues.ensureAudit("domain")], {
+      concurrency: "unbounded",
+    });
+    assert.strictEqual(tasks.length, 1);
+    assert.strictEqual(runs, 1);
+    assert.isTrue(tasks[0]!.enabled);
+    assert.include(tasks[0]!.prompt, "this is the first audit");
+    assert.isTrue(yield* issues.isAuditThread("audit-thread"));
+    assert.isFalse(yield* issues.isAuditThread("chat-thread"));
+
+    yield* issues.configureAudit({ projectId: "domain", enabled: false });
+    yield* issues.ensureAudit("domain");
+    assert.strictEqual(tasks.length, 1);
+    assert.isFalse(tasks[0]!.enabled);
+    assert.strictEqual(runs, 1);
+  }).pipe(Effect.provide(Issues.layer.pipe(Layer.provideMerge(deps))));
+});
 const signedOut = { ...ready, auth: { status: "unauthenticated" } };
 
 it.effect.each([

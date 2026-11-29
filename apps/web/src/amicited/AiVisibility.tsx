@@ -54,6 +54,7 @@ export function AiVisibilitySidebarRow({
   return (
     <div className="px-2 pb-1">
       <SidebarMenuButton
+        data-spotlight="visibility"
         isActive={active}
         render={<a href="/visibility" />}
         onClick={(event) => {

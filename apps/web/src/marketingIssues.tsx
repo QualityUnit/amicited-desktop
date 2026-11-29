@@ -575,19 +575,25 @@ function AuditBar({
   hostname,
   showHost,
   running,
+  settingUp,
 }: {
   environmentId: EnvironmentId;
   audit: IssueAudit;
   hostname: string;
   showHost: boolean;
   running: boolean;
+  /** Matches the audit prompt: a domain with no issues yet gets the account setup run. */
+  settingUp: boolean;
 }) {
   const navigate = useNavigate();
   const run = useAtomCommand(runAuditCommand);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const threadId = audit.threadId;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-muted py-1.5 pr-1.5 pl-3 text-sm">
+    <div
+      data-spotlight="audit"
+      className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-muted py-1.5 pr-1.5 pl-3 text-sm"
+    >
       {running ? (
         <span
           aria-hidden="true"
@@ -598,7 +604,15 @@ function AuditBar({
       )}
       <p role={running ? "status" : undefined} className="min-w-0 flex-1">
         {showHost ? <span className="font-medium">{hostname} · </span> : null}
-        {running ? (
+        {running && settingUp ? (
+          <>
+            <span className="font-medium">Setting up your account.</span>{" "}
+            <span className="text-muted-foreground">
+              An agent is running a site audit and AI visibility checks. Issues appear here as they
+              are found.
+            </span>
+          </>
+        ) : running ? (
           <>
             <span className="font-medium">Audit running.</span>{" "}
             <span className="text-muted-foreground">Issues appear here as they are found.</span>
@@ -800,7 +814,9 @@ export function IssuesPage() {
       )}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold tracking-tight">Issues</h1>
+        <h1 data-spotlight="issues-page" className="text-xl font-semibold tracking-tight">
+          Issues
+        </h1>
         <span className="flex-1" />
         {domains.rows.length > 1 ? (
           <Menu>
@@ -854,6 +870,7 @@ export function IssuesPage() {
         <AuditBar
           key={audit.projectId}
           running={running}
+          settingUp={!snapshot.issues.some((issue) => issue.projectId === audit.projectId)}
           environmentId={environmentId}
           audit={audit}
           hostname={hostname}
@@ -1020,6 +1037,7 @@ export function IssuesSidebarRow({ active, onOpen }: { active: boolean; onOpen: 
   return (
     <div className="px-2 pb-1">
       <SidebarMenuButton
+        data-spotlight="issues"
         isActive={active}
         render={<a href="/issues" />}
         onClick={(event) => {
