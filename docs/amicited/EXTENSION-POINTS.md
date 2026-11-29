@@ -43,7 +43,7 @@ No patch files are required; this supersedes section 2 of the specification.
 - `scripts/export-android-icons.ts`: the mark's bounding box and safe-zone fraction.
 - `apps/web/src/components/ui/standalone-page.tsx`: the lockup next to the mark reads the product name.
 
-New web adapter files (`src/marketing.tsx` and `routes/_chat.{home,tasks,marketing-settings,issues,visibility,prompts}.tsx`)
+New web adapter files (`src/marketing.tsx` and `routes/_chat.{home,tasks,marketing-settings,issues,visibility,prompts,settings.account}.tsx`)
 only bridge upstream environment RPC, routing and task creation to `@amicited/ui-marketing`.
 Home Ask and New task seed the selected assistant and send through the upstream
 composer once it mounts. Fix this with AI opens the same composer for review.
@@ -224,8 +224,14 @@ fake HTTP fixtures cover auth. No live provider eval was run.
 The existing MCP tool-use eval runner passed a one-case dry run; no paid model
 was invoked.
 
-The marketer settings navigation links AmICited to `/marketing-settings`; General
-shows a connection status line and a link to the AmICited page. Home shows the cloud summary when connected
+Marketer Settings is its own dialog (`amicited/MarketerSettings.tsx`) laid out like
+T3's: General, Appearance, Chat, AI assistant, Domains & projects, Privacy & data and About,
+with the account avatar in the nav footer opening Account. Sections reuse the
+upstream `/settings/*` paths; developer-only paths open General.
+`routes/_chat.settings.tsx` renders nothing in marketer mode so the marketing
+boundary can show this dialog over the page that opened it. The avatar comes from
+FlowHunt `/v2/auth/me`, since OAuth userinfo has no picture. Connections stays its
+own page at `/marketing-settings`. Home shows the cloud summary when connected
 and a quiet connection link after a persisted first win otherwise.
 
 ## Issues and the daily audit

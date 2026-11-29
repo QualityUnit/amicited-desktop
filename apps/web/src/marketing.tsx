@@ -1,9 +1,7 @@
 import { domainByProject } from "@amicited/cloud-client/domainModel";
-import { TrialOffersRow } from "./rpc/amicitedCloud";
 import {
   WorkspaceAttention,
   WorkspaceSwitcher,
-  AccountSettings,
   useAmicitedAccount,
 } from "./amicited/amicitedAccount";
 import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts";
@@ -18,23 +16,17 @@ import { getAppModelOptionsForInstance } from "./modelSelection";
 import ThreadSidebar from "./components/Sidebar";
 import {
   NewDomainDialog,
-  DomainsSettings,
   DomainMigration,
   DomainFolderHeader,
   useDomains,
 } from "./marketingDomains";
-import {
-  LocalProjectFolderHeader,
-  LocalProjectsSettings,
-  NewProjectDialog,
-  useLocalProjects,
-} from "./marketingProjects";
+import { LocalProjectFolderHeader, NewProjectDialog, useLocalProjects } from "./marketingProjects";
 import { CloudDisclosure } from "./rpc/amicitedApprovals";
 import { AppSidebarLayout, SidebarControl } from "./components/AppSidebarLayout";
 import { isElectron } from "./env";
 import { ToggleGroup, Toggle } from "./components/ui/toggle-group";
 import { SettingsGroup } from "./components/settings/SettingsGroup";
-import { SettingsRow, SettingsSection } from "./components/settings/settingsLayout";
+import { SettingsRow } from "./components/settings/settingsLayout";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "./components/ui/collapsible";
 import { ChevronRight, PlugZap } from "lucide-react";
 import { ActivityShimmerOverlay } from "./components/chat/TimelineRowParts";
@@ -77,19 +69,11 @@ import { Menu, MenuTrigger, MenuPopup, MenuItem } from "./components/ui/menu";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "./components/ui/tooltip";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "./components/ui/select";
 import { Textarea } from "./components/ui/textarea";
 import { MarketingUiContext, MarketingButton } from "@amicited/ui-marketing";
 import type { ComponentProps } from "react";
 import { useThreadRouteTarget } from "./hooks/useThreadRouteTarget";
-import { updateClientSettings, useClientSettings, usePrimarySettings } from "./hooks/useSettings";
-import { MAX_INTERFACE_FONT_SIZE, MIN_INTERFACE_FONT_SIZE } from "@t3tools/contracts/settings";
+import { usePrimarySettings } from "./hooks/useSettings";
 import { serverEnvironment } from "./state/server";
 import { effectiveMarketingAssistant, recommendedMarketingAssistant } from "./marketingAssistant";
 import {
@@ -127,6 +111,7 @@ import { cn } from "./lib/utils";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { IssuesSidebarRow } from "./marketingIssues";
 import { Spotlight } from "./amicited/Spotlight";
+import { MarketerSettingsDialog } from "./amicited/MarketerSettings";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
 
 const KitButton = ({
@@ -307,6 +292,11 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
   const path = useLocation({ select: (location) => location.pathname });
   const hash = useLocation({ select: (location) => location.hash });
   const navigate = useNavigate();
+  // Settings opens as a dialog over the page that opened it, as in T3.
+  const settingsOpen = path === "/settings" || path.startsWith("/settings/");
+  const [mainPath, setMainPath] = useState(path);
+  if (!settingsOpen && mainPath !== path) setMainPath(path);
+  const page = settingsOpen ? mainPath : path;
   return mode === "marketer" ? (
     <MarketingUiContext value={marketingUi}>
       <MarketingSetupHost>
@@ -375,21 +365,22 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
         >
           <DomainMigration />
           <Spotlight />
+          {settingsOpen && <MarketerSettingsDialog path={path} />}
           <MarketerShell
             externalSidebar
             desktop={isElectron}
             headerTitle={
               archived
                 ? "Archived chats"
-                : path === "/marketing-settings"
+                : page === "/marketing-settings"
                   ? "Connections"
-                  : path.startsWith("/visibility") || path.startsWith("/prompts")
+                  : page.startsWith("/visibility") || page.startsWith("/prompts")
                     ? "AI Visibility"
                     : undefined
             }
             mode={mode}
             taskView={taskTarget !== null}
-            path={path}
+            path={page}
             hash={hash}
             navigate={(path) => {
               setArchived(false);
@@ -398,15 +389,11 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
           >
             {archived ? (
               <MarketingArchive />
-            ) : path === "/visibility" ? (
+            ) : page === "/visibility" ? (
               <AiVisibilityPage />
-            ) : path === "/marketing-settings" ? (
-              <>
-                <ConnectionsHub />
-              </>
-            ) : path.startsWith("/settings") ? (
-              <MarketingSettings />
-            ) : path === "/usage" ? (
+            ) : page === "/marketing-settings" ? (
+              <ConnectionsHub />
+            ) : page === "/usage" ? (
               <div className="am-page">
                 <h1>Your AI plan usage</h1>
                 <p>
@@ -417,7 +404,7 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   <MarketingSubscriptions usageLink={false} />
                 </section>
               </div>
-            ) : ["/pull-requests", "/source-control"].includes(path) ? (
+            ) : ["/pull-requests", "/source-control"].includes(page) ? (
               <MarketingHome />
             ) : (
               children
@@ -482,65 +469,6 @@ export function MarketingHome() {
       </div>
     );
   return error ? <p role="alert">{error}</p> : <p role="status">Opening your chat…</p>;
-}
-
-export function MarketingSettings() {
-  const [newDomainOpen, setNewDomainOpen] = useState(false);
-  const [newProjectOpen, setNewProjectOpen] = useState(false);
-  const fontSize = useClientSettings((settings) => settings.fontSizeInterface);
-  return (
-    <div className="am-settings flex flex-col gap-8 pb-10">
-      <NewDomainDialog open={newDomainOpen} onOpenChange={setNewDomainOpen} />
-      <NewProjectDialog open={newProjectOpen} onOpenChange={setNewProjectOpen} />
-      <SettingsSection title="Appearance">
-        <SettingsRow
-          title="Interface font size"
-          description="Adjust the text size in this app."
-          control={
-            <Select
-              value={fontSize}
-              onValueChange={(fontSizeInterface) => {
-                if (fontSizeInterface !== null) void updateClientSettings({ fontSizeInterface });
-              }}
-            >
-              <SelectTrigger size="sm" aria-label="Interface font size">
-                <SelectValue>{fontSize} px</SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                {Array.from(
-                  { length: MAX_INTERFACE_FONT_SIZE - MIN_INTERFACE_FONT_SIZE + 1 },
-                  (_, index) => MIN_INTERFACE_FONT_SIZE + index,
-                ).map((size) => (
-                  <SelectItem key={size} value={size}>
-                    {size} px
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          }
-        />
-      </SettingsSection>
-      <AccountSettings />
-      <DomainsSettings onAdd={() => setNewDomainOpen(true)} />
-      <LocalProjectsSettings onAdd={() => setNewProjectOpen(true)} />
-      <SettingsSection title="General">
-        <TrialOffersRow />
-        <SettingsRow
-          title="Setup guide"
-          description="Review website and tracking setup."
-          control={
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => window.dispatchEvent(new Event("amicited-run-setup"))}
-            >
-              Run setup again
-            </Button>
-          }
-        />
-      </SettingsSection>
-    </div>
-  );
 }
 
 export function MarketingFirstRun() {

@@ -5,6 +5,7 @@ import {
   accountSignInEnabled,
   createAccountDomain,
   readAccountDomains,
+  readAccountUserinfo,
   readAccountWorkspacePlan,
   readAccountWorkspaces,
   workspaceName,
@@ -220,7 +221,11 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
       } as unknown as CloudClient;
     },
     openExternal: async () => {},
-    userinfo: async () => ({ email: "a@acme.com", name: "A" }),
+    userinfo: async () => ({
+      email: "a@acme.com",
+      name: "A",
+      avatarUrl: "https://cdn.test/a.png",
+    }),
     domains: () =>
       ({ metadata: async () => [localWebsite, fartherWebsite] }) as unknown as DomainConnections,
     accountSignIn: {
@@ -270,7 +275,11 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   ]);
   expect(status.workspaces.map((w) => w.canCreateDomains)).toEqual([true, false, true]);
   expect(status.workspaces.map((w) => w.plan)).toEqual(["Trial", "Starter", "Free"]);
-  expect(status.workspaces[0]).toMatchObject({ id: "one", websites: ["acme.example"] });
+  expect(status.workspaces[0]).toMatchObject({
+    id: "one",
+    websites: ["acme.example"],
+    avatarUrl: "https://cdn.test/a.png",
+  });
   expect(localWebsite.workspaceId).toBe("one");
   expect(await account.listCloudDomains("two")).toEqual([
     { workspaceId: "two", hostname: "cloud.example" },
@@ -406,4 +415,30 @@ it("posts a new domain to the workspace and translates an authoritative quota re
     homepage_url: "https://new.example",
     brand_name: "Brand",
   });
+});
+
+it("reads the avatar from /me and signs in without it when /me refuses the token", async () => {
+  const user = { email: "a@acme.com", name: "A" };
+  const respond =
+    (me: Response): typeof fetch =>
+    async (url) =>
+      String(url).endsWith("/v2/auth/me") ? me : Response.json(user);
+  const endpoint = "https://flowhunt.test/v2/auth/oauth/userinfo";
+  expect(
+    await readAccountUserinfo(
+      "token",
+      endpoint,
+      respond(Response.json({ avatar_url: "https://cdn.test/a.png" })),
+    ),
+  ).toEqual({ ...user, avatarUrl: "https://cdn.test/a.png" });
+  expect(
+    await readAccountUserinfo("token", endpoint, respond(new Response(null, { status: 401 }))),
+  ).toEqual(user);
+  expect(
+    await readAccountUserinfo(
+      "token",
+      endpoint,
+      respond(Response.json({ avatar_url: "javascript:alert(1)" })),
+    ),
+  ).toEqual(user);
 });

@@ -824,7 +824,7 @@ try {
     await capture("42-domain-header-hover");
     await page.mouse.move(800, 400);
 
-    await page.goto(url + "/settings/general");
+    await page.goto(url + "/settings/projects");
     await page
       .getByRole("button", { name: /^Domain actions for/ })
       .first()
@@ -1242,6 +1242,15 @@ try {
         ["/issues", "06-issues"],
         ["/marketing-settings", "07-amicited"],
         ["/settings/general", "08-settings"],
+        ["/settings/account", "08-settings-account"],
+        ["/settings/appearance", "08-settings-appearance"],
+        ["/settings/chat", "08-settings-chat"],
+        ["/settings/providers", "08-settings-assistant"],
+        ["/settings/projects", "08-settings-domains"],
+        ["/settings/maintenance", "08-settings-privacy"],
+        ["/settings/about", "08-settings-about"],
+        ["/settings/open-source-licenses", "08-settings-licenses"],
+        ["/settings/keybindings", "08-settings-developer-path"],
       ]) {
         await page.goto(url + path);
         await page.locator("[data-app-sidebar]").waitFor();
@@ -1252,9 +1261,26 @@ try {
           if (await disconnect.count()) await disconnect.click();
           await page.getByRole("button", { name: "Connect", exact: true }).first().waitFor();
         }
-        if (path === "/settings/general")
-          await page.getByRole("heading", { name: "Domains", exact: true }).waitFor();
+        if (path!.startsWith("/settings/"))
+          await page.getByRole("dialog", { name: "Settings" }).waitFor();
         await capture(name!);
+        if (path === "/settings/account") {
+          await page.getByRole("button", { name: "Sign out", exact: true }).click();
+          await page.getByRole("heading", { name: "Sign out?", exact: true }).waitFor();
+          await capture("08-settings-signout-confirm");
+          await page.getByRole("button", { name: "Cancel", exact: true }).click();
+          if (
+            !process.env.AMICITED_CAPTURE_ONLY ||
+            process.env.AMICITED_CAPTURE_ONLY.split(",").some((prefix) =>
+              "08-settings-compact".startsWith(prefix),
+            )
+          ) {
+            await page.setViewportSize({ width: 720, height: 900 });
+            await page.screenshot({
+              path: NodePath.join(out, "08-settings-compact-light-720.png"),
+            });
+          }
+        }
         if (path === "/marketing-settings") {
           await page
             .getByRole("button", { name: "Connection details", exact: true })
