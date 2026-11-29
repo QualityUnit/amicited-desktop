@@ -7,7 +7,7 @@ import { observeResize } from "../lib/observeResize";
 import { useDomains } from "../marketingDomains";
 
 const SEEN_KEY = "amicited:spotlight-seen";
-/** The command palette replays the tour with this window event. */
+/** The sidebar footer replays the tour with this window event. */
 export const SPOTLIGHT_EVENT = "amicited-spotlight";
 
 interface Step {
@@ -80,7 +80,7 @@ const centered = {
   getBoundingClientRect: () => new DOMRect(window.innerWidth / 2, window.innerHeight / 3, 0, 0),
 };
 
-/** A one-time tour of the marketer shell, shown after setup and replayable from the command palette. */
+/** A one-time tour of the marketer shell, shown after setup and replayable from the sidebar footer. */
 export function Spotlight() {
   const domains = useDomains();
   const navigate = useNavigate();
@@ -88,7 +88,7 @@ export function Spotlight() {
   const [frame, setFrame] = useState<Frame | null>(null);
   const current = index === null ? undefined : steps[index];
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The command palette lives outside this tree and replays the tour through a window event.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The sidebar footer lives in another tree and replays the tour through a window event.
   useEffect(() => {
     const replay = () => setIndex(0);
     window.addEventListener(SPOTLIGHT_EVENT, replay);

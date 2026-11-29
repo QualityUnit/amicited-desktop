@@ -29,7 +29,7 @@ import { ToggleGroup, Toggle } from "./components/ui/toggle-group";
 import { SettingsGroup } from "./components/settings/SettingsGroup";
 import { SettingsRow } from "./components/settings/settingsLayout";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "./components/ui/collapsible";
-import { ChevronRight, PlugZap } from "lucide-react";
+import { ChevronRight, Compass, PlugZap } from "lucide-react";
 import { ActivityShimmerOverlay } from "./components/chat/TimelineRowParts";
 import {
   WorkspaceBreadcrumb,
@@ -116,7 +116,7 @@ import { useScratchProject } from "./hooks/useScratchProject";
 import { cn } from "./lib/utils";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { IssuesPage, IssuesSidebarRow } from "./marketingIssues";
-import { Spotlight } from "./amicited/Spotlight";
+import { SPOTLIGHT_EVENT, Spotlight } from "./amicited/Spotlight";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
 
 const KitButton = ({
@@ -352,6 +352,15 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   ))}
+                  <SidebarMenuItem className="shrink-0">
+                    <SidebarMenuButton
+                      size="icon"
+                      aria-label="Show me around"
+                      onClick={() => window.dispatchEvent(new Event(SPOTLIGHT_EVENT))}
+                    >
+                      <Compass />
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
                   <SidebarUpdatePill />
                 </SidebarMenu>
               </SidebarFooter>

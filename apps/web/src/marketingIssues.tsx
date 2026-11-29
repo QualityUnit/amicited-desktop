@@ -575,12 +575,15 @@ function AuditBar({
   hostname,
   showHost,
   running,
+  settingUp,
 }: {
   environmentId: EnvironmentId;
   audit: IssueAudit;
   hostname: string;
   showHost: boolean;
   running: boolean;
+  /** Matches the audit prompt: a domain with no issues yet gets the account setup run. */
+  settingUp: boolean;
 }) {
   const navigate = useNavigate();
   const run = useAtomCommand(runAuditCommand);
@@ -601,7 +604,7 @@ function AuditBar({
       )}
       <p role={running ? "status" : undefined} className="min-w-0 flex-1">
         {showHost ? <span className="font-medium">{hostname} · </span> : null}
-        {running && audit.lastRunAt === null ? (
+        {running && settingUp ? (
           <>
             <span className="font-medium">Setting up your account.</span>{" "}
             <span className="text-muted-foreground">
@@ -867,6 +870,7 @@ export function IssuesPage() {
         <AuditBar
           key={audit.projectId}
           running={running}
+          settingUp={!snapshot.issues.some((issue) => issue.projectId === audit.projectId)}
           environmentId={environmentId}
           audit={audit}
           hostname={hostname}

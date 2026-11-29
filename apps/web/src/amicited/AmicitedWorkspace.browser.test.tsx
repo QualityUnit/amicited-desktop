@@ -17,7 +17,6 @@ import {
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
-import { SPOTLIGHT_EVENT } from "./Spotlight";
 
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
@@ -83,7 +82,7 @@ it("runs a website audit in Issues on a free workspace without a cloud connectio
   await expect.element(app.getByText("78/100")).toBeVisible();
 });
 
-it("tours Issues first once after setup and replays from the command palette", async () => {
+it("tours Issues first once after setup and replays from the sidebar", async () => {
   const saved = ["amicited.workspace-mode", "amicited:spotlight-seen"].map(
     (key) => [key, localStorage.getItem(key)] as const,
   );
@@ -117,7 +116,7 @@ it("tours Issues first once after setup and replays from the command palette", a
   await expect.element(tour.getByText("Chats")).not.toBeInTheDocument();
   expect(localStorage.getItem("amicited:spotlight-seen")).toBe("1");
 
-  window.dispatchEvent(new Event(SPOTLIGHT_EVENT));
+  await page.getByRole("button", { name: "Show me around" }).click();
   await expect.element(tour.getByText("Start here: Issues")).toBeVisible();
   await tour.getByRole("button", { name: "Skip tour" }).click();
   await expect.element(tour.getByText("Start here: Issues")).not.toBeInTheDocument();

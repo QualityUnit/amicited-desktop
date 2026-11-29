@@ -265,7 +265,6 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
-import { SPOTLIGHT_EVENT } from "../amicited/Spotlight";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
@@ -1631,16 +1630,6 @@ function OpenCommandPaletteDialog(props: {
         },
       });
     }
-    actionItems.push({
-      kind: "action",
-      value: "action:amicited-spotlight",
-      title: "Show me around",
-      searchTerms: ["Show me around", "tour", "help", "getting started"],
-      icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        window.dispatchEvent(new Event(SPOTLIGHT_EVENT));
-      },
-    });
   }
   actionItems.push({
     kind: "action",

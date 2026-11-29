@@ -46,8 +46,8 @@ the website, brand and CMS; Settings → Domains shows which folder is connected
 Issues lists what to fix on your websites, most important first. Open it from
 the top of the sidebar or with Open issues in the command palette.
 
-After setup, a short tour shows Issues, AI Visibility and your chats. Show me
-around in the command palette replays it.
+After setup, a short tour shows Issues, AI Visibility and your chats. The
+compass button at the bottom of the sidebar replays it.
 
 Every website in your AmICited workspace gets a daily audit: every day at 06:00
 an agent reads all of that domain's AmICited reports and adds an issue for each
