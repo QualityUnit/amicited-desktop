@@ -1,3 +1,4 @@
+import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { CloudPage } from "./rpc/amicitedCloud";
 import {
   WorkspaceAttention,
@@ -7,7 +8,7 @@ import {
 } from "./amicited/amicitedAccount";
 import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts";
 import { useEnvironmentIdentificationMode, useEnvironmentSettings } from "./hooks/useSettings";
-import { lastDomains, readDefaultDomain } from "./marketingDomainStore";
+import { domainForChatProject, lastDomains, readDefaultDomain } from "./marketingDomainStore";
 import { MarketingSetupHost, readSetup } from "./marketingSetup";
 import { ProviderDriverKind } from "@t3tools/contracts";
 import { ProviderModelPicker } from "./components/chat/ProviderModelPicker";
@@ -228,7 +229,7 @@ function KitBreadcrumb({ children }: { children: ReactNode }) {
   const ref = useThreadRouteRef();
   const thread = useThreadShell(ref);
   const { rows } = useDomains(ref?.environmentId);
-  const domain = rows.find((row) => row.projectId === thread?.projectId);
+  const domain = domainByProject(rows, thread?.projectId);
   return (
     <WorkspaceBreadcrumb ariaLabel="Workspace">
       <WorkspaceBreadcrumbItem>
@@ -756,12 +757,54 @@ function MarketingHistory({
       <ThreadSidebar
         routeReveal={routeReveal}
         allowedProjectKeys={
-          new Set(domains.rows.map((row) => `${domains.environmentId}:${row.projectId}`))
+          new Set(
+            domains.rows.flatMap((row) =>
+              (row.chatProjects?.map((project) => project.projectId) ?? [row.projectId]).map(
+                (id) => `${domains.environmentId}:${id}`,
+              ),
+            ),
+          )
         }
+        resolveProjectFolders={(groups) => {
+          const members = groups.flatMap((group) => group.memberProjects);
+          const domainsById = new Map(domains.rows.map((domain) => [domain.projectId, domain]));
+          return groups.flatMap((group) =>
+            group.memberProjects.flatMap((canonical) => {
+              if (canonical.environmentId !== domains.environmentId || canonical.archivedAt)
+                return [];
+              const domain = domainsById.get(canonical.id);
+              if (!domain) return [];
+              const ids = new Set(
+                domain.chatProjects?.map((project) => project.projectId) ?? [domain.projectId],
+              );
+              const memberProjects = members.filter(
+                (project) => ids.has(project.id) && project.environmentId === domains.environmentId,
+              );
+              return [
+                {
+                  ...group,
+                  ...canonical,
+                  projectKey:
+                    group.memberProjects.length === 1
+                      ? group.projectKey
+                      : canonical.physicalProjectKey,
+                  workspaceRoot:
+                    memberProjects.find((member) => member.id === domain.chatProjectId)
+                      ?.workspaceRoot ?? canonical.workspaceRoot,
+                  groupedProjectCount: 1,
+                  memberProjects,
+                  memberProjectRefs: memberProjects.map((project) =>
+                    scopeProjectRef(project.environmentId, project.id),
+                  ),
+                },
+              ];
+            }),
+          );
+        }}
         beforeSettled={<WorkspaceAttention />}
         onNewDomain={() => setNewDomainOpen(true)}
         resolveThreadLocation={(thread) => {
-          const folder = domains.rows.find((row) => row.projectId === thread.projectId)?.siteFiles;
+          const folder = domainForChatProject(domains.rows, thread.projectId)?.siteFiles;
           const location = thread.worktreePath ?? folder;
           return location ? location.split(/[\\/]/).filter(Boolean).at(-1) : null;
         }}

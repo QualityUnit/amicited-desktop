@@ -1,3 +1,4 @@
+import type { Domain } from "./domains.ts";
 export function normalizeDomain(website: string, brand = "") {
   const url = new URL(website.includes("://") ? website.trim() : `https://${website.trim()}`);
   if (
@@ -163,4 +164,12 @@ export function guessBrandName(url: string): string {
 function capitalize(value: string): string {
   if (!value) return "";
   return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+export function domainByProject(domains: readonly Domain[], projectId: string | undefined) {
+  return domains.find(
+    (domain) =>
+      domain.projectId === projectId ||
+      domain.chatProjects?.some((project) => project.projectId === projectId),
+  );
 }

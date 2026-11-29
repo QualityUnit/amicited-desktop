@@ -46,6 +46,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   "amicited.domains.reuse": AuthSettingsWriteScope,
   "amicited.domains.inspect": AuthSettingsWriteScope,
   "amicited.domains.save": AuthSettingsWriteScope,
+  "amicited.domains.configure": AuthSettingsWriteScope,
   "amicited.domains.connection": AuthSettingsWriteScope,
   "amicited.cloud.connectOAuth": AuthSettingsWriteScope,
   "amicited.cloud.connectApiKey": AuthSettingsWriteScope,
@@ -121,6 +122,8 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === "amicited.domains.configure")
+    return [AuthSettingsWriteScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)

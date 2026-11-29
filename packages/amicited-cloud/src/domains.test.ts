@@ -1,6 +1,6 @@
-import { threadsForDomain } from "./domainModel.ts";
+import { domainByProject, threadsForDomain } from "./domainModel.ts";
 import * as NodeHttp from "node:http";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { CloudClient, type SecretStorage } from "./index.ts";
 import { DomainConnections, normalizeDomain, type Domain } from "./domains.ts";
 function fixture(
@@ -332,4 +332,91 @@ it("stops a paid workspace on a refused cloud domain and keeps a free one local"
   const free = setup("free");
   expect((await free.linked.register("p", "acme.com", "Acme")).domainId).toBeUndefined();
   expect(free.calls).toEqual([]);
+});
+
+it("keeps the domain and its original chat project when switching site folders", async () => {
+  const cloud = new CloudClient({
+    secrets: { read: async () => undefined, write: async () => {}, clear: async () => {} },
+    openExternal: async () => {},
+  });
+  const resolveCloudDomain = vi.fn(async () => "cloud-acme");
+  const { domains, restart } = fixture(
+    undefined,
+    [
+      {
+        projectId: "original",
+        hostname: "acme.example",
+        brand: "Acme",
+        connectionRef: "original",
+        domainId: "cloud-acme",
+        workspaceId: "one",
+        siteFiles: "/original",
+      },
+    ],
+    {
+      currentId: () => "one",
+      client: () => cloud,
+      resolveCloudDomain,
+    },
+  );
+  const provision = vi.fn(async (_hostname: string, siteFiles: string | null) => ({
+    projectId: "replacement",
+    siteFiles,
+  }));
+  const input = {
+    mode: "edit",
+    workspaceId: "one",
+    projectId: "original",
+    website: "acme.example",
+    brand: "Acme",
+    siteFiles: "/replacement",
+  } as const;
+  expect(await domains.configure(input, provision)).toMatchObject({
+    projectId: "original",
+    domainId: "cloud-acme",
+    chatProjectId: "replacement",
+    chatProjects: [
+      { projectId: "original", siteFiles: "/original" },
+      { projectId: "replacement", siteFiles: "/replacement" },
+    ],
+  });
+  const reopened = restart();
+  const rows = await reopened.scoped();
+  expect(rows).toHaveLength(1);
+  expect(domainByProject(rows, "replacement")?.projectId).toBe("original");
+  expect(reopened.client("replacement")).toBe(cloud);
+  expect(await reopened.configure({ ...input, siteFiles: "/original" }, provision)).toMatchObject({
+    chatProjectId: "original",
+  });
+  expect(provision).toHaveBeenCalledTimes(1);
+  expect(resolveCloudDomain).not.toHaveBeenCalled();
+});
+
+it("provisions no local project when cloud creation is rejected or the workspace changes", async () => {
+  let active = "one";
+  const resolveCloudDomain = vi.fn(async (): Promise<string> => {
+    throw new Error("Domain limit reached");
+  });
+  const { domains } = fixture(undefined, [], {
+    currentId: () => active,
+    client: () => {
+      throw new Error("Unexpected client");
+    },
+    resolveCloudDomain,
+  });
+  const provision = vi.fn(async () => ({ projectId: "local", siteFiles: null }));
+  const input = {
+    mode: "cloud",
+    workspaceId: "one",
+    website: "acme.example",
+    brand: "Acme",
+  } as const;
+  await expect(domains.configure(input, provision)).rejects.toThrow("Domain limit reached");
+  resolveCloudDomain.mockImplementationOnce(async () => {
+    active = "two";
+    return "cloud-id";
+  });
+  await expect(domains.configure(input, provision)).rejects.toThrow("active workspace changed");
+  expect(provision).not.toHaveBeenCalled();
+  expect(await domains.metadata()).toEqual([]);
 });
