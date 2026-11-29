@@ -1426,6 +1426,7 @@ export function DomainFolderHeader({
       group={{ ...props.group, displayName: domain.hostname }}
       newThreadLabel="New chat"
       keepChevron
+      pinNewThread
       actions={<DomainProjectActions domain={domain} destination={destination} />}
     />
   );
