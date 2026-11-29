@@ -13,7 +13,7 @@ import {
 } from "@amicited/cloud-client/tracking";
 import type { DomainVisibility } from "@amicited/cloud-client/visibility";
 import type { Domain } from "@amicited/cloud-client/domains";
-import { marketingNavigate } from "@amicited/ui-marketing";
+import { marketingNavigate, SignalMark } from "@amicited/ui-marketing";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -26,6 +26,11 @@ import { SyncStatus, useTracking } from "./amicitedTracking";
 import { ConnectionBrowserPage, useConnections } from "./amicitedConnections";
 import { useAmicitedAccount } from "./amicitedAccount";
 import { SetupTrackingPrompts } from "./SetupTrackingPrompts";
+import { useThreadRouteRef, useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
+import { useComposerDraftStore } from "../composerDraftStore";
+import { useThreadShell } from "../state/entities";
+import { lastDomains } from "../marketingDomainStore";
+import { engineLevel, sidebarWebsiteVisibility } from "./visibilitySummary";
 
 const visibilityCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.tracking.visibility",
@@ -48,10 +53,29 @@ export function AiVisibilitySidebarRow({
   const environmentId = usePrimaryEnvironmentId();
   const tracking = useTracking(environmentId ?? undefined);
   const domains = useDomains(environmentId);
+  const routeRef = useThreadRouteRef();
+  const routeThread = useThreadShell(routeRef);
+  const routeTarget = useThreadRouteTarget();
+  const draft = useComposerDraftStore((store) =>
+    routeTarget?.kind === "draft" ? store.getDraftSession(routeTarget.draftId) : null,
+  );
   const needsSetup =
     tracking.loaded &&
     domains.rows.length > 0 &&
     !domains.rows.some((d) => configured(tracking, d.projectId));
+  const summary =
+    tracking.loaded && !needsSetup && environmentId
+      ? sidebarWebsiteVisibility(
+          domains.rows,
+          tracking.snapshot,
+          draft?.environmentId === environmentId
+            ? draft.projectId
+            : routeRef?.environmentId === environmentId
+              ? routeThread?.projectId
+              : undefined,
+          lastDomains.get(environmentId),
+        )
+      : undefined;
   return (
     <div className="px-2 pb-1">
       <SidebarMenuButton
@@ -66,6 +90,16 @@ export function AiVisibilitySidebarRow({
         <ScanEye />
         <span className="flex-1">AI Visibility</span>
         {needsSetup && <span className="text-xs text-muted-foreground">Set up</span>}
+        {summary && (
+          <span
+            role="img"
+            aria-label={`Named by ${summary.namedEngines} of ${summary.checkedEngines} AI assistants`}
+            className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums text-foreground"
+          >
+            {summary.namedEngines} of {summary.checkedEngines}
+            <SignalMark size={16} levels={summary.engines.map(engineLevel)} className="shrink-0" />
+          </span>
+        )}
       </SidebarMenuButton>
     </div>
   );

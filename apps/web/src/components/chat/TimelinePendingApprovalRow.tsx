@@ -2,7 +2,7 @@ import { domainForChatProject, useLocalProject } from "../../marketingDomainStor
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { useDomains } from "../../marketingDomains";
 import { useThreadShell } from "../../state/entities";
-import { useWorkspaceMode } from "@amicited/ui-marketing";
+import { SignalMark, useWorkspaceMode } from "@amicited/ui-marketing";
 import { MarketingApprovalCard, useMarketingApproval } from "../../marketingChat";
 import {
   FULL_ACCESS_OVERRIDE_QUESTION,
@@ -126,7 +126,11 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
           {canRespond ? (
             <>
               <span className="inline-flex items-center gap-1 text-warning">
-                <ShieldIcon aria-hidden className="size-3 shrink-0" />
+                {marketer ? (
+                  <SignalMark size={14} state="attention" className="shrink-0 text-foreground" />
+                ) : (
+                  <ShieldIcon aria-hidden className="size-3 shrink-0" />
+                )}
                 {marketer ? "Needs your OK" : "Waiting for approval"}
               </span>
               {onRespondToApproval ? (

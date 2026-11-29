@@ -12,7 +12,6 @@ import { resolveEffectiveRuntimeMode } from "./components/chat/runtimeModeConfig
 import { useDomains, NewDomainDialog, DomainConnection } from "./marketingDomains";
 import { WorkLogRow } from "./components/chat/WorkLog";
 import { ComposerPendingApprovalActions } from "./components/chat/ComposerPendingApprovalActions";
-import { Shield } from "lucide-react";
 import { Folder, Globe } from "lucide-react";
 import { useLocalProject } from "./marketingDomainStore";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -57,6 +56,7 @@ import {
   resultQuestion,
   useWorkspaceMode,
   BrandFavicon,
+  SignalMark,
 } from "@amicited/ui-marketing";
 import { MarketingSubscriptions, useMarketingTask } from "./marketing";
 import { CloudConnectedChip } from "./rpc/amicitedCloud";
@@ -595,7 +595,7 @@ export function MarketingApprovalCard({
       role="group"
       aria-label="Marketing approval"
       wrapLabel
-      icon={<Shield className="size-4 text-icon-muted" />}
+      icon={<SignalMark size={20} state="attention" className="shrink-0 text-foreground" />}
       label={
         <>
           Run {title.toLowerCase()}

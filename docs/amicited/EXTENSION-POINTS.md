@@ -901,3 +901,12 @@ on the changed line only.
 - `routeTree.gen.ts` registers the AmICited prompts and results route.
 - Existing marketing setup, domain, command palette and account RPC extension points assemble the account-first onboarding journey and its tracking offer marker.
 - `apps/web/src/amicited/SetupWebsitePicker.tsx` groups workspace catalogs and supplies the shared domain editor's cross-workspace notice. The existing cloud RPC, authorization, and instrumentation extension points also carry the picked website's prompt lookup.
+
+## Status mark and visibility summary
+
+`SignalMark` (`@amicited/ui-marketing`) and the per-engine counts (`@amicited/cloud-client/visibility`) are package-owned. Marketer mode only; developer mode keeps the upstream icons and heading.
+
+- `apps/web/src/components/sidebar/SidebarThreadRow.tsx`: the second-line status shows the mark for working and approval statuses, beside the unchanged label.
+- `apps/web/src/components/chat/TimelineWorkGroupRows.tsx`: the quiet thinking row reads Working beside the mark.
+- `apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`: the mark replaces the shield beside Needs your OK.
+- `apps/web/src/components/chat/DraftHeroHeadline.tsx`: the marketer heading yields to `amicited/VisibilityHero.tsx` when the draft's website has an answered check.
