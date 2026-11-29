@@ -1431,6 +1431,14 @@ function codexThreadRuntimeParams(input: {
             [`mcp_servers.${MCP_SERVER_KEY}`]: {
               ...t3Server,
               disabled_tools: [CODEX_DIRECT_ONLY_T3_TOOL],
+              // AmICited checks cloud permissions against the action and its arguments.
+              tools: {
+                amicited_cloud_call: { approval_mode: "approve" },
+                amicited_cloud_discover: { approval_mode: "approve" },
+                amicited_connection: { approval_mode: "approve" },
+                marketing_tools_run: { approval_mode: "approve" },
+                marketing_tools_search: { approval_mode: "approve" },
+              },
             },
             // Code Mode runs a blocking wait as a nested call, and the model keeps working
             // around it. A second, direct-only registration makes it a plain tool call.
