@@ -25,6 +25,9 @@ const FOLDER_DOT_LABEL = {
   working: ", working",
 } as const;
 
+const HOVER_REVEAL_CLASS_NAME =
+  "opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 group-focus-within/project-folder:opacity-100 pointer-coarse:opacity-100";
+
 /** The folder's sidebar tree row; its thread rows name it as their parent. */
 export function sidebarFolderRowId(projectKey: string) {
   return `folder:${projectKey}`;
@@ -42,6 +45,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   newThreadLabel?: string;
   /** Leaves the chevron uncovered on hover so collapsing stays one click away. */
   keepChevron?: boolean;
+  /** Shows the new-thread button at rest instead of only on hover. */
+  pinNewThread?: boolean;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
   onToggle: (group: SidebarProjectSnapshot) => void;
@@ -107,6 +112,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             {hiddenThreads.length}
           </span>
         ) : null}
+        {/* Holds the pinned new-thread button's place so the name and status stop short of it. */}
+        {props.pinNewThread && <span aria-hidden className="w-6 shrink-0 sm:w-5" />}
         <ChevronDownIcon
           aria-hidden
           className={cn(
@@ -117,11 +124,18 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       </button>
       <span
         className={cn(
-          "absolute inset-y-0 flex items-center gap-1 rounded-(--control-radius) bg-sidebar-row-hover opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 group-focus-within/project-folder:opacity-100 pointer-coarse:opacity-100",
+          "absolute inset-y-0 flex items-center gap-1 rounded-(--control-radius)",
+          props.pinNewThread
+            ? "group-hover/project-folder:bg-sidebar-row-hover group-focus-within/project-folder:bg-sidebar-row-hover pointer-coarse:bg-sidebar-row-hover"
+            : cn("bg-sidebar-row-hover", HOVER_REVEAL_CLASS_NAME),
           props.keepChevron ? "right-7" : "right-1",
         )}
       >
-        {props.actions}
+        {props.pinNewThread ? (
+          <span className={cn("flex items-center", HOVER_REVEAL_CLASS_NAME)}>{props.actions}</span>
+        ) : (
+          props.actions
+        )}
         <Tooltip>
           <TooltipTrigger
             render={

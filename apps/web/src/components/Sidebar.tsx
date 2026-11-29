@@ -3047,7 +3047,7 @@ export default function Sidebar({
               {...(marketer
                 ? {
                     newProjectLabel: "New domain",
-                    newThreadLabel: "New chat",
+                    hideNewThread: true,
                     searchLabel: "Search chats",
                   }
                 : {})}
@@ -3558,6 +3558,18 @@ export default function Sidebar({
                                   <ul role="presentation" className="flex flex-col gap-px">
                                     {folderHeader}
                                     {folderRows}
+                                    {!folder.collapsed && folder.threads.length === 0 && (
+                                      <li className="list-none">
+                                        <button
+                                          type="button"
+                                          onClick={() => startThreadInProjectFolder(folder.group)}
+                                          className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) border border-dashed border-foreground/20 px-2 text-left text-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                                        >
+                                          <PlusIcon aria-hidden className="size-3.5 shrink-0" />
+                                          Start a chat
+                                        </button>
+                                      </li>
+                                    )}
                                   </ul>
                                 </li>
                               ) : (
