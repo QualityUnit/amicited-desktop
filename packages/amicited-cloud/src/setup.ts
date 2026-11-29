@@ -91,3 +91,5 @@ export const domainCreationMessage = {
   unknown: "Could not verify this workspace’s domain allowance.",
   limit: "This workspace’s plan has no room for another cloud domain.",
 };
+
+export { agentTemplates } from "./agentTemplates.ts";

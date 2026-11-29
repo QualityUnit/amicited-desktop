@@ -127,6 +127,7 @@ import { cn } from "./lib/utils";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { IssuesPage, IssuesSidebarRow } from "./marketingIssues";
 import { Spotlight } from "./amicited/Spotlight";
+import { AgentsSidebarRow } from "./amicited/AgentsPage";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
 
 const KitButton = ({
@@ -345,6 +346,13 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   void navigate({ to: "/visibility" });
                 }}
               />
+              <AgentsSidebarRow
+                active={path === "/agents" || path.startsWith("/agents/")}
+                onOpen={() => {
+                  setArchived(false);
+                  void navigate({ to: "/agents", search: {} });
+                }}
+              />
               <MarketingHistory archived={archived} setArchived={setArchived} />
               <SidebarFooter>
                 <SidebarUpdateArchitectureWarning />
@@ -385,7 +393,9 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   ? "Connections"
                   : path.startsWith("/visibility") || path.startsWith("/prompts")
                     ? "AI Visibility"
-                    : undefined
+                    : path === "/agents" || path.startsWith("/agents/")
+                      ? "Agents"
+                      : undefined
             }
             mode={mode}
             taskView={taskTarget !== null}

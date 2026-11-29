@@ -1,4 +1,5 @@
 import { trackingRpcs } from "@amicited/cloud-client/tracking";
+import { agentRpcs } from "./amicitedAgents.ts";
 import { issueRpcs } from "@amicited/cloud-client/issues";
 import { cloudRpcs } from "@amicited/cloud-client/rpc";
 import { marketingRpcs } from "@amicited/tools-core/rpc";
@@ -2002,6 +2003,7 @@ export const WsRpcGroup = RpcGroup.make(
   // AmICited cloud extension.
   ...cloudRpcs,
   ...issueRpcs,
+  ...agentRpcs,
   ...trackingRpcs,
   ...marketingRpcs,
   WsGuestShareCreateRpc,

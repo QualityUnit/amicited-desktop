@@ -4,6 +4,8 @@ import * as AmicitedBrowserBridge from "./amicited/browser/BrowserBridge.ts";
 import * as AmicitedBrowserSessions from "./amicited/browser/BrowserSessions.ts";
 import * as AmicitedCloud from "./amicited/Cloud.ts";
 import * as AmicitedDomainFavicons from "./amicited/DomainFavicons.ts";
+import * as AmicitedAgents from "./amicited/Agents.ts";
+import * as AgentRuns from "./amicited/AgentRuns.ts";
 import * as AmicitedIssues from "./amicited/Issues.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -571,6 +573,7 @@ const layerScheduledTaskWebhookOrigin = Layer.effect(
 
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
   Layer.provide(layerScheduledTaskWebhookOrigin),
+  Layer.provide(AgentRuns.layerObserver),
   Layer.provide(ProviderUsageAnalytics.layer),
   Layer.provide(layerCheckpointStore),
   Layer.provide(layerGitWorkflow),
@@ -1209,6 +1212,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.provide(
         AmicitedIssues.layerSettlementWorker.pipe(Layer.provide(RuntimeLayer.layerEventSink)),
       ),
+      Layer.provideMerge(AmicitedAgents.layer.pipe(Layer.provide(RuntimeLayer.layerEventSink))),
       Layer.provideMerge(AmicitedIssues.layer),
       Layer.provideMerge(layerConnectionsBrowser),
       Layer.provideMerge(AmicitedDomainFavicons.layer),
