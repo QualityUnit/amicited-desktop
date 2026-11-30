@@ -29,10 +29,10 @@ import {
 } from "../components/ui/table";
 import { aiAppIcons } from "./aiAppIcons";
 import { AnswerDialog, BudgetBar, type useTracking } from "./amicitedTracking";
+import { AmicitedPlanLink, usePaidWorkspace } from "./amicitedPlan";
 import {
   AddPromptsDialog,
   LimitNotice,
-  TrialButton,
   useWebsiteTracking,
   type SaveOutcome,
 } from "./AddPromptsDialog";
@@ -78,9 +78,21 @@ export function usePromptEdits(environmentId: EnvironmentId, domain: Domain) {
   return { tracking, config, notice, setNotice, update, rename };
 }
 
-export function PromptNotice({ notice }: { notice: Notice }) {
+export function PromptNotice({
+  notice,
+  workspaceId,
+  environmentId,
+}: {
+  notice: Notice;
+  workspaceId: string | undefined;
+  environmentId: EnvironmentId;
+}) {
   return notice.status === "limit_reached" ? (
-    <LimitNotice fit={Math.max(0, notice.usage.limit - notice.usage.used)} />
+    <LimitNotice
+      fit={Math.max(0, notice.usage.limit - notice.usage.used)}
+      workspaceId={workspaceId}
+      environmentId={environmentId}
+    />
   ) : (
     <p role="alert" className="text-destructive-foreground">
       {notice.status === "answer" ? "Could not open the answer." : notice.message}
@@ -171,6 +183,7 @@ export function AiVisibilityPrompts({
   evidenceRunId?: string | undefined;
   onCloseEvidence(): void;
 }) {
+  const paidWorkspace = usePaidWorkspace(domain.workspaceId, environmentId);
   const { tracking, config, notice, setNotice, update, rename } = usePromptEdits(
     environmentId,
     domain,
@@ -250,7 +263,11 @@ export function AiVisibilityPrompts({
           </div>
           {notice && (
             <div className="border-b px-3 py-2 text-sm">
-              <PromptNotice notice={notice} />
+              <PromptNotice
+                notice={notice}
+                workspaceId={domain.workspaceId}
+                environmentId={environmentId}
+              />
             </div>
           )}
           <Table size="lg">
@@ -373,13 +390,13 @@ export function AiVisibilityPrompts({
         </section>
       )}
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs text-muted-foreground">
-        <LockIcon aria-hidden className="size-3.5" />
+        {!paidWorkspace && <LockIcon aria-hidden className="size-3.5" />}
         <span>
           <strong className="text-foreground">AmICited</strong> · More than 20 prompts · Other
-          countries
+          countries{paidWorkspace && ` · Included in your ${paidWorkspace.plan} plan`}
         </span>
         <span className="ml-auto">
-          <TrialButton />
+          <AmicitedPlanLink paid={Boolean(paidWorkspace)} asButton />
         </span>
       </div>
       {adding && (

@@ -294,7 +294,11 @@ export function PromptDetailView({
         {meta.length > 0 && <p className="text-xs text-muted-foreground">{meta.join(" · ")}</p>}
         {notice && (
           <div className="text-sm">
-            <PromptNotice notice={notice} />
+            <PromptNotice
+              notice={notice}
+              workspaceId={domain.workspaceId}
+              environmentId={environmentId}
+            />
           </div>
         )}
       </header>

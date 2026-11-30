@@ -24,7 +24,6 @@ import {
   type TrackingSync,
   type TrackingAnswer,
 } from "@amicited/cloud-client/tracking";
-import { LockIcon } from "lucide-react";
 import type { Domain } from "@amicited/cloud-client/domains";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -97,15 +96,6 @@ export function useTracking(destination?: EnvironmentId) {
     suggest,
     detail,
   };
-}
-export const trialUrl = "https://app.flowhunt.io/amicited/subscription";
-export function LockPill() {
-  return (
-    <a href={trialUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1">
-      <LockIcon aria-hidden className="size-3.5" />
-      <span>AmICited</span> · Start 7-day trial
-    </a>
-  );
 }
 /** One collected answer: its excerpt or failure reason, and the links it cited. */
 export function AnswerDialog({

@@ -12,12 +12,12 @@ type Result = { _tag: "Success"; value: unknown } | { _tag: "Failure"; cause: un
 const state = vi.hoisted(() => ({
   configs: [] as TrackingConfig[],
   used: 0,
+  paid: false,
   save: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
   suggest: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
 }));
 vi.mock("./amicitedTracking", () => ({
   countryName: () => "Czechia",
-  trialUrl: "https://example.com/trial",
   useTracking: () => ({
     loaded: true,
     canSave: true,
@@ -47,6 +47,16 @@ vi.mock("./amicitedConnections", () => ({
     },
   }),
 }));
+vi.mock("./amicitedAccount", () => ({
+  useAmicitedAccount: () => {
+    const current = {
+      id: "workspace",
+      access: state.paid ? "full" : "free",
+      plan: state.paid ? "Enterprise" : "Free",
+    };
+    return { account: { state: "signed_in", workspaces: [current] }, current };
+  },
+}));
 
 const environmentId = EnvironmentId.make("fixture");
 const domain = {
@@ -69,9 +79,10 @@ const deferred = () => {
   return { promise, resolve };
 };
 
-function setup({ configs = [tracked], used = 1 } = {}) {
+function setup({ configs = [tracked], used = 1, paid = false } = {}) {
   state.configs = configs;
   state.used = used;
+  state.paid = paid;
   const save = vi.fn(async () => success({ status: "saved" }));
   const suggest = vi.fn(async () => success([]));
   state.save = save;
@@ -179,14 +190,21 @@ it("shows generation progress, appends more suggestions, and retries a failure",
   await expect.element(page.getByRole("button", { name: "Add 2 prompts" })).toBeEnabled();
 });
 
-it("says how many fit in the daily limit, and handles the server's limit", async () => {
-  const { save } = setup({ used: 19 });
+it.each([
+  { paid: false, link: "Start 7-day trial", url: "https://app.flowhunt.io/amicited/subscription" },
+  { paid: true, link: "Open AmICited", url: "https://app.flowhunt.io/amicited" },
+])("shows $link at the daily prompt limit", async ({ paid, link, url }) => {
+  const { save } = setup({ used: 19, paid });
   await using _ = await render(
     <AddPromptsDialog environmentId={environmentId} domain={domain} onClose={() => {}} />,
   );
   await page.getByLabelText("Prompts").fill("One\nTwo");
   await expect.element(page.getByRole("alert")).toMatchTextContent(/^Only 1 more fit in 20 a day/);
-  await expect.element(page.getByRole("link", { name: "Start 7-day trial" })).toBeVisible();
+  await expect.element(page.getByRole("link", { name: link })).toHaveAttribute("href", url);
+  if (paid)
+    await expect
+      .element(page.getByRole("link", { name: /Start 7-day trial/ }))
+      .not.toBeInTheDocument();
   await expect.element(page.getByRole("button", { name: "Add 2 prompts" })).toBeDisabled();
 
   await page.getByLabelText("Prompts").fill("One");
@@ -195,6 +213,7 @@ it("says how many fit in the daily limit, and handles the server's limit", async
   );
   await page.getByRole("button", { name: "Add 1 prompt" }).click();
   await expect.element(page.getByRole("alert")).toMatchTextContent(/^No free prompts left today/);
+  await expect.element(page.getByRole("link", { name: link })).toHaveAttribute("href", url);
 });
 
 function Reopenable() {

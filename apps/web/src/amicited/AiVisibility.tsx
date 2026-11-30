@@ -30,13 +30,13 @@ import {
 import { SidebarMenuButton } from "../components/ui/sidebar";
 import { toastManager } from "../components/ui/toast";
 import { SyncStatus, useTracking } from "./amicitedTracking";
+import { amicitedAppUrl, trialUrl, usePaidWorkspace } from "./amicitedPlan";
 import { useConnections } from "./amicitedConnections";
 import { AiAppsWorkbench, aiAppsAttention, useAiAppsFinished } from "./AiAppsWorkbench";
 import { AiVisibilityDashboard } from "./AiVisibilityDashboard";
 import { AiVisibilityPrompts } from "./AiVisibilityPrompts";
 import { PromptDetailView } from "./AiVisibilityPromptDetail";
 import { RunCheckButton } from "./RunCheckDialog";
-import { useAmicitedAccount } from "./amicitedAccount";
 import { useThreadRouteRef, useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useThreadShell } from "../state/entities";
@@ -47,8 +47,6 @@ const visibilityCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.tracking.visibility",
   label: "tracking:visibility",
 });
-
-const subscriptionUrl = "https://app.flowhunt.io/amicited/subscription";
 
 const configured = (tracking: ReturnType<typeof useTracking>, projectId: string) =>
   tracking.snapshot.configs.some(
@@ -224,10 +222,11 @@ export function AiVisibilityPage() {
   const tracking = useTracking(environmentId ?? undefined);
   const connections = useConnections(environmentId ?? undefined);
   const appsFinished = useAiAppsFinished(connections.snapshot.connections);
-  const { account } = useAmicitedAccount(environmentId);
   const location = useLocation();
   const navigate = useNavigate();
   const search = parseVisibilitySearch(location.search as Record<string, unknown>);
+  const domain = domains.rows.find((d) => d.projectId === search.site) ?? domains.rows[0];
+  const paidWorkspace = usePaidWorkspace(domain?.workspaceId, environmentId);
   const [days, setDays] = useState<Period>(30);
   const [newDomainOpen, setNewDomainOpen] = useState(false);
   const refreshKey = tracking.snapshot.runs
@@ -267,7 +266,6 @@ export function AiVisibilityPage() {
         </p>
       </div>
     );
-  const domain = domains.rows.find((d) => d.projectId === search.site) ?? domains.rows[0];
   if (!domain)
     return (
       <div className="mx-auto flex max-w-5xl flex-col items-start gap-4">
@@ -310,10 +308,7 @@ export function AiVisibilityPage() {
   const openPrompt = (prompt: string) => go({ tab: "prompts", prompt });
   // An unknown or deleted prompt falls back to the table.
   const detailPrompt = config?.prompts.find((p) => p.id === search.prompt);
-  const cloudTracked = Boolean(
-    domain.domainId &&
-    account?.workspaces.some((w) => w.id === domain.workspaceId && w.access === "full"),
-  );
+  const cloudTracked = Boolean(domain.domainId && domain.workspaceId && paidWorkspace);
   const runButton = ready ? (
     <RunCheckButton
       environmentId={environmentId}
@@ -352,7 +347,10 @@ export function AiVisibilityPage() {
               <span className="pr-2 font-medium text-foreground">{domain.hostname}</span>
             )}
             <span aria-hidden>·</span>
-            <CountryMenu country={config?.country ?? tracking.snapshot.country} />
+            <CountryMenu
+              country={config?.country ?? tracking.snapshot.country}
+              paid={Boolean(paidWorkspace)}
+            />
             <span aria-hidden>·</span>
             <CheckTime
               config={config}
@@ -373,9 +371,7 @@ export function AiVisibilityPage() {
                 <Button
                   variant="ghost-muted"
                   size="xs"
-                  render={
-                    <a href="https://app.flowhunt.io/amicited" target="_blank" rel="noreferrer" />
-                  }
+                  render={<a href={amicitedAppUrl} target="_blank" rel="noreferrer" />}
                 >
                   Cloud tracking in AmICited
                 </Button>
@@ -506,15 +502,19 @@ function PageTab({ value, children }: { value: VisibilityTab; children: ReactNod
 }
 
 /** Checks ask from this computer's country; other countries run in the cloud. */
-function CountryMenu({ country }: { country: string }) {
+function CountryMenu({ country, paid }: { country: string; paid: boolean }) {
   const name = countryName(country);
   return (
     <Menu>
       <MenuTrigger render={<Button variant="ghost-muted" size="xs" />}>{name}</MenuTrigger>
       <MenuPopup align="start">
         <MenuItem>{name} (this computer)</MenuItem>
-        <MenuItem onClick={() => window.open(subscriptionUrl, "_blank", "noopener,noreferrer")}>
-          <Lock />
+        <MenuItem
+          onClick={() =>
+            window.open(paid ? amicitedAppUrl : trialUrl, "_blank", "noopener,noreferrer")
+          }
+        >
+          {!paid && <Lock />}
           Other countries
         </MenuItem>
       </MenuPopup>

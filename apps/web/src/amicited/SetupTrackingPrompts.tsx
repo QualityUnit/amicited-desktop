@@ -12,7 +12,8 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Checkbox } from "../components/ui/checkbox";
-import { useTracking, BudgetBar, LockPill } from "./amicitedTracking";
+import { BudgetBar, useTracking } from "./amicitedTracking";
+import { AmicitedPlanLink, amicitedAppUrl, trialUrl, usePaidWorkspace } from "./amicitedPlan";
 type SetupTrackingProps = {
   domain: Domain;
   destination: EnvironmentId;
@@ -38,6 +39,7 @@ function TrackingPromptsSetupForm({
   onComplete,
   state,
 }: SetupTrackingProps & { state: ReturnType<typeof useTracking> }) {
+  const paid = Boolean(usePaidWorkspace(domain.workspaceId, destination));
   const saved = state.snapshot.configs.find((c) => c.projectId === domain.projectId);
   const [prompts, setPrompts] = useState<TrackingConfig["prompts"]>(
     () =>
@@ -151,15 +153,11 @@ function TrackingPromptsSetupForm({
             <MenuItem>{countryName(state.snapshot.country)} (this computer)</MenuItem>
             <MenuItem
               onClick={() =>
-                window.open(
-                  "https://app.flowhunt.io/amicited/subscription",
-                  "_blank",
-                  "noopener,noreferrer",
-                )
+                window.open(paid ? amicitedAppUrl : trialUrl, "_blank", "noopener,noreferrer")
               }
             >
-              <LockIcon aria-hidden />
-              Other countries · AmICited
+              {!paid && <LockIcon aria-hidden />}
+              Other countries{!paid && " · AmICited"}
             </MenuItem>
           </MenuPopup>
         </Menu>
@@ -219,7 +217,17 @@ function TrackingPromptsSetupForm({
         Add a prompt
       </Button>
       <p>
-        Other countries and more than 20 prompts a day run in the cloud. <LockPill />
+        Other countries and more than 20 prompts a day run in the cloud.{" "}
+        <AmicitedPlanLink
+          paid={paid}
+          className="inline-flex items-center gap-1"
+          trialLabel={
+            <>
+              <LockIcon aria-hidden className="size-3.5" />
+              <span>AmICited</span> · Start 7-day trial
+            </>
+          }
+        />
       </p>
       {engines.length === 0 && <p role="status">Choose at least one AI app to track.</p>}
       {error && (

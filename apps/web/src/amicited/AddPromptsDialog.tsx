@@ -27,7 +27,8 @@ import { Spinner } from "../components/ui/spinner";
 import { Textarea } from "../components/ui/textarea";
 import { aiAppIcons } from "./aiAppIcons";
 import { useConnections } from "./amicitedConnections";
-import { countryName, trialUrl, useTracking } from "./amicitedTracking";
+import { countryName, useTracking } from "./amicitedTracking";
+import { AmicitedPlanLink, usePaidWorkspace } from "./amicitedPlan";
 import { newPrompts, parseCsvPrompts, parsePastedPrompts } from "./promptInput";
 import { engineLabel } from "./trackingPresentation";
 
@@ -76,24 +77,21 @@ export function useWebsiteTracking(environmentId: EnvironmentId, domain: Domain)
   return { tracking, saved, config, save };
 }
 
-export function TrialButton() {
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      render={<a href={trialUrl} target="_blank" rel="noreferrer" />}
-    >
-      Start 7-day trial
-    </Button>
-  );
-}
-
 /** The free prompts left on this computer, shared by every workspace and website. */
-export function LimitNotice({ fit }: { fit: number }) {
+export function LimitNotice({
+  fit,
+  workspaceId,
+  environmentId,
+}: {
+  fit: number;
+  workspaceId: string | undefined;
+  environmentId: EnvironmentId;
+}) {
+  const paid = Boolean(usePaidWorkspace(workspaceId, environmentId));
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
       <span>{fit > 0 ? `Only ${fit} more fit in 20 a day` : "No free prompts left today"}</span>
-      <TrialButton />
+      <AmicitedPlanLink paid={paid} asButton />
     </div>
   );
 }
@@ -420,13 +418,21 @@ export function AddPromptsDialog({
             </p>
           )}
           {failure?.status === "limit_reached" && (
-            <LimitNotice fit={Math.max(0, failure.usage.limit - failure.usage.used)} />
+            <LimitNotice
+              fit={Math.max(0, failure.usage.limit - failure.usage.used)}
+              workspaceId={domain.workspaceId}
+              environmentId={environmentId}
+            />
           )}
         </DialogPanel>
         <DialogFooter className="items-center">
           {tooMany && failure?.status !== "limit_reached" ? (
             <div className="sm:mr-auto">
-              <LimitNotice fit={fit} />
+              <LimitNotice
+                fit={fit}
+                workspaceId={domain.workspaceId}
+                environmentId={environmentId}
+              />
             </div>
           ) : (
             <span className="text-sm text-muted-foreground sm:mr-auto">
