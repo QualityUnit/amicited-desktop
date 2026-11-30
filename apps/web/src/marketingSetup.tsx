@@ -8,19 +8,13 @@ import { useFirstCheckChat } from "./amicited/amicitedTracking";
 import { SetupAgentShowcase } from "./amicited/SetupAgentShowcase";
 import { SetupSteps } from "./amicited/SetupSteps";
 import { SetupTrackingPrompts } from "./amicited/SetupTrackingPrompts";
-import {
-  OlderWebsites,
-  WorkspaceSwitcher,
-  switchCommand,
-  useAmicitedAccount,
-} from "./amicited/amicitedAccount";
+import { OlderWebsites, useAmicitedAccount } from "./amicited/amicitedAccount";
 import {
   AddWebsiteButton,
   WebsiteGroup,
   WebsiteMatchContext,
   WorkspacePicker,
   useWebsiteLists,
-  type WebsiteMatch,
 } from "./amicited/SetupWebsitePicker";
 import { effectiveMarketingAssistant } from "./marketingAssistant";
 import { AmICitedLoader, AmICitedMark } from "@amicited/ui-marketing";
@@ -30,10 +24,10 @@ import { lastDomains } from "./marketingDomainStore";
 import { useThreadRouteTarget } from "./hooks/useThreadRouteTarget";
 import { useThreadShell } from "./state/entities";
 import { useComposerDraftStore } from "./composerDraftStore";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { ChevronLeft } from "lucide-react";
-import type { EnvironmentId, ModelSelection } from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts";
 import type { CloudWebsite } from "@amicited/cloud-client/rpc";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import { shouldShowSetup, setupAfterWebsite } from "@amicited/cloud-client/setup";
@@ -67,13 +61,6 @@ const listCloudPrompts = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.domains.listCloudPrompts",
   label: "setup:cloud-prompts",
 });
-type WebsiteHandoff =
-  | { workspaceId: string; website: CloudWebsite }
-  | { workspaceId: string; matches: readonly WebsiteMatch[] };
-const pendingWebsites = new Map<EnvironmentId, WebsiteHandoff>();
-// Setup remounts per workspace, so a workspace picked from search reopens selected.
-let pickedWorkspace: string | undefined;
-
 export const readSetup = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.setup.read",
   label: "setup:read",
@@ -119,18 +106,12 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
   const domains = useDomains();
   const { account, current } = useAmicitedAccount();
   const connections = useConnections();
-  const switchWorkspace = useAtomCommand(switchCommand);
   const readPrompts = useAtomCommand(listCloudPrompts);
-  const [importing, setImporting] = useState(false);
-  const importPending = useRef(false);
   const [selectedWebsite, setSelectedWebsite] = useState<CloudWebsite | undefined>();
   const [domainReady, setDomainReady] = useState(false);
-  const [addingWebsite, setAddingWebsite] = useState(false);
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(() =>
-    pickedWorkspace && pickedWorkspace === current?.id ? pickedWorkspace : null,
-  );
+  const [addingWebsite, setAddingWebsite] = useState<{ workspaceId: string } | null>(null);
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
   const [olderCount, setOlderCount] = useState<number | null>(null);
-  const [inheritedMatches, setInheritedMatches] = useState<readonly WebsiteMatch[]>([]);
   const [initialPrompts, setInitialPrompts] = useState<readonly string[]>([]);
   const [excludedEngines, setExcludedEngines] = useState<string[]>([]);
   const summaryRead = useAtomCommand(cloudSummary);
@@ -138,9 +119,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     promptCount: number | null;
     countries: readonly string[] | null;
   } | null>(null);
-  const currentWorkspaceId = current?.id;
   const environmentId = usePrimaryEnvironmentId();
-  const canSwitch = useAtomValue(switchCommand.permissionAtom(environmentId));
   const canRegister = useAtomValue(configureDomain.permissionAtom(environmentId));
   const providers = useEnvironmentProviders();
   const settings = usePrimarySettings();
@@ -165,22 +144,30 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
   const [error, setError] = useState("");
   const [setupDomainId, setSetupDomainId] = useState<string | null>(null);
 
-  const currentWorkspaceAccess = current?.access;
+  // Each website's plan comes from its own workspace.
+  const workspaceOf = (projectId: string | null | undefined) => {
+    const website = domainByProject(domains.rows, projectId ?? undefined) ?? domains.rows.at(-1);
+    return account?.workspaces.find((w) => w.id === website?.workspaceId) ?? current;
+  };
+  const stepAfterWebsite = useEffectEvent((projectId: string | null | undefined) =>
+    setupAfterWebsite(workspaceOf(projectId)?.access),
+  );
+  const runAgain = useEffectEvent(() => {
+    const selected = environmentId && lastDomains.get(environmentId);
+    setSetupDomainId(selected || null);
+    setStep(selected ? stepAfterWebsite(selected) : "website");
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Composer and Settings invoke the shared assistant/setup dialogs through shell events.
   useEffect(() => {
     const setup = () => setAssistant(true);
-    const again = () => {
-      const selected = environmentId && lastDomains.get(environmentId);
-      setSetupDomainId(selected || null);
-      setStep(selected ? setupAfterWebsite(currentWorkspaceAccess) : "website");
-    };
+    const again = () => runAgain();
     window.addEventListener("amicited-assistant-setup", setup);
     window.addEventListener("amicited-run-setup", again);
     return () => {
       window.removeEventListener("amicited-assistant-setup", setup);
       window.removeEventListener("amicited-run-setup", again);
     };
-  }, [environmentId, currentWorkspaceAccess]);
+  }, []);
   const saveSetup = useEffectEvent(save);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist the last viewed domain in the environment so New chat survives client profile resets.
   useEffect(() => {
@@ -193,34 +180,27 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     });
   }, [environmentId, finished, activeProject, domains.rows]);
   const domain = domainByProject(domains.rows, setupDomainId ?? undefined) ?? domains.rows.at(-1);
+  const domainWorkspace = workspaceOf(domain?.projectId);
   const workspaces = current
-    ? [
-        current,
-        ...(account?.accountWide === false
-          ? []
-          : (account?.workspaces ?? []).filter((workspace) => workspace.id !== current.id)),
-      ]
+    ? [current, ...(account?.workspaces ?? []).filter((workspace) => workspace.id !== current.id)]
     : [];
   const grouped = workspaces.length <= 5;
   const selectedWorkspace = workspaces.find((workspace) => workspace.id === selectedWorkspaceId);
   const visibleWorkspaces = grouped ? workspaces : selectedWorkspace ? [selectedWorkspace] : [];
   const { lists, retry } = useWebsiteLists(
     environmentId,
-    step === "website" && !addingWebsite && !importing
-      ? visibleWorkspaces.map((workspace) => workspace.id)
-      : [],
+    step === "website" && !addingWebsite ? visibleWorkspaces.map((workspace) => workspace.id) : [],
     { refreshPlanOnShow: true },
   );
-  const matches = [
-    ...inheritedMatches,
-    ...workspaces.flatMap((workspace) => {
-      if (workspace.id === currentWorkspaceId) return [];
-      const result = lists.get(workspace.id);
-      return result?.state === "loaded"
-        ? result.websites.map((website) => ({ website, workspaceName: workspace.name }))
-        : [];
-    }),
-  ];
+  const matches = workspaces.flatMap((workspace) => {
+    const result = lists.get(workspace.id);
+    return result?.state === "loaded"
+      ? result.websites.map((website) => ({ website, workspaceName: workspace.name }))
+      : [];
+  });
+  // A workspace found by search joins the account once its websites load.
+  const openingWorkspace = selectedWorkspaceId !== null && !selectedWorkspace;
+  const openingFailed = openingWorkspace && lists.get(selectedWorkspaceId)?.state === "failed";
   const showWorkspacePicker = !grouped && !selectedWorkspace && !addingWebsite;
   const allEmpty =
     grouped &&
@@ -232,59 +212,15 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
   const showAddWebsite = Boolean(
     selectedWebsite || addingWebsite || (allEmpty && olderCount === 0),
   );
-  const importWebsite = (website: CloudWebsite) => {
+  const pickWebsite = (website: CloudWebsite) => {
     setError("");
     setSelectedWebsite(website);
   };
-  const switchForWebsite = async (handoff: WebsiteHandoff) => {
-    if (!environmentId || !canSwitch || importPending.current) return;
-    importPending.current = true;
-    setImporting(true);
+  const selectWorkspace = (workspaceId: string) => {
     setError("");
-    pendingWebsites.set(environmentId, handoff);
-    const result = await switchWorkspace({
-      environmentId,
-      input: { workspaceId: handoff.workspaceId },
-    }).catch(() => undefined);
-    if (result?._tag === "Success") return;
-    if (pendingWebsites.get(environmentId) === handoff) pendingWebsites.delete(environmentId);
-    importPending.current = false;
-    setImporting(false);
-    setError("Could not switch workspaces. Please try again.");
+    setSelectedWorkspaceId(workspaceId);
+    if (!workspaces.some((workspace) => workspace.id === workspaceId)) void retry(workspaceId);
   };
-  const selectWorkspace = async (workspaceId: string) => {
-    if (workspaces.some((workspace) => workspace.id === workspaceId)) {
-      setSelectedWorkspaceId(workspaceId);
-      return;
-    }
-    if (!environmentId || !canSwitch || importPending.current) return;
-    importPending.current = true;
-    setImporting(true);
-    setError("");
-    pickedWorkspace = workspaceId;
-    const result = await switchWorkspace({ environmentId, input: { workspaceId } }).catch(
-      () => undefined,
-    );
-    if (result?._tag === "Success") return;
-    pickedWorkspace = undefined;
-    importPending.current = false;
-    setImporting(false);
-    setError("Could not switch workspaces. Please try again.");
-  };
-  const resumeWebsite = useEffectEvent(() => {
-    if (!environmentId) return false;
-    const handoff = pendingWebsites.get(environmentId);
-    if (!handoff || handoff.workspaceId !== currentWorkspaceId) return false;
-    pendingWebsites.delete(environmentId);
-    setStep("website");
-    setSelectedWorkspaceId(handoff.workspaceId);
-    if ("website" in handoff) importWebsite(handoff.website);
-    else {
-      setInheritedMatches(handoff.matches);
-      setAddingWebsite(true);
-    }
-    return true;
-  });
 
   const loadSetup = useEffectEvent(load);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- First-run completion is read from the environment-owned AmICited store.
@@ -298,7 +234,6 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
           lastDomains.set(environmentId, result.value.lastDomain);
           setSetupDomainId((previous) => previous ?? result.value.lastDomain ?? null);
         }
-        if (resumeWebsite()) return;
         if (
           shouldShowSetup(
             true,
@@ -311,7 +246,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
               current ??
               (domains.rows.length
                 ? result.value.finished
-                  ? setupAfterWebsite(currentWorkspaceAccess)
+                  ? stepAfterWebsite(result.value.lastDomain)
                   : "audit"
                 : "website"),
           );
@@ -320,29 +255,12 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     return () => {
       active = false;
     };
-  }, [environmentId, phase, domains.loaded, domains.rows.length, currentWorkspaceAccess]);
+  }, [environmentId, phase, domains.loaded, domains.rows.length]);
 
-  const pickWebsite = (website: CloudWebsite) =>
-    website.workspaceId === currentWorkspaceId
-      ? importWebsite(website)
-      : void switchForWebsite({ workspaceId: website.workspaceId, website });
-  const addWebsite = (workspaceId: string) => {
-    if (workspaceId === currentWorkspaceId) {
-      setAddingWebsite(true);
-      return;
-    }
-    const otherMatches = matches.filter((match) => match.website.workspaceId !== workspaceId);
-    const result = currentWorkspaceId ? lists.get(currentWorkspaceId) : undefined;
-    if (current && result?.state === "loaded")
-      otherMatches.push(
-        ...result.websites.map((website) => ({ website, workspaceName: current.name })),
-      );
-    void switchForWebsite({ workspaceId, matches: otherMatches });
-  };
   const completeWebsite = (projectId: string) => {
     const website = selectedWebsite;
     setSelectedWebsite(undefined);
-    setAddingWebsite(false);
+    setAddingWebsite(null);
     setInitialPrompts([]);
     setSetupDomainId(projectId);
     setStep("audit");
@@ -372,7 +290,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     config?: import("@amicited/cloud-client/tracking").TrackingConfig,
     destination: "/home" | "/issues" = "/home",
   ) => {
-    if (!environmentId || !domain || !current || current.sessionEnded) return;
+    if (!environmentId || !domain || !domainWorkspace || domainWorkspace.sessionEnded) return;
     const threadModel = setupModel ?? settings.textGenerationModelSelection;
     const threadId = config ? await createThread(domain.projectId, threadModel, config) : null;
     if (config && !threadId) {
@@ -472,20 +390,11 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
       <div data-am="am-setup-column">
         <div data-am="am-setup-brand">
           <AmICitedMark />
-          <WorkspaceSwitcher compact />
         </div>
-        <SetupSteps step={step} paid={currentWorkspaceAccess === "full"} />
+        <SetupSteps step={step} paid={domainWorkspace?.access === "full"} />
         <header>
           {step === "website" && !showAddWebsite && selectedWorkspace && (
-            <Button
-              type="button"
-              variant="link"
-              onClick={() => {
-                pickedWorkspace = undefined;
-                setSelectedWorkspaceId(null);
-              }}
-              disabled={importing}
-            >
+            <Button type="button" variant="link" onClick={() => setSelectedWorkspaceId(null)}>
               <ChevronLeft aria-hidden="true" /> Workspaces
             </Button>
           )}
@@ -510,10 +419,12 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
               {showWorkspacePicker && (
                 <WorkspacePicker
                   workspaces={workspaces}
-                  currentId={current.id}
-                  onSelect={(workspaceId) => void selectWorkspace(workspaceId)}
-                  disabled={importing}
+                  onSelect={selectWorkspace}
+                  disabled={openingWorkspace && !openingFailed}
                 />
+              )}
+              {openingFailed && (
+                <p role="alert">Could not open this workspace. Please try again.</p>
               )}
               {!showAddWebsite &&
                 visibleWorkspaces.map((workspace) => (
@@ -521,12 +432,8 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
                     key={workspace.id}
                     workspace={workspace}
                     result={lists.get(workspace.id)}
-                    current={workspace.id === current.id}
                     grouped={grouped}
-                    busy={importing}
-                    pickDisabled={
-                      importing || !canRegister || (workspace.id !== current.id && !canSwitch)
-                    }
+                    pickDisabled={!canRegister}
                     onPick={pickWebsite}
                     onRetry={() => void retry(workspace.id, true)}
                   />
@@ -538,17 +445,14 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
               )}
               {showAddWebsite ? (
                 <WebsiteMatchContext.Provider
-                  value={{
-                    matches,
-                    onPick: pickWebsite,
-                    disabled: importing || !canSwitch || !canRegister,
-                  }}
+                  value={{ matches, onPick: pickWebsite, disabled: !canRegister }}
                 >
                   <NewDomainDialog
                     key={selectedWebsite?.hostname ?? "new"}
                     open
                     inline
                     cloudDomain={selectedWebsite}
+                    {...(addingWebsite ? { workspaceId: addingWebsite.workspaceId } : {})}
                     {...(selectedWebsite
                       ? {
                           editing: domains.rows.find(
@@ -571,14 +475,10 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
                 !showWorkspacePicker &&
                 (selectedWorkspace ?? current).canCreateDomains !== false && (
                   <AddWebsiteButton
-                    disabled={
-                      importing ||
-                      !canRegister ||
-                      Boolean(
-                        selectedWorkspace && selectedWorkspace.id !== current.id && !canSwitch,
-                      )
+                    disabled={!canRegister}
+                    onClick={() =>
+                      setAddingWebsite({ workspaceId: (selectedWorkspace ?? current).id })
                     }
-                    onClick={() => addWebsite((selectedWorkspace ?? current).id)}
                   />
                 )
               )}
@@ -658,7 +558,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
                 <>
                   <Button
                     variant="ghost"
-                    onClick={() => setStep(setupAfterWebsite(currentWorkspaceAccess))}
+                    onClick={() => setStep(setupAfterWebsite(domainWorkspace?.access))}
                   >
                     Set up tracking
                   </Button>
@@ -674,11 +574,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
                 </Button>
               )}
               {step === "website" && showAddWebsite ? (
-                <Button
-                  type="submit"
-                  form="amicited-onboarding-domain"
-                  disabled={!domainReady || importing}
-                >
+                <Button type="submit" form="amicited-onboarding-domain" disabled={!domainReady}>
                   Continue
                 </Button>
               ) : step === "website" || step === "audit" ? null : (

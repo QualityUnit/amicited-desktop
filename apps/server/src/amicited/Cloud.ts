@@ -236,7 +236,14 @@ export const layer = Layer.effect(
         await run(fs.writeFileString(`${projectsPath}.tmp`, JSON.stringify(rows)));
         await run(fs.rename(`${projectsPath}.tmp`, projectsPath));
       },
-      currentWorkspaceId: () => cloud.account?.currentId(),
+      ...(cloud.account
+        ? {
+            workspaces: () => ({
+              current: cloud.account!.currentId(),
+              ids: cloud.account!.workspaceIds(),
+            }),
+          }
+        : {}),
     });
     yield* Effect.addFinalizer(() => Effect.promise(() => cloud.close()));
     return cloud;

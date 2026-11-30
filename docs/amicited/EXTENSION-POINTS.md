@@ -84,10 +84,14 @@ diagnostics for those APIs. The server service itself follows Effect conventions
 
 ## Product decisions overriding the snapshot
 
-An AmICited account is required to use the app. Each OAuth connection selects one
-workspace; saved sessions remain usable offline. Websites belong to that workspace,
-and older local websites require explicit adoption. This supersedes the optional
-connection policy in the specification snapshot.
+An AmICited account is required to use the app; saved sessions remain usable offline.
+There is no workspace switch: the sidebar lists the websites of every signed-in
+workspace together. Each website belongs to the workspace picked when it was added,
+and its cloud calls, plan and allowance come from that workspace. The saved current
+workspace is only the default for new websites and projects. There are no local-only
+websites: adding, adopting or editing an unlinked website creates or links its AmICited
+domain before anything is saved, and a refused cloud call saves nothing. This supersedes the optional connection policy in the
+specification snapshot.
 
 Scheduled and unwatched AI-visibility checks run in hidden windows of the desktop app's
 signed-in `connections` profile. A user who chooses Run and watch in AI Visibility
@@ -573,9 +577,9 @@ from a user-approved `list_domains` result, without an extra paid status probe.
 The domain keeps its original project ID for tracking, Cloud and settings. Site
 folder changes record a separate project for new chats, so existing chats and
 their checkpoints can resolve their original project root. The marketer
-sidebar groups those projects under the same domain. Configure validates the
-active workspace and checks the cloud catalog and allowance before provisioning
-the local project.
+sidebar groups those projects under the same domain. Configure validates that
+the chosen workspace is still signed in and checks its cloud catalog and allowance
+before provisioning the local project.
 
 - `apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`: plain-language marketer edit/command headings alongside the unchanged native approval details and decisions.
 
@@ -845,7 +849,7 @@ on the changed line only.
 - `apps/web/src/routes/__root.tsx`: applies the account gate to the standalone welcome branches that bypass FirstRunGate.
 - `apps/web/src/components/onboarding/FirstRunGate.tsx`: wraps the existing first-run decision in the marketing account gate; environment authentication and pairing remain outside it.
 - `scripts/smoke-desktop-app.ts`: checks the real sign-in screen, then supplies a signed-in account fixture to open the seeded thread in developer mode.
-- `apps/web/src/components/Sidebar.tsx`: accepts an optional allowed-project set and a slot before Settled, so marketer workspaces constrain thread visibility without changing developer mode.
+- `apps/web/src/components/Sidebar.tsx`: accepts an optional allowed-project set, so marketer websites constrain thread visibility without changing developer mode.
 - `packages/client-runtime/src/rpc/client.ts`: registers the account subscription alongside existing marketing subscriptions.
 - Existing cloud RPC, authorization and command-permission extension points also carry the account methods and older-website adoption.
 

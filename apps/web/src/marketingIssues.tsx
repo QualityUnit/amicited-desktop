@@ -1223,6 +1223,10 @@ export function MarketingLanding({
   const nextStage = next
     ? issueStage(next, next.threadId ? actions.threads.get(next.threadId) : undefined)
     : null;
+  const [connectingFiles, setConnectingFiles] = useState(false);
+  // Only sites whose pages live in code can be edited through their files.
+  const needsFiles =
+    domain && !domain.siteFiles && ["git", "headless", "unknown"].includes(domain.cms ?? "unknown");
 
   return (
     <div className="grid gap-x-5 gap-y-4 pt-3 pb-1 text-left @lg/composer-surface:auto-cols-fr @lg/composer-surface:grid-flow-col">
@@ -1265,6 +1269,22 @@ export function MarketingLanding({
                 Review approval
               </Button>
             </div>
+          )}
+          {needsFiles && (
+            <div className={landingRow}>
+              <p className="flex-1 text-xs text-muted-foreground">No site files connected</p>
+              <Button size="xs" variant="outline" onClick={() => setConnectingFiles(true)}>
+                Connect site files
+              </Button>
+            </div>
+          )}
+          {connectingFiles && domain && (
+            <NewDomainDialog
+              open
+              onOpenChange={setConnectingFiles}
+              destination={environmentId}
+              editing={domain}
+            />
           )}
           {blocker && (
             <div className={landingRow}>

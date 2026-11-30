@@ -1,5 +1,4 @@
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited owns these setup classes. */
-import type { ReactNode } from "react";
 import type { AccountStatus } from "@amicited/cloud-client/rpc";
 import type * as Schema from "effect/Schema";
 import { AmICitedMark } from "@amicited/ui-marketing";
@@ -13,12 +12,10 @@ export function AccountGateScreen({
   account,
   current,
   actions,
-  workspaceSwitcher,
 }: {
   account: Account;
   current: Account["workspaces"][number] | undefined;
   actions: { canManage: boolean; add(): unknown; cancel(): unknown; reopen(): unknown };
-  workspaceSwitcher: ReactNode;
 }) {
   const waiting = account.signingIn;
   const ended = account.state === "session_ended";
@@ -29,7 +26,7 @@ export function AccountGateScreen({
         <div data-am="am-setup-brand">
           <AmICitedMark />
         </div>
-        {ended ? workspaceSwitcher : <SetupSteps step="account" />}
+        {!ended && <SetupSteps step="account" />}
         <header>
           <h1>
             {waiting

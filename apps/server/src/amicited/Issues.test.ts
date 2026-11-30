@@ -226,7 +226,7 @@ it.effect(
           connectionRef: "private-website",
         },
       ];
-      let workspaceId = "workspace";
+      let signedIn = ["workspace"];
       cloud.domains = new DomainConnections({
         read: async () => domains,
         write: async () => {},
@@ -234,7 +234,12 @@ it.effect(
         changed: () => {},
         legacy: secrets,
         secrets: () => secrets,
-        account: { currentId: () => workspaceId, client: () => cloud },
+        account: {
+          currentId: () => signedIn[0],
+          workspaceIds: () => signedIn,
+          client: () => cloud,
+          resolveCloudDomain: async () => "unused",
+        },
       });
       const reports = ["fail", "unavailable", "partial", "pass"] as const;
       let calls = 0;
@@ -295,13 +300,14 @@ it.effect(
         assert.lengthOf(yield* issues.list("website", "all"), 1);
 
         const recheck = { projectId: "website", issueId: created.id };
-        workspaceId = "other-workspace";
+        // A website whose workspace is no longer signed in is out of reach.
+        signedIn = ["other-workspace"];
         assert.isTrue((yield* Effect.exit(issues.localAudit(recheck)))._tag === "Failure");
         assert.isTrue(
           (yield* Effect.exit(issues.updateScoped({ id: created.id, status: "done" })))._tag ===
             "Failure",
         );
-        workspaceId = "workspace";
+        signedIn = ["workspace"];
         assert.isTrue((yield* Effect.exit(issues.localAudit(recheck)))._tag === "Failure");
         assert.deepStrictEqual((yield* issues.snapshot()).localAudits, [audit]);
         assert.strictEqual((yield* issues.localAudit(recheck)).verdict, "unknown");

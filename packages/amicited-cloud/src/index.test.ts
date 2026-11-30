@@ -944,26 +944,27 @@ it("adds OAuth workspaces, scopes and adopts websites, and preserves local data 
     expect((await domains.older()).map((r) => r.projectId)).toEqual(["older"]);
     fake.refuse("requires a Pro plan or above");
     expect(await account.listCloudPrompts("one", "domain-1")).toEqual([]);
+    // Every website is an AmICited domain, so a refused cloud keeps the older one unadopted.
+    await expect(domains.adopt("older")).rejects.toThrow();
+    expect((await domains.older()).map((r) => r.projectId)).toEqual(["older"]);
+    const resolve = vi
+      .spyOn(account, "resolveCloudDomain")
+      .mockImplementation(async (_w, hostname, _b, domainId) => domainId ?? `cloud-${hostname}`);
     expect(await domains.adopt("older")).toMatchObject({
       workspaceId: "one",
       hostname: "older.example",
+      domainId: "cloud-older.example",
     });
-    expect((await domains.metadata())[0]?.domainId).toBeUndefined();
-    expect(fake.calls).toContain("create_domain");
-    const created = fake.calls.filter((c) => c === "create_domain").length;
     const linked = await domains.register("picked", "picked.example", "Picked Brand", {
       domainId: "existing-remote",
     });
     expect(linked.domainId).toBe("existing-remote");
     expect(linked.brand).toBe("Picked Brand");
-    expect(fake.calls.filter((c) => c === "create_domain")).toHaveLength(created);
     await domains.forget("picked");
     expect(secrets.get("older")).toBe(legacy);
     fake.refuse("");
     await domains.register("new", "new.example");
-    expect(fake.argumentsByTool.create_domain).toEqual({
-      create_request: { homepage_url: "https://new.example" },
-    });
+    expect(resolve).toHaveBeenLastCalledWith("one", "new.example", "New", undefined);
     expect((await domains.scoped()).map((r) => r.projectId)).toEqual(["older", "new"]);
     const browserOpened = Promise.withResolvers<void>();
     signInOpened = browserOpened.resolve;
@@ -973,19 +974,15 @@ it("adds OAuth workspaces, scopes and adopts websites, and preserves local data 
     expect((await account.status()).currentWorkspaceId).toBe("one");
     signInOpened = undefined;
     await signIn("two");
-    expect(await domains.scoped()).toEqual([]);
+    // Adding a workspace keeps the websites of the others listed and on their own connection.
+    expect((await domains.scoped()).map((r) => r.projectId)).toEqual(["older", "new"]);
     expect(domains.client("new")).toBe(account.client("one"));
     await expect(domains.adopt("older")).rejects.toThrow("not available");
-    await account.switchWorkspace("one");
-    expect(await domains.scoped()).toHaveLength(2);
-    expect(domains.client("new")).toBe(account.client("one"));
     fake.refuse("fetch failed: offline");
     await account.client("one").call("list_domains", {});
     expect((await account.status()).state).toBe("signed_in");
     fake.refuse("fetch of customer URL returned 401");
     await account.client("one").call("list_domains", {});
-    expect((await account.status()).state).toBe("signed_in");
-    await account.switchWorkspace("two");
     expect((await account.status()).state).toBe("signed_in");
     fake.refuse("");
     await signIn("one");

@@ -906,13 +906,11 @@ export default function Sidebar({
   onNewDomain,
   archiveAction,
   allowedProjectKeys,
-  beforeSettled,
 }: {
   routeReveal: SidebarRouteReveal;
   onNewDomain?: () => void;
   archiveAction?: ReactNode;
   allowedProjectKeys?: ReadonlySet<string>;
-  beforeSettled?: ReactNode;
   resolveProjectFolders?: (
     groups: ReturnType<typeof useSidebarProjectGroups>,
   ) => ReturnType<typeof useSidebarProjectGroups>;
@@ -3661,8 +3659,6 @@ export default function Sidebar({
                             );
                             break;
                           case "settled-header":
-                            if (beforeSettled)
-                              items.push(<li key="workspace-attention">{beforeSettled}</li>);
                             items.push(
                               <SidebarSectionHeader
                                 key="settled-shelf-header"

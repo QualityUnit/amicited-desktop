@@ -20,9 +20,9 @@ export const addProject = Effect.fn("AmicitedCloud.addProject")(function* (
   if (!name) return yield* new DomainFailure({ message: "Enter a project name." });
   const registry = cloud.projects;
   if (!registry) return yield* new DomainFailure({ message: "Projects are unavailable." });
-  if (cloud.account && cloud.account.currentId() !== input.workspaceId)
+  if (cloud.account && !cloud.account.workspaceIds().includes(input.workspaceId))
     return yield* new DomainFailure({
-      message: "The active workspace changed. Reopen the project form.",
+      message: "This workspace is no longer available. Reopen the project form.",
     });
   const failure = (message: string) => () => new DomainFailure({ message });
   if (!input.folder) {

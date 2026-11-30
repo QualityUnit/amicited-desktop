@@ -97,12 +97,10 @@ export function useWebsiteLists(
 
 export function WorkspacePicker({
   workspaces,
-  currentId,
   onSelect,
   disabled,
 }: {
   workspaces: readonly Workspace[];
-  currentId: string;
   onSelect(workspaceId: string): void;
   disabled: boolean;
 }) {
@@ -114,11 +112,11 @@ export function WorkspacePicker({
       .map((workspace) => ({
         id: workspace.id,
         name: workspace.name,
-        detail: `${workspace.plan}${workspace.id === currentId ? " · current" : ""}`,
+        detail: workspace.plan,
       })),
     ...remote.rows
       .filter((row) => !workspaces.some((workspace) => workspace.id === row.id))
-      .map((row) => ({ id: row.id, name: row.name, detail: "Switches to this workspace" })),
+      .map((row) => ({ id: row.id, name: row.name, detail: "Workspace" })),
   ];
   return (
     <section className="am-website-picker">
@@ -162,19 +160,15 @@ export function WorkspacePicker({
 export function WebsiteGroup({
   workspace,
   result,
-  current,
   grouped,
   pickDisabled,
-  busy,
   onPick,
   onRetry,
 }: {
   workspace: Workspace;
   result: WebsiteResult | undefined;
-  current: boolean;
   grouped: boolean;
   pickDisabled: boolean;
-  busy: boolean;
   onPick(website: CloudWebsite): void;
   onRetry(): void;
 }) {
@@ -187,7 +181,6 @@ export function WebsiteGroup({
           {grouped && (
             <h2>
               <strong>{workspace.name}</strong> · {workspace.plan}
-              {current && " · current"}
             </h2>
           )}
           {readOnly && (
@@ -217,7 +210,7 @@ export function WebsiteGroup({
         <div className="am-website-row am-website-error" role="alert">
           <TriangleAlert aria-hidden="true" size={18} />
           <span className="am-website-label">Couldn't load this workspace's websites</span>
-          <Button type="button" variant="outline" onClick={onRetry} disabled={busy}>
+          <Button type="button" variant="outline" onClick={onRetry}>
             Retry
           </Button>
         </div>
@@ -247,13 +240,8 @@ export function WebsiteGroup({
                     <strong>{website.hostname}</strong>
                   )}
                 </span>
-                <Button
-                  type="button"
-                  variant={!grouped || current ? "default" : "outline"}
-                  disabled={pickDisabled}
-                  onClick={() => onPick(website)}
-                >
-                  {!grouped || current ? "Pick" : "Switch and pick"}
+                <Button type="button" disabled={pickDisabled} onClick={() => onPick(website)}>
+                  Pick
                 </Button>
               </li>
             ))}
@@ -286,9 +274,12 @@ export const WebsiteMatchContext = createContext<{
 
 export function AlreadyElsewhereNotice({
   website,
+  workspaceId,
   children,
 }: {
   website: string;
+  /** The workspace the website is being added to; its own websites are not "elsewhere". */
+  workspaceId: string | undefined;
   children: ReactNode;
 }) {
   const context = useContext(WebsiteMatchContext);
@@ -300,7 +291,9 @@ export function AlreadyElsewhereNotice({
   } catch {
     return children;
   }
-  const match = context.matches.find((match) => match.website.hostname === hostname);
+  const match = context.matches.find(
+    (match) => match.website.hostname === hostname && match.website.workspaceId !== workspaceId,
+  );
   if (!match || website === dismissed) return children;
   return (
     <div className="am-website-notice">
@@ -315,7 +308,7 @@ export function AlreadyElsewhereNotice({
             disabled={context.disabled}
             onClick={() => context.onPick(match.website)}
           >
-            Switch and use it
+            Use it
           </Button>
           <Button type="button" variant="link" onClick={() => setDismissed(website)}>
             or add it here too

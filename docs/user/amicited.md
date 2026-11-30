@@ -2,12 +2,14 @@
 
 ## Connect AmICited
 
-Open **New domain** in the sidebar. The form shows your active AmICited workspace.
-Choose a domain already tracked there, or create a cloud domain by entering its
-website and brand name. If your workspace has reached its plan limit, you can
-still link an existing domain or add a local-only domain. **View plans** opens
-the subscription page. To connect a local-only domain later, open **Edit domain**
-and select **Sync this domain with AmICited cloud**.
+Open **New domain** in the sidebar. The sidebar shows the domains of every
+workspace you signed in to, so there is nothing to switch. Pick the workspace,
+then pick one of its domains from the list. Choose **New domain** under the list
+only when the website isn't in AmICited yet. Every domain lives in AmICited; if
+the workspace has reached its plan limit, you can still pick an existing domain
+or another workspace. **View plans** opens the subscription page. An older
+domain from this computer is added to AmICited the next time you save it in
+**Edit domain**.
 
 Chats under a domain use its website for checks. Chats without a domain stay in
 **No domain**. You can dismiss cloud connection prompts and keep chatting.
@@ -24,20 +26,22 @@ its voice, words to avoid and allowed claims.
 
 ### CMS and site files
 
-After choosing a website during onboarding, open **Site files** to connect
-them. **New domain** and **Edit domain** offer the same folder and Git
-options. Pick a folder in Desktop, enter a path on the connected computer from
-the browser, or copy a repository from a Git URL. You can also continue without
-site files. Folders without Git history are supported.
+AmICited reads the website's homepage to detect its platform, such as WordPress
+or Webflow. Choose **Change** if the guess is wrong.
+
+Sites built from code (Git-based, headless, or not detected) show **Connect
+site files** on the domain's home. Pick a folder in Desktop, enter a path on the
+connected computer from the browser, or copy a repository from a Git URL.
+Folders without Git history are supported. You can keep working without site
+files.
 
 Connected site chats run in that folder and ask for your OK before edits.
 **Changed files → Review** opens the diff after a turn. You choose when to
-commit, push, and publish. If you close **New domain** after copying a repository,
-reopen it to reuse that copy. Without connected files, the assistant can guide
-you through edits in your CMS.
+commit, push, and publish. If you close **Edit domain** after copying a
+repository, reopen it to reuse that copy. Without connected files, the assistant
+can guide you through edits in your CMS.
 
-To change or detach the folder, open **Edit domain** from the domain menu, then
-**Site files**.
+To change or remove the folder, open **Edit domain** from the domain menu.
 New chats use the folder you save. Existing chats keep their original working
 directories and history. **Settings → Domains** shows the folder for new chats.
 

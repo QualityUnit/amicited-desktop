@@ -395,12 +395,13 @@ const make = Effect.gen(function* () {
       if (cloud.account && account?.state !== "signed_in") return [];
       return (await cloud.domains?.scoped()) ?? [];
     },
-    catch: fail("Could not read websites in this workspace."),
+    catch: fail("Could not read your websites."),
   });
   const encodeProjectIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
   const requireDomain = Effect.fn("AmicitedIssues.requireDomain")(function* (projectId: string) {
     const website = domainByProject(yield* scopedDomains, projectId);
-    if (!website) return yield* fail("This website is unavailable in the active workspace.")();
+    if (!website)
+      return yield* fail("This website is unavailable. Sign in to its workspace again.")();
     return website;
   });
   const canonicalProject = Effect.fn("AmicitedIssues.canonicalProject")(function* (

@@ -2,7 +2,7 @@ import { WindowDragStrip } from "./WindowDragStrip";
 import { AccountGateScreen, BrowserSignInPreview } from "./AccountGateScreen";
 import { useIssues } from "./siteAuditState";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited setup classes are owned by the marketing package. */
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
@@ -13,7 +13,7 @@ import {
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { usePrimaryEnvironmentId } from "../state/environments";
-import { AmICitedLoader, AmICitedMark, marketingNavigate } from "@amicited/ui-marketing";
+import { AmICitedLoader, AmICitedMark } from "@amicited/ui-marketing";
 import {
   Dialog,
   DialogPopup,
@@ -25,25 +25,7 @@ import {
 import { SettingsRow, SettingsSection } from "../components/settings/settingsLayout";
 import { openCloudSubscription } from "../amicitedSubscription";
 import { Button } from "../components/ui/button";
-import { useWorkspaceSearch } from "./workspaceSearch";
-import {
-  Menu,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuPopup,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuRadioItemIndicator,
-  MenuSearchInput,
-  MenuSeparator,
-  MenuTrigger,
-} from "../components/ui/menu";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
-import { ChevronsUpDown, Plus } from "lucide-react";
 import { cn } from "../lib/utils";
-import { pluralize } from "@amicited/cloud-client/formatting";
-import { toastManager } from "../components/ui/toast";
 import { publish } from "../marketingDomainStore";
 import { useLocation } from "@tanstack/react-router";
 const stream = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
@@ -69,10 +51,6 @@ const cancel = createEnvironmentRpcCommand(connectionAtomRuntime, {
 const reopen = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.account.reopenSignIn",
   label: "account:reopen",
-});
-export const switchCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  tag: "amicited.account.switchWorkspace",
-  label: "account:switch",
 });
 const signOut = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.account.signOut",
@@ -119,7 +97,6 @@ function useAccountActions() {
   const doAdd = useAtomCommand(add),
     doCancel = useAtomCommand(cancel),
     doReopen = useAtomCommand(reopen),
-    doSwitch = useAtomCommand(switchCommand),
     doSignOut = useAtomCommand(signOut);
   const { environmentId } = state;
   const canManage = useAtomValue(environmentId ? add.permissionAtom(environmentId) : noPermission);
@@ -129,24 +106,6 @@ function useAccountActions() {
     add: () => environmentId && doAdd({ environmentId, input: undefined }),
     cancel: () => environmentId && doCancel({ environmentId, input: undefined }),
     reopen: () => environmentId && doReopen({ environmentId, input: undefined }),
-    switch: async (workspaceId: string) => {
-      if (!environmentId) return;
-      const result = await doSwitch({ environmentId, input: { workspaceId } });
-      if (result._tag === "Success") {
-        toastManager.add({
-          type: "success",
-          actionProps: {
-            children: "Undo",
-            onClick: () => {
-              if (state.current)
-                void doSwitch({ environmentId, input: { workspaceId: state.current.id } });
-            },
-          },
-          title: `Switched to ${result.value.workspaces.find((w) => w.id === workspaceId)?.name}`,
-        });
-        marketingNavigate("/home");
-      }
-    },
     signOut: () => environmentId && doSignOut({ environmentId, input: undefined }),
   };
 }
@@ -157,15 +116,11 @@ export function AmicitedAccountGate({ children }: { children: ReactNode }) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { account, current, environmentId } = actions;
   const currentId = account?.currentWorkspaceId;
-  const previousWorkspace = useRef<string | undefined>(undefined);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Workspace changes invalidate the environment's scoped domain cache.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A new sign-in invalidates the environment's domain cache.
   useEffect(() => {
     if (!environmentId) return;
     publish(environmentId, []);
     if (!currentId) return;
-    if (previousWorkspace.current && previousWorkspace.current !== currentId)
-      marketingNavigate("/home");
-    previousWorkspace.current = currentId;
     let active = true;
     void readDomains({ environmentId, input: undefined }).then((r) => {
       if (active && r._tag === "Success") {
@@ -235,161 +190,16 @@ export function AmicitedAccountGate({ children }: { children: ReactNode }) {
               Back to {current?.name}
             </Button>
             <span className="am-muted">
-              Each workspace keeps its own websites and chats. You switch in the sidebar.
+              Websites from every workspace show together in the sidebar.
             </span>
           </footer>
         </div>
       </main>
     );
   if (account.state === "signed_in") return <>{children}</>;
-  return (
-    <AccountGateScreen
-      account={account}
-      current={current}
-      actions={actions}
-      workspaceSwitcher={<WorkspaceSwitcher />}
-    />
-  );
+  return <AccountGateScreen account={account} current={current} actions={actions} />;
 }
 
-const workspaceTone = (id: string) =>
-  [...id].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0, 0) % 6;
-
-function WorkspaceAvatar({
-  workspace,
-  attention = false,
-}: {
-  workspace: { id: string; name: string };
-  attention?: boolean;
-}) {
-  return (
-    <span data-am="am-ws-avatar" data-tone={workspaceTone(workspace.id)} aria-hidden="true">
-      {workspace.name.trim()[0]?.toUpperCase() ?? "?"}
-      {attention && <i />}
-    </span>
-  );
-}
-
-export function WorkspaceSwitcher({ compact = false }: { compact?: boolean }) {
-  const actions = useAccountActions();
-  const [query, setQuery] = useState("");
-  // Sign-in keeps only the first page of an account's workspaces; the search finds the rest.
-  const found = useWorkspaceSearch(actions.account?.accountWide ? query : "");
-  if (!actions.account || !actions.current) return null;
-  const { account, current } = actions;
-  const needing = account.workspaces.filter(
-    (w) => w.id !== current.id && (w.attentionCount > 0 || w.sessionEnded),
-  );
-  const term = query.trim().toLowerCase();
-  const listed = account.workspaces.filter((w) => w.name.toLowerCase().includes(term));
-  const others = found.rows.filter((row) => !account.workspaces.some((w) => w.id === row.id));
-  return (
-    <Menu onOpenChange={(open) => !open && setQuery("")}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <MenuTrigger
-              render={
-                <button
-                  type="button"
-                  data-am="am-ws-trigger"
-                  data-compact={compact ? "" : undefined}
-                  disabled={!actions.canManage}
-                  aria-label={`Workspace: ${current.name}. ${
-                    needing.length > 0
-                      ? `${needing.map((w) => w.name).join(", ")} needs attention. `
-                      : ""
-                  }Switch workspace`}
-                />
-              }
-            />
-          }
-        >
-          <WorkspaceAvatar workspace={current} attention={needing.length > 0} />
-          <span data-am="am-ws-name">{current.name}</span>
-          <span data-am="am-ws-plan">{current.plan}</span>
-          <ChevronsUpDown aria-hidden="true" />
-        </TooltipTrigger>
-        <TooltipPopup side="right">{current.name}</TooltipPopup>
-      </Tooltip>
-      <MenuPopup align="start">
-        <div data-am="am-ws-menu">
-          <MenuGroup>
-            <MenuGroupLabel>
-              <span data-am="am-ws-email">{current.email}</span>
-            </MenuGroupLabel>
-            {account.workspaces.length > 5 && (
-              <MenuSearchInput
-                autoFocus
-                aria-label="Search workspaces"
-                placeholder="Search workspaces"
-                value={query}
-                busy={found.searching}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            )}
-            <MenuRadioGroup value={current.id}>
-              {listed.map((w) => (
-                <Tooltip key={w.id}>
-                  <TooltipTrigger
-                    render={
-                      <MenuRadioItem
-                        value={w.id}
-                        closeOnClick
-                        onClick={() => void actions.switch(w.id)}
-                      />
-                    }
-                  >
-                    <span data-am="am-ws-row">
-                      <WorkspaceAvatar workspace={w} />
-                      <span data-am="am-ws-text">
-                        <span data-am="am-ws-name">{w.name}</span>
-                        <span data-am="am-ws-meta">
-                          {w.plan} · {pluralize(w.websites.length, "website")}
-                        </span>
-                      </span>
-                      {w.sessionEnded ? (
-                        <span data-am="am-ws-pill" data-state="ended">
-                          Signed out
-                        </span>
-                      ) : w.attentionCount > 0 ? (
-                        <span data-am="am-ws-pill" data-state="attention">
-                          {pluralize(w.attentionCount, "new issue")}
-                        </span>
-                      ) : null}
-                      <MenuRadioItemIndicator />
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipPopup side="right">{w.name}</TooltipPopup>
-                </Tooltip>
-              ))}
-            </MenuRadioGroup>
-            {others.map((w) => (
-              <MenuItem key={w.id} onClick={() => void actions.switch(w.id)}>
-                <span data-am="am-ws-row">
-                  <WorkspaceAvatar workspace={w} />
-                  <span data-am="am-ws-text">
-                    <span data-am="am-ws-name">{w.name}</span>
-                  </span>
-                </span>
-              </MenuItem>
-            ))}
-            {term && !found.searching && listed.length + others.length === 0 && (
-              <p data-am="am-ws-empty">No matching workspaces</p>
-            )}
-          </MenuGroup>
-          <MenuSeparator />
-          <div data-am="am-ws-actions">
-            <MenuItem onClick={() => void actions.add()}>
-              <Plus />
-              Add another workspace
-            </MenuItem>
-          </div>
-        </div>
-      </MenuPopup>
-    </Menu>
-  );
-}
 const planLabel = (plan: string) => `${plan.charAt(0).toUpperCase()}${plan.slice(1)} plan`;
 
 export function AccountAvatar({ className }: { className?: string }) {
@@ -463,6 +273,20 @@ export function AccountSettings() {
             ) : null
           }
         />
+        <SettingsRow
+          title="Workspaces"
+          description={account.workspaces.map((w) => `${w.name} · ${w.plan}`).join(", ")}
+          control={
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!actions.canManage || account.signingIn}
+              onClick={() => void actions.add()}
+            >
+              Add workspace
+            </Button>
+          }
+        />
         {account.error && <SettingsRow title={<span role="alert">{account.error}</span>} />}
       </SettingsSection>
       <Dialog open={confirming} onOpenChange={setConfirming}>
@@ -492,39 +316,6 @@ export function AccountSettings() {
   );
 }
 
-export function WorkspaceAttention() {
-  const actions = useAccountActions();
-  const [dismissed, setDismissed] = useState<string[]>([]);
-  const issues = useIssues(actions.environmentId);
-  const other = actions.account?.workspaces.find(
-    (w) => w.id !== actions.current?.id && w.attentionCount > 0 && !dismissed.includes(w.id),
-  );
-  if (!other) return null;
-  return (
-    <aside className="am-card">
-      <p>
-        {other.name} ·{" "}
-        {issues.issues.find(
-          (issue) => issue.status === "open" && other.projectIds?.includes(issue.projectId),
-        )?.title ?? `${other.attentionCount} new Issues`}
-      </p>
-      <Button variant="link" onClick={() => void actions.switch(other.id)}>
-        Switch to {other.name}
-      </Button>
-      <Button variant="ghost" onClick={() => setDismissed((rows) => [...rows, other.id])}>
-        Later
-      </Button>
-      <Button
-        variant="ghost"
-        aria-label="Dismiss attention"
-        onClick={() => setDismissed((rows) => [...rows, other.id])}
-      >
-        ×
-      </Button>
-    </aside>
-  );
-}
-
 export function OlderWebsites({
   onCount,
   onComplete,
@@ -542,7 +333,7 @@ export function OlderWebsites({
   const canAdopt = useAtomValue(environmentId ? adopt.permissionAtom(environmentId) : noPermission);
   const load = useEffectEvent(read);
   const countChanged = useEffectEvent((count: number) => onCount?.(count));
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Older unassigned websites are loaded from the environment for adoption into the current workspace.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Older unassigned websites are loaded from the environment for adoption into the default workspace.
   useEffect(() => {
     if (!environmentId) return;
     let active = true;

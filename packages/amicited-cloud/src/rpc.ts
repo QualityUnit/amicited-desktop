@@ -73,7 +73,7 @@ export const ConfigureDomain = Schema.Struct({
   projectId: Schema.optionalKey(Schema.String),
   copiedProjectId: Schema.optionalKey(Schema.String),
   domainId: Schema.optionalKey(Schema.String),
-  mode: Schema.Literals(["cloud", "local", "edit"]),
+  mode: Schema.Literals(["cloud", "edit"]),
   ...SiteMetadata,
   brandProfile: Schema.optionalKey(BrandProfile),
 });
@@ -150,13 +150,11 @@ export const cloudRpcs = [
   ...(["addWorkspace", "cancelSignIn", "reopenSignIn", "signOut"] as const).map((method) =>
     Rpc.make(`amicited.account.${method}`, { success: AccountStatus, error: DomainFailure }),
   ),
-  ...(["switchWorkspace", "removeWorkspace"] as const).map((method) =>
-    Rpc.make(`amicited.account.${method}`, {
-      payload: { workspaceId: Schema.String },
-      success: AccountStatus,
-      error: DomainFailure,
-    }),
-  ),
+  Rpc.make("amicited.account.removeWorkspace", {
+    payload: { workspaceId: Schema.String },
+    success: AccountStatus,
+    error: DomainFailure,
+  }),
   Rpc.make("amicited.domains.older", { success: Schema.Array(DomainRecord), error: DomainFailure }),
   Rpc.make("amicited.domains.adopt", {
     payload: { projectId: Schema.String },
@@ -208,12 +206,16 @@ export const cloudRpcs = [
     success: Schema.Struct({ git: Schema.Boolean, framework: Schema.NullOr(Schema.String) }),
     error: DomainFailure,
   }),
+  Rpc.make("amicited.domains.detectPlatform", {
+    payload: { website: Schema.String },
+    success: Cms,
+  }),
   Rpc.make("amicited.domains.list", { success: Schema.Array(DomainRecord), error: DomainFailure }),
   Rpc.make("amicited.domains.save", {
     payload: {
       projectId: Schema.String,
       website: Schema.String,
-      expectedWorkspaceId: Schema.optionalKey(Schema.String),
+      workspaceId: Schema.optionalKey(Schema.String),
       domainId: Schema.optionalKey(Schema.String),
       ...SiteMetadata,
       brand: Schema.optionalKey(Schema.String),

@@ -1,9 +1,5 @@
 import { domainByProject } from "@amicited/cloud-client/domainModel";
-import {
-  WorkspaceAttention,
-  WorkspaceSwitcher,
-  useAmicitedAccount,
-} from "./amicited/amicitedAccount";
+import { useAmicitedAccount } from "./amicited/amicitedAccount";
 import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts";
 import { useEnvironmentIdentificationMode, useEnvironmentSettings } from "./hooks/useSettings";
 import { domainForChatProject, lastDomains, readDefaultDomain } from "./marketingDomainStore";
@@ -233,7 +229,6 @@ function KitWorkDisclosure({
   );
 }
 function KitBreadcrumb({ children }: { children: ReactNode }) {
-  const { current } = useAmicitedAccount();
   const ref = useThreadRouteRef();
   const thread = useThreadShell(ref);
   const { rows } = useDomains(ref?.environmentId);
@@ -248,7 +243,7 @@ function KitBreadcrumb({ children }: { children: ReactNode }) {
     <WorkspaceBreadcrumb ariaLabel="Workspace">
       <WorkspaceBreadcrumbItem>
         <WorkspaceBreadcrumbText>
-          {domain?.hostname ?? project?.title ?? current?.name ?? "Your workspace"}
+          {domain?.hostname ?? project?.title ?? "Your workspace"}
         </WorkspaceBreadcrumbText>
       </WorkspaceBreadcrumbItem>
       <WorkspaceBreadcrumbSeparator />
@@ -333,7 +328,6 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   }
                 />
               </div>
-              <WorkspaceSwitcher />
               <IssuesSidebarRow
                 active={path.startsWith("/issues")}
                 onOpen={() => {
@@ -732,8 +726,14 @@ function MarketingHistory({
   setArchived: (value: boolean) => void;
 }) {
   const domains = useDomains();
+  const { account } = useAmicitedAccount();
   // Both lists read the primary environment, so their projects share one key space.
   const localProjects = useLocalProjects();
+  const sharedHostnames = new Set(
+    domains.rows
+      .map((row) => row.hostname)
+      .filter((hostname, index, all) => all.indexOf(hostname) !== index),
+  );
   const navigate = useNavigate();
   const [newDomainOpen, setNewDomainOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
@@ -797,7 +797,6 @@ function MarketingHistory({
             }),
           );
         }}
-        beforeSettled={<WorkspaceAttention />}
         onNewDomain={() => setNewProjectOpen(true)}
         resolveThreadLocation={(thread) => {
           const folder = domainForChatProject(domains.rows, thread.projectId)?.siteFiles;
@@ -823,6 +822,12 @@ function MarketingHistory({
                 {...props}
                 domain={domain}
                 destination={props.group.environmentId}
+                {...(sharedHostnames.has(domain.hostname)
+                  ? {
+                      workspaceName: account?.workspaces.find((w) => w.id === domain.workspaceId)
+                        ?.name,
+                    }
+                  : {})}
               />
             );
           const local = localProjects.rows.find((row) => row.projectId === props.group.id);
