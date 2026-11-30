@@ -43,7 +43,7 @@ vi.mock("./rpc/amicitedCloud", async () => {
   const { shouldOfferUpsell } = await import("@amicited/cloud-client/upsell");
   return {
     CloudConnectedChip: () => null,
-    CloudPendingApprovals: () => null,
+    CloudPendingApprovals: ({ fallback }: { fallback?: React.ReactNode }) => fallback ?? null,
     openCloudSubscription: () => {},
     CloudFooter: ({ result }: { result: { tool: string; status: string; output?: unknown } }) =>
       shouldOfferUpsell(result, { dismissed: state.dismissed }, false, 0, state.connected) ? (
