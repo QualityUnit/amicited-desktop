@@ -4,7 +4,11 @@ import * as NodeHttp from "node:http";
 import * as NodeCrypto from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { auth, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import {
+  auth,
+  discoverOAuthServerInfo,
+  type OAuthClientProvider,
+} from "@modelcontextprotocol/sdk/client/auth.js";
 import type {
   OAuthTokens,
   OAuthClientInformationMixed,
@@ -482,6 +486,46 @@ export class CloudClient {
       },
     };
   }
+  private async revoke(credential: Credential | undefined) {
+    const tokens = credential?.tokens;
+    const client = this.options.account ? { client_id: ACCOUNT_CLIENT_ID } : credential?.client;
+    if (!tokens || !client) return;
+    const signal = AbortSignal.timeout(5_000);
+    const fetchFn: typeof fetch = (url, init) => fetch(url, { ...init, signal });
+    try {
+      const { authorizationServerMetadata } = await discoverOAuthServerInfo(this.endpoint(), {
+        fetchFn,
+      });
+      const endpoint =
+        authorizationServerMetadata && "revocation_endpoint" in authorizationServerMetadata
+          ? authorizationServerMetadata.revocation_endpoint
+          : undefined;
+      if (typeof endpoint !== "string") return;
+      const revocations = [
+        { token: tokens.refresh_token, token_type_hint: "refresh_token" },
+        { token: tokens.access_token, token_type_hint: "access_token" },
+      ];
+      await Promise.all(
+        revocations.flatMap(({ token, token_type_hint }) =>
+          token
+            ? [
+                fetchFn(endpoint, {
+                  method: "POST",
+                  body: new URLSearchParams({
+                    token,
+                    token_type_hint,
+                    client_id: client.client_id,
+                    ...(client.client_secret ? { client_secret: client.client_secret } : {}),
+                  }),
+                }),
+              ]
+            : [],
+        ),
+      );
+    } catch {
+      // FlowHunt being unreachable must not keep the user signed in.
+    }
+  }
   private endpoint() {
     return new URL(this.options.endpoint ?? MCP_URL);
   }
@@ -795,6 +839,7 @@ export class CloudClient {
         this.current = { state: "disconnected" };
         await this.closeSession();
         this.checkedAt = 0;
+        await this.revoke(await this.credential().catch(() => undefined));
         await this.options.secrets.clear();
       } catch (error) {
         if (sessionRejected(error)) this.options.onSessionRejected?.();

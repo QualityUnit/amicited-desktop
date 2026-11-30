@@ -502,6 +502,7 @@ export class AccountConnections {
       }
       this.clients.delete(id);
       const workspaces = this.saved.workspaces.filter((w) => w.id !== id);
+      if (!workspaces.length) await this.endAccountSession();
       const removedCurrent = this.currentId() === id;
       const currentWorkspaceId = removedCurrent ? workspaces[0]?.id : this.currentId();
       await this.save({ workspaces, ...(currentWorkspaceId ? { currentWorkspaceId } : {}) });
@@ -519,8 +520,25 @@ export class AccountConnections {
   async signOut() {
     await this.cancelSignIn();
     for (const w of this.saved.workspaces) await this.removeWorkspace(w.id);
-    if (this.options.accountSignIn) await this.options.secrets(ACCOUNT_SECRET).clear();
+    await this.endAccountSession();
     return this.status();
+  }
+  /** Revokes the shared account token at FlowHunt and clears it from the keyring. */
+  private async endAccountSession() {
+    const account = this.options.accountSignIn;
+    if (!account) return;
+    const client = this.options.client(
+      this.options.secrets(ACCOUNT_SECRET),
+      this.options.openExternal,
+      () => {},
+      { endpoint: account.mcpUrl, account: true },
+    );
+    try {
+      const result = await client.disconnect();
+      if (result.state === "error") throw new Error(result.message);
+    } finally {
+      await client.close();
+    }
   }
   private async websiteWorkspace(workspaceId?: string) {
     await this.load();
