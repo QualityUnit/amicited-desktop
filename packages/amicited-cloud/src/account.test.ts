@@ -221,6 +221,10 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
           };
         },
         close: async () => {},
+        disconnect: async () => {
+          await secrets.clear();
+          return { state: "disconnected" };
+        },
       } as unknown as CloudClient;
     },
     openExternal: async () => {},
@@ -362,8 +366,13 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   await account.removeWorkspace("one");
   expect(stored.has("account")).toBe(true);
   expect((await account.status()).currentWorkspaceId).toBe("two");
-  await account.signOut();
+  await account.removeWorkspace("three");
+  await account.removeWorkspace("four");
+  await account.removeWorkspace("five");
+  expect(stored.has("account")).toBe(true);
+  expect((await account.removeWorkspace("two")).state).toBe("signed_out");
   expect(stored.has("account")).toBe(false);
+  expect(targets.at(-1)).toEqual({ endpoint: "https://flowhunt.test/mcp/amicited", account: true });
 });
 
 it("uses the active cloud catalog to link by ID and rejects creation at plan capacity", async () => {

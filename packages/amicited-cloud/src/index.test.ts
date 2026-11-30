@@ -12,13 +12,15 @@ import * as NodeHttp from "node:http";
 import * as NodeCrypto from "node:crypto";
 import { expect, it, vi } from "vite-plus/test";
 import { MCP_URL, CloudClient, errorState, cloudAction } from "./index.ts";
-async function fixture() {
+async function fixture(clientSecret?: string) {
   let token = "oauth-token";
   let stored: string | undefined;
   let refusal = "";
   let challenge = "";
   let refreshed = false;
   let registeredScope = "";
+  let revocationStatus = 200;
+  const revocations: Array<Record<string, string>> = [];
   const calls: string[] = [];
   let initializations = 0;
   let listings = 0;
@@ -43,13 +45,17 @@ async function fixture() {
         authorization_endpoint: origin + "/authorize",
         token_endpoint: origin + "/token",
         registration_endpoint: origin + "/register",
+        revocation_endpoint: origin + "/revoke",
         response_types_supported: ["code"],
         code_challenge_methods_supported: ["S256"],
         token_endpoint_auth_methods_supported: ["none"],
       });
     if (url.pathname === "/register") {
       registeredScope = JSON.parse(body).scope;
-      return json({ ...JSON.parse(body), client_id: "native-client" }, 201);
+      return json(
+        { ...JSON.parse(body), client_id: "native-client", client_secret: clientSecret },
+        201,
+      );
     }
     if (url.pathname === "/token") {
       const params = new URLSearchParams(body);
@@ -68,7 +74,15 @@ async function fixture() {
         scope: "amicited:read amicited:write",
       });
     }
-    if (url.pathname !== "/mcp/amicited") return json({}, 404);
+    if (url.pathname === "/revoke") {
+      if (req.method !== "POST") return json({}, 405);
+      if (req.headers["content-type"]?.split(";")[0] !== "application/x-www-form-urlencoded")
+        return json({}, 415);
+      revocations.push(Object.fromEntries(new URLSearchParams(body)));
+      return json({}, revocationStatus);
+    }
+    if (url.pathname !== "/mcp/amicited" && !url.pathname.startsWith("/mcp/amicited/"))
+      return json({}, 404);
     if (!req.headers.authorization) {
       res.setHeader(
         "WWW-Authenticate",
@@ -164,6 +178,7 @@ async function fixture() {
   if (!address || typeof address === "string") throw new Error();
   origin = `http://127.0.0.1:${address.port}`;
   return {
+    endpoint: origin + "/mcp/amicited",
     make(
       openExternal?: (url: string) => Promise<void>,
       overrides: Partial<ConstructorParameters<typeof CloudClient>[0]> = {},
@@ -215,6 +230,10 @@ async function fixture() {
       return registeredScope;
     },
     calls,
+    revocations,
+    failRevocation() {
+      revocationStatus = 503;
+    },
     argumentsByTool,
     get listings() {
       return listings;
@@ -293,6 +312,7 @@ it("initializes MCP, validates keys, keeps them out of status, restores and clea
   expect(await cloud.status()).toMatchObject({ state: "connected", access: "full" });
   expect(await cloud.disconnect()).toEqual({ state: "disconnected" });
   expect(fake.stored).toBeUndefined();
+  expect(fake.revocations).toEqual([]);
 });
 it("stops paging tools when the server repeats a cursor", async () => {
   await using fake = await fixture();
@@ -317,7 +337,7 @@ it("reports a connection change only when the connection actually changes", asyn
   expect(fake.calls.filter((name) => name === "list_toolsets")).toHaveLength(2);
 });
 it("discovers OAuth, uses state and PKCE, persists and refreshes without exposing tokens", async () => {
-  await using fake = await fixture();
+  await using fake = await fixture("fixture-secret");
   const cloud = fake.make();
   expect(await cloud.connectOAuth()).toMatchObject({
     state: "connected",
@@ -330,9 +350,42 @@ it("discovers OAuth, uses state and PKCE, persists and refreshes without exposin
   expect(success.headers.get("content-type")).toBe("text/html; charset=utf-8");
   expect(await success.text()).toContain("signed in");
   expect(fake.stored).toContain("refresh");
+  fake.setToken("refreshed-access-token");
   fake.expire();
-  expect((await fake.make().status()).state).toBe("connected");
+  const restored = fake.make();
+  expect((await restored.status()).state).toBe("connected");
   expect(fake.refreshed).toBe(true);
+  expect(await restored.disconnect()).toEqual({ state: "disconnected" });
+  expect(fake.stored).toBeUndefined();
+  expect(fake.revocations).toHaveLength(2);
+  expect(fake.revocations).toEqual(
+    expect.arrayContaining([
+      {
+        token: "refresh",
+        token_type_hint: "refresh_token",
+        client_id: "native-client",
+        client_secret: "fixture-secret",
+      },
+      {
+        token: "refreshed-access-token",
+        token_type_hint: "access_token",
+        client_id: "native-client",
+        client_secret: "fixture-secret",
+      },
+    ]),
+  );
+});
+it("clears the OAuth credential when the revocation endpoint fails", async () => {
+  await using fake = await fixture();
+  const cloud = fake.make();
+  expect((await cloud.connectOAuth()).state).toBe("connected");
+  fake.failRevocation();
+  expect(await cloud.disconnect()).toEqual({ state: "disconnected" });
+  expect(fake.stored).toBeUndefined();
+  expect(fake.revocations.map((form) => form.token_type_hint).sort()).toEqual([
+    "access_token",
+    "refresh_token",
+  ]);
 });
 it("maps refused tools to honest actionable states without saving rejected keys", async () => {
   await using fake = await fixture();
@@ -950,6 +1003,60 @@ it("adds OAuth workspaces, scopes and adopts websites, and preserves local data 
     expect((await account.status()).workspaces[0]?.name).toBe("northwind.io workspace");
     expect(await domains.scoped()).toHaveLength(2);
     expect(JSON.stringify(await account.status())).not.toContain("signature");
+  } finally {
+    await account.close();
+  }
+});
+it("revokes the shared OAuth credential once on account sign-out", async () => {
+  await using fake = await fixture();
+  let saved: SavedAccount = { workspaces: [] };
+  let stored: string | undefined;
+  const account = new AccountConnections({
+    read: async () => saved,
+    write: async (value) => {
+      saved = value;
+    },
+    secrets: () => ({
+      read: async () => stored,
+      write: async (value) => {
+        stored = value;
+      },
+      clear: async () => {
+        stored = undefined;
+      },
+    }),
+    client: (secrets, openExternal, onSessionRejected, target) =>
+      fake.make(openExternal, { secrets, onSessionRejected, ...target }),
+    openExternal: fake.authorize,
+    userinfo: async () => ({ email: "a@example.com", name: "A" }),
+    domains: () => undefined,
+    accountSignIn: {
+      mcpUrl: fake.endpoint,
+      workspaces: async () => [
+        { id: "one", name: "First", canCreateDomains: true },
+        { id: "two", name: "Second", canCreateDomains: true },
+      ],
+      listDomains: async () => [],
+      workspacePlan: async () => undefined,
+    },
+  });
+  try {
+    const signedIn = Promise.withResolvers<void>();
+    const unsubscribe = account.subscribe(() => {
+      if (saved.workspaces.length === 2) signedIn.resolve();
+    });
+    await account.addWorkspace();
+    await signedIn.promise;
+    unsubscribe();
+    expect((await account.signOut()).state).toBe("signed_out");
+    expect(stored).toBeUndefined();
+    expect(fake.revocations).toHaveLength(2);
+    expect(fake.revocations).toEqual(
+      expect.arrayContaining([
+        { token: "refresh", token_type_hint: "refresh_token", client_id: "amicited-desktop" },
+        { token: "oauth-token", token_type_hint: "access_token", client_id: "amicited-desktop" },
+      ]),
+    );
   } finally {
     await account.close();
   }
