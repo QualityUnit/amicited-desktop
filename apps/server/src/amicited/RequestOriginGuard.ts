@@ -2,6 +2,7 @@ import * as NodeNet from "node:net";
 
 import { normalizeHostname } from "@t3tools/shared/hostClassification";
 import * as Effect from "effect/Effect";
+import * as FindMyWay from "effect/http/FindMyWay";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { ASSET_ROUTE_PREFIX } from "../assets/AssetAccess.ts";
@@ -33,23 +34,31 @@ const originHostnameOf = (origin: string): string | undefined => {
 };
 
 // The signed path is the credential: sandboxed previews load assets with Origin null,
-// and webhooks arrive through tunnels that keep their public Host.
-export const isCapabilityUrlPath = (url: string): boolean =>
-  url.startsWith(`${ASSET_ROUTE_PREFIX}/`) || url.startsWith(`${WEBHOOK_ROUTE_PREFIX}/`);
+// and webhooks arrive through tunnels that keep their public Host. The router's own
+// parser with server.ts's param limit (never more) sends an exempt URL to its signed
+// route, never the SPA fallback.
+const capabilityRoutes = FindMyWay.make<true>({ maxParamLength: 512 });
+capabilityRoutes.on(["GET", "HEAD", "OPTIONS"], `${ASSET_ROUTE_PREFIX}/*`, true);
+capabilityRoutes.on(
+  ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH"],
+  `${WEBHOOK_ROUTE_PREFIX}/:hookId/:token`,
+  true,
+);
+
+export const isCapabilityUrl = (
+  request: Pick<HttpServerRequest.HttpServerRequest, "method" | "url">,
+): boolean => capabilityRoutes.find(request.method, request.url) !== undefined;
 
 type RequestOriginVerdict = "allowed" | "forbidden-host" | "forbidden-origin";
 
 const makeRequestOriginCheck = (config: GuardConfig) => {
-  const trustedOrigins = new Set<string>([
-    ...(config.devUrl ? [config.devUrl.origin] : []),
-    ...DESKTOP_RENDERER_ORIGINS,
-    ...config.devAllowedOrigins,
-  ]);
+  const devOrigins = config.devUrl ? [config.devUrl.origin, ...config.devAllowedOrigins] : [];
+  const trustedOrigins = new Set<string>([...DESKTOP_RENDERER_ORIGINS, ...devOrigins]);
   const namedHosts = new Set<string>(["localhost"]);
   const configuredHost = config.host ? hostnameOf(config.host) : undefined;
   if (configuredHost) namedHosts.add(configuredHost);
-  for (const origin of [config.devUrl?.origin, ...config.devAllowedOrigins]) {
-    const hostname = origin ? originHostnameOf(origin) : undefined;
+  for (const origin of devOrigins) {
+    const hostname = originHostnameOf(origin);
     if (hostname) namedHosts.add(hostname);
   }
 
@@ -67,7 +76,7 @@ const makeRequestOriginCheck = (config: GuardConfig) => {
   ): boolean => {
     if (origin === undefined || trustedOrigins.has(origin)) return true;
     // Vite's proxy rewrites Host, so a dev page is same-origin only by the browser's account.
-    if (fetchSite === "same-origin") return true;
+    if (config.devUrl && fetchSite === "same-origin") return true;
     let originHost: string;
     try {
       originHost = new URL(origin).host.toLowerCase();
@@ -78,9 +87,9 @@ const makeRequestOriginCheck = (config: GuardConfig) => {
   };
 
   return (
-    request: Pick<HttpServerRequest.HttpServerRequest, "url" | "headers">,
+    request: Pick<HttpServerRequest.HttpServerRequest, "method" | "url" | "headers">,
   ): RequestOriginVerdict => {
-    if (isCapabilityUrlPath(request.url)) return "allowed";
+    if (isCapabilityUrl(request)) return "allowed";
     const host: string | undefined = request.headers.host;
     const origin: string | undefined = request.headers.origin;
     if (!isAllowedHost(host)) return "forbidden-host";

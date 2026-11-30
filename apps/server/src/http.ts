@@ -29,7 +29,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "./config.ts";
-import { isCapabilityUrlPath } from "./amicited/RequestOriginGuard.ts";
+import { isCapabilityUrl } from "./amicited/RequestOriginGuard.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
@@ -271,17 +271,14 @@ export const layerBrowserApiCors = Layer.unwrap(
       });
     }
     // Packaged: only the desktop renderer is cross-origin; signed URLs stay open ("*").
-    const apiCors = HttpMiddleware.cors({
-      allowedOrigins: [...DESKTOP_RENDERER_ORIGINS, ...config.devAllowedOrigins],
-      ...shared,
-    });
+    const apiCors = HttpMiddleware.cors({ allowedOrigins: DESKTOP_RENDERER_ORIGINS, ...shared });
     const capabilityUrlCors = HttpMiddleware.cors(shared);
     return HttpRouter.middleware(
       (httpEffect) => {
         const api = apiCors(httpEffect);
         const capabilityUrl = capabilityUrlCors(httpEffect);
         return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-          isCapabilityUrlPath(request.url) ? capabilityUrl : api,
+          isCapabilityUrl(request) ? capabilityUrl : api,
         );
       },
       { global: true },
