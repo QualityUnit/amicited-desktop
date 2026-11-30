@@ -40,6 +40,7 @@ import { ThreadId, type EnvironmentId } from "@t3tools/contracts";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../components/ui/collapsible";
 import { MarketingLink } from "@amicited/ui-marketing";
 import { BudgetBar } from "./amicitedTracking";
+import { AmicitedPlanLink, useWorkspacePlan } from "./amicitedPlan";
 import { engineLabel } from "./trackingPresentation";
 import { Checkbox } from "../components/ui/checkbox";
 import { useDomains } from "../marketingDomains";
@@ -183,11 +184,14 @@ const labels = {
 export function ConnectAiAppsGrid({
   excluded,
   onToggle,
+  workspaceId,
 }: {
   excluded: readonly string[];
   onToggle(engine: string): void;
+  workspaceId?: string | undefined;
 }) {
   const state = useConnections();
+  const plan = useWorkspacePlan(workspaceId, state.environmentId);
   return (
     <section>
       <h2 className="am-section-label">AI apps to track</h2>
@@ -242,7 +246,8 @@ export function ConnectAiAppsGrid({
         {["Meta Muse", "Grok", "DeepSeek"].map((label) => (
           <article className="am-engine-tile" key={label}>
             <strong>{label}</strong>
-            <a href="https://app.flowhunt.io/amicited/subscription">🔒 AmICited</a>
+            {plan.tier === "paid" && <small>Included in your {plan.name} plan</small>}
+            <AmicitedPlanLink plan={plan} trialLabel="🔒 AmICited" />
           </article>
         ))}
       </div>
@@ -257,6 +262,8 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
   const state = useConnections();
   const domains = useDomains();
   const { current } = useAmicitedAccount();
+  const plan = useWorkspacePlan();
+  const paid = plan.tier === "paid";
   const providers =
     useAtomValue(
       state.environmentId ? serverEnvironment.providersValueAtom(state.environmentId) : noProviders,
@@ -361,11 +368,10 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
                   <strong>Meta Muse, Grok and DeepSeek</strong>
                   <p className="am-muted">
                     A personal sign-in can't reach these. AmICited checks them in the cloud.
+                    {paid && ` Included in your ${plan.name} plan.`}
                   </p>
                 </div>
-                <a href="https://app.flowhunt.io/amicited/subscription">
-                  🔒 AmICited · Start 7-day trial
-                </a>
+                <AmicitedPlanLink plan={plan} trialLabel="🔒 AmICited · Start 7-day trial" />
               </div>
             </section>
           ) : (
@@ -404,16 +410,13 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
                           <strong>{c.label}</strong>
                           <p>{r?.usedBy.map((d) => d.label).join(" · ") || "Not used yet"}</p>
                           <p className="am-muted">{c.permissions}</p>
+                          {c.availability === "locked" && paid && (
+                            <p className="am-muted">Included in your {plan.name} plan</p>
+                          )}
                         </div>
                       </div>
                       {c.availability === "locked" ? (
-                        <a
-                          href="https://app.flowhunt.io/amicited/subscription"
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          AmICited · Start 7-day trial
-                        </a>
+                        <AmicitedPlanLink plan={plan} trialLabel="AmICited · Start 7-day trial" />
                       ) : c.availability === "coming_soon" ? (
                         <span>Coming soon</span>
                       ) : (
@@ -531,12 +534,14 @@ export function ConnectionBrowserPage({
   environmentId,
   threadId,
   tabId,
+  visible = true,
   zIndex = 30,
   layoutVersion,
 }: {
   environmentId: EnvironmentId;
   threadId: string;
   tabId: string;
+  visible?: boolean;
   zIndex?: number;
   /** Changes when content above moves the page without resizing it, so the desktop surface follows. */
   layoutVersion?: string;
@@ -560,7 +565,7 @@ export function ConnectionBrowserPage({
     <BrowserSurfaceSlot
       key={runtimeTabId}
       tabId={runtimeTabId}
-      visible
+      visible={visible}
       zIndex={zIndex}
       {...(layoutVersion === undefined ? {} : { layoutVersion })}
       className="h-full w-full"

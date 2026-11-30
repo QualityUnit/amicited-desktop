@@ -31,15 +31,17 @@ Web tests require Chromium: `pnpm --dir apps/web exec playwright install chromiu
 Baseline checks can expose upstream/environment failures; preserve their output.
 Use `vp run check:changed` for normal changes before pushing.
 
+Upstream guides in `docs/operations/` use `T3CODE_X` names. Set `AMICITED_X` in this fork. The repo `.env` accepts either name.
+
 Start a fresh, isolated web/server stack:
 
 ```sh
 export AMICITED_DEV_HOME="$(mktemp -d /tmp/amicited-dev.XXXXXX)"
-T3CODE_DEV_SEED=0 vp run dev --home-dir "$AMICITED_DEV_HOME" --no-browser --no-auto-bootstrap-project-from-cwd
+AMICITED_DEV_SEED=0 vp run dev --home-dir "$AMICITED_DEV_HOME" --no-browser --no-auto-bootstrap-project-from-cwd
 ```
 
 `--home-dir` sets the child's `T3CODE_HOME`; it is necessary because the
-worktree's `.t3` normally takes precedence over an ambient `T3CODE_HOME`.
+worktree's `.amicited` normally takes precedence over an ambient `AMICITED_HOME`.
 State goes below `$AMICITED_DEV_HOME/userdata`. Read the actual web URL and
 startup pairing URL from the log, then open the pairing URL once. Never use
 `~/.t3/userdata`, set `VITE_HTTP_URL`/`VITE_WS_URL`, or publish pairing tokens.

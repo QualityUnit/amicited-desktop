@@ -55,6 +55,7 @@ const connect = () => {
 };
 export { openCloudSubscription } from "../amicitedSubscription";
 import { openCloudSubscription, useSubscriptionRefresh } from "../amicitedSubscription";
+import { useWorkspacePlan } from "../amicited/amicitedPlan";
 const status = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.cloud.status",
   label: "cloud:status",
@@ -136,6 +137,10 @@ export function CloudFooter({
 
   const [gate] = useState(() => createUpsellGate(localStorage, sessionStorage));
   const [showTrial] = useState(() => gate.claim(result, Date.now()));
+  const plan = useWorkspacePlan(
+    projectId ? domainByProject(domains.rows, projectId)?.workspaceId : undefined,
+    environmentId,
+  );
   if (!connection) return null;
   if (connection.state === "connected")
     return (
@@ -157,7 +162,7 @@ export function CloudFooter({
                 : "This one-time check has no daily citation history."}
             </>
           )}
-          {connection.access !== "full" && showTrial && (
+          {connection.access !== "full" && showTrial && plan.tier !== "paid" && (
             <>
               {" "}
               <button
@@ -165,7 +170,7 @@ export function CloudFooter({
                 className="cursor-pointer text-foreground underline decoration-muted-foreground/50 underline-offset-4"
                 onClick={() => openCloudSubscription(environmentId, projectId)}
               >
-                Start 7-day free trial
+                {plan.tier === "upgrade" ? "Upgrade plan" : "Start 7-day free trial"}
               </button>
             </>
           )}

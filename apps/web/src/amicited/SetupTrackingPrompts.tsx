@@ -1,4 +1,3 @@
-import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../components/ui/menu";
 import { LockIcon } from "lucide-react";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited owns the setup layout. */
 import { useState, useEffect, useEffectEvent } from "react";
@@ -12,7 +11,8 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Checkbox } from "../components/ui/checkbox";
-import { useTracking, BudgetBar, LockPill } from "./amicitedTracking";
+import { BudgetBar, useTracking } from "./amicitedTracking";
+import { AmicitedPlanLink, CountryMenu, useWorkspacePlan } from "./amicitedPlan";
 type SetupTrackingProps = {
   domain: Domain;
   destination: EnvironmentId;
@@ -38,6 +38,7 @@ function TrackingPromptsSetupForm({
   onComplete,
   state,
 }: SetupTrackingProps & { state: ReturnType<typeof useTracking> }) {
+  const plan = useWorkspacePlan(domain.workspaceId, destination);
   const saved = state.snapshot.configs.find((c) => c.projectId === domain.projectId);
   const [prompts, setPrompts] = useState<TrackingConfig["prompts"]>(
     () =>
@@ -156,26 +157,14 @@ function TrackingPromptsSetupForm({
       </p>
       <BudgetBar used={used} />
       <div className="am-prompt-controls">
-        <Menu>
-          <MenuTrigger render={<Button variant="outline" size="sm" />}>
-            Asked from {countryName(state.snapshot.country)} (this computer) ⌄
-          </MenuTrigger>
-          <MenuPopup>
-            <MenuItem>{countryName(state.snapshot.country)} (this computer)</MenuItem>
-            <MenuItem
-              onClick={() =>
-                window.open(
-                  "https://app.flowhunt.io/amicited/subscription",
-                  "_blank",
-                  "noopener,noreferrer",
-                )
-              }
-            >
-              <LockIcon aria-hidden />
-              Other countries · AmICited
-            </MenuItem>
-          </MenuPopup>
-        </Menu>
+        <CountryMenu
+          country={state.snapshot.country}
+          name={countryName(state.snapshot.country)}
+          plan={plan}
+          trigger={<Button variant="outline" size="sm" />}
+        >
+          Asked from {countryName(state.snapshot.country)} (this computer) ⌄
+        </CountryMenu>
         <Label>
           Checked daily at
           <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
@@ -225,7 +214,17 @@ function TrackingPromptsSetupForm({
         Add a prompt
       </Button>
       <p>
-        Other countries and more than {limit} prompts a day run in the cloud. <LockPill />
+        Other countries and more than {limit} prompts a day run in the cloud.{" "}
+        <AmicitedPlanLink
+          plan={plan}
+          className="inline-flex items-center gap-1"
+          trialLabel={
+            <>
+              <LockIcon aria-hidden className="size-3.5" />
+              <span>AmICited</span> · Start 7-day trial
+            </>
+          }
+        />
       </p>
       {engines.length === 0 && <p role="status">Choose at least one AI app to track.</p>}
       {promptProblem && <p role="status">{promptProblem}</p>}

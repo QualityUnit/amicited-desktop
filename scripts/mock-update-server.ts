@@ -1,6 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - NodeHttpServer.layer takes `NodeHttp.createServer` as arg
 import * as NodeHttp from "node:http";
 
+import { overlayAmicitedEnv } from "@amicited/identity/env";
 import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -151,6 +152,7 @@ const makeMockUpdateServerLayer = (config: MockUpdateServerConfig) =>
   );
 
 if (import.meta.main) {
+  overlayAmicitedEnv();
   resolveMockUpdateServerConfig.pipe(
     Effect.map(makeMockUpdateServerLayer),
     Layer.unwrap,

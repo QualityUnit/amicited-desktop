@@ -10,9 +10,11 @@ const state = vi.hoisted(() => ({
   save: vi.fn(),
   run: vi.fn(),
 }));
+vi.mock("./amicitedAccount", () => ({
+  useAmicitedAccount: () => ({ account: null, current: undefined }),
+}));
 vi.mock("./amicitedTracking", () => ({
   BudgetBar: () => null,
-  LockPill: () => null,
   useTracking: () => ({
     loaded: state.loaded,
     snapshot: {

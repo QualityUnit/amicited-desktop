@@ -209,6 +209,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     step === "website" && !addingWebsite && !importing
       ? visibleWorkspaces.map((workspace) => workspace.id)
       : [],
+    { refreshPlanOnShow: true },
   );
   const matches = [
     ...inheritedMatches,
@@ -527,7 +528,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
                       importing || !canRegister || (workspace.id !== current.id && !canSwitch)
                     }
                     onPick={pickWebsite}
-                    onRetry={() => void retry(workspace.id)}
+                    onRetry={() => void retry(workspace.id, true)}
                   />
                 ))}
               {grouped && (
@@ -621,6 +622,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
           {step === "apps" && (
             <ConnectAiAppsGrid
               excluded={excludedEngines}
+              workspaceId={domain?.workspaceId}
               onToggle={(engine) =>
                 setExcludedEngines((rows) =>
                   rows.includes(engine) ? rows.filter((row) => row !== engine) : [...rows, engine],

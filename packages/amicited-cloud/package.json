@@ -8,6 +8,7 @@
     "./rpc": "./src/rpc.ts",
     "./issues": "./src/issues.ts",
     "./upsell": "./src/upsell.ts",
+    "./plans": "./src/plans.ts",
     "./model": "./src/model.ts",
     "./domainModel": "./src/domainModel.ts",
     "./siteFiles": "./src/siteFiles.ts",

@@ -33,7 +33,8 @@ import { EnvironmentId } from "@t3tools/contracts";
 import type { Connection } from "@amicited/cloud-client/model";
 import type { Cms } from "@amicited/cloud-client/domainModel";
 import type { CloudWebsite } from "@amicited/cloud-client/rpc";
-import { render } from "../test/render";
+import { act, render } from "../test/render";
+import { LIVE_REFRESH_MIN_INTERVAL_MS } from "./hooks/useLiveRefresh";
 const state = vi.hoisted(() => ({
   projectRoots: [] as string[],
   threadSelections: [] as unknown[],
@@ -937,6 +938,34 @@ const otherWebsite = {
   hostname: "northwind.example",
   domainId: "side-domain",
 };
+
+it("finds websites added to an empty workspace when onboarding regains focus", async () => {
+  using _fixture = setupWebsitePicker();
+  const { cache } = await import("./marketingDomainStore");
+  const { MarketingSetupHost } = await import("./marketingSetup");
+  cache.clear();
+  state.workspaces = state.workspaces.filter(({ id }) => id === "test");
+  state.loadWebsites = async () => ({ _tag: "Success", value: [] });
+  await using screen = await render(<MarketingSetupHost />);
+  const addWebsite = screen.getByRole("heading", { name: "Add your website" });
+  await expect.element(addWebsite).toBeVisible();
+
+  let finishRefresh!: () => void;
+  const refreshed = new Promise<void>((resolve) => {
+    finishRefresh = resolve;
+  });
+  state.loadWebsites = async () => {
+    await refreshed;
+    return { _tag: "Success", value: [ownWebsite] };
+  };
+  using _now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + LIVE_REFRESH_MIN_INTERVAL_MS);
+  await act(() => window.dispatchEvent(new Event("focus")));
+  await expect.element(addWebsite).toBeVisible();
+  await expect.element(screen.getByText("Loading websites…")).not.toBeInTheDocument();
+
+  finishRefresh();
+  await expect.element(screen.getByText(ownWebsite.hostname, { exact: true })).toBeVisible();
+});
 
 it("loads five workspaces independently and retries only the failed group", async () => {
   using _fixture = setupWebsitePicker();

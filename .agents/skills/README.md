@@ -15,6 +15,7 @@ them from `.agents/skills/`. Claude Code reads them through the
 | `babysit-pr`          | "babysit"                | Watches a PR through CI and review bots, and fixes the real findings.                                        |
 | `modernize`           | "modernize"              | Rebases an old PR and decides if it should still exist.                                                      |
 | `leaving-pr-comments` | (automatic)              | Formats comments that an agent posts on your behalf.                                                         |
+| `amicited-deep-links` | (automatic)              | Shows AmICited cloud data by linking to the cloud dashboard instead of building charts in the desktop app.   |
 
 Some skills call others: `full-send` uses `sol-loop`, `file-pr`, and
 `babysit-pr`; `full-stop` uses `full-send`; `takeover` uses `modernize`,

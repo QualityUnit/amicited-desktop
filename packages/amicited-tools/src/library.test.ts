@@ -40,10 +40,48 @@ describe("site tools", () => {
     ).toBe(true);
   });
   it("checks meta and graph structured data, reporting missing and invalid data", () => {
-    expect(inspectMeta(fixture("site.html")).score).toBe(100);
-    expect(inspectMeta('<html lang="en"><h1>Example Domain</h1></html>').details).toMatchObject({
-      h1s: ["Example Domain"],
-    });
+    const complete = inspectMeta(fixture("site.html"));
+    expect(complete.score).toBe(100);
+    expect(complete.findings.slice(0, 2)).toMatchObject([
+      { title: "Page title is descriptive", status: "pass" },
+      { title: "Search description is useful", status: "pass" },
+    ]);
+    const long = inspectMeta(
+      `<title>${"a".repeat(66)}</title><meta name="description" content="${"b".repeat(184)}">`,
+    );
+    expect(long.findings.slice(0, 2)).toMatchObject([
+      {
+        title: "Shorten the page title",
+        status: "fail",
+        fix: expect.stringContaining("66 characters"),
+      },
+      {
+        title: "Shorten the search description",
+        status: "fail",
+        fix: expect.stringContaining("184 characters"),
+      },
+    ]);
+    const missing = inspectMeta('<html lang="en"><h1>Example Domain</h1></html>');
+    expect(missing.details).toMatchObject({ h1s: ["Example Domain"] });
+    expect(missing.findings.slice(0, 2)).toMatchObject([
+      { title: "Add a page title", status: "fail" },
+      { title: "Add a search description", status: "fail" },
+    ]);
+    const short = inspectMeta(
+      '<title>Acme</title><meta name="description" content="Garden tools">',
+    );
+    expect(short.findings.slice(0, 2)).toMatchObject([
+      {
+        title: "Lengthen the page title",
+        status: "fail",
+        fix: expect.stringContaining("4 characters"),
+      },
+      {
+        title: "Lengthen the search description",
+        status: "fail",
+        fix: expect.stringContaining("12 characters"),
+      },
+    ]);
     expect(
       inspectMeta('<html><meta name="robots" content="noindex"><h1>A</h1><h1>B</h1>').findings.find(
         (f) => f.title === "Search indexing",

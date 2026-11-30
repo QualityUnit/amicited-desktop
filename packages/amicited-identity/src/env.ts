@@ -1,7 +1,7 @@
 /**
- * AmICited reads `AMICITED_*` environment variables and never T3 Code's `T3CODE_*` ones.
- * Upstream code still reads `T3CODE_*`, so each top-level entry point calls
- * `applyAmicitedEnv` once, before anything reads the environment.
+ * Runtime entry points use `applyAmicitedEnv` to isolate AmICited from a T3 Code user's state.
+ * Vite configs and dev/build scripts use `overlayAmicitedEnv` to preserve `T3CODE_*`
+ * from CI, parent scripts, and shared test processes.
  */
 import { ENV_PREFIX } from "./index.ts";
 
@@ -27,11 +27,16 @@ export function applyAmicitedEnv(env: MutableEnv = process.env): void {
   for (const key of Object.keys(env)) {
     if (hasPrefix(key, UPSTREAM_ENV_PREFIX)) delete env[key];
   }
+  overlayAmicitedEnv(env);
+  env[ENV_MAPPED_MARKER] = "1";
+}
+
+export function overlayAmicitedEnv(env: MutableEnv = process.env): void {
+  if (env[ENV_MAPPED_MARKER] === "1") return;
   for (const [key, value] of Object.entries(env)) {
     const upstream = toUpstreamEnvName(key);
     if (value !== undefined && upstream !== key) env[upstream] = value;
   }
-  env[ENV_MAPPED_MARKER] = "1";
 }
 
 /** `AMICITED_X` → `T3CODE_X`; other names are returned unchanged. */

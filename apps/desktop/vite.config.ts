@@ -1,4 +1,5 @@
 import "vite-plus/test/config";
+import { overlayAmicitedEnv } from "@amicited/identity/env";
 import { defaultInclude, defineConfig } from "vite-plus";
 
 import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-external-packages.ts";
@@ -6,6 +7,7 @@ import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-ex
 // Install only bundle externals; the server bundle already carries its dependency tree.
 const isMainProcessExternal = (id: string) =>
   id === "electron" || id.startsWith("electron/") || isDesktopRuntimeExternalDependency(id);
+overlayAmicitedEnv();
 const shouldLaunchElectronAfterPack = process.env.T3CODE_DESKTOP_DEV === "1";
 
 export default defineConfig({
