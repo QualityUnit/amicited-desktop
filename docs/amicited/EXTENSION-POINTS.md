@@ -266,7 +266,7 @@ The packaged app registers with the OS only under the constants in `@amicited/id
 takes deep links from a T3 Code install on the same machine.
 
 - `scripts/build-desktop-artifact.ts`: app ID, product and artifact names, Info.plist usage text, protocols, Linux package, executable, `StartupWMClass`, maintainer, metainfo and doc paths; the update feed falls back to our repository.
-- `apps/desktop/src/electron/ElectronProtocol.ts`, `apps/server/src/httpCors.ts`, `packages/shared/src/{remote,codexAuthHandoff,promptLinks,providerAuthReturnUrl}.ts`: the `amicited` scheme (`amicited-dev`, `amicited-preview`).
+- `apps/desktop/src/electron/ElectronProtocol.ts`, `apps/server/src/httpCors.ts`, `packages/shared/src/{remote,promptLinks,providerAuthReturnUrl}.ts`: the `amicited` scheme (`amicited-dev`, `amicited-preview`).
 - `apps/desktop/src/app/{DesktopEnvironment,DesktopEarlyElectronStartup}.ts`: Windows AppUserModelID and the Linux desktop entry ID.
 - `apps/desktop/resources/linux/com.amicited.desktop.metainfo.xml` (renamed), `apps/desktop/resources/installer.nsh`, `apps/desktop/scripts/electron-launcher.mjs`, `native/browser-secret/main.c`.
 - `apps/desktop/gnome-extension/*`, `apps/desktop/src/snapShot/{KdeSnapShot,HyprlandSnapShot,GnomeCaptureSetup,LinuxSnapShot,linuxCaptureSession}.ts`: screen capture extension UUID, D-Bus names and helper paths under `~/.local/share/amicited`.
@@ -751,6 +751,13 @@ peer links (Linked environments), guest links, the hosted web app, and `apps/mob
 with its workflows, scripts, patches and docs. `infra/relay`, `packages/ssh` and
 `packages/tailscale` are gone. The server listens only on loopback. Local MCP sign-in
 for outside agents keeps one-time pairing codes.
+
+The hosted web ChatGPT handoff is deleted with them: the desktop no longer answers the
+`amicited://auth/codex` deep link (`apps/desktop/src/app/DesktopAppLinks.ts`), the web app no
+longer reads a `#codex-auth=` delivery (`apps/web/src/providerAuthDelivery.ts`, `appInit.tsx`),
+and Codex settings offer no desktop return link (`CodexSetupSection.tsx`).
+`packages/shared/src/codexAuthHandoff.ts` keeps only request and callback validation, and
+`codexAuthCallback.ts` never redirects the code elsewhere.
 
 On an upstream merge, drop upstream changes to these areas: resolve modify/delete
 conflicts by keeping the deletion, and remove any new upstream code that only serves

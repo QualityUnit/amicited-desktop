@@ -1,11 +1,8 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetchInEffect:off - Hosted handoff test uses a real localhost listener without an OpenAI account.
+// @effect-diagnostics nodeBuiltinImport:off - Tests build a temporary userData directory on the real filesystem.
 import * as NodeFS from "node:fs";
-import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodePathLayer from "@effect/platform-node/NodePath";
-import { codexAuthHandoffUrl, readCodexAuthDelivery } from "@t3tools/shared/codexAuthHandoff";
-import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -306,87 +303,76 @@ it.effect(
 );
 
 it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
-  "receives hosted web sign-in through the desktop %s handler",
-  (entry) =>
-    Effect.gen(function* () {
-      const port = yield* Effect.promise(async () => {
-        const server = NodeHttp.createServer();
-        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-        const address = server.address();
-        if (!address || typeof address === "string") throw new Error("address");
-        await new Promise<void>((resolve) => server.close(() => resolve()));
-        return address.port;
-      });
-      const authorize = new URL("https://auth.openai.com/api/accounts/authorize");
-      authorize.search = new URLSearchParams({
-        client_id: "dynamic_agent_client",
-        response_type: "code",
-        redirect_uri: `http://127.0.0.1:${port}/auth/callback`,
-        state: "a".repeat(43),
-        code_challenge_method: "S256",
-        code_challenge: "b".repeat(43),
-      }).toString();
-      const request = {
+  "ignores hosted web sign-in through the desktop %s handler",
+  (entry) => {
+    const authorize = new URL("https://auth.openai.com/api/accounts/authorize");
+    authorize.search = new URLSearchParams({
+      client_id: "dynamic_agent_client",
+      response_type: "code",
+      redirect_uri: "http://127.0.0.1:1455/auth/callback",
+      state: "a".repeat(43),
+      code_challenge_method: "S256",
+      code_challenge: "b".repeat(43),
+    }).toString();
+    const link = new URL("amicited-dev://auth/codex");
+    link.searchParams.set(
+      "request",
+      JSON.stringify({
         authorizationUrl: authorize.toString(),
         returnUrl: "http://127.0.0.1:5733/welcome#agents:remote-one",
-        environmentId: EnvironmentId.make("remote-one"),
-        instanceId: ProviderInstanceId.make("work"),
+        environmentId: "remote-one",
+        instanceId: "work",
         flowId: "flow-one",
-      };
-      const link = codexAuthHandoffUrl(request, true);
-      const delivered = Promise.withResolvers<string>();
-      const shell = ElectronShell.ElectronShell.of({
-        openExternal: (value) =>
-          Effect.promise(async () => {
-            const url = new URL(String(value));
-            const callback = new URL(url.searchParams.get("redirect_uri")!);
-            callback.search = new URLSearchParams({
-              state: url.searchParams.get("state")!,
-              code: "test-code",
-              client_id: "oaiapp_test",
-            }).toString();
-            const response = await fetch(callback, { redirect: "manual" });
-            delivered.resolve(response.headers.get("location")!);
-            return true;
-          }),
-        openSystemSettings: () => Effect.succeed(false),
-        copyText: () => Effect.void,
-      });
-      const listeners = new Map<string, (...args: unknown[]) => void>();
-      const electronApp = {
-        whenReady: Effect.void,
-        on: (name: string, listener: (...args: unknown[]) => void) =>
-          Effect.sync(() => {
-            listeners.set(name, listener);
-          }),
-      } as unknown as ElectronApp.ElectronApp["Service"];
-      yield* Effect.gen(function* () {
-        const appLinks = yield* DesktopAppLinks.DesktopAppLinks;
-        if (entry === "early-second-instance") {
-          listeners.get("second-instance")?.({}, ["t3", link]);
-        }
-        yield* appLinks.configure;
-        if (entry === "open-url") {
-          const event = { preventDefault: vi.fn() };
-          listeners.get("open-url")!(event, link);
-          assert.strictEqual(event.preventDefault.mock.calls.length, 1);
-        }
-        const delivery = readCodexAuthDelivery(yield* Effect.promise(() => delivered.promise));
-        assert.strictEqual(delivery?.environmentId, request.environmentId);
-        assert.strictEqual(delivery?.instanceId, request.instanceId);
-        assert.strictEqual(delivery?.flowId, request.flowId);
-        assert.strictEqual(delivery?.returnUrl, request.returnUrl);
-      }).pipe(
-        Effect.provide(layerDesktopAppLinks(true, [], "darwin", undefined, shell, listeners)),
-        Effect.provideService(HostProcess.Arguments, entry === "startup" ? ["t3", link] : ["t3"]),
-        Effect.provideService(ElectronApp.ElectronApp, electronApp),
-        Effect.provideService(
-          ElectronWindow.ElectronWindow,
-          {} as ElectronWindow.ElectronWindow["Service"],
-        ),
-        Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
-      );
-    }).pipe(Effect.scoped),
+      }),
+    );
+    const openExternal = vi.fn(() => Effect.succeed(false));
+    const shell = ElectronShell.ElectronShell.of({
+      openExternal,
+      openSystemSettings: () => Effect.succeed(false),
+      copyText: () => Effect.void,
+    });
+    const listeners = new Map<string, (...args: unknown[]) => void>();
+    const whenReady = vi.fn(() => Effect.fail("Unexpected attempt to start hosted sign-in"));
+    const electronApp = {
+      whenReady: Effect.suspend(whenReady),
+      on: (name: string, listener: (...args: unknown[]) => void) =>
+        Effect.sync(() => {
+          listeners.set(name, listener);
+        }),
+    } as unknown as ElectronApp.ElectronApp["Service"];
+    const window = { id: 1 };
+    const reveal = vi.fn((_window: typeof window) => Effect.void);
+    const electronWindow = {
+      currentMainOrFirst: Effect.succeedSome(window),
+      reveal,
+    } as unknown as ElectronWindow.ElectronWindow["Service"];
+
+    return Effect.gen(function* () {
+      const appLinks = yield* DesktopAppLinks.DesktopAppLinks;
+      if (entry === "early-second-instance") {
+        listeners.get("second-instance")!({}, ["t3", link.href]);
+      }
+      yield* appLinks.configure;
+      if (entry === "open-url") {
+        const event = { preventDefault: vi.fn() };
+        listeners.get("open-url")!(event, link.href);
+        assert.equal(event.preventDefault.mock.calls.length, 0);
+      }
+      assert.equal(whenReady.mock.calls.length, 0);
+      assert.equal(openExternal.mock.calls.length, 0);
+      assert.deepEqual(reveal.mock.calls, entry === "early-second-instance" ? [[window]] : []);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(layerDesktopAppLinks(true, [], "darwin", undefined, shell, listeners)),
+      Effect.provideService(
+        HostProcess.Arguments,
+        entry === "startup" ? ["t3", link.href] : ["t3"],
+      ),
+      Effect.provideService(ElectronApp.ElectronApp, electronApp),
+      Effect.provideService(ElectronWindow.ElectronWindow, electronWindow),
+      Effect.provideService(DesktopWebLinks.DesktopWebLinks, ignoreWebLinks),
+    );
+  },
 );
 
 it.effect("hands web and app links to the renderer and leaves other links alone", () =>
