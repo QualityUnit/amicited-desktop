@@ -7,6 +7,7 @@ import * as AmicitedDomainFavicons from "./amicited/DomainFavicons.ts";
 import * as AmicitedAgents from "./amicited/Agents.ts";
 import * as AgentRuns from "./amicited/AgentRuns.ts";
 import * as AmicitedIssues from "./amicited/Issues.ts";
+import * as AmicitedRequestOriginGuard from "./amicited/RequestOriginGuard.ts";
 import * as LocalMarketingTools from "@amicited/tools/service";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as AssetSigner from "./assets/AssetSigner.ts";
@@ -690,6 +691,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
   Layer.provide(layerCommandReadiness),
   Layer.provide(ServerHttp.layerBrowserApiCors),
+  Layer.provide(AmicitedRequestOriginGuard.layer),
   Layer.provide(ServerHttp.layerHttpCompression),
 );
 

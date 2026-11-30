@@ -28,6 +28,7 @@ import {
 import { ORCHESTRATION_PROTOCOL_HEADER } from "@t3tools/contracts";
 
 import * as ServerConfig from "./config.ts";
+import { DESKTOP_RENDERER_ORIGINS } from "./httpCors.ts";
 
 import { assetResponseHeaders, assetFileResponse, downloadContentDisposition } from "./http.ts";
 import * as ServerHttp from "./http.ts";
@@ -110,12 +111,12 @@ describe("browser API CORS", () => {
     );
     const { handler, dispose } = HttpRouter.toWebHandler(layerApp, { disableLogger: true });
 
-    try {
-      const response = await handler(
-        new Request("https://backend.example/api/environment", {
+    const preflight = (origin: string) =>
+      handler(
+        new Request("http://127.0.0.1:3873/api/environment", {
           method: "OPTIONS",
           headers: {
-            origin: "https://app.t3.codes",
+            origin,
             "access-control-request-method": "GET",
             "access-control-request-headers": [
               ORCHESTRATION_PROTOCOL_HEADER,
@@ -126,8 +127,21 @@ describe("browser API CORS", () => {
         }),
       );
 
+    try {
+      const foreign = await preflight("https://evil.example");
+      expect(foreign.headers.get("access-control-allow-origin")).toBeNull();
+      // Sandboxed HTML previews have an opaque origin and load sibling assets cross-origin.
+      const sandboxedAsset = await handler(
+        new Request("http://127.0.0.1:3873/api/assets/payload.signature/app.js", {
+          method: "OPTIONS",
+          headers: { origin: "null", "access-control-request-method": "GET" },
+        }),
+      );
+      expect(sandboxedAsset.headers.get("access-control-allow-origin")).toBe("*");
+
+      const response = await preflight(DESKTOP_RENDERER_ORIGINS[0]);
       expect(response.status).toBe(204);
-      expect(response.headers.get("access-control-allow-origin")).toBe("*");
+      expect(response.headers.get("access-control-allow-origin")).toBe(DESKTOP_RENDERER_ORIGINS[0]);
       const allowedHeaders = new Set(
         (response.headers.get("access-control-allow-headers") ?? "")
           .split(",")
