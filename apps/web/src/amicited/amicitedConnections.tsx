@@ -534,12 +534,14 @@ export function ConnectionBrowserPage({
   environmentId,
   threadId,
   tabId,
+  visible = true,
   zIndex = 30,
   layoutVersion,
 }: {
   environmentId: EnvironmentId;
   threadId: string;
   tabId: string;
+  visible?: boolean;
   zIndex?: number;
   /** Changes when content above moves the page without resizing it, so the desktop surface follows. */
   layoutVersion?: string;
@@ -563,7 +565,7 @@ export function ConnectionBrowserPage({
     <BrowserSurfaceSlot
       key={runtimeTabId}
       tabId={runtimeTabId}
-      visible
+      visible={visible}
       zIndex={zIndex}
       {...(layoutVersion === undefined ? {} : { layoutVersion })}
       className="h-full w-full"

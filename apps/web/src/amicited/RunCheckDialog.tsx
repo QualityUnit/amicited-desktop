@@ -1,25 +1,14 @@
 import { createContext, use, useState, type ReactNode } from "react";
-import { Circle, CircleCheck, CircleDot, Hourglass } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
-import { ThreadId, type EnvironmentId } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentId } from "@t3tools/contracts";
 import {
   createEnvironmentRpcCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  trackingBrowserThread,
-  type TrackingAnswer,
-  type TrackingCurrentAsk,
-  type TrackingEngine,
-} from "@amicited/cloud-client/tracking";
 import type { Domain } from "@amicited/cloud-client/domains";
-import { answerNamesBrand } from "@amicited/cloud-client/visibility";
 import { MarketingLink } from "@amicited/ui-marketing";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
-import { usePreviewSession } from "../components/preview/usePreviewSession";
-import { useThreadPreviewState } from "../previewStateStore";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import {
@@ -29,10 +18,17 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../components/ui/dialog";
-import { aiAppIcons } from "./aiAppIcons";
+import {
+  backgroundCheckNote,
+  CheckProgressBar,
+  connectorCheckNote,
+  CurrentAsk,
+  FinishedAsks,
+  LiveCheckBrowser,
+  LiveNote,
+} from "./CheckProgress";
 import { useTracking } from "./amicitedTracking";
-import { ConnectionBrowserPage, useConnections } from "./amicitedConnections";
-import { engineLabel, failureLabels, plainReason } from "./trackingPresentation";
+import { useConnections } from "./amicitedConnections";
 import { githubIssueUrl, runHasError } from "./githubReport";
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { createLocalApi } from "../localApi";
@@ -42,117 +38,35 @@ const reportIssueCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "tracking:report-issue",
 });
 
-const steps = ["open", "ask", "read"] as const;
-const stepLabels = { open: "Open", ask: "Ask", read: "Read" };
-const stepIcons = {
-  done: <CircleCheck className="size-4 text-success" />,
-  current: <CircleDot className="size-4 text-info" />,
-  pending: <Circle className="size-4 text-muted-foreground" />,
-};
-const stepText = { done: "", current: "font-medium", pending: "text-muted-foreground" };
-
 /** False while the dialog animates in or out: the native page would land at a scaled position. */
 const LiveShown = createContext(false);
-
-function resultBadge(answer: TrackingAnswer) {
-  if (answer.status !== "answered")
-    return <Badge variant="error">{failureLabels[answer.status]}</Badge>;
-  if (!answerNamesBrand(answer)) return <Badge variant="outline">Not named</Badge>;
-  return (
-    <Badge variant="success">{answer.position === null ? "Named" : `#${answer.position}`}</Badge>
-  );
-}
-
-function AppIcon({ id }: { id: TrackingEngine }) {
-  const Icon = aiAppIcons[id];
-  return (
-    <span
-      role="img"
-      aria-label={engineLabel(id)}
-      className="flex size-7 shrink-0 items-center justify-center rounded-md border"
-    >
-      <Icon className="size-4" />
-    </span>
-  );
-}
-
-function StepLine({ current }: { current: TrackingCurrentAsk | undefined }) {
-  const at = current ? steps.indexOf(current.step) : -1;
-  return (
-    <ol aria-label="Steps" className="flex shrink-0 items-center gap-x-4 text-sm">
-      {steps.map((step, index) => {
-        const state = at < 0 || index > at ? "pending" : index < at ? "done" : "current";
-        return (
-          <li
-            key={step}
-            data-state={state}
-            className={`flex items-center gap-1.5 ${stepText[state]}`}
-          >
-            {stepIcons[state]}
-            {stepLabels[step]}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function LiveCheckBrowser({
-  environmentId,
-  projectId,
-  layoutVersion,
-}: {
-  environmentId: EnvironmentId;
-  projectId: string;
-  layoutVersion: string;
-}) {
-  const threadId = ThreadId.make(trackingBrowserThread(projectId));
-  const threadRef = scopeThreadRef(environmentId, threadId);
-  usePreviewSession(threadRef);
-  const preview = useThreadPreviewState(threadRef);
-  const tab = Object.values(preview.sessions)[0];
-  if (!tab) return <LiveNote>Waiting for the browser</LiveNote>;
-  return (
-    <ConnectionBrowserPage
-      key={tab.tabId}
-      environmentId={environmentId}
-      threadId={threadId}
-      tabId={tab.tabId}
-      // The page is a fixed `<webview>` outside the dialog; it must stack above the dialog's z-[60].
-      zIndex={70}
-      layoutVersion={layoutVersion}
-    />
-  );
-}
-
-function LiveNote({ children }: { children: string }) {
-  return (
-    <p
-      role="status"
-      className="flex h-full items-center justify-center p-4 text-center text-sm text-muted-foreground"
-    >
-      {children}
-    </p>
-  );
-}
 
 /** The run button and its dialog: starts or reopens the website's check and shows it live. */
 export function RunCheckButton({
   environmentId,
   domain,
   idleLabel = "Run and watch",
+  open: controlledOpen,
+  onOpenChange,
   onViewResults,
 }: {
   environmentId: EnvironmentId;
   domain: Domain;
   idleLabel?: string;
+  open?: boolean;
+  onOpenChange?(open: boolean): void;
   onViewResults(): void;
 }) {
   const tracking = useTracking(environmentId);
   const connections = useConnections(environmentId);
   const reportIssue = useAtomCommand(reportIssueCommand);
   const canReport = useAtomValue(reportIssueCommand.permissionAtom(environmentId));
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setInternalOpen(next);
+    onOpenChange?.(next);
+  };
   const [settled, setSettled] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -266,8 +180,6 @@ export function RunCheckButton({
   ].join("|");
   const promptText = (promptId: string, fallback: string) =>
     config?.prompts.find((p) => p.id === promptId)?.text ?? fallback;
-  // Newest first, so the latest result sits at the top without scrolling.
-  const finished = shown ? shown.answers.map((a, i) => ({ a, key: i })).reverse() : [];
   const answered = shown?.answers.filter((a) => a.status === "answered").length ?? 0;
 
   return (
@@ -295,50 +207,20 @@ export function RunCheckButton({
                   ? `Checking ${domain.hostname}`
                   : `Checked ${domain.hostname}`}
               </DialogTitle>
-              <div className="flex items-center gap-3">
-                <div
-                  role="progressbar"
-                  aria-label="Progress"
-                  aria-valuemin={0}
-                  aria-valuemax={total}
-                  aria-valuenow={done}
-                  className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
-                >
-                  <div
-                    className="h-full rounded-full bg-primary"
-                    style={{ width: `${total ? (done / total) * 100 : 0}%` }}
-                  />
-                </div>
-                <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
-                  {done} of {total}
-                </span>
-              </div>
+              <CheckProgressBar done={done} total={total} />
             </DialogHeader>
             <div
               aria-label="Current ask"
               className="mx-6 mb-4 flex h-12 shrink-0 items-center gap-3 rounded-lg border px-3"
             >
-              {shownRunning && shown.current ? (
-                <>
-                  <AppIcon id={shown.current.engine} />
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                    {promptText(shown.current.promptId, "")}
-                  </span>
-                  <StepLine current={shown.current} />
-                </>
-              ) : shownRunning || waiting ? (
-                <>
-                  <span className="flex size-7 shrink-0 items-center justify-center rounded-md border">
-                    <Hourglass className="size-4 text-muted-foreground" />
-                  </span>
-                  <span
-                    role="status"
-                    className="min-w-0 flex-1 truncate text-sm text-muted-foreground"
-                  >
-                    {waiting ? "Starting" : done >= total ? "Finishing" : "Next ask"}
-                  </span>
-                  <StepLine current={undefined} />
-                </>
+              {shownRunning || waiting ? (
+                <CurrentAsk
+                  current={shownRunning ? shown.current : undefined}
+                  promptText={promptText}
+                  done={done}
+                  total={total}
+                  starting={waiting}
+                />
               ) : shown ? (
                 <>
                   <span role="status" className="min-w-0 flex-1 truncate text-sm font-medium">
@@ -363,56 +245,29 @@ export function RunCheckButton({
                 className="relative aspect-video self-start overflow-hidden rounded-lg border bg-muted/40"
               >
                 {usesConnector ? (
-                  <LiveNote>
-                    Watch the check in the browser connected through AmICited Connector.
-                  </LiveNote>
+                  <LiveNote>{connectorCheckNote}</LiveNote>
                 ) : !shownRunning ? (
                   <LiveNote>{waiting ? "Waiting for the browser" : "Browser closed"}</LiveNote>
                 ) : !shown.watched ? (
                   // Scheduled and catch-up checks ask in hidden windows, so there is no page to show.
-                  <LiveNote>Running in the background</LiveNote>
+                  <LiveNote>{backgroundCheckNote}</LiveNote>
                 ) : (
                   <LiveSlot>
                     <LiveCheckBrowser
                       environmentId={environmentId}
                       projectId={projectId}
                       layoutVersion={layoutVersion}
+                      // The fixed webview is outside the dialog and has to stack above its z-[60].
+                      zIndex={70}
                     />
                   </LiveSlot>
                 )}
               </div>
-              <section
-                aria-label="Finished asks"
-                className="flex min-h-0 flex-col overflow-hidden rounded-lg border md:order-first"
-              >
-                <h3 className="flex shrink-0 items-center justify-between border-b px-3 py-2 text-xs font-medium text-muted-foreground">
-                  Finished
-                  <span className="tabular-nums">{finished.length}</span>
-                </h3>
-                {finished.length ? (
-                  <ol className="min-h-0 flex-1 divide-y overflow-y-auto">
-                    {finished.map(({ a, key }) => (
-                      <li key={key} className="flex items-center gap-3 px-3 py-2">
-                        <AppIcon id={a.engine} />
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate text-sm">
-                            {promptText(a.promptId, a.prompt)}
-                          </span>
-                          {a.status !== "answered" && a.reason && (
-                            // Two lines, not a tooltip: a popup here could land on the native page.
-                            <span className="line-clamp-2 text-xs text-muted-foreground">
-                              {plainReason(a.reason)}
-                            </span>
-                          )}
-                        </span>
-                        {resultBadge(a)}
-                      </li>
-                    ))}
-                  </ol>
-                ) : (
-                  <p className="p-3 text-sm text-muted-foreground">None yet</p>
-                )}
-              </section>
+              <FinishedAsks
+                answers={shown?.answers ?? []}
+                promptText={promptText}
+                className="md:order-first"
+              />
             </div>
             <DialogFooter className="items-center">
               {(error || shownIssue?.state === "failed") && (
