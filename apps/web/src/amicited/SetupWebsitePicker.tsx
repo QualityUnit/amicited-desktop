@@ -16,6 +16,7 @@ import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runti
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { connectionAtomRuntime } from "../connection/runtime";
+import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "../hooks/useLiveRefresh";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useWorkspaceSearch } from "./workspaceSearch";
 import { DomainLogo } from "./DomainLogo";
@@ -37,15 +38,27 @@ export function useWebsiteLists(
 ) {
   const read = useAtomCommand(listCloud);
   const [lists, setLists] = useState<ReadonlyMap<string, WebsiteResult>>(() => new Map());
-  const requested = useRef(new Map<string, symbol>());
-  const load = async (workspaceId: string, refreshPlan = false) => {
+  const latestRequests = useRef(new Map<string, number>());
+  const lastRefreshAt = useRef(0);
+  const load = async (
+    workspaceId: string,
+    { refreshPlan = false, background = false }: { refreshPlan?: boolean; background?: boolean },
+  ) => {
     if (!environmentId) return;
-    const request = Symbol();
-    requested.current.set(workspaceId, request);
+    const request = (latestRequests.current.get(workspaceId) ?? 0) + 1;
+    latestRequests.current.set(workspaceId, request);
     const update = (result: WebsiteResult) => {
-      if (requested.current.get(workspaceId) === request) {
-        setLists((previous) => new Map(previous).set(workspaceId, result));
-      }
+      if (latestRequests.current.get(workspaceId) !== request) return;
+      setLists((previous) => {
+        if (
+          background &&
+          result.state !== "loaded" &&
+          previous.get(workspaceId)?.state === "loaded"
+        ) {
+          return previous;
+        }
+        return new Map(previous).set(workspaceId, result);
+      });
     };
     update({ state: "loading" });
     try {
@@ -62,17 +75,24 @@ export function useWebsiteLists(
       update({ state: "failed" });
     }
   };
-  const loadVisible = useEffectEvent(() => {
-    for (const id of workspaceIds) {
-      if (refreshPlanOnShow || !requested.current.has(id)) void load(id, refreshPlanOnShow);
-    }
-  });
+  const refreshVisible = (onShow = false) => {
+    const now = Date.now();
+    // Count the immediate read on show toward the live refresh floor.
+    if (!onShow && now - lastRefreshAt.current < LIVE_REFRESH_MIN_INTERVAL_MS) return;
+    lastRefreshAt.current = now;
+    const refreshPlan = onShow && refreshPlanOnShow;
+    for (const id of workspaceIds) void load(id, { refreshPlan, background: true });
+  };
+  const loadVisible = useEffectEvent(() => refreshVisible(true));
   const visibleIds = JSON.stringify(workspaceIds);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Load the visible workspace catalogs independently from the environment.
   useEffect(() => {
     if (environmentId && visibleIds !== "[]") loadVisible();
   }, [environmentId, visibleIds]);
-  return { lists, retry: load };
+  useLiveRefresh(refreshVisible, { enabled: environmentId !== null && workspaceIds.length > 0 });
+
+  const retry = (workspaceId: string, refreshPlan = false) => load(workspaceId, { refreshPlan });
+  return { lists, retry };
 }
 
 export function WorkspacePicker({
