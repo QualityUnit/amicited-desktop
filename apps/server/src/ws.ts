@@ -2227,8 +2227,6 @@ export const layerWsRpc = (
         "amicited.issues.update": (input) => issues.updateScoped(input),
         "amicited.issues.configureAudit": (input) => issues.configureAuditScoped(input),
         "amicited.issues.runAudit": ({ projectId }) => issues.runAuditScoped(projectId),
-        "amicited.issues.localAudit": (input) => issues.localAudit(input),
-        "amicited.issues.addFinding": (input) => issues.addFinding(input),
         "amicited.tools.list": () =>
           marketingTools.list.pipe(Effect.map((cards) => cards.map((card) => ({ ...card })))),
         "amicited.tools.run": ({ name, input }) =>

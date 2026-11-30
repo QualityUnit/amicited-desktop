@@ -100,11 +100,9 @@ export function SiteChangeReview({
             <p className="text-sm font-medium">{page || issue?.title || domain.hostname}</p>
             {summary && <p className="my-2 text-sm">{summary}</p>}
             <p className="my-2 text-sm text-muted-foreground">
-              {issue?.resolution === "audit" && issue.lastRecheck?.verdict === "clear"
-                ? "The public website passed the issue recheck."
-                : changedRun
-                  ? "Local edits · live status unverified"
-                  : "Proposed changes · live status unverified"}
+              {changedRun
+                ? "Local edits · live status unverified"
+                : "Proposed changes · live status unverified"}
             </p>
             {!domain.siteFiles && (copy || steps) ? (
               <>

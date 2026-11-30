@@ -1,6 +1,5 @@
 import { DomainConnections, type Domain } from "@amicited/cloud-client/domains";
 import { CloudClient } from "@amicited/cloud-client";
-import { auditFindings } from "@amicited/cloud-client/issues";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
@@ -32,19 +31,14 @@ import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts"
 import { ServerSettingsService } from "../serverSettings.ts";
 import { AmicitedCloud } from "./Cloud.ts";
 import * as Issues from "./Issues.ts";
-import * as MarketingTools from "@amicited/tools/service";
 
 const secrets = { read: async () => undefined, write: async () => {}, clear: async () => {} };
-const issueTestLayer = (
-  cloud = new CloudClient({ secrets, openExternal: async () => {} }),
-  tools = MarketingTools.layer,
-) =>
+const issueTestLayer = (cloud = new CloudClient({ secrets, openExternal: async () => {} })) =>
   Issues.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         SqlitePersistence.layerMemory,
         NodeCrypto.layer,
-        tools,
         Layer.mock(ScheduledTaskService)({
           list: () => Effect.succeed({ tasks: [] }),
           subscribeList: () => Stream.make({ tasks: [] }),
@@ -180,145 +174,66 @@ it.effect("completes linked issues for new and previously committed explicit set
   }).pipe(Effect.provide(settlementLayer)),
 );
 
-it.effect(
-  "saves local evidence by website, deduplicates findings and requires a measured pass to verify",
-  () =>
-    Effect.gen(function* () {
-      const group = "Search and social preview";
-      for (const [title, description, status] of [
-        ["Page title is descriptive", "Search description is useful", "pass"],
-        ["Add a page title", "Add a search description", "fail"],
-        ["Lengthen the page title", "Lengthen the search description", "fail"],
-        ["Shorten the page title", "Shorten the search description", "fail"],
-      ] as const) {
-        const findings = [title, description].map((title) => ({ title, status, why: "", fix: "" }));
-        const decoded = auditFindings({
-          status: "checked",
-          groups: [{ name: group, result: { findings } }],
-        });
-        assert.deepStrictEqual(
-          decoded?.map((finding) => finding.fingerprint),
-          [
-            `local-audit:${group}:Write a descriptive page title`,
-            `local-audit:${group}:Add a search description`,
-          ],
-        );
-      }
-      const cloud = new CloudClient({ secrets, openExternal: async () => {} });
-      const domains: Domain[] = [
-        {
-          projectId: "website",
-          workspaceId: "workspace",
-          hostname: "acme.example",
-          brand: "Acme",
-          connectionRef: "website",
-          chatProjectId: "detached",
-          chatProjects: [
-            { projectId: "old-folder", siteFiles: "/old/site", framework: "Astro" },
-            { projectId: "detached", siteFiles: null, framework: null },
-          ],
-        },
-        {
-          projectId: "private-website",
-          workspaceId: "other-workspace",
-          hostname: "private.example",
-          brand: "Private",
-          connectionRef: "private-website",
-        },
-      ];
-      let signedIn = ["workspace"];
-      cloud.domains = new DomainConnections({
-        read: async () => domains,
-        write: async () => {},
+it.effect("files issues under the website and keeps updates within the current workspace", () =>
+  Effect.gen(function* () {
+    const cloud = new CloudClient({ secrets, openExternal: async () => {} });
+    const domains: Domain[] = [
+      {
+        projectId: "website",
+        workspaceId: "workspace",
+        hostname: "acme.example",
+        brand: "Acme",
+        connectionRef: "website",
+        chatProjectId: "detached",
+        chatProjects: [
+          { projectId: "old-folder", siteFiles: "/old/site", framework: "Astro" },
+          { projectId: "detached", siteFiles: null, framework: null },
+        ],
+      },
+      {
+        projectId: "private-website",
+        workspaceId: "other-workspace",
+        hostname: "private.example",
+        brand: "Private",
+        connectionRef: "private-website",
+      },
+    ];
+    let signedIn = ["workspace"];
+    cloud.domains = new DomainConnections({
+      read: async () => domains,
+      write: async () => {},
+      client: () => cloud,
+      changed: () => {},
+      legacy: secrets,
+      secrets: () => secrets,
+      account: {
+        currentId: () => signedIn[0],
+        workspaceIds: () => signedIn,
         client: () => cloud,
-        changed: () => {},
-        legacy: secrets,
-        secrets: () => secrets,
-        account: {
-          currentId: () => signedIn[0],
-          workspaceIds: () => signedIn,
-          client: () => cloud,
-          resolveCloudDomain: async () => "unused",
-        },
-      });
-      const reports = ["fail", "unavailable", "partial", "pass"] as const;
-      let calls = 0;
-      const tools = Layer.succeed(MarketingTools.MarketingTools, {
-        list: Effect.succeed([]),
-        run: (name, input) =>
-          Effect.sync(() => {
-            const phase = reports[calls++];
-            const failed = phase === "unavailable";
-            const finding =
-              phase === "pass"
-                ? { title: "Page title is descriptive", status: "pass" }
-                : phase === "partial"
-                  ? { title: "Homepage unavailable", status: "unknown" }
-                  : { title: "Write a descriptive page title", status: "fail" };
-            return {
-              id: `run:${calls}`,
-              tool: name,
-              input,
-              status: "success" as const,
-              startedAt: `2026-11-20T12:00:0${calls}Z`,
-              durationMs: 0,
-              output: {
-                status: failed ? "could_not_check" : phase === "partial" ? "partial" : "checked",
-                groups: [
-                  {
-                    name: group,
-                    result: {
-                      findings: [
-                        {
-                          ...finding,
-                          why: "The title is too short.",
-                          fix: "Write a more descriptive title.",
-                        },
-                      ],
-                    },
-                  },
-                ],
-              },
-            };
-          }),
-      });
-      yield* Effect.gen(function* () {
-        const issues = yield* Issues.AmicitedIssues;
-        assert.strictEqual(yield* issues.canonicalProject("old-folder"), "website");
-        assert.strictEqual(yield* issues.canonicalProject("detached"), "website");
-        const { audit } = yield* issues.localAudit({ projectId: "old-folder" });
-        assert.strictEqual(audit.projectId, "website");
-        assert.deepStrictEqual(audit.result.input, { url: "https://acme.example" });
-        assert.deepStrictEqual((yield* issues.snapshot()).localAudits, [audit]);
-        const request = {
-          projectId: "detached",
-          fingerprint: `local-audit:${group}:Write a descriptive page title`,
-          auditId: "run:1",
-        };
-        const created = yield* issues.addFinding(request);
-        assert.strictEqual((yield* issues.addFinding(request)).id, created.id);
-        assert.lengthOf(yield* issues.list("website", "all"), 1);
+        resolveCloudDomain: async () => "unused",
+      },
+    });
+    yield* Effect.gen(function* () {
+      const issues = yield* Issues.AmicitedIssues;
+      assert.strictEqual(yield* issues.canonicalProject("old-folder"), "website");
+      assert.strictEqual(yield* issues.canonicalProject("detached"), "website");
+      const created = yield* issues.upsert("detached", problem);
+      assert.strictEqual((yield* issues.upsert("website", problem)).id, created.id);
+      assert.lengthOf(yield* issues.list("website", "all"), 1);
 
-        const recheck = { projectId: "website", issueId: created.id };
-        // A website whose workspace is no longer signed in is out of reach.
-        signedIn = ["other-workspace"];
-        assert.isTrue((yield* Effect.exit(issues.localAudit(recheck)))._tag === "Failure");
-        assert.isTrue(
-          (yield* Effect.exit(issues.updateScoped({ id: created.id, status: "done" })))._tag ===
-            "Failure",
-        );
-        signedIn = ["workspace"];
-        assert.isTrue((yield* Effect.exit(issues.localAudit(recheck)))._tag === "Failure");
-        assert.deepStrictEqual((yield* issues.snapshot()).localAudits, [audit]);
-        assert.strictEqual((yield* issues.localAudit(recheck)).verdict, "unknown");
-        assert.strictEqual((yield* issues.list("website", "all"))[0]?.status, "open");
-        assert.strictEqual((yield* issues.localAudit(recheck)).verdict, "clear");
-        const [verified] = yield* issues.list("website", "all");
-        assert.strictEqual(verified?.status, "done");
-        assert.strictEqual(verified?.resolution, "audit");
-        assert.strictEqual(verified?.lastRecheck?.verdict, "clear");
-      }).pipe(Effect.provide(issueTestLayer(cloud, tools)));
-    }),
+      // A website whose workspace is no longer signed in is out of reach.
+      signedIn = ["other-workspace"];
+      assert.isTrue(
+        (yield* Effect.exit(issues.updateScoped({ id: created.id, status: "done" })))._tag ===
+          "Failure",
+      );
+      signedIn = ["workspace"];
+      assert.strictEqual(
+        (yield* issues.updateScoped({ id: created.id, status: "done" })).status,
+        "done",
+      );
+    }).pipe(Effect.provide(issueTestLayer(cloud)));
+  }),
 );
 
 it.effect(
@@ -409,7 +324,6 @@ it.effect("starts one audit for a connected domain and leaves a turned-off audit
   const deps = Layer.mergeAll(
     SqlitePersistence.layerMemory,
     NodeCrypto.layer,
-    MarketingTools.layer,
     Layer.mock(ScheduledTaskService)({
       list: () => Effect.sync(() => ({ tasks: [...tasks] })),
       upsert: (input) =>
@@ -525,7 +439,6 @@ it.effect.each([
     const deps = Layer.mergeAll(
       oldAudit,
       NodeCrypto.layer,
-      MarketingTools.layer,
       Layer.mock(ScheduledTaskService)({
         list: () => Effect.succeed({ tasks: [task] }),
         upsert: (input) => Deferred.succeed(saved, input).pipe(Effect.as({ task, created: false })),

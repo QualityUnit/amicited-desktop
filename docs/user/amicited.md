@@ -52,19 +52,16 @@ the top of the sidebar or with Open issues in the command palette.
 
 After setup, a short tour shows Issues, AI Visibility and your chats.
 
-Run a free local website audit during setup or from Issues. The saved result
-shows what was checked and lets you add individual findings to Issues.
-
 Daily AmICited audits are available through cloud setup and in Issues. An
-assistant reads the connected reports and adds what it finds. Cloud checks can
-use workspace credits. Turn off the daily audit or change its time in the
-audit's Settings.
+agent audits your website, reads the connected reports and adds what it finds.
+Use Run audit now to start one right away, and Watch the audit to follow it
+while it runs. Cloud checks can use workspace credits. Turn off the daily audit
+or change its time in the audit's Settings.
 
 Start fix opens a chat with the finding's evidence. Review changes shows what
-visitors would see, along with available preview and file changes. Use Recheck
-on a local audit issue to verify the finding against the public website.
-Marking an issue done or settling its chat records the decision. Use Dismiss
-to hide a finding and Restore to bring it back.
+visitors would see, along with available preview and file changes. Marking an
+issue done or settling its chat records the decision. Use Dismiss to hide a
+finding and Restore to bring it back.
 
 ## AI Visibility
 

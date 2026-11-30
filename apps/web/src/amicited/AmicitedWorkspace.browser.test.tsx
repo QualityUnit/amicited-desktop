@@ -37,20 +37,6 @@ function temporaryStorage(entries: readonly (readonly [string, string | null])[]
   };
 }
 
-it("runs a website audit in Issues on a free workspace without a cloud connection", async () => {
-  using _mode = temporaryStorage([
-    ["amicited.developer-surface", "marketer"],
-    ["amicited:spotlight-seen", "1"],
-  ]);
-  using _environment = installFakeEnvironment([]);
-  const router = getRouter(createMemoryHistory({ initialEntries: ["/issues"] }));
-  await router.load();
-  // AppRoot owns the router.
-  await using app = await render(<AppRoot router={router} />, { router: false });
-  await app.getByRole("button", { name: "Run local audit" }).click();
-  await expect.element(app.getByText("78/100")).toBeVisible();
-});
-
 it("tours Issues first once after setup", async () => {
   using _mode = temporaryStorage([
     ["amicited.developer-surface", "marketer"],
@@ -65,7 +51,7 @@ it("tours Issues first once after setup", async () => {
   // The tour is portaled outside the rendered tree.
   const tour = page.getByRole("dialog");
   await expect.element(tour.getByText("Start here: Issues")).toBeVisible();
-  await expect.element(tour.getByText(/Add a finding from your website audit/)).toBeVisible();
+  await expect.element(tour.getByText(/Open an issue to work on it in chat/)).toBeVisible();
   await tour.getByRole("button", { name: "Next" }).click();
   await expect.element(tour.getByText("Check your website")).toBeVisible();
   expect(router.state.location.pathname).toBe("/issues");

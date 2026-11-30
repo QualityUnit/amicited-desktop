@@ -1,11 +1,7 @@
-import * as MarketingTools from "@amicited/tools/service";
 import type { Domain } from "@amicited/cloud-client/domains";
 import { domainByProject } from "@amicited/cloud-client/domainModel";
 import {
   Issue,
-  LocalAudit,
-  auditFindings,
-  auditFindingVerdict,
   IssueEvidence,
   type IssueAudit,
   IssueFailure,
@@ -79,18 +75,6 @@ export class AmicitedIssues extends Context.Service<
     readonly snapshot: () => Effect.Effect<IssuesSnapshot, IssueFailure>;
     readonly subscribe: (scoped?: boolean) => Stream.Stream<IssuesSnapshot, IssueFailure>;
     readonly canonicalProject: (projectId: string) => Effect.Effect<string, IssueFailure>;
-    readonly localAudit: (input: { projectId: string; issueId?: string }) => Effect.Effect<
-      {
-        audit: LocalAudit;
-        verdict: ReturnType<typeof auditFindingVerdict>;
-      },
-      IssueFailure
-    >;
-    readonly addFinding: (input: {
-      projectId: string;
-      fingerprint: string;
-      auditId: string;
-    }) => Effect.Effect<Issue, IssueFailure>;
     readonly updateScoped: (input: IssueUpdate) => Effect.Effect<Issue, IssueFailure>;
     readonly list: (
       projectId: string,
@@ -185,6 +169,16 @@ const migrations: ReadonlyArray<
         sql`ALTER TABLE amicited_issues ADD COLUMN recheck_verdict TEXT`,
       ]),
   ],
+  [
+    6,
+    "Remove local site audits",
+    (sql) =>
+      Effect.all([
+        sql`DROP TABLE IF EXISTS amicited_local_audits`,
+        sql`ALTER TABLE amicited_issues DROP COLUMN rechecked_at`,
+        sql`ALTER TABLE amicited_issues DROP COLUMN recheck_verdict`,
+      ]),
+  ],
 ];
 
 // Audits read every report and rank the fixes, so they need a flagship model, never a fast one.
@@ -210,8 +204,6 @@ function auditModelFor(
 interface IssueRow {
   readonly evidence: string | null;
   readonly issue_id: string;
-  readonly rechecked_at: string | null;
-  readonly recheck_verdict: string | null;
   readonly project_id: string;
   readonly fingerprint: string;
   readonly kind: string;
@@ -253,9 +245,6 @@ const toIssue = Effect.fn("AmicitedIssues.toIssue")(function* (row: IssueRow) {
   const evidence = row.evidence ? yield* decodeEvidence(row.evidence) : undefined;
   return yield* decodeIssue({
     ...(evidence ? { evidence } : {}),
-    ...(row.rechecked_at && row.recheck_verdict
-      ? { lastRecheck: { at: row.rechecked_at, verdict: row.recheck_verdict } }
-      : {}),
     id: row.issue_id,
     projectId: row.project_id,
     fingerprint: row.fingerprint,
@@ -309,8 +298,6 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const settings = yield* ServerSettings.ServerSettingsService;
   const cloud = yield* AmicitedCloud;
-  const tools = yield* MarketingTools.MarketingTools;
-  const localAuditLock = yield* Semaphore.make(1);
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const changes = yield* PubSub.sliding<void>(1);
   const notify = PubSub.publish(changes, undefined);
@@ -410,23 +397,12 @@ const make = Effect.gen(function* () {
     return (yield* requireDomain(projectId)).projectId;
   });
 
-  const decodeLocalAudit = Schema.decodeEffect(Schema.fromJsonString(LocalAudit));
-  const encodeLocalAudit = Schema.encodeEffect(Schema.fromJsonString(LocalAudit));
-  const localAuditRows = sql<{
-    audit_json: string;
-  }>`SELECT audit_json FROM amicited_local_audits`.pipe(
-    NodeSqliteClient.readOnly,
-    Effect.flatMap(Effect.forEach((row) => decodeLocalAudit(row.audit_json))),
-    Effect.mapError(fail("Could not read local website audits.")),
-  );
-
   const snapshot = Effect.fn("AmicitedIssues.snapshot")(function* (scoped = false) {
     const issues = yield* issueRows(
       sql<IssueRow>`SELECT * FROM amicited_issues ORDER BY first_seen_at`,
     );
     const audits = yield* auditRows;
     const byId = yield* tasks;
-    const localAudits = yield* localAuditRows;
     const domains = scoped ? yield* scopedDomains : yield* allDomains;
     const inScope = (projectId: string) =>
       !scoped || domains.some((domain) => domain.projectId === projectId);
@@ -438,13 +414,6 @@ const make = Effect.gen(function* () {
       audits: audits
         .filter((row) => inScope(row.project_id))
         .map((row) => toAudit(row, byId.get(row.task_id))),
-      localAudits: localAudits.filter(
-        (audit) =>
-          !scoped ||
-          domains.some(
-            (domain) => domain.projectId === audit.projectId && domain.hostname === audit.hostname,
-          ),
-      ),
     };
   });
 
@@ -543,7 +512,7 @@ const make = Effect.gen(function* () {
       } else {
         id = existing.id;
         // A problem seen again is not fixed, but a dismissal is the user's call.
-        const reopen = existing.status === "done" && !input.fingerprint.startsWith("local-audit:");
+        const reopen = existing.status === "done";
         yield* sql`
         UPDATE amicited_issues
         SET kind = ${input.kind}, title = ${input.title}, body = ${input.body},
@@ -613,115 +582,6 @@ const make = Effect.gen(function* () {
     }
     return yield* update(input);
   });
-
-  const localAudit = Effect.fn("AmicitedIssues.localAudit")(function* ({
-    projectId,
-    issueId,
-  }: {
-    projectId: string;
-    issueId?: string;
-  }) {
-    const website = yield* requireDomain(projectId);
-    const issue = issueId ? yield* findIssue(issueId) : undefined;
-    if (
-      issue &&
-      (issue.projectId !== website.projectId || !issue.fingerprint.startsWith("local-audit:"))
-    )
-      return yield* new IssueFailure({ message: "This issue does not support a local recheck." });
-    const url = `https://${website.hostname}`;
-    if (issue && issue.body.split("\n", 1)[0] !== `Page: ${url}/`)
-      return yield* new IssueFailure({
-        message: "This finding was recorded for a different website address.",
-      });
-    const result = yield* tools.run("seo.site.audit", { url });
-    const findings = result.status === "success" ? auditFindings(result.output) : null;
-    if (!findings)
-      return yield* new IssueFailure({
-        message: "Could not check the website. Check that it is reachable and try again.",
-      });
-    const current = yield* requireDomain(projectId);
-    if (current.hostname !== website.hostname)
-      return yield* new IssueFailure({ message: "The website address changed during the audit." });
-    const audit = {
-      projectId: website.projectId,
-      hostname: website.hostname,
-      checkedAt: result.startedAt,
-      result: { ...result },
-    };
-    const json = yield* encodeLocalAudit(audit).pipe(
-      Effect.mapError(fail("Could not encode the website audit.")),
-    );
-    const verdict: ReturnType<typeof auditFindingVerdict> = issue
-      ? auditFindingVerdict(findings, issue.fingerprint)
-      : "unknown";
-    const checkedAt = yield* nowIso;
-    yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          yield* sql`
-          INSERT INTO amicited_local_audits (project_id, audit_json) VALUES (${website.projectId}, ${json})
-          ON CONFLICT (project_id) DO UPDATE SET audit_json = excluded.audit_json
-        `.pipe(Effect.mapError(fail("Could not save the website audit.")));
-          if (issue) {
-            yield* sql`
-            UPDATE amicited_issues SET
-              status = CASE WHEN ${verdict} = 'clear' THEN 'done' WHEN ${verdict} = 'present' THEN 'open' ELSE status END,
-              resolution = CASE WHEN ${verdict} = 'clear' THEN 'audit' WHEN ${verdict} = 'present' THEN NULL ELSE resolution END,
-              resolved_at = CASE WHEN ${verdict} = 'clear' THEN ${audit.checkedAt} WHEN ${verdict} = 'present' THEN NULL ELSE resolved_at END,
-              last_seen_at = CASE WHEN ${verdict} = 'present' THEN ${audit.checkedAt} ELSE last_seen_at END,
-              updated_at = ${checkedAt},
-              rechecked_at = ${audit.checkedAt}, recheck_verdict = ${verdict}
-            WHERE issue_id = ${issue.id} AND status != 'dismissed' AND updated_at = ${issue.updatedAt}
-          `.pipe(Effect.mapError(fail("Could not save the issue recheck.")));
-          }
-        }),
-      )
-      .pipe(Effect.mapError(fail("Could not save the website audit.")));
-    yield* notify;
-    return { audit, verdict } as const;
-  }, localAuditLock.withPermits(1));
-
-  const addFinding = Effect.fn("AmicitedIssues.addFinding")(function* ({
-    projectId,
-    fingerprint,
-    auditId,
-  }: {
-    projectId: string;
-    fingerprint: string;
-    auditId: string;
-  }) {
-    const website = yield* requireDomain(projectId);
-    const [row] = yield* sql<{ audit_json: string }>`
-      SELECT audit_json FROM amicited_local_audits WHERE project_id = ${website.projectId}
-    `.pipe(NodeSqliteClient.readOnly, Effect.mapError(fail("Could not read the website audit.")));
-    const audit = row
-      ? yield* decodeLocalAudit(row.audit_json).pipe(
-          Effect.mapError(fail("Could not read the website audit.")),
-        )
-      : undefined;
-    if (!audit || audit.result.id !== auditId || audit.hostname !== website.hostname)
-      return yield* new IssueFailure({ message: "Open the latest website audit and try again." });
-    const findings = auditFindings(audit.result.output)?.filter(
-      (finding) =>
-        finding.fingerprint === fingerprint &&
-        (finding.status === "fail" || finding.status === "warn"),
-    );
-    if (!findings?.length)
-      return yield* new IssueFailure({ message: "This finding has no confirmed issue." });
-    const finding = findings[0]!;
-    return yield* upsert(website.projectId, {
-      fingerprint,
-      title: finding.title,
-      body: `Page: https://${website.hostname}/
-
-${finding.why}
-
-${[...new Set(findings.map((entry) => entry.fix))].join("\n\n")}`,
-      report: "Local website audit",
-      kind: "fix",
-      priority: findings.some((entry) => entry.status === "fail") ? "high" : "medium",
-    });
-  }, localAuditLock.withPermits(1));
 
   const completeSettledIssues = Effect.fn("AmicitedIssues.completeSettledIssues")(function* (
     threadId?: ThreadId,
@@ -951,7 +811,6 @@ ${[...new Set(findings.map((entry) => entry.fix))].join("\n\n")}`,
         Effect.all([
           sql`DELETE FROM amicited_issue_audits WHERE project_id = ${projectId}`,
           sql`DELETE FROM amicited_issues WHERE project_id = ${projectId}`,
-          sql`DELETE FROM amicited_local_audits WHERE project_id = ${projectId}`,
         ]),
       )
       .pipe(Effect.mapError(fail("Could not remove this domain's issues.")));
@@ -997,8 +856,6 @@ ${[...new Set(findings.map((entry) => entry.fix))].join("\n\n")}`,
     subscribe,
     canonicalProject,
     updateScoped,
-    localAudit,
-    addFinding,
     list,
     forThread,
     upsert,

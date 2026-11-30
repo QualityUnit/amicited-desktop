@@ -86,8 +86,6 @@ const list = Effect.fn("AmicitedIssues.mcpList")(function* (params: {
 
 const upsert = Effect.fn("AmicitedIssues.mcpUpsert")(function* (params: IssueUpsert) {
   const { projectId } = yield* callerProject();
-  if (params.fingerprint.startsWith("local-audit:"))
-    return yield* failure("Add local findings from the website audit.");
   return yield* asFailure((yield* AmicitedIssues).upsert(projectId, params));
 });
 
@@ -110,9 +108,7 @@ const setStatus = Effect.fn("AmicitedIssues.mcpSetStatus")(function* (params: {
     issues.update({
       id: issue.id,
       status: params.status,
-      resolution: issue.fingerprint.startsWith("local-audit:")
-        ? "agent"
-        : (params.resolution ?? "agent"),
+      resolution: params.resolution ?? "agent",
     }),
   );
 });

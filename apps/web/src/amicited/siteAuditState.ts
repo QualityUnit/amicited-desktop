@@ -1,9 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { IssuesSnapshot } from "@amicited/cloud-client/issues";
-import {
-  createEnvironmentRpcCommand,
-  createEnvironmentRpcSubscriptionAtomFamily,
-} from "@t3tools/client-runtime/state/runtime";
+import { createEnvironmentRpcSubscriptionAtomFamily } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
@@ -23,13 +20,3 @@ export function useIssues(environmentId: EnvironmentId | null | undefined) {
   );
   return Option.getOrElse(AsyncResult.value(value), () => emptySnapshot);
 }
-
-export const localAuditCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  tag: "amicited.issues.localAudit",
-  label: "website-audit:run",
-});
-
-export const addFindingCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  tag: "amicited.issues.addFinding",
-  label: "website-audit:add-finding",
-});

@@ -400,34 +400,7 @@ const handlers: Record<string, (input: never) => unknown> = {
   "amicited.domains.list": () => Effect.succeed(domains),
   "amicited.projects.list": () => Effect.succeed(localProjects),
   "amicited.domains.status": () => Effect.succeed({ state: "disconnected" }),
-  "amicited.issues.subscribe": () => subscribe([{ issues: [], audits: [], localAudits: [] }]),
-  "amicited.issues.localAudit": ({ projectId }: { projectId: string }) => {
-    const hostname =
-      domains.find((domain) => domain.projectId === projectId)?.hostname ?? "example.com";
-    const checkedAt = "2026-03-17T19:12:28.000Z";
-    return Effect.succeed({
-      verdict: "unknown",
-      audit: {
-        projectId,
-        hostname,
-        checkedAt,
-        result: {
-          id: "fixture-local-audit",
-          tool: "seo.site.audit",
-          startedAt: checkedAt,
-          durationMs: 1,
-          status: "success",
-          input: { url: `https://${hostname}` },
-          output: {
-            score: 78,
-            status: "partial",
-            coverage: "1 of 6 checks",
-            groups: [{ name: "Page metadata", result: { score: 78, findings: [] } }],
-          },
-        },
-      },
-    });
-  },
+  "amicited.issues.subscribe": () => subscribe([{ issues: [], audits: [] }]),
   "amicited.tools.run": ({ name, input }: { name: string; input: { url: string } }) =>
     Effect.succeed({
       id: "fixture-audit",

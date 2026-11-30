@@ -78,8 +78,6 @@ const RPC_AGGREGATES = {
   "amicited.issues.update": "amicited",
   "amicited.issues.configureAudit": "amicited",
   "amicited.issues.runAudit": "amicited",
-  "amicited.issues.localAudit": "amicited",
-  "amicited.issues.addFinding": "amicited",
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: "orchestrationV2",
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: "orchestration",
   [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: "orchestration",
