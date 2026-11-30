@@ -293,12 +293,14 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
     true,
   );
   listWorkspaces.mockClear();
+  const unchanged = saved;
   await Promise.all([
     account.listCloudDomains("two", true),
     account.listCloudDomains("one", true),
     account.listCloudDomains("two", true),
   ]);
   expect(listWorkspaces.mock.calls).toEqual([["https://flowhunt.test/mcp/amicited/one"]]);
+  expect(saved).toBe(unchanged);
   expect((await account.status()).currentWorkspaceId).toBe("one");
   expect([...stored.keys()]).toEqual(["one", "account"]);
   // Only the current workspace gets a live MCP check; the others share its account token.

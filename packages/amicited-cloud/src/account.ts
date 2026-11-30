@@ -381,14 +381,14 @@ export class AccountConnections {
     });
     if (selected) await this.refreshPlans(selected);
   }
-  private refreshPlans(id: string) {
+  private refreshPlans(id: string, avatar = true) {
     const account = this.options.accountSignIn;
     if (!account) return;
     const generation = this.generation;
     const client = this.client(id);
     const pending = this.planRefreshes.get(client);
     if (pending?.generation === generation) return pending.promise;
-    const promise = this.readPlans(id, account, client, generation).finally(() => {
+    const promise = this.readPlans(id, account, client, generation, avatar).finally(() => {
       if (this.planRefreshes.get(client)?.promise === promise) this.planRefreshes.delete(client);
     });
     this.planRefreshes.set(client, { generation, promise });
@@ -399,6 +399,7 @@ export class AccountConnections {
     account: NonNullable<AccountConnections["options"]["accountSignIn"]>,
     client: CloudClient,
     generation: number,
+    avatar: boolean,
   ) {
     const plans = new Map<
       string,
@@ -436,10 +437,12 @@ export class AccountConnections {
       if (plan) plans.set(id, { ...catalogEntry, ...plan });
     }
     // The avatar can change in FlowHunt too, and sessions saved before it was read have none.
-    const avatarUrl = await (async () =>
-      (await this.options.userinfo(await client.accountAccessToken())).avatarUrl)().catch(
-      () => undefined,
-    );
+    const avatarUrl = avatar
+      ? await (async () =>
+          (await this.options.userinfo(await client.accountAccessToken())).avatarUrl)().catch(
+          () => undefined,
+        )
+      : undefined;
     try {
       await this.serial(async () => {
         if (generation !== this.generation) return;
@@ -448,15 +451,14 @@ export class AccountConnections {
             this.saved.workspaces.filter((w) => catalogPlans.has(w.id)).map((w) => w.id),
           );
         }
-        if (plans.size === 0 && !avatarUrl) return;
-        await this.save({
-          ...this.saved,
-          workspaces: this.saved.workspaces.map((w) => ({
-            ...w,
-            ...plans.get(w.id),
-            ...(avatarUrl ? { avatarUrl } : {}),
-          })),
-        });
+        const workspaces = this.saved.workspaces.map((w) => ({
+          ...w,
+          ...plans.get(w.id),
+          ...(avatarUrl ? { avatarUrl } : {}),
+        }));
+        // Website loads refresh often, so an unchanged result skips the write and status push.
+        if (JSON.stringify(workspaces) === JSON.stringify(this.saved.workspaces)) return;
+        await this.save({ ...this.saved, workspaces });
       });
     } catch {
       /* A plan refresh is optional for an active sign-in. */
@@ -559,7 +561,7 @@ export class AccountConnections {
         .then((token) => account.listDomains(token, id));
       const [result] = await Promise.all([
         websites,
-        refreshPlan ? this.refreshPlans(current) : undefined,
+        refreshPlan ? this.refreshPlans(current, false) : undefined,
       ]);
       return result;
     }
