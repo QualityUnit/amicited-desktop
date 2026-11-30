@@ -91,14 +91,28 @@ function TrackingPromptsSetupForm({
       active = false;
     };
   }, [destination, domain.projectId, domain.hostname, wantsSuggestions, suggestionAttempt]);
+  const { limit } = state.snapshot.usage;
   const usedElsewhere =
     state.snapshot.usage.used - (saved?.prompts.filter((p) => p.enabled).length ?? 0);
-  const canFinish =
-    !busy &&
-    state.canSave &&
-    engines.length > 0 &&
-    prompts.some((p) => p.enabled) &&
-    prompts.every((p) => p.text.trim());
+  const used = usedElsewhere + prompts.filter((p) => p.enabled && p.text.trim()).length;
+  const over = used - limit;
+  const hasBlank = prompts.some((p) => !p.text.trim());
+  const promptProblem = hasBlank
+    ? "Write or remove the empty prompt."
+    : !prompts.some((p) => p.enabled)
+      ? "Choose at least one prompt to track."
+      : over > 0
+        ? `Uncheck ${over} ${over === 1 ? "prompt" : "prompts"} to fit ${limit} a day.`
+        : null;
+  const canFinish = !busy && state.canSave && engines.length > 0 && !promptProblem;
+  const addPrompt = () => {
+    const id = newMessageId();
+    setPrompts((rows) => [
+      ...rows,
+      { id, text: "", enabled: true, created: new Date().toISOString() },
+    ]);
+    setEditing(id);
+  };
   const finish = async (run: boolean) => {
     setBusy(true);
     setError("");
@@ -118,7 +132,7 @@ function TrackingPromptsSetupForm({
       }
       if (result.value.status === "limit_reached") {
         setError(
-          "Make room for these prompts. One limit of 20 applies across all workspaces on this computer.",
+          `Make room for these prompts. One limit of ${limit} applies across all workspaces on this computer.`,
         );
         setBusy(false);
         return;
@@ -139,10 +153,9 @@ function TrackingPromptsSetupForm({
             : "Choose questions your buyers might ask AI."}
       </p>
       <p>
-        {usedElsewhere + prompts.filter((p) => p.enabled).length} of 20 free prompts a day · One
-        limit for this computer, across workspaces
+        {used} of {limit} free prompts a day · One limit for this computer, across workspaces
       </p>
-      <BudgetBar used={usedElsewhere + prompts.filter((p) => p.enabled).length} />
+      <BudgetBar used={used} />
       <div className="am-prompt-controls">
         <CountryMenu
           country={state.snapshot.country}
@@ -169,9 +182,10 @@ function TrackingPromptsSetupForm({
                 )
               }
             />
-            {editing === p.id ? (
+            {editing === p.id || !p.text.trim() ? (
               <Input
                 aria-label="Prompt"
+                autoFocus
                 value={p.text}
                 onChange={(e) =>
                   setPrompts((rows) =>
@@ -196,19 +210,11 @@ function TrackingPromptsSetupForm({
           </div>
         ))}
       </div>
-      <Button
-        variant="ghost"
-        onClick={() =>
-          setPrompts((rows) => [
-            ...rows,
-            { id: newMessageId(), text: "", enabled: true, created: new Date().toISOString() },
-          ])
-        }
-      >
+      <Button variant="ghost" disabled={hasBlank || used >= limit} onClick={addPrompt}>
         Add a prompt
       </Button>
       <p>
-        Other countries and more than 20 prompts a day run in the cloud.{" "}
+        Other countries and more than {limit} prompts a day run in the cloud.{" "}
         <AmicitedPlanLink
           plan={plan}
           className="inline-flex items-center gap-1"
@@ -221,6 +227,7 @@ function TrackingPromptsSetupForm({
         />
       </p>
       {engines.length === 0 && <p role="status">Choose at least one AI app to track.</p>}
+      {promptProblem && <p role="status">{promptProblem}</p>}
       {error && (
         <p role="alert">
           {error}{" "}
