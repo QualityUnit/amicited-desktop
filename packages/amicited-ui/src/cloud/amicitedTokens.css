@@ -63,3 +63,20 @@
   --tracking-tight-ui: -0.01em;
   --tracking-eyebrow: 0.08em;
 }
+
+/* Default light theme: the sidebar sits a clear step under the zinc-25 canvas so it
+   reads as its own pane. Unlayered and more specific than index.css's later `:root`
+   and `[data-app-sidebar]` blocks; dark mode and theme presets never match. */
+:root:not(.dark):not([data-theme-id]),
+:root:not(.dark):not([data-theme-id]) [data-app-sidebar] {
+  --sidebar: oklch(94% 0.003 286);
+  /* Between zinc-700 and zinc-800: rows draw this at /75–/80 and still clear AA. */
+  --sidebar-muted-foreground: oklch(34% 0.013 286);
+  --sidebar-control-surface: var(--color-white);
+  --sidebar-row-hover: var(--color-zinc-100);
+}
+:root:not(.dark):not([data-theme-id]) [data-app-sidebar] {
+  --accent: var(--color-zinc-300);
+  --muted-foreground: var(--sidebar-muted-foreground);
+  --secondary-label: var(--color-zinc-600);
+}
