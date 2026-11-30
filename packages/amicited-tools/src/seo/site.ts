@@ -68,6 +68,32 @@ export function parseRobots(text: string, path = "/") {
   });
   return { access, sitemaps };
 }
+
+function lengthFinding(
+  label: string,
+  value: string,
+  min: number,
+  max: number,
+  pass: string,
+  why: string,
+) {
+  const length = value.length;
+  const title = !length
+    ? `Add a ${label}`
+    : length < min
+      ? `Lengthen the ${label}`
+      : length > max
+        ? `Shorten the ${label}`
+        : pass;
+  return finding(
+    title,
+    title === pass,
+    why,
+    length
+      ? `Your ${label} is ${length} characters. Aim for roughly ${min}–${max}.`
+      : `Write a ${label} of roughly ${min}–${max} characters.`,
+  );
+}
 export function inspectMeta(html: string) {
   const metas = [...html.matchAll(/<meta\b[^>]*>/gi)].map((m) => attrs(m[0]));
   const meta = (name: string) =>
@@ -80,21 +106,21 @@ export function inspectMeta(html: string) {
   const description = meta("description");
   return checked(
     [
-      finding(
-        title.length >= 15 && title.length <= 60
-          ? "Page title is descriptive"
-          : "Write a descriptive page title",
-        title.length >= 15 && title.length <= 60,
+      lengthFinding(
+        "page title",
+        title,
+        15,
+        60,
+        "Page title is descriptive",
         "Clear titles help people choose your result.",
-        "Write a descriptive title of roughly 15–60 characters.",
       ),
-      finding(
-        description.length >= 50 && description.length <= 160
-          ? "Search description is useful"
-          : "Add a search description",
-        description.length >= 50 && description.length <= 160,
+      lengthFinding(
+        "search description",
+        description,
+        50,
+        160,
+        "Search description is useful",
         "A useful summary can improve clicks.",
-        "Add a description of roughly 50–160 characters.",
       ),
       finding(
         "Canonical address",
