@@ -1,3 +1,4 @@
+import type { PendingCloudApproval } from "./rpc.ts";
 import type { DomainConnections } from "./domains.ts";
 import { isUsefulResult, marketingTarget } from "@amicited/tools-core";
 import * as NodeHttp from "node:http";
@@ -226,7 +227,7 @@ export class CloudClient {
       tool: string;
       free: boolean;
       readOnly: boolean;
-      destructive: boolean;
+      family: PendingCloudApproval["family"];
       arguments: Record<string, unknown>;
       resolve: (
         decision: "decline" | "accept" | "acceptForSession" | "timeout" | "cancelled",
@@ -236,6 +237,7 @@ export class CloudClient {
   private resources = new Map<string, Map<string, string>>();
   private freeGrants = new Set<string>();
   private readGrants = new Set<string>();
+  private changeGrants = new Set<string>();
   private approvalListeners = new Set<() => void>();
   subscribeApprovals(listener: () => void) {
     this.approvalListeners.add(listener);
@@ -243,24 +245,41 @@ export class CloudClient {
       this.approvalListeners.delete(listener);
     };
   }
-  pendingApprovals(): Array<{
-    requestId: string;
-    threadId: string;
-    tool: string;
-    free: boolean;
-    readOnly: boolean;
-    arguments: Record<string, unknown>;
-    message: string;
-  }> {
-    const own = [...this.approvals.entries()].map(([requestId, request]) => ({
-      requestId,
-      threadId: request.threadId,
-      tool: request.tool,
-      free: request.free,
-      readOnly: request.readOnly,
-      arguments: request.arguments,
-      message: `${cloudAction(request.tool, request.arguments, request.readOnly, this.resources.get(request.threadId))} with AmICited? ${request.destructive ? "Changes your workspace." : request.free ? "Uses a few workspace credits. No paid plan needed; welcome credits cover new accounts." : request.readOnly ? "Uses workspace credits." : "Changes your workspace and uses workspace credits."}`,
-    }));
+  pendingApprovals(): PendingCloudApproval[] {
+    const own = [...this.approvals.entries()].map(([requestId, request]) => {
+      const resources = this.resources.get(request.threadId);
+      const title = cloudAction(request.tool, request.arguments, request.readOnly, resources);
+      const consequence =
+        request.family === "deletes"
+          ? "Changes your workspace."
+          : request.free
+            ? "Uses a few workspace credits. No paid plan needed; welcome credits cover new accounts."
+            : request.readOnly
+              ? "Uses workspace credits."
+              : "Changes your workspace and uses workspace credits.";
+      const summaryArguments = { ...record(request.arguments.request ?? request.arguments) };
+      for (const key of ["domain_id", "prompt_id"]) {
+        const id = summaryArguments[key];
+        if (typeof id !== "string") continue;
+        const name = resources?.get(id);
+        delete summaryArguments[key];
+        if (name && key === "domain_id" && !title.includes(name)) summaryArguments.website = name;
+        if (name && key === "prompt_id" && !title.includes(name)) summaryArguments.prompt = name;
+      }
+      return {
+        requestId,
+        threadId: request.threadId,
+        tool: request.tool,
+        title,
+        consequence,
+        family: request.family,
+        free: request.free,
+        readOnly: request.readOnly,
+        arguments: request.arguments,
+        summaryArguments,
+        message: `${title} with AmICited? ${consequence}`,
+      };
+    });
     return [
       ...own,
       ...(this.domains?.allClients().flatMap((client) => client.pendingApprovals()) ?? []),
@@ -271,6 +290,7 @@ export class CloudClient {
       if (request.threadId === threadId) request.resolve("cancelled");
     this.freeGrants.delete(threadId);
     this.readGrants.delete(threadId);
+    this.changeGrants.delete(threadId);
     this.resources.delete(threadId);
   }
   private cancelApprovals() {
@@ -307,16 +327,24 @@ export class CloudClient {
       /^free_(?:brand_visibility|query_fanout|llms_txt|site_health|watermark_detection|watermark_removal)_(?:start|get)$/.test(
         tool,
       );
-    if (signal?.aborted || generation !== this.generation) return this.approvalFailure("cancelled");
     const readOnly = !policy.needsApproval && !policy.destructive;
+    const family = policy.destructive ? "deletes" : readOnly || free ? "checks" : "changes";
+    if (signal?.aborted || generation !== this.generation) return this.approvalFailure("cancelled");
     if (
       runtimeMode === "pre-approved" ||
       (runtimeMode === "full-access" && !policy.destructive) ||
+      (family === "changes" && this.changeGrants.has(threadId)) ||
       (!free && readOnly && this.readGrants.has(threadId)) ||
       (free && !policy.needsApproval && !policy.destructive) ||
       (free && this.freeGrants.has(threadId) && !policy.destructive)
     )
       return this.threadCall(threadId, tool, args);
+    if (family !== "deletes" && this.options.getConfirmations) {
+      const confirmations = await this.options.getConfirmations();
+      if (signal?.aborted || generation !== this.generation)
+        return this.approvalFailure("cancelled");
+      if (confirmations[family] === "allow") return this.threadCall(threadId, tool, args);
+    }
     const id = NodeCrypto.randomUUID();
     const decision = await new Promise<
       "decline" | "accept" | "acceptForSession" | "timeout" | "cancelled"
@@ -337,7 +365,7 @@ export class CloudClient {
         tool,
         free,
         readOnly,
-        destructive: policy.destructive === true,
+        family,
         arguments: args,
         resolve: finish,
       });
@@ -350,6 +378,7 @@ export class CloudClient {
     if (decision === "acceptForSession" && free && !policy.destructive)
       this.freeGrants.add(threadId);
     if (decision === "acceptForSession" && !free && readOnly) this.readGrants.add(threadId);
+    if (decision === "acceptForSession" && family === "changes") this.changeGrants.add(threadId);
     return this.threadCall(threadId, tool, args);
   }
   target(threadId: string, tool: string, args: Record<string, unknown>) {
@@ -420,6 +449,7 @@ export class CloudClient {
     this.resources.clear();
     this.freeGrants.clear();
     this.readGrants.clear();
+    this.changeGrants.clear();
     this.cancelOAuth?.();
     await this.closeSession();
   }
@@ -456,6 +486,9 @@ export class CloudClient {
     account?: boolean;
     onSessionRejected?: () => void;
     onChange?: () => void;
+    getConfirmations?: () => Promise<
+      Partial<Record<Exclude<PendingCloudApproval["family"], "deletes">, "ask" | "allow">>
+    >;
   };
   constructor(options: CloudClient["options"]) {
     this.options = options;
@@ -703,6 +736,7 @@ export class CloudClient {
     this.resources.clear();
     this.freeGrants.clear();
     this.readGrants.clear();
+    this.changeGrants.clear();
     if (this.current.state === "connecting") return this.current;
     ++this.generation;
     return this.serial(async () => {
@@ -725,6 +759,7 @@ export class CloudClient {
     this.resources.clear();
     this.freeGrants.clear();
     this.readGrants.clear();
+    this.changeGrants.clear();
     if (this.current.state === "connecting") return this.current;
     const previousConnection = this.current;
     this.current = { state: "connecting" };
@@ -855,6 +890,7 @@ export class CloudClient {
     this.resources.clear();
     this.freeGrants.clear();
     this.readGrants.clear();
+    this.changeGrants.clear();
     this.cancelOAuth?.();
     return this.serial(async () => {
       try {

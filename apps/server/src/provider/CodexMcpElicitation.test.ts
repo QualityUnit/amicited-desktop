@@ -3,7 +3,11 @@ import * as NodeAssert from "node:assert/strict";
 import { describe, it } from "vite-plus/test";
 import type * as EffectCodexSchema from "effect-codex-app-server/schema";
 
-import { describeMcpElicitation, toMcpElicitationResponse } from "./CodexMcpElicitation.ts";
+import {
+  describeMcpElicitation,
+  toMcpElicitationResponse,
+  allowedMcpToolElicitation,
+} from "./CodexMcpElicitation.ts";
 
 describe("Codex MCP elicitation approvals", () => {
   const request = {
@@ -31,6 +35,32 @@ describe("Codex MCP elicitation approvals", () => {
       required: ["approval"],
     },
   } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+
+  it("auto-accepts only Codex tool approvals for the allowed server", () => {
+    const tool = {
+      ...request,
+      serverName: "linear",
+      _meta: { codex_approval_kind: "mcp_tool_call", tool_name: "create_issue" },
+      requestedSchema: { type: "object", properties: {} },
+    } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+    const approvals = { linear: "allow" } as const;
+    NodeAssert.deepStrictEqual(allowedMcpToolElicitation(tool, approvals), {
+      action: "accept",
+      content: {},
+    });
+    NodeAssert.equal(
+      allowedMcpToolElicitation({ ...tool, serverName: "github" }, approvals),
+      undefined,
+    );
+    NodeAssert.equal(
+      allowedMcpToolElicitation({ ...request, serverName: "linear" }, approvals),
+      undefined,
+    );
+    NodeAssert.equal(
+      allowedMcpToolElicitation({ ...tool, requestedSchema: request.requestedSchema }, approvals),
+      undefined,
+    );
+  });
 
   it("preserves the app name and advertised persistence choices", () => {
     NodeAssert.deepStrictEqual(describeMcpElicitation(request), {

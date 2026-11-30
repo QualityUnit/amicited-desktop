@@ -646,6 +646,17 @@ Wave 39 site-file corrections:
 - `apps/web/src/marketingChat.tsx`: normalizes and saves the access mode before retrying a sign-in failure.
 - `apps/server/scripts/dev-replay-agent.ts`: capture-only domain substitution keeps recorded tool rows consistent with the site-folder fixture.
 
+## Inline tool approvals
+
+- `packages/contracts/src/{amicitedMcpApprovals,settings}.ts`, `packages/shared/src/serverSettings{,.test}.ts`, and `apps/server/src/serverSettings.test.ts`: persist AmICited's checks and changes preferences with independent resets and managed policy locks. Deletes have no preference.
+- `apps/server/src/server.ts`: gives the cloud client access to the server's effective settings for its confirmation gate.
+- `apps/server/src/provider/CodexMcpElicitation{,.test}.ts` and `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts`: recognize Codex's generic tool-call approval form and honor the current effective server preference during active turns.
+- `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2{,.test}.ts`: describe native MCP permissions and apply an SDK session rule after explicit approval; Claude's ask and deny rules retain precedence.
+- `packages/contracts/src/orchestrationV2.ts` and `packages/client-runtime/src/state/threadRequests.ts`: carry structured MCP tool information through the approval turn item and pending request selector.
+- `apps/web/src/components/chat/{MessagesTimeline,TimelinePendingApprovalRow,TimelineWorkEntryRow,TimelineWorkGroupRows}.tsx`, `MessagesTimeline.logic.ts` and `timelineRowContext.ts`: mount the shared MCP approval card and keep resolved approval rows at their transcript position.
+- `apps/web/src/components/settings/settingsSearch.ts`: indexes the AmICited confirmation families and deletes under Tool approvals.
+- `apps/web/src/marketingChat.tsx`, `apps/web/src/rpc/amicitedApprovals.tsx`, and `apps/web/src/marketingApprovals.browser.test.tsx`: keep AmICited confirmations and their resolved rows attached to the corresponding marketer tool call when the call is visible.
+
 ## First-run setup
 
 - `apps/web/src/components/onboarding/WelcomeWizard.tsx`: marketer setup reuses provider cards, the managed ChatGPT flow and the existing Claude installer/login command. Marketer commands run on click; developer setup retains command review.

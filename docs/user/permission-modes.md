@@ -51,6 +51,10 @@ continues without the removal and tells you what it skipped.
 While a Claude approval is pending, type a text reply to decline that request and give feedback
 directly to the agent that asked, including a subagent. Other pending requests stay unanswered.
 
+### Tool approvals
+
+Use **Always allow** on a connected app’s approval card to save the choice across chats. **Allow in this chat** appears when the provider supports a session grant. In **Settings → AI assistant → Tool approvals**, you can restore defaults for a connected app or manage AmICited’s own checks and changes. AmICited still asks before deletes in interactive chats. **Undo** on an allowed approval restores the previous preference. The action you approved can still finish.
+
 Antigravity can still send native approval requests in **Full access**. It only offers remembered
 approvals for actions that support them.
 

@@ -77,6 +77,7 @@ import type {
   ProviderUserInputAnswers,
   ProviderApprovalDecision,
   ProviderApprovalOption,
+  McpToolApproval,
   ProviderRequestKind,
   ProviderThreadId,
   ProviderTurnId,
@@ -114,6 +115,8 @@ import { ServerConfig } from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
 import {
+  allowedMcpToolElicitation,
+  codexMcpToolApproval,
   describeMcpElicitation,
   toMcpElicitationResponse,
 } from "../../provider/CodexMcpElicitation.ts";
@@ -4253,6 +4256,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           readonly requestKind: ProviderRequestKind;
           readonly prompt?: string | null;
           readonly appName?: string;
+          readonly mcpTool?: McpToolApproval;
           readonly options?: ReadonlyArray<ProviderApprovalOption>;
         }) {
           const createdAt = yield* DateTime.now;
@@ -4336,6 +4340,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ? {}
               : { prompt: input.prompt }),
             ...(input.appName === undefined ? {} : { appName: input.appName }),
+            ...(input.mcpTool === undefined ? {} : { mcpTool: input.mcpTool }),
             ...(input.options === undefined ? {} : { options: input.options }),
           };
           return { node, request, turnItem };
@@ -5557,6 +5562,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           }).pipe(Effect.orDie),
         );
 
+        let elicitationSequence = 0;
         yield* client.handleServerRequest("mcpServer/elicitation/request", (payload) =>
           Effect.gen(function* () {
             if (toMcpElicitationResponse(payload, "accept").action !== "accept") {
@@ -5582,10 +5588,21 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               } satisfies CodexSchema.McpServerElicitationRequestResponse;
             }
 
+            const mcpTool = codexMcpToolApproval(payload);
+            if (mcpTool && Option.isSome(serverSettings)) {
+              const settings = yield* serverSettings.value.getSettings.pipe(Effect.option);
+              if (Option.isSome(settings)) {
+                const response = allowedMcpToolElicitation(
+                  payload,
+                  settings.value.mcpServerApprovals,
+                );
+                if (response) return response;
+              }
+            }
             const nativeRequestId =
               payload.mode === "url"
                 ? payload.elicitationId
-                : `mcp-elicitation:${payload.serverName}`;
+                : `mcp-elicitation:${payload.serverName}:${++elicitationSequence}`;
             const described = describeMcpElicitation(payload);
             const artifacts = yield* buildApprovalRequestArtifacts({
               context,
@@ -5594,6 +5611,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               requestKind: "mcp-elicitation",
               prompt: payload.message,
               appName: described.appName,
+              ...(mcpTool ? { mcpTool } : {}),
               options: described.options,
             });
             const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
@@ -5632,7 +5650,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 }),
               ),
             );
-            return toMcpElicitationResponse(payload, resolved);
+            return toMcpElicitationResponse(
+              payload,
+              mcpTool && resolved === "acceptAlways" ? "accept" : resolved,
+            );
           }).pipe(Effect.orDie),
         );
 

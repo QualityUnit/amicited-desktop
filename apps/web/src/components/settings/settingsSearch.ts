@@ -802,7 +802,9 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: "Tool approvals",
     to: "/settings/providers",
     scope: "environment-defaults",
-    searchTerms: ["MCP server tools approval permissions ask allow"],
+    searchTerms: [
+      "MCP server tools approval permissions ask allow AmICited confirms checks credits changes workspace deletes always allow",
+    ],
     providerSettingsOnly: true,
   },
   {

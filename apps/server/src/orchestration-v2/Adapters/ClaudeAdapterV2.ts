@@ -1,6 +1,10 @@
 import { MCP_SERVER_KEY, PRODUCT_NAME } from "@amicited/identity";
 import * as DocumentText from "../../provider/DocumentText.ts";
-import { effectiveMcpServerApproval, type McpServerApprovals } from "@t3tools/contracts";
+import {
+  effectiveMcpServerApproval,
+  type McpServerApprovals,
+  type McpToolApproval,
+} from "@t3tools/contracts";
 import {
   compactDynamicToolOutput,
   mcpToolResultOutput,
@@ -3752,30 +3756,49 @@ export function claudeApprovalPresentation(input: {
   };
 }
 
+function parseClaudeMcpTool(toolName: string, server?: string) {
+  if (server) {
+    const prefix = claudeMcpToolPrefix(server);
+    if (toolName.startsWith(prefix) && toolName.length > prefix.length)
+      return { server, tool: toolName.slice(prefix.length) };
+  }
+  const match = /^mcp__(.+?)__(.+)$/.exec(toolName);
+  return match?.[1] && match[2] ? { server: match[1], tool: match[2] } : undefined;
+}
+
 export function permissionResultFromDecision(input: {
   readonly toolName: string;
   readonly decision: ProviderApprovalDecision;
   readonly toolInput: Record<string, unknown>;
   readonly toolUseID: string;
+  readonly mcpServer?: string;
   readonly suggestions?: Parameters<CanUseTool>[2]["suggestions"];
   readonly feedback?: string;
   /** Under an administrator's ceiling, T3 Code's mode is the only one; Claude cannot switch it. */
   readonly managedCeiling?: boolean;
 }): PermissionResult {
-  if (input.decision === "accept" || input.decision === "acceptForSession") {
+  const mcpServer =
+    input.decision === "acceptAlways"
+      ? parseClaudeMcpTool(input.toolName, input.mcpServer)?.server
+      : undefined;
+  const sessionGrant = input.decision === "acceptForSession" || mcpServer !== undefined;
+  if (input.decision === "accept" || sessionGrant) {
     return {
       behavior: "allow",
       updatedInput: input.toolInput,
       toolUseID: input.toolUseID,
-      decisionClassification:
-        input.decision === "acceptForSession" ? "user_permanent" : "user_temporary",
-      ...(input.decision === "acceptForSession"
+      decisionClassification: sessionGrant ? "user_permanent" : "user_temporary",
+      ...(sessionGrant
         ? {
             updatedPermissions: toSessionPermissionUpdates(
-              input.toolName,
-              input.managedCeiling === true
-                ? input.suggestions?.filter((suggestion) => suggestion.type !== "setMode")
-                : input.suggestions,
+              mcpServer === undefined
+                ? input.toolName
+                : claudeMcpToolPrefix(mcpServer).slice(0, -2),
+              mcpServer !== undefined
+                ? undefined
+                : input.managedCeiling === true
+                  ? input.suggestions?.filter((suggestion) => suggestion.type !== "setMode")
+                  : input.suggestions,
             ),
           }
         : {}),
@@ -7656,6 +7679,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           readonly requestKind: OrchestrationV2RuntimeRequest["kind"];
           readonly prompt?: string;
           readonly appName?: string;
+          readonly mcpTool?: McpToolApproval;
           readonly options?: ReadonlyArray<ProviderApprovalOption>;
           readonly presentation?: ReturnType<typeof claudeApprovalPresentation>;
 
@@ -7749,6 +7773,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   requestKind: input.requestKind as ProviderRequestKind,
                   ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
                   ...(input.appName === undefined ? {} : { appName: input.appName }),
+                  ...(input.mcpTool === undefined ? {} : { mcpTool: input.mcpTool }),
                   ...(input.options === undefined ? {} : { options: input.options }),
                   ...input.presentation,
                 }
@@ -10429,6 +10454,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
 
           const requestKind = providerRequestKindFromClaudeTool(toolName);
+          const mcpTool =
+            requestKind === "permission"
+              ? parseClaudeMcpTool(toolName, callbackOptions.mcpServer?.name)
+              : undefined;
           // The user approves the command itself; Claude's title and description only summarize it.
           const command = inputRecordValue(nativeToolInput, "command");
           const prompt =
@@ -10443,6 +10472,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             nativeRequestId,
             requestKind,
             prompt,
+            ...(mcpTool
+              ? {
+                  mcpTool: {
+                    ...mcpTool,
+                    arguments: toolInput,
+                    supportsSession: callbackOptions.suppressAlwaysAllowRule !== true,
+                    ...(callbackOptions.suppressAlwaysAllowRule ? { supportsAlways: false } : {}),
+                    ...(callbackOptions.defaultToNo ? { keyboardAccept: false } : {}),
+                  },
+                }
+              : {}),
             presentation: claudeApprovalPresentation({
               permissionMode: context.queryPolicy.permissionMode,
               prompt,
@@ -10497,8 +10537,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           return permissionResultFromDecision({
             toolName,
             ...resolvedDecision,
+            decision:
+              resolvedDecision.decision === "acceptAlways" &&
+              callbackOptions.suppressAlwaysAllowRule
+                ? "accept"
+                : resolvedDecision.decision,
             toolInput,
             toolUseID: callbackOptions.toolUseID,
+            ...(mcpTool ? { mcpServer: mcpTool.server } : {}),
             managedCeiling: context.input.runtimePolicy.maxRuntimeMode !== undefined,
             ...(callbackOptions.suggestions === undefined
               ? {}

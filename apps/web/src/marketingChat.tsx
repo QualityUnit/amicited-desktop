@@ -258,7 +258,7 @@ export function MarketingTranscriptCard({
         ? projectedItem.item
         : undefined;
   const input = current?.input as { tool?: string; arguments?: { run_id?: string } } | undefined;
-  let cloud = cloudToolResult(current?.output ?? output);
+  const cloud = cloudToolResult(current?.output ?? output);
   const runId = cloudRunId(current?.output ?? output);
   const family = input?.tool?.replace(/_(start|get)$/, "");
   const peers = visible.filter(
@@ -295,84 +295,91 @@ export function MarketingTranscriptCard({
       : null,
     source,
   );
-  const peerItem = peerDetail.data?.item ?? peer?.item;
-  const peerOutput = peerItem?.type === "dynamic_tool" ? peerItem.output : undefined;
-  if (
-    !result &&
-    shell?.hasPendingApprovals &&
-    visible.some(
-      (p) =>
-        p.item.type === "approval_request" &&
-        p.item.status === "waiting" &&
-        marketingApprovalTool(visible, p.item.requestId)?.id === projectedItem?.item.id,
+  const renderToolResult = () => {
+    const peerItem = peerDetail.data?.item ?? peer?.item;
+    const peerOutput = peerItem?.type === "dynamic_tool" ? peerItem.output : undefined;
+    if (
+      !result &&
+      shell?.hasPendingApprovals &&
+      visible.some(
+        (p) =>
+          p.item.type === "approval_request" &&
+          p.item.status === "waiting" &&
+          marketingApprovalTool(visible, p.item.requestId)?.id === projectedItem?.item.id,
+      )
     )
-  )
-    return null;
-  if (marketingSubcheckCovered(projectedItem, visible)) return null;
-  if (
-    input?.tool?.endsWith("_get") &&
-    input.arguments?.run_id &&
-    cloudRunId(peerOutput) === input.arguments.run_id
-  )
-    return null;
-  if (
-    input?.tool?.endsWith("_start") &&
-    runId &&
-    peerItem?.type === "dynamic_tool" &&
-    (peerItem.input as { arguments?: { run_id?: string } })?.arguments?.run_id === runId
-  ) {
-    const polled = cloudToolResult(peerOutput);
-    if (polled) cloud = { ...polled, ...(cloud?.target ? { target: cloud.target } : {}) };
-  }
-  if (cloud)
+      return null;
+    if (marketingSubcheckCovered(projectedItem, visible)) return null;
+    if (
+      input?.tool?.endsWith("_get") &&
+      input.arguments?.run_id &&
+      cloudRunId(peerOutput) === input.arguments.run_id
+    )
+      return null;
+    const polled =
+      input?.tool?.endsWith("_start") &&
+      runId &&
+      peerItem?.type === "dynamic_tool" &&
+      (peerItem.input as { arguments?: { run_id?: string } })?.arguments?.run_id === runId
+        ? cloudToolResult(peerOutput)
+        : null;
+    const displayedCloud = polled
+      ? { ...polled, ...(cloud?.target ? { target: cloud.target } : {}) }
+      : cloud;
+    if (displayedCloud)
+      return (
+        <CloudToolResultCard
+          cloud={{
+            ...displayedCloud,
+            arguments:
+              fetched?.type === "dynamic_tool"
+                ? fetched.input
+                : projectedItem?.item.type === "dynamic_tool"
+                  ? projectedItem.item.input
+                  : displayedCloud.arguments,
+          }}
+          onStartTrial={() => openCloudSubscription(environmentId, shell?.projectId)}
+        />
+      );
+    if (!result)
+      return (
+        <MarketingCallState
+          status={status}
+          input={projectedItem?.item.type === "dynamic_tool" ? projectedItem.item.input : undefined}
+          output={fetched?.type === "dynamic_tool" ? fetched.output : output}
+        />
+      );
     return (
-      <CloudToolResultCard
-        cloud={{
-          ...cloud,
-          arguments:
-            fetched?.type === "dynamic_tool"
-              ? fetched.input
-              : projectedItem?.item.type === "dynamic_tool"
-                ? projectedItem.item.input
-                : cloud.arguments,
-        }}
-        onStartTrial={() => openCloudSubscription(environmentId, shell?.projectId)}
-      />
-    );
-  if (
-    !result &&
-    projectedItem?.item.type === "dynamic_tool" &&
-    projectedItem.item.toolName?.includes("amicited_cloud_call")
-  )
-    return (
-      <CloudPendingApprovals
-        tool={input?.tool}
-        arguments={input?.arguments}
-        threadRef={environmentId ? { environmentId, threadId: projectedItem.sourceThreadId } : null}
-        fallback={
-          <MarketingCallState status={status} input={projectedItem.item.input} output={output} />
+      <ChatMarketingResult
+        result={result}
+        ask={() =>
+          void startTask(resultQuestion(result), false, result).catch(() =>
+            toastManager.add({
+              type: "error",
+              title: "Could not open your question. Please try again.",
+            }),
+          )
         }
       />
     );
-  if (!result)
-    return (
-      <MarketingCallState
-        status={status}
-        input={projectedItem?.item.type === "dynamic_tool" ? projectedItem.item.input : undefined}
-        output={fetched?.type === "dynamic_tool" ? fetched.output : output}
-      />
-    );
+  };
+  const body = renderToolResult();
+  if (
+    !input?.tool ||
+    !current?.toolName?.includes("amicited_cloud_call") ||
+    !environmentId ||
+    !projectedItem
+  ) {
+    return body;
+  }
   return (
-    <ChatMarketingResult
-      result={result}
-      ask={() =>
-        void startTask(resultQuestion(result), false, result).catch(() =>
-          toastManager.add({
-            type: "error",
-            title: "Could not open your question. Please try again.",
-          }),
-        )
-      }
+    <CloudPendingApprovals
+      tool={input.tool}
+      arguments={input.arguments}
+      anchor={projectedItem.item.id}
+      active={current.status !== "completed" && current.status !== "failed"}
+      threadRef={{ environmentId, threadId: projectedItem.sourceThreadId }}
+      fallback={body}
     />
   );
 }

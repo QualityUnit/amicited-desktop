@@ -1,6 +1,53 @@
-import type { ProviderApprovalDecision, ProviderApprovalOption } from "@t3tools/contracts";
+import {
+  effectiveMcpServerApproval,
+  mcpApprovalServerName,
+  type McpServerApprovals,
+  type McpToolApproval,
+  type ProviderApprovalDecision,
+  type ProviderApprovalOption,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import type * as EffectCodexSchema from "effect-codex-app-server/schema";
+
+const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
+
+export function codexMcpToolApproval(
+  payload: EffectCodexSchema.McpServerElicitationRequestParams,
+): McpToolApproval | undefined {
+  const meta = payload._meta;
+  // Codex 0.172 builds tool-call approvals with an empty form and reserved metadata.
+  if (
+    payload.mode !== "form" ||
+    !isRecord(meta) ||
+    meta.codex_approval_kind !== "mcp_tool_call" ||
+    meta.codex_requires_user_input === true ||
+    meta.source === "connector" ||
+    typeof meta.tool_name !== "string" ||
+    !meta.tool_name ||
+    Object.keys(payload.requestedSchema.properties ?? {}).length !== 0 ||
+    (payload.requestedSchema.required?.length ?? 0) !== 0
+  )
+    return undefined;
+  return {
+    server: mcpApprovalServerName(payload.serverName),
+    tool: meta.tool_name,
+    arguments: isRecord(meta.tool_params) ? meta.tool_params : {},
+    supportsSession:
+      meta.persist === "session" ||
+      (Array.isArray(meta.persist) && meta.persist.includes("session")),
+  };
+}
+
+export function allowedMcpToolElicitation(
+  payload: EffectCodexSchema.McpServerElicitationRequestParams,
+  approvals: McpServerApprovals,
+) {
+  if (
+    effectiveMcpServerApproval(approvals, mcpApprovalServerName(payload.serverName)) === "allow" &&
+    codexMcpToolApproval(payload)
+  )
+    return toMcpElicitationResponse(payload, "accept");
+}
 
 const NullableMcpElicitationString = Schema.NullOr(Schema.String);
 const McpElicitationMetadata = Schema.Struct({

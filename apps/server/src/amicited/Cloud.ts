@@ -25,6 +25,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as ServerConfig from "../config.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
 import { domainFaviconDirectory } from "./DomainFavicons.ts";
@@ -60,7 +61,17 @@ export const layer = Layer.effect(
     const launcher = yield* ExternalLauncher.ExternalLauncher;
     const config = yield* ServerConfig.ServerConfig;
     const account = config.stateDir;
+    const settings = yield* Effect.serviceOption(ServerSettingsService);
     const context = yield* Effect.context<never>();
+    const getConfirmations = () =>
+      Option.isSome(settings)
+        ? Effect.runPromiseWith(context)(
+            settings.value.getSettings.pipe(
+              Effect.map((value) => value.amicitedConfirmations),
+              Effect.orElseSucceed(() => ({})),
+            ),
+          )
+        : Promise.resolve({});
     const entry = async (reference = account) => {
       const { AsyncEntry } = requireKeyring("@napi-rs/keyring") as typeof Keyring;
       return new AsyncEntry("AmICited Desktop Cloud", reference);
@@ -120,6 +131,7 @@ export const layer = Layer.effect(
     const cloud = new CloudClient({
       ...(fixtureEndpoint ? { endpoint: fixtureEndpoint } : {}),
       secrets: secretsFor(),
+      getConfirmations,
       openExternal,
     });
     const run = Effect.runPromiseWith(context);
@@ -163,6 +175,7 @@ export const layer = Layer.effect(
       client: (secrets, open, rejected, target) => {
         const client = new CloudClient({
           secrets,
+          getConfirmations,
           openExternal: open,
           onSessionRejected: rejected,
           onChange: () => cloud.account?.changed(),
@@ -217,6 +230,7 @@ export const layer = Layer.effect(
       client: (secrets) =>
         new CloudClient({
           secrets,
+          getConfirmations,
           ...(fixtureEndpoint ? { endpoint: fixtureEndpoint } : {}),
           openExternal,
         }),

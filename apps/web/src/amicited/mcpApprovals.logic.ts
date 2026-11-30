@@ -1,9 +1,16 @@
 import {
   BUILT_IN_MCP_SERVER,
   effectiveMcpServerApproval,
+  mcpApprovalServerName,
   type McpServerApprovals,
   type ServerProvider,
 } from "@t3tools/contracts";
+
+export function mcpServerDisplayName(server: string) {
+  if (mcpApprovalServerName(server) === BUILT_IN_MCP_SERVER) return "AmICited";
+  if (server === "github") return "GitHub";
+  return server.charAt(0).toUpperCase() + server.slice(1).replaceAll(/[-_]/g, " ");
+}
 
 export type McpApprovalProvider = Pick<
   ServerProvider,
@@ -30,7 +37,7 @@ export function mcpApprovalRows(
     const mode = effectiveMcpServerApproval(approvals, server);
     return {
       server,
-      label: builtIn ? "AmICited" : server,
+      label: mcpServerDisplayName(server),
       builtIn,
       mode,
       isDefault: !Object.hasOwn(approvals, server),

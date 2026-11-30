@@ -2382,6 +2382,30 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
       ),
     );
 
+    it.effect("enforces managed AmICited confirmation families", () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        assert.equal((yield* service.getSettings).amicitedConfirmations.changes, "ask");
+        const rejected = yield* service
+          .updateSettings({ amicitedConfirmations: { changes: "allow" } })
+          .pipe(Effect.flip);
+        assert.equal(rejected.managedSetting, "amicitedConfirmations.changes");
+        yield* service.updateSettings({ amicitedConfirmations: { checks: "allow" } });
+        assert.deepEqual((yield* service.getSettings).amicitedConfirmations, {
+          checks: "allow",
+          changes: "ask",
+        });
+      }).pipe(
+        Effect.provide(
+          layerServerSettings({
+            schemaVersion: 1,
+            organization: "Example Corp",
+            settings: { "amicitedConfirmations.changes": { value: "ask", locked: true } },
+          }),
+        ),
+      ),
+    );
+
     it.effect("accepts a project override that brings the locked value inside a new setting", () =>
       Effect.gen(function* () {
         const service = yield* ServerSettingsModule.ServerSettingsService;

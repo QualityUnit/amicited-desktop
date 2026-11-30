@@ -39,7 +39,7 @@ it("lists the built-in server, enabled providers’ servers, and saved overrides
     },
     {
       server: "atlas",
-      label: "atlas",
+      label: "Atlas",
       builtIn: false,
       mode: "inherit",
       isDefault: true,
@@ -49,7 +49,7 @@ it("lists the built-in server, enabled providers’ servers, and saved overrides
     },
     {
       server: "removed",
-      label: "removed",
+      label: "Removed",
       builtIn: false,
       mode: "ask",
       isDefault: false,
@@ -59,7 +59,7 @@ it("lists the built-in server, enabled providers’ servers, and saved overrides
     },
     {
       server: "shared",
-      label: "shared",
+      label: "Shared",
       builtIn: false,
       mode: "inherit",
       isDefault: false,

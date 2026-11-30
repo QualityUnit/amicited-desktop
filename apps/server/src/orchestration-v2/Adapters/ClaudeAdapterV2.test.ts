@@ -919,6 +919,25 @@ describe("ClaudeAdapterV2 session permissions", () => {
     assert.equal(result.interrupt, undefined);
   });
 
+  it("grants the MCP server for this session after an always-allow decision", () => {
+    const result = ClaudeAdapterV2.permissionResultFromDecision({
+      toolName: "mcp__linear__create_issue",
+      decision: "acceptAlways",
+      toolInput: { title: "New issue" },
+      toolUseID: "create-issue",
+    });
+    assert.equal(result.behavior, "allow");
+    if (result.behavior !== "allow") return;
+    assert.deepEqual(result.updatedPermissions, [
+      {
+        type: "addRules",
+        behavior: "allow",
+        rules: [{ toolName: "mcp__linear" }],
+        destination: "session",
+      },
+    ]);
+  });
+
   it("forces suggested permission updates to session scope", () => {
     const result = ClaudeAdapterV2.permissionResultFromDecision({
       toolName: "Bash",

@@ -671,6 +671,17 @@ describe("serverSettings helpers", () => {
     expect(current.mcpServerApprovals).toEqual({ "amicited-local": "ask", github: "allow" });
   });
 
+  it("merges AmICited confirmation families and resets each independently", () => {
+    const current = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      amicitedConfirmations: { checks: "ask", changes: "allow" },
+    });
+    const next = applyServerSettingsPatch(current, {
+      amicitedConfirmations: { checks: "allow", changes: null },
+    });
+    expect(next.amicitedConfirmations).toEqual({ checks: "allow" });
+    expect(current.amicitedConfirmations).toEqual({ checks: "ask", changes: "allow" });
+  });
+
   it("stores background activity profiles as a versioned object and syncs legacy aliases", () => {
     const next = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
       backgroundActivity: {
