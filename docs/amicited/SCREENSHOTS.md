@@ -95,7 +95,7 @@ renderer screenshots omit native macOS traffic lights. Evals need the API key
 or proxy described in `evals/mcp-tool-use/README.md`; missing credentials do not
 count as a scored result.
 
-The harnesses set `T3CODE_DEV_REPLAY_CAPTURE=1` so recorded thinking and
+The harnesses set `AMICITED_DEV_REPLAY_CAPTURE=1` so recorded thinking and
 pending-tool intervals last long enough for the three theme/viewport captures.
 Normal Replay timing stays unchanged.
 

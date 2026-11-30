@@ -15,6 +15,7 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { CLI_NAME } from "@amicited/identity";
+import { overlayAmicitedEnv } from "@amicited/identity/env";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -623,6 +624,7 @@ const command = Command.make(
 );
 
 if (import.meta.main) {
+  overlayAmicitedEnv();
   Command.run(command, { version: "0.0.0" }).pipe(
     Effect.provide(Layer.mergeAll(Logger.layer([Logger.consolePretty()]), NodeServices.layer)),
     NodeRuntime.runMain,

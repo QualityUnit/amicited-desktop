@@ -6,8 +6,10 @@
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
+import { overlayAmicitedEnv } from "@amicited/identity/env";
 import { optimizeDeps, resolveConfig } from "vite";
 
+overlayAmicitedEnv();
 const webRoot = NodePath.dirname(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)));
 
 const configStart = performance.now();
