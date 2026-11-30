@@ -1590,7 +1590,6 @@ function OpenCommandPaletteDialog(props: {
       ["Open issues", "/issues"],
       ["Open connections", "/marketing-settings"],
       ["Open AI visibility", "/visibility"],
-      ["Switch workspace", "/settings/general"],
     ] as const) {
       actionItems.push({
         kind: "action",

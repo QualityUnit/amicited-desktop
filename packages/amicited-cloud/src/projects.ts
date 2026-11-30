@@ -2,7 +2,7 @@ import type { LocalProjectRecord } from "./rpc.ts";
 
 export type LocalProject = typeof LocalProjectRecord.Type;
 
-/** Marketer projects with no website, scoped to the AmICited workspace that added them. */
+/** Marketer projects with no website, each kept in the AmICited workspace that added it. */
 export class LocalProjects {
   private rows: LocalProject[] | undefined;
   private queue: Promise<unknown> = Promise.resolve();
@@ -10,7 +10,7 @@ export class LocalProjects {
     read(): Promise<LocalProject[]>;
     write(rows: LocalProject[]): Promise<void>;
     /** Absent when the app runs without an AmICited account. */
-    currentWorkspaceId?(): string | undefined;
+    workspaces?(): { current: string | undefined; ids: readonly string[] };
   };
   constructor(options: LocalProjects["options"]) {
     this.options = options;
@@ -24,20 +24,21 @@ export class LocalProjects {
     await this.options.write(rows);
     this.rows = rows;
   }
+  /** Projects of every signed-in workspace, listed together like their websites. */
   scoped() {
     return this.serial(async (rows) => {
-      if (!this.options.currentWorkspaceId) return [...rows];
-      const id = this.options.currentWorkspaceId();
-      return id ? rows.filter((row) => row.workspaceId === id) : [];
+      if (!this.options.workspaces) return [...rows];
+      const { ids } = this.options.workspaces();
+      return rows.filter((row) => row.workspaceId !== undefined && ids.includes(row.workspaceId));
     });
   }
-  register(projectId: string, folder: string | null, expectedWorkspaceId?: string) {
+  register(projectId: string, folder: string | null, targetWorkspaceId?: string) {
     return this.serial(async (rows) => {
-      const workspaceId = this.options.currentWorkspaceId?.();
-      if (this.options.currentWorkspaceId && !workspaceId)
-        throw new Error("Sign in to add a project.");
-      if (expectedWorkspaceId !== undefined && expectedWorkspaceId !== workspaceId)
-        throw new Error("The selected workspace has changed.");
+      const known = this.options.workspaces?.();
+      const workspaceId = known ? (targetWorkspaceId ?? known.current) : undefined;
+      if (known && !workspaceId) throw new Error("Sign in to add a project.");
+      if (known && workspaceId && !known.ids.includes(workspaceId))
+        throw new Error("This workspace is no longer available.");
       const existing = rows.find((row) => row.projectId === projectId);
       if (existing) {
         if (existing.workspaceId !== workspaceId)

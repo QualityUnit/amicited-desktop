@@ -1,6 +1,6 @@
 import * as AmicitedTracking from "./amicited/Tracking.ts";
 import * as AmicitedConnections from "./amicited/Connections.ts";
-import { inspectSiteFiles } from "@amicited/cloud-client/siteFiles";
+import { detectSitePlatform, inspectSiteFiles } from "@amicited/cloud-client/siteFiles";
 import { configureDomain } from "./amicited/ConfigureDomain.ts";
 import { addProject } from "./amicited/AddProject.ts";
 import { CloudDomainError } from "@amicited/cloud-client/domains";
@@ -2032,11 +2032,6 @@ export const layerWsRpc = (
             try: () => cloud.account!.searchWorkspaces(query),
             catch: () => new DomainFailure({ message: "Could not search workspaces." }),
           }),
-        "amicited.account.switchWorkspace": ({ workspaceId }) =>
-          Effect.tryPromise({
-            try: () => cloud.account!.switchWorkspace(workspaceId),
-            catch: () => new DomainFailure({ message: "Could not switch workspace." }),
-          }),
         "amicited.account.removeWorkspace": ({ workspaceId }) =>
           Effect.tryPromise({
             try: () => cloud.account!.removeWorkspace(workspaceId),
@@ -2124,6 +2119,8 @@ export const layerWsRpc = (
                   "Could not read this folder. Check that it exists on this computer and try again.",
               }),
           }),
+        "amicited.domains.detectPlatform": ({ website }) =>
+          Effect.promise(() => detectSitePlatform(website)),
         "amicited.domains.save": ({ projectId, website, brand, ...metadata }) =>
           projectService.getById(ProjectId.make(projectId)).pipe(
             Effect.mapError(

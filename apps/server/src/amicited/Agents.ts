@@ -105,9 +105,10 @@ const make = Effect.gen(function* () {
       (task) => task.id === id,
     );
     if (!task || !domainByProject(yield* domains, task.projectId))
-      return yield* fail("This agent is unavailable in this workspace.");
+      return yield* fail("This agent is unavailable. Sign in to its workspace again.");
     const internal = yield* sql`SELECT 1 FROM amicited_issue_audits WHERE task_id = ${id}`;
-    if (internal.length) return yield* fail("This agent is unavailable in this workspace.");
+    if (internal.length)
+      return yield* fail("This agent is unavailable. Sign in to its workspace again.");
     return task;
   });
 
@@ -196,7 +197,7 @@ const make = Effect.gen(function* () {
   const save = Effect.fn("AmicitedAgents.save")(
     function* (input: AgentSaveInput) {
       if (!domainByProject(yield* domains, input.projectId))
-        return yield* fail("Choose a domain in this workspace.");
+        return yield* fail("Choose one of your domains.");
       const project = yield* projects.getById(input.projectId);
       if (Option.isNone(project)) return yield* fail("This domain is unavailable.");
       const current = yield* settings.getSettings;
@@ -210,7 +211,7 @@ const make = Effect.gen(function* () {
           const existing = input.id === undefined ? null : yield* findAgent(input.id);
           const scoped = yield* domains;
           const domain = domainByProject(scoped, input.projectId);
-          if (!domain) return yield* fail("Choose a domain in this workspace.");
+          if (!domain) return yield* fail("Choose one of your domains.");
           // Runs open chats where the domain's new chats go, like the daily audit.
           const chatProjectId =
             input.projectId === domain.projectId && domain.chatProjectId
@@ -315,7 +316,7 @@ const make = Effect.gen(function* () {
   const draft = Effect.fn("AmicitedAgents.draft")(
     function* (projectId: ProjectId, threadId: ThreadId, input: AgentDraftInput) {
       if (!domainByProject(yield* domains, projectId))
-        return yield* fail("Open a chat in a domain in this workspace.");
+        return yield* fail("Open a chat in one of your domains.");
       const id = yield* random.uuidV4();
       const savedSchedule = input.schedule ? yield* encodeSchedule(input.schedule) : null;
       yield* sql`

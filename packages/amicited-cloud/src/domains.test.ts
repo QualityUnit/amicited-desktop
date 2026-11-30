@@ -306,32 +306,47 @@ it("round-trips CMS and site files, migrates old rows, and preserves them when d
     brand: "Updated",
   });
 });
-it("stops a paid workspace on a refused cloud domain and keeps a free one local", async () => {
-  const refused = { isError: true, content: [{ type: "text", text: "Domain limit reached" }] };
-  const setup = (access: string) => {
-    const calls: string[] = [];
-    const client = {
-      call: async (name: string) => {
-        calls.push(name);
-        return name === "list_domains" ? { content: [{ type: "text", text: "[]" }] } : refused;
+it("creates every website in AmICited before saving it, including older local ones", async () => {
+  const resolveCloudDomain = vi.fn(async (_w: string, _hostname: string): Promise<string> => {
+    throw new Error("Domain limit reached");
+  });
+  const { domains } = fixture(
+    undefined,
+    [
+      {
+        projectId: "old",
+        hostname: "old.example",
+        brand: "Old",
+        connectionRef: "old",
+        workspaceId: "w",
       },
-    } as unknown as CloudClient;
-    const { domains: linked } = fixture(undefined, [], {
+    ],
+    {
       currentId: () => "w",
-      workspaceAccess: () => access,
-      client: () => client,
-      status: async () => ({ workspaces: [{ id: "w", access }] }),
-    });
-    return { linked, calls };
-  };
-  const paid = setup("full");
-  await expect(paid.linked.register("p", "acme.com", "Acme")).rejects.toThrow(
-    "Could not add acme.com to AmICited: Domain limit reached",
+      workspaceIds: () => ["w"],
+      client: () => {
+        throw new Error("Unexpected client");
+      },
+      resolveCloudDomain,
+    },
   );
-  expect(paid.calls).toEqual(["create_domain", "list_domains"]);
-  const free = setup("free");
-  expect((await free.linked.register("p", "acme.com", "Acme")).domainId).toBeUndefined();
-  expect(free.calls).toEqual([]);
+  await expect(domains.register("p", "acme.com", "Acme")).rejects.toThrow("Domain limit reached");
+  expect((await domains.metadata()).map((row) => row.projectId)).toEqual(["old"]);
+  resolveCloudDomain.mockImplementation(
+    async (_w: string, hostname: string) => `cloud-${hostname}`,
+  );
+  expect(await domains.register("p", "acme.com", "Acme")).toMatchObject({
+    workspaceId: "w",
+    domainId: "cloud-acme.com",
+  });
+  const provision = vi.fn();
+  expect(
+    await domains.configure(
+      { mode: "edit", workspaceId: "w", projectId: "old", website: "old.example", brand: "Old" },
+      provision,
+    ),
+  ).toMatchObject({ domainId: "cloud-old.example" });
+  expect(resolveCloudDomain).toHaveBeenLastCalledWith("w", "old.example", "Old", undefined);
 });
 
 it("keeps the domain and its original chat project when switching site folders", async () => {
@@ -355,6 +370,7 @@ it("keeps the domain and its original chat project when switching site folders",
     ],
     {
       currentId: () => "one",
+      workspaceIds: () => ["one"],
       client: () => cloud,
       resolveCloudDomain,
     },
@@ -392,19 +408,20 @@ it("keeps the domain and its original chat project when switching site folders",
   expect(resolveCloudDomain).not.toHaveBeenCalled();
 });
 
-it("provisions no local project when cloud creation is rejected or the workspace changes", async () => {
-  let active = "one";
+it("adds domains to any signed-in workspace and provisions nothing when the cloud refuses", async () => {
+  let signedIn = ["one", "two"];
   const resolveCloudDomain = vi.fn(async (): Promise<string> => {
     throw new Error("Domain limit reached");
   });
   const { domains } = fixture(undefined, [], {
-    currentId: () => active,
+    currentId: () => "two",
+    workspaceIds: () => signedIn,
     client: () => {
       throw new Error("Unexpected client");
     },
     resolveCloudDomain,
   });
-  const provision = vi.fn(async () => ({ projectId: "local", siteFiles: null }));
+  const provision = vi.fn(async (hostname: string) => ({ projectId: hostname, siteFiles: null }));
   const input = {
     mode: "cloud",
     workspaceId: "one",
@@ -413,10 +430,23 @@ it("provisions no local project when cloud creation is rejected or the workspace
   } as const;
   await expect(domains.configure(input, provision)).rejects.toThrow("Domain limit reached");
   resolveCloudDomain.mockImplementationOnce(async () => {
-    active = "two";
+    signedIn = ["two"];
     return "cloud-id";
   });
-  await expect(domains.configure(input, provision)).rejects.toThrow("active workspace changed");
+  await expect(domains.configure(input, provision)).rejects.toThrow("no longer available");
   expect(provision).not.toHaveBeenCalled();
   expect(await domains.metadata()).toEqual([]);
+  signedIn = ["one", "two"];
+  resolveCloudDomain.mockImplementation(async () => "cloud-id");
+  await domains.configure(input, provision);
+  await domains.configure({ ...input, workspaceId: "two", website: "beta.example" }, provision);
+  await expect(domains.configure(input, provision)).rejects.toThrow(
+    "already added to this workspace",
+  );
+  expect((await domains.scoped()).map((row) => [row.hostname, row.workspaceId])).toEqual([
+    ["acme.example", "one"],
+    ["beta.example", "two"],
+  ]);
+  signedIn = ["two"];
+  expect((await domains.scoped()).map((row) => row.hostname)).toEqual(["beta.example"]);
 });

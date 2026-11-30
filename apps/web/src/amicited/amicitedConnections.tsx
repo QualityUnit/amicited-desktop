@@ -289,9 +289,7 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
   );
   return (
     <div className="am-page am-connections">
-      <h1 className="sr-only">
-        {onboarding ? "Connect your AI apps" : `${current?.name ?? "Workspace"} / Connections`}
-      </h1>
+      <h1 className="sr-only">{onboarding ? "Connect your AI apps" : "Connections"}</h1>
       <p>
         AmICited asks your prompts in its own browser on this computer, signed in as you. Sign in
         once to each. Your agents ask first before anything goes public.
@@ -472,9 +470,7 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
           </section>
           <section className="am-card">
             <h2>AmICited account</h2>
-            <p>
-              {current?.email} · {current?.name} · {current?.plan}
-            </p>
+            <p>{current?.email}</p>
             <MarketingLink href="/settings/account">Account</MarketingLink>
           </section>
         </>

@@ -7,15 +7,7 @@ export type Domain = typeof DomainRecord.Type;
 export { normalizeDomain } from "./domainModel.ts";
 /** A domain setup failure with a user-facing message. */
 export class CloudDomainError extends Error {}
-import { domainByProject, normalizeDomain } from "./domainModel.ts";
-const resultText = (result: unknown) => {
-  const content = (result as { content?: unknown }).content;
-  return (Array.isArray(content) ? (content as Array<{ text?: unknown }>) : [])
-    .flatMap((part) => (typeof part?.text === "string" ? [part.text] : []))
-    .join(" ")
-    .trim();
-};
-
+import { domainByProject, guessBrandName, normalizeDomain } from "./domainModel.ts";
 const withoutDomainId = ({ domainId: _domainId, ...domain }: Domain) => domain;
 
 // Credentials and sessions are partitioned by project, including projects without metadata.
@@ -44,17 +36,16 @@ export class DomainConnections {
     client(secrets: SecretStorage): CloudClient;
     changed(): void;
     account?: {
-      resolveCloudDomain?(
+      resolveCloudDomain(
         workspaceId: string,
         hostname: string,
         brand: string,
         domainId?: string,
       ): Promise<string>;
       currentId(): string | undefined;
-      workspaceAccess?(id: string): string | undefined;
+      workspaceIds(): readonly string[];
       client(id: string): CloudClient;
       allClients?(): CloudClient[];
-      status?(): Promise<{ workspaces: readonly { id: string; access: string }[] }>;
     };
   };
   constructor(options: DomainConnections["options"]) {
@@ -92,68 +83,59 @@ export class DomainConnections {
       }))),
     ]);
   }
+  /** Websites of every signed-in workspace, so one sidebar shows them all. */
   async scoped() {
     const rows = await this.metadata();
-    return this.options.account
-      ? rows.filter(
-          (row) =>
-            row.workspaceId === this.options.account!.currentId() && row.workspaceId !== undefined,
-        )
-      : rows;
+    const account = this.options.account;
+    if (!account) return rows;
+    const ids = account.workspaceIds();
+    return rows.filter((row) => row.workspaceId !== undefined && ids.includes(row.workspaceId));
+  }
+  private targetWorkspace(workspaceId?: string) {
+    const account = this.options.account;
+    if (!account) return undefined;
+    const id = workspaceId ?? account.currentId();
+    if (!id) throw new Error("Sign in to continue.");
+    if (!account.workspaceIds().includes(id))
+      throw new CloudDomainError("This workspace is no longer available. Reopen the domain form.");
+    return id;
   }
   async older() {
     return (await this.metadata()).filter((row) => !row.workspaceId);
   }
   async adopt(projectId: string) {
-    const id = this.options.account?.currentId();
+    const id = this.targetWorkspace();
     if (!id) throw new Error("Sign in to continue.");
-    const domain = await this.serial(async () => {
+    const row = (await this.metadata()).find((r) => r.projectId === projectId);
+    if (!row || (row.workspaceId && row.workspaceId !== id))
+      throw new Error("Website is not available in this workspace.");
+    const domainId = await this.cloudDomainId(
+      id,
+      row.hostname,
+      row.brand,
+      row.workspaceId ? row.domainId : undefined,
+    );
+    return this.serial(async () => {
       const rows = (this.rows ??= await this.options.read());
-      const row = rows.find((r) => r.projectId === projectId);
-      if (!row || (row.workspaceId && row.workspaceId !== id))
+      const current = rows.find((r) => r.projectId === projectId);
+      if (!current || (current.workspaceId && current.workspaceId !== id))
         throw new Error("Website is not available in this workspace.");
-      const updated = { ...(row.workspaceId ? row : withoutDomainId(row)), workspaceId: id };
-      const next = rows.map((r) => (r === row ? updated : r));
+      const updated = { ...current, workspaceId: id, domainId };
+      const next = rows.map((r) => (r === current ? updated : r));
       await this.options.write(next);
       this.rows = next;
       this.options.changed();
       return updated;
     });
-    await this.createCloudDomain(domain);
-    return (await this.metadata()).find((r) => r.projectId === projectId)!;
   }
-  private async createCloudDomain(domain: Domain) {
-    if (!domain.workspaceId || domain.domainId) return;
-    const account = this.options.account!;
-    if (account.workspaceAccess?.(domain.workspaceId) === "free") return;
-    const client = account.client(domain.workspaceId);
-    let reason = "";
-    try {
-      const created = await client.call("create_domain", {
-        create_request: {
-          homepage_url: `https://${domain.hostname}`,
-          ...(domain.brand ? { brand_name: domain.brand } : {}),
-        },
-      });
-      if (!created.isError) {
-        await this.rememberDomain(domain.projectId, created);
-        return;
-      }
-      reason = resultText(created);
-      // The workspace may already track this website; link it instead of failing.
-      const listed = await client.call("list_domains", {});
-      if (!listed.isError) await this.rememberDomain(domain.projectId, listed);
-      if ((await this.metadata()).find((r) => r.projectId === domain.projectId)?.domainId) return;
-    } catch (error) {
-      reason = error instanceof Error ? error.message : String(error);
-    }
-    const workspace = (await account.status?.())?.workspaces.find(
-      (w) => w.id === domain.workspaceId,
+  /** Every website is an AmICited domain, so saving one creates or links it in the cloud first. */
+  private cloudDomainId(workspaceId: string, hostname: string, brand: string, domainId?: string) {
+    return this.options.account!.resolveCloudDomain(
+      workspaceId,
+      hostname,
+      brand || guessBrandName(hostname),
+      domainId,
     );
-    if (workspace?.access === "full")
-      throw new CloudDomainError(
-        `Could not add ${domain.hostname} to AmICited${reason ? `: ${reason}` : "."}`,
-      );
   }
   list() {
     return this.serial(async () => {
@@ -165,36 +147,42 @@ export class DomainConnections {
       return [...rows];
     });
   }
-  register(
+  async register(
     projectId: string,
     website: string,
     brand?: string,
     {
-      expectedWorkspaceId,
+      workspaceId: targetWorkspaceId,
       ...metadata
     }: Pick<Domain, "cms" | "siteFiles" | "framework" | "domainId"> & {
-      expectedWorkspaceId?: string;
+      workspaceId?: string;
     } = {},
   ) {
+    const data = normalizeDomain(website, brand);
+    const known = (await this.metadata()).find((row) => row.projectId === projectId);
+    if (this.options.account && known && !known.workspaceId)
+      throw new Error("Add this older website to AmICited first.");
+    const workspaceId = known?.workspaceId ?? this.targetWorkspace(targetWorkspaceId);
+    const linked = known?.hostname === data.hostname ? known.domainId : undefined;
+    const domainId = !workspaceId
+      ? undefined
+      : (linked ??
+        (await this.cloudDomainId(workspaceId, data.hostname, data.brand, metadata.domainId)));
     return this.serial(async () => {
       const rows = (this.rows ??= (await this.options.read()).map((row) => ({
         cms: "unknown" as const,
         ...row,
       })));
-      const workspaceId = this.options.account?.currentId();
-      if (this.options.account && !workspaceId) throw new Error("Sign in to add a website.");
-      if (expectedWorkspaceId !== undefined && expectedWorkspaceId !== workspaceId)
-        throw new Error("The selected workspace has changed.");
-      const data = normalizeDomain(website, brand);
       const existing = rows.find((row) => row.projectId === projectId);
       if (existing) {
-        if (this.options.account && existing.workspaceId !== workspaceId)
-          throw new Error("Add this older website to AmICited first.");
+        if (existing.workspaceId !== workspaceId)
+          throw new CloudDomainError("This domain is no longer available in its workspace.");
         await this.migrate(rows).catch(() => {});
         const updated = {
           ...(existing.hostname === data.hostname ? existing : withoutDomainId(existing)),
           ...data,
           ...metadata,
+          ...(domainId ? { domainId } : {}),
         };
         const next = rows.map((row) => (row.projectId === projectId ? updated : row));
         await this.options.write(next);
@@ -202,6 +190,8 @@ export class DomainConnections {
         this.options.changed();
         return updated;
       }
+      // Signing out while the cloud call ran must not leave a local project behind.
+      if (workspaceId) this.targetWorkspace(workspaceId);
       const row = {
         projectId,
         ...data,
@@ -209,6 +199,7 @@ export class DomainConnections {
         ...metadata,
         connectionRef: projectId,
         ...(workspaceId ? { workspaceId } : {}),
+        ...(domainId ? { domainId } : {}),
       };
       // Persist the migration target before moving its credential, so retry is safe.
       await this.options.write([...rows, row]);
@@ -219,9 +210,6 @@ export class DomainConnections {
       this.rows = [...rows, row];
       this.options.changed();
       return row;
-    }).then(async (domain) => {
-      await this.createCloudDomain(domain);
-      return (await this.metadata()).find((r) => r.projectId === projectId)!;
     });
   }
   configure(
@@ -234,15 +222,14 @@ export class DomainConnections {
   ) {
     return this.serial(async () => {
       const rows = (this.rows ??= await this.options.read());
-      const account = this.options.account;
-      if (!account || account.currentId() !== input.workspaceId)
-        throw new CloudDomainError("The active workspace changed. Reopen the domain form.");
+      if (!this.options.account) throw new CloudDomainError("Sign in to add a domain.");
+      this.targetWorkspace(input.workspaceId);
       const existing = rows.find((row) => row.projectId === input.projectId);
       if (
         (input.projectId || input.mode === "edit") &&
         (!existing || existing.workspaceId !== input.workspaceId)
       )
-        throw new CloudDomainError("This domain is no longer available in the active workspace.");
+        throw new CloudDomainError("This domain is no longer available in its workspace.");
       const { hostname, brand } = normalizeDomain(input.website, input.brand);
       if (existing?.domainId && existing.hostname !== hostname)
         throw new CloudDomainError(
@@ -267,19 +254,17 @@ export class DomainConnections {
       )
         throw new CloudDomainError("This folder already belongs to a domain.");
 
-      let domainId = existing?.domainId;
-      if (input.mode === "cloud") {
-        if (!account.resolveCloudDomain)
-          throw new CloudDomainError("Cloud domains are unavailable.");
-        domainId = await account.resolveCloudDomain(
-          input.workspaceId,
-          hostname,
-          brand,
-          input.domainId,
-        );
-      }
-      if (account.currentId() !== input.workspaceId)
-        throw new CloudDomainError("The active workspace changed. Reopen the domain form.");
+      const domainId =
+        input.mode === "edit" && existing?.domainId
+          ? existing.domainId
+          : await this.cloudDomainId(
+              input.workspaceId,
+              hostname,
+              brand,
+              input.mode === "cloud" ? input.domainId : undefined,
+            );
+      // Signing out while the cloud call ran must not leave a local project behind.
+      this.targetWorkspace(input.workspaceId);
       const desiredPath = input.siteFiles ?? null;
       const history =
         existing?.chatProjects ??
@@ -311,7 +296,7 @@ export class DomainConnections {
         cms: input.cms ?? "unknown",
         siteFiles: project.siteFiles,
         framework: siteProject.framework,
-        ...(domainId ? { domainId } : {}),
+        domainId,
         ...(existing && (existing.chatProjects || project.projectId !== projectId)
           ? {
               chatProjectId: project.projectId,
@@ -336,8 +321,6 @@ export class DomainConnections {
     const rows = await this.list();
     const domain = domainByProject(rows, projectId);
     if (domain?.workspaceId && this.options.account) {
-      if (domain.workspaceId !== this.options.account.currentId())
-        throw new Error("Switch to this website's workspace first.");
       if (apiKey || action === "disconnect")
         throw new Error("Manage the workspace connection in Account and Workspaces.");
       return this.client(projectId).status();
@@ -542,7 +525,7 @@ export class DomainConnections {
       return this.options.client({
         read: async () => undefined,
         write: async () => {
-          throw new Error("Add this website to the current workspace first.");
+          throw new Error("Add this website to AmICited first.");
         },
         clear: async () => {},
       });

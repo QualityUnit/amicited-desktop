@@ -30,7 +30,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   "amicited.connections.verify": AuthSettingsWriteScope,
   "amicited.connections.stopVerify": AuthSettingsWriteScope,
   "amicited.account.reopenSignIn": AuthSettingsWriteScope,
-  "amicited.account.switchWorkspace": AuthSettingsWriteScope,
   "amicited.account.removeWorkspace": AuthSettingsWriteScope,
   "amicited.account.signOut": AuthSettingsWriteScope,
   "amicited.domains.adopt": AuthSettingsWriteScope,

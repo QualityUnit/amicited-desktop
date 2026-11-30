@@ -317,15 +317,19 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
     { id: "three", name: "Far client", canCreateDomains: true },
     { id: "four", name: "Far away", canCreateDomains: true },
   ]);
-  const switched = await account.switchWorkspace("four");
-  expect(switched.currentWorkspaceId).toBe("four");
-  expect(switched.workspaces.map((w) => w.id)).toEqual(["one", "two", "three", "four"]);
-  expect(switched.workspaces.at(-1)).toMatchObject({
+  // A workspace found by search joins the account without changing the default one.
+  expect(await account.listCloudDomains("four")).toEqual([
+    { workspaceId: "four", hostname: "cloud.example" },
+  ]);
+  const opened = await account.status();
+  expect(opened.currentWorkspaceId).toBe("one");
+  expect(opened.workspaces.map((w) => w.id)).toEqual(["one", "two", "three", "four"]);
+  expect(opened.workspaces.at(-1)).toMatchObject({
     plan: "Enterprise",
     access: "full",
     avatarUrl: "https://cdn.test/a.png",
   });
-  await expect(account.switchWorkspace("missing")).rejects.toThrow("Workspace not found");
+  await expect(account.listCloudDomains("missing")).rejects.toThrow("Workspace not available");
   expect(requests).toEqual([
     { limit: 10 },
     { limit: 10, workspace_id: "three" },
@@ -352,17 +356,13 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   await reopened.status();
   await refreshed;
   expect((await reopened.status()).workspaces.at(-1)?.plan).toBe("Enterprise");
-  await account.switchWorkspace("one");
   adminPlan = "S";
-  expect((await account.switchWorkspace("four")).workspaces.at(-1)).toMatchObject({
-    plan: "Starter",
-    access: "free",
-  });
-  expect((await account.switchWorkspace("five")).workspaces.at(-1)).toMatchObject({
-    plan: "Pro",
-    access: "full",
-  });
-  await account.switchWorkspace("one");
+  await account.listCloudDomains("four", true);
+  await account.listCloudDomains("five");
+  expect((await account.status()).workspaces.slice(-2)).toMatchObject([
+    { id: "four", plan: "Starter", access: "free" },
+    { id: "five", plan: "Pro", access: "full" },
+  ]);
   await account.removeWorkspace("one");
   expect(stored.has("account")).toBe(true);
   expect((await account.status()).currentWorkspaceId).toBe("two");

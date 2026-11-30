@@ -7,7 +7,6 @@ function setup() {
     account: { state: "signed_out", signingIn: false, workspaces: [] },
     current: undefined,
     actions: { canManage: true, add: vi.fn(), cancel: vi.fn(), reopen: vi.fn() },
-    workspaceSwitcher: null,
   } satisfies ComponentProps<typeof AccountGateScreen>;
 }
 it("starts account sign-in and exposes the local free tracking disclosure", async () => {

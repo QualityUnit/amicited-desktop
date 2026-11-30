@@ -184,9 +184,6 @@ export class AccountConnections {
   currentId() {
     return this.saved.currentWorkspaceId;
   }
-  workspaceAccess(id: string) {
-    return this.saved.workspaces.find((workspace) => workspace.id === id)?.access;
-  }
   private secretsFor(id: string) {
     return this.options.secrets(this.options.accountSignIn ? ACCOUNT_SECRET : id);
   }
@@ -451,15 +448,24 @@ export class AccountConnections {
         });
       }
     }
-    // Admin search can find workspaces outside the memberships returned by MCP.
-    if (!plans.get(id)?.plan) {
-      const catalogEntry = plans.get(id);
-      const plan = await (async () => {
-        const token = await client.accountAccessToken();
-        return account.workspacePlan(token, id);
-      })().catch(() => undefined);
-      if (plan) plans.set(id, { ...catalogEntry, ...plan });
-    }
+    // Admin search can find workspaces outside the memberships returned by MCP; every saved
+    // one shows in the sidebar, so each needs its own plan.
+    const unlisted = new Set([
+      id,
+      ...(Array.isArray(rows) ? this.saved.workspaces.map((w) => w.id) : []),
+    ]);
+    await Promise.all(
+      [...unlisted]
+        .filter((workspaceId) => !plans.get(workspaceId)?.plan)
+        .map(async (workspaceId) => {
+          const catalogEntry = plans.get(workspaceId);
+          const plan = await (async () => {
+            const token = await client.accountAccessToken();
+            return account.workspacePlan(token, workspaceId);
+          })().catch(() => undefined);
+          if (plan) plans.set(workspaceId, { ...catalogEntry, ...plan });
+        }),
+    );
     try {
       await this.serial(async () => {
         if (generation !== this.generation) return;
@@ -500,26 +506,27 @@ export class AccountConnections {
     const rows = await account.workspaces(token, name ? { name } : {});
     return rows.map((w) => ({ ...w, name: w.name || workspaceLabel(current.email) }));
   }
-  async switchWorkspace(id: string) {
+  /** The ids of every signed-in workspace; their websites all show together. */
+  workspaceIds() {
+    return this.saved.workspaces.map((w) => w.id);
+  }
+  /** A saved workspace, or one an account sign-in reaches through search, saved for later. */
+  private async knownWorkspace(id: string) {
     const refreshPlan = await this.serial(async () => {
       await this.load();
-      let workspaces = this.saved.workspaces;
-      let selected = workspaces.find((w) => w.id === id);
-      if (!selected) {
-        const account = this.options.accountSignIn;
-        const current = workspaces.find((w) => w.id === this.currentId());
-        if (!account || !current) throw new Error("Workspace not found.");
-        const token = await this.client(current.id).accountAccessToken();
-        const [found] = await account.workspaces(token, { workspaceId: id });
-        if (found?.id !== id) throw new Error("Workspace not found.");
-        selected = accountWorkspace(found, { email: current.email, name: current.userName });
-        workspaces = [...workspaces, selected];
-      }
-      await this.save({ workspaces, currentWorkspaceId: id });
-      return this.options.accountSignIn && !this.catalogPlans.has(id);
+      if (this.saved.workspaces.some((w) => w.id === id)) return false;
+      const account = this.options.accountSignIn;
+      const current = this.saved.workspaces.find((w) => w.id === this.currentId());
+      if (!account || !current) throw new Error("Workspace not available.");
+      const token = await this.client(current.id).accountAccessToken();
+      const [found] = await account.workspaces(token, { workspaceId: id });
+      if (found?.id !== id) throw new Error("Workspace not available.");
+      const selected = accountWorkspace(found, { email: current.email, name: current.userName });
+      await this.save({ ...this.saved, workspaces: [...this.saved.workspaces, selected] });
+      return !this.catalogPlans.has(id);
     });
     if (refreshPlan) await this.refreshPlans(id);
-    return this.status();
+    return id;
   }
   async removeWorkspace(id: string) {
     await this.cancelSignIn();
@@ -572,15 +579,9 @@ export class AccountConnections {
   }
   private async websiteWorkspace(workspaceId?: string) {
     await this.load();
-    const current = this.currentId();
-    const id = workspaceId ?? current;
-    if (
-      !id ||
-      !this.saved.workspaces.some((workspace) => workspace.id === id) ||
-      (!this.options.accountSignIn && id !== current)
-    )
-      throw new Error("Workspace not available.");
-    return id;
+    const id = workspaceId ?? this.currentId();
+    if (!id) throw new Error("Workspace not available.");
+    return this.knownWorkspace(id);
   }
   async listCloudDomains(workspaceId?: string, refreshPlan = false) {
     const id = await this.websiteWorkspace(workspaceId);
@@ -606,27 +607,25 @@ export class AccountConnections {
     brand: string,
     domainId?: string,
   ) {
-    if (workspaceId !== this.currentId())
-      throw new CloudDomainError("The active workspace changed. Reopen the domain form.");
     const websites = await this.listCloudDomains(workspaceId);
     const existing = websites.find((website) => website.hostname === hostname && website.domainId);
     if (domainId) {
       if (existing?.domainId !== domainId)
-        throw new CloudDomainError("This domain is no longer available in the active workspace.");
+        throw new CloudDomainError("This domain is no longer available in its workspace.");
       return domainId;
     }
     // A previous attempt may have created the domain before the local project was saved.
     if (existing?.domainId) return existing.domainId;
     const workspace = this.saved.workspaces.find((row) => row.id === workspaceId);
-    if (!workspace || workspaceId !== this.currentId())
-      throw new CloudDomainError("The active workspace changed. Reopen the domain form.");
+    if (!workspace)
+      throw new CloudDomainError("This workspace is no longer available. Reopen the domain form.");
     const block = domainCreationBlock(workspace, websites.length);
     if (block) throw new CloudDomainError(domainCreationMessage[block]);
     const account = this.options.accountSignIn;
     const client = this.client(workspaceId);
-    const token = account?.createDomain ? await client.accountAccessToken() : undefined;
-    if (workspaceId !== this.currentId())
-      throw new CloudDomainError("The active workspace changed. Reopen the domain form.");
+    const token = account?.createDomain
+      ? await this.client(this.currentId() ?? workspaceId).accountAccessToken()
+      : undefined;
     const created =
       account?.createDomain && token
         ? await account.createDomain(token, workspaceId, hostname, brand)
@@ -666,7 +665,11 @@ export class AccountConnections {
   async cloudSummary(projectId: string) {
     await this.load();
     const domain = domainByProject((await this.options.domains()?.metadata()) ?? [], projectId);
-    if (!domain?.domainId || !domain.workspaceId || domain.workspaceId !== this.currentId())
+    if (
+      !domain?.domainId ||
+      !domain.workspaceId ||
+      !this.saved.workspaces.some((w) => w.id === domain.workspaceId)
+    )
       return null;
     try {
       const result = await this.client(domain.workspaceId).call("list_domains", {});

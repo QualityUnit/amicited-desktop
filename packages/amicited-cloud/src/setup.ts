@@ -87,10 +87,10 @@ export function domainCreationBlock(
 }
 
 export const domainCreationMessage = {
-  session: "Sign in again to add a cloud domain.",
-  role: "Ask a workspace owner or admin to create a cloud domain.",
+  session: "Sign in again to add a domain.",
+  role: "Ask a workspace owner or admin to add a domain.",
   unknown: "Could not verify this workspace’s domain allowance.",
-  limit: "This workspace’s plan has no room for another cloud domain.",
+  limit: "This workspace’s plan has no room for another domain.",
 };
 
 export {
