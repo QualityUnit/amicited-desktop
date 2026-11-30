@@ -1,8 +1,15 @@
 import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 import { EnvironmentId } from "@t3tools/contracts";
 import { render } from "../../test/render";
 import { SetupTrackingPrompts } from "./SetupTrackingPrompts";
-const state = vi.hoisted(() => ({ loaded: false, save: vi.fn(), run: vi.fn() }));
+const state = vi.hoisted(() => ({
+  loaded: false,
+  usedElsewhere: 0,
+  limit: 20,
+  save: vi.fn(),
+  run: vi.fn(),
+}));
 vi.mock("./amicitedTracking", () => ({
   BudgetBar: () => null,
   LockPill: () => null,
@@ -28,7 +35,7 @@ vi.mock("./amicitedTracking", () => ({
             },
           ]
         : [],
-      usage: { used: 1 },
+      usage: { used: state.usedElsewhere + 1, limit: state.limit },
     },
     canSave: true,
     canRun: true,
@@ -37,12 +44,13 @@ vi.mock("./amicitedTracking", () => ({
     suggest: vi.fn(),
   }),
 }));
-it("waits for saved prompts before mounting and schedules them without starting a first-check run", async () => {
-  state.loaded = false;
+function setup({ loaded = true, usedElsewhere = 0, limit = 20 } = {}) {
+  state.loaded = loaded;
+  state.usedElsewhere = usedElsewhere;
+  state.limit = limit;
   state.save.mockReset().mockResolvedValue({ _tag: "Success", value: { status: "saved" } });
   state.run.mockReset();
-  const complete = vi.fn().mockResolvedValue(undefined);
-  const props = {
+  return {
     domain: {
       projectId: "project",
       hostname: "northwind.io",
@@ -53,14 +61,52 @@ it("waits for saved prompts before mounting and schedules them without starting 
     engines: ["chatgpt"] as const,
     initialPrompts: [],
     onBack: () => {},
-    onComplete: complete,
+    onComplete: vi.fn().mockResolvedValue(undefined),
   };
+}
+
+it("adds a prompt as a text field that counts once written, and schedules without a first-check run", async () => {
+  const props = setup({ loaded: false });
   await using screen = await render(<SetupTrackingPrompts {...props} />);
   await expect.element(screen.getByRole("status")).toBeVisible();
   state.loaded = true;
   await screen.rerender(<SetupTrackingPrompts {...props} />);
   await expect.element(screen.getByRole("checkbox", { name: /Which analytics/ })).toBeChecked();
-  await screen.getByRole("button", { name: "Wait until 09:00", exact: true }).click();
-  await vi.waitFor(() => expect(complete).toHaveBeenCalledWith(undefined));
+
+  const addPrompt = screen.getByRole("button", { name: "Add a prompt" });
+  const prompt = screen.getByRole("textbox", { name: "Prompt" });
+  const schedule = screen.getByRole("button", { name: "Wait until 09:00" });
+  await addPrompt.click();
+  await expect.element(prompt).toHaveFocus();
+  await userEvent.tab();
+  await expect.element(prompt).toBeVisible();
+  await expect.element(screen.getByText(/1 of 20 free prompts a day/)).toBeVisible();
+  await expect.element(addPrompt).toBeDisabled();
+  await expect.element(schedule).toBeDisabled();
+  await expect
+    .element(screen.getByRole("status").filter({ hasText: "Write or remove the empty prompt." }))
+    .toBeVisible();
+
+  await prompt.fill("How do I choose an analytics tool?");
+  await expect.element(screen.getByText(/2 of 20 free prompts a day/)).toBeVisible();
+  await schedule.click();
+  await vi.waitFor(() => expect(props.onComplete).toHaveBeenCalledWith(undefined));
   expect(state.run).not.toHaveBeenCalled();
+});
+
+it("stops adding at the shared limit and says why finishing is blocked", async () => {
+  const props = setup({ usedElsewhere: 3, limit: 3 });
+  await using screen = await render(<SetupTrackingPrompts {...props} />);
+  const run = screen.getByRole("button", { name: "Run first check" });
+  await expect.element(screen.getByRole("button", { name: "Add a prompt" })).toBeDisabled();
+  await expect.element(run).toBeDisabled();
+  await expect
+    .element(screen.getByRole("status").filter({ hasText: "Uncheck 1 prompt to fit 3 a day." }))
+    .toBeVisible();
+
+  await screen.getByRole("checkbox", { name: /Which analytics/ }).click();
+  await expect.element(run).toBeDisabled();
+  await expect
+    .element(screen.getByRole("status").filter({ hasText: "Choose at least one prompt to track." }))
+    .toBeVisible();
 });
