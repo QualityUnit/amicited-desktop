@@ -7,22 +7,26 @@ import * as Path from "effect/Path";
 import { discoverClaudeMcpServerNames } from "./ClaudeMcpServers.ts";
 
 it.layer(NodeServices.layer)("discoverClaudeMcpServerNames", (it) => {
-  it.effect("reads user, local and project servers without the built-in one", () =>
+  // The provider probe runs from the app's state dir, so project servers come from Claude's project list.
+  it.effect("reads user, local and project servers of every Claude project", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-mcp-" });
       const configDir = path.join(tempDir, "claude-home");
       const project = path.join(tempDir, "project");
+      const other = path.join(tempDir, "other");
       yield* fs.makeDirectory(configDir, { recursive: true });
       yield* fs.makeDirectory(project, { recursive: true });
+      yield* fs.makeDirectory(other, { recursive: true });
       yield* fs.writeFileString(
         path.join(configDir, ".claude.json"),
         JSON.stringify({
           mcpServers: { github: { command: "gh-mcp" }, "amicited-local": { url: "x" } },
           projects: {
             [project]: { mcpServers: { "docs.local": { command: "docs" } } },
-            [path.join(tempDir, "other")]: { mcpServers: { elsewhere: { command: "x" } } },
+            [other]: { mcpServers: { elsewhere: { command: "x" } } },
+            [path.join(tempDir, "deleted")]: {},
           },
         }),
       );
@@ -30,12 +34,15 @@ it.layer(NodeServices.layer)("discoverClaudeMcpServerNames", (it) => {
         path.join(project, ".mcp.json"),
         JSON.stringify({ mcpServers: { linear: { url: "https://mcp.linear.app" }, github: {} } }),
       );
+      yield* fs.writeFileString(
+        path.join(other, ".mcp.json"),
+        JSON.stringify({ mcpServers: { "qa-echo": { command: "echo" } } }),
+      );
 
-      assert.deepEqual(yield* discoverClaudeMcpServerNames({ homePath: configDir }, project, {}), [
-        "docs.local",
-        "github",
-        "linear",
-      ]);
+      assert.deepEqual(
+        yield* discoverClaudeMcpServerNames({ homePath: configDir }, configDir, {}),
+        ["docs.local", "elsewhere", "github", "linear", "qa-echo"],
+      );
     }),
   );
 

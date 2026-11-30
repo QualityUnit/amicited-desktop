@@ -22,8 +22,8 @@ const decodeConfig = Schema.decodeUnknownEffect(
 );
 
 /**
- * Names from Claude's user, local and project MCP scopes, read from disk: starting the servers to
- * ask Claude would run every one of them on each health probe.
+ * Names from Claude's user, local and project MCP scopes across every project Claude has run in,
+ * read from disk: the probe runs outside any project, and starting servers would run them all.
  */
 export const discoverClaudeMcpServerNames = Effect.fn("discoverClaudeMcpServerNames")(function* (
   config: Pick<ClaudeSettings, "homePath">,
@@ -45,11 +45,17 @@ export const discoverClaudeMcpServerNames = Effect.fn("discoverClaudeMcpServerNa
       Effect.orElseSucceed(() => undefined),
     );
   const global = yield* read(globalConfig);
-  const project = cwd === undefined ? undefined : yield* read(path.join(cwd, ".mcp.json"));
+  const projects = Object.entries(global?.projects ?? {});
+  const projectRoots = new Set([...projects.map(([root]) => root), ...(cwd ? [cwd] : [])]);
+  const projectFiles = yield* Effect.forEach(
+    projectRoots,
+    (root) => read(path.join(root, ".mcp.json")),
+    { concurrency: 8 },
+  );
   const names = new Set([
     ...Object.keys(global?.mcpServers ?? {}),
-    ...Object.keys((cwd === undefined ? undefined : global?.projects?.[cwd])?.mcpServers ?? {}),
-    ...Object.keys(project?.mcpServers ?? {}),
+    ...projects.flatMap(([, project]) => Object.keys(project.mcpServers ?? {})),
+    ...projectFiles.flatMap((file) => Object.keys(file?.mcpServers ?? {})),
   ]);
   names.delete(MCP_SERVER_KEY);
   return [...names].filter((name) => name.trim() !== "").sort();
