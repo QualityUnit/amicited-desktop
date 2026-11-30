@@ -1,5 +1,6 @@
 import { DomainConnections, type Domain } from "@amicited/cloud-client/domains";
 import { CloudClient } from "@amicited/cloud-client";
+import { auditFindings } from "@amicited/cloud-client/issues";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
@@ -183,6 +184,26 @@ it.effect(
   "saves local evidence by website, deduplicates findings and requires a measured pass to verify",
   () =>
     Effect.gen(function* () {
+      const group = "Search and social preview";
+      for (const [title, description, status] of [
+        ["Page title is descriptive", "Search description is useful", "pass"],
+        ["Add a page title", "Add a search description", "fail"],
+        ["Lengthen the page title", "Lengthen the search description", "fail"],
+        ["Shorten the page title", "Shorten the search description", "fail"],
+      ] as const) {
+        const findings = [title, description].map((title) => ({ title, status, why: "", fix: "" }));
+        const decoded = auditFindings({
+          status: "checked",
+          groups: [{ name: group, result: { findings } }],
+        });
+        assert.deepStrictEqual(
+          decoded?.map((finding) => finding.fingerprint),
+          [
+            `local-audit:${group}:Write a descriptive page title`,
+            `local-audit:${group}:Add a search description`,
+          ],
+        );
+      }
       const cloud = new CloudClient({ secrets, openExternal: async () => {} });
       const domains: Domain[] = [
         {
@@ -240,7 +261,7 @@ it.effect(
                 status: failed ? "could_not_check" : phase === "partial" ? "partial" : "checked",
                 groups: [
                   {
-                    name: "Search and social preview",
+                    name: group,
                     result: {
                       findings: [
                         {
@@ -266,7 +287,7 @@ it.effect(
         assert.deepStrictEqual((yield* issues.snapshot()).localAudits, [audit]);
         const request = {
           projectId: "detached",
-          fingerprint: "local-audit:Search and social preview:Write a descriptive page title",
+          fingerprint: `local-audit:${group}:Write a descriptive page title`,
           auditId: "run:1",
         };
         const created = yield* issues.addFinding(request);

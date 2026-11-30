@@ -102,8 +102,14 @@ export function auditFindings(output: unknown) {
     return findings.map((finding) => {
       const check =
         {
+          // Every headline variant keeps the fingerprint saved issues already use.
           "Page title is descriptive": "Write a descriptive page title",
+          "Add a page title": "Write a descriptive page title",
+          "Lengthen the page title": "Write a descriptive page title",
+          "Shorten the page title": "Write a descriptive page title",
           "Search description is useful": "Add a search description",
+          "Lengthen the search description": "Add a search description",
+          "Shorten the search description": "Add a search description",
           "Publish /llms.txt": "/llms.txt",
           "Publish /llms-full.txt": "/llms-full.txt",
         }[finding.title] ?? finding.title;
