@@ -8,6 +8,7 @@ import {
   engineConnection,
   supportedEngines,
   type TrackingConfig,
+  type TrackingRun,
 } from "@amicited/cloud-client/tracking";
 import type { DomainVisibility } from "@amicited/cloud-client/visibility";
 import { cloudPageUrl } from "@amicited/cloud-client/model";
@@ -29,6 +30,7 @@ import {
   SelectValue,
 } from "../components/ui/select";
 import { SidebarMenuButton } from "../components/ui/sidebar";
+import { Spinner } from "../components/ui/spinner";
 import { toastManager } from "../components/ui/toast";
 import { SyncStatus, useTracking } from "./amicitedTracking";
 import { CountryMenu, useWorkspacePlan } from "./amicitedPlan";
@@ -38,6 +40,7 @@ import { AiVisibilityDashboard } from "./AiVisibilityDashboard";
 import { AiVisibilityPrompts } from "./AiVisibilityPrompts";
 import { PromptDetailView } from "./AiVisibilityPromptDetail";
 import { RunCheckButton } from "./RunCheckDialog";
+import { CheckProgressCard } from "./CheckProgress";
 import { createLocalApi } from "../localApi";
 import { useThreadRouteRef, useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useComposerDraftStore } from "../composerDraftStore";
@@ -54,6 +57,8 @@ const configured = (tracking: ReturnType<typeof useTracking>, projectId: string)
   tracking.snapshot.configs.some(
     (c) => c.projectId === projectId && c.engines.length > 0 && c.prompts.some((p) => p.enabled),
   );
+const latestCheckRun = (runs: readonly TrackingRun[], projectId: string) =>
+  runs.find((run) => run.projectId === projectId && run.status !== "missed");
 
 const tabs = ["dashboard", "prompts", "apps"] as const;
 type VisibilityTab = (typeof tabs)[number];
@@ -113,8 +118,11 @@ export function AiVisibilitySidebarRow({
     tracking.loaded &&
     domains.rows.length > 0 &&
     !domains.rows.some((d) => configured(tracking, d.projectId));
+  const checking = domains.rows.some(
+    (domain) => latestCheckRun(tracking.snapshot.runs, domain.projectId)?.status === "running",
+  );
   const summary =
-    tracking.loaded && !needsSetup && environmentId
+    tracking.loaded && !needsSetup && !checking && environmentId
       ? sidebarWebsiteVisibility(
           domains.rows,
           tracking.snapshot,
@@ -150,6 +158,15 @@ export function AiVisibilitySidebarRow({
             }`}
           >
             {attention}
+          </span>
+        ) : checking ? (
+          <span
+            role="status"
+            aria-label="Checking AI visibility"
+            className="flex shrink-0 items-center gap-1.5 text-xs text-info-foreground"
+          >
+            <Spinner size="xs" aria-hidden />
+            Checking
           </span>
         ) : needsSetup ? (
           <span className="text-xs text-muted-foreground">Set up</span>
@@ -231,6 +248,7 @@ export function AiVisibilityPage() {
   const plan = useWorkspacePlan(domain?.workspaceId, environmentId);
   const [days, setDays] = useState<Period>(30);
   const [newDomainOpen, setNewDomainOpen] = useState(false);
+  const [watchedProjectId, setWatchedProjectId] = useState<string | null>(null);
   const refreshKey = tracking.snapshot.runs
     .map((r) => `${r.id}:${r.status}:${r.answered ?? r.answers.length}`)
     .join(";");
@@ -296,9 +314,8 @@ export function AiVisibilityPage() {
           : "dashboard");
   const go = (next: VisibilitySearch) =>
     void navigate({ to: "/visibility", search: { site: domain.projectId, ...next } });
-  const latest = tracking.snapshot.runs.find(
-    (r) => r.projectId === domain.projectId && r.status !== "missed",
-  );
+  const latest = latestCheckRun(tracking.snapshot.runs, domain.projectId);
+  const watching = ready && watchedProjectId === domain.projectId;
   const rows = connections.snapshot.connections;
   const connected = supportedEngines.filter(
     (id) =>
@@ -313,9 +330,12 @@ export function AiVisibilityPage() {
   const cloudDashboard = domain.domainId ? cloudPageUrl("dashboard", domain) : null;
   const runButton = ready ? (
     <RunCheckButton
+      key={domain.projectId}
       environmentId={environmentId}
       domain={domain}
       {...(latest ? {} : { idleLabel: "Run first check" })}
+      open={watching}
+      onOpenChange={(open) => setWatchedProjectId(open ? domain.projectId : null)}
       onViewResults={toDashboard}
     />
   ) : null;
@@ -335,9 +355,10 @@ export function AiVisibilityPage() {
                   {domains.rows.map((d) => (
                     <MenuItem
                       key={d.projectId}
-                      onClick={() =>
-                        go({ site: d.projectId, ...(search.tab ? { tab: search.tab } : {}) })
-                      }
+                      onClick={() => {
+                        setWatchedProjectId(null);
+                        go({ site: d.projectId, ...(search.tab ? { tab: search.tab } : {}) });
+                      }}
                     >
                       {d.hostname}
                     </MenuItem>
@@ -433,6 +454,18 @@ export function AiVisibilityPage() {
             onRetry={visibility.retry}
             trackedPromptIds={config?.prompts.map((p) => p.id) ?? []}
             running={latest?.status === "running"}
+            progress={
+              latest?.status === "running" && (
+                <CheckProgressCard
+                  environmentId={environmentId}
+                  hostname={domain.hostname}
+                  prompts={config?.prompts ?? []}
+                  run={latest}
+                  watching={watching}
+                  usesConnector={connections.snapshot.browser?.use === "connector"}
+                />
+              )
+            }
             onAddPrompts={() => go({ tab: "prompts", add: true })}
             onOpenRun={(run) => go({ tab: "prompts", run })}
             cloud={cloudDashboard ? { url: cloudDashboard } : undefined}

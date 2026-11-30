@@ -10,6 +10,7 @@ import { CloudDashboard } from "./CloudDashboard";
 
 export function AiVisibilityDashboard({
   cloud,
+  progress,
   ...local
 }: {
   environmentId: EnvironmentId;
@@ -26,6 +27,8 @@ export function AiVisibilityDashboard({
   onOpenRun(runId: string): void;
   /** The website's AmICited dashboard; missing until the website is in a workspace. */
   cloud?: { url: string } | undefined;
+  /** The running check, between the cloud link and what this computer already checked. */
+  progress?: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-5">
@@ -37,7 +40,8 @@ export function AiVisibilityDashboard({
           action="Open dashboard"
         />
       )}
-      <LocalSummary {...local} />
+      {progress}
+      {(!local.running || !!local.visibility?.answers) && <LocalSummary {...local} />}
     </div>
   );
 }
@@ -51,10 +55,9 @@ function LocalSummary({
   failed,
   onRetry,
   trackedPromptIds,
-  running,
   onAddPrompts,
   onOpenRun,
-}: Omit<Parameters<typeof AiVisibilityDashboard>[0], "cloud">) {
+}: Omit<Parameters<typeof AiVisibilityDashboard>[0], "cloud" | "progress">) {
   if (trackedPromptIds.length === 0)
     return (
       <EmptyState>
@@ -80,11 +83,7 @@ function LocalSummary({
       </EmptyState>
     );
   if (!visibility || visibility.answers === 0)
-    return running ? (
-      <EmptyState>
-        <span role="status">Checking now · results appear as answers arrive</span>
-      </EmptyState>
-    ) : (
+    return (
       <div className="flex flex-col gap-3">
         <EmptyState>
           <span>No answers yet</span>
