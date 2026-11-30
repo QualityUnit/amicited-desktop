@@ -67,77 +67,27 @@ const props = () => ({
   onRetry: vi.fn(),
   trackedPromptIds: ["p1", "p2"],
   running: false,
-  brand: "Northwind",
   onAddPrompts: vi.fn(),
-  onManagePrompts: vi.fn(),
-  onOpenPrompt: vi.fn(),
   onOpenRun: vi.fn(),
 });
 
-it("shows each number with its change, and switches the chart between the two shares", async () => {
-  const onManagePrompts = vi.fn();
-  const onOpenPrompt = vi.fn();
-  await using screen = await render(
-    <AiVisibilityDashboard
-      {...props()}
-      onManagePrompts={onManagePrompts}
-      onOpenPrompt={onOpenPrompt}
-    />,
-  );
-  const voice = screen.getByRole("button", { name: /Share of voice/ });
-  await expect.element(voice).toHaveTextContent("Share of voice3.0%+0.8 pp");
-  await expect.element(screen.getByText("#4")).toBeVisible();
-  // A lower position is better, so moving from 4.1 to 4 is shown as an improvement.
-  await expect.element(screen.getByText("-0.1 rank")).toHaveClass("text-success-foreground");
-  await expect.element(screen.getByText("-8.9 pp")).toHaveClass("text-destructive-foreground");
-  await expect.element(voice).toHaveAttribute("aria-pressed", "true");
+it("leads with the AmICited dashboard and opens it in the browser", async () => {
+  using open = vi.spyOn(window, "open").mockReturnValue(null);
+  const url = "https://app.flowhunt.io/amicited/dashboard?ws=w1&domainId=d1";
+  await using screen = await render(<AiVisibilityDashboard {...props()} cloud={{ url }} />);
   await expect
-    .element(screen.getByRole("img", { name: "Share of voice by day, last 3 days" }))
+    .element(screen.getByRole("heading", { name: "See how northwind.io shows up in AI answers" }))
     .toBeVisible();
-  await screen.getByRole("button", { name: /Share of citation/ }).click();
+  await screen.getByRole("button", { name: "Open dashboard" }).click();
+  expect(open).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
+  // The numbers are the dashboard's; this computer only reports what it checked.
+  await expect.element(screen.getByText("Share of voice")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("12 collected answers")).toBeVisible();
+  // Without a cloud domain there is nothing to link to.
+  await screen.rerender(<AiVisibilityDashboard {...props()} />);
   await expect
-    .element(screen.getByRole("img", { name: "Share of citation by day, last 3 days" }))
-    .toBeVisible();
-  // Not cited, with the competitors named but never ranked.
-  await expect
-    .element(screen.getByRole("listitem").filter({ hasText: "zendesk pricing" }))
-    .toHaveTextContent("zendesk pricingNot citedZendesk, Freshdesk");
-  await screen.getByRole("button", { name: "Manage" }).click();
-  expect(onManagePrompts).toHaveBeenCalledOnce();
-  await screen.getByRole("button", { name: /^zendesk pricing/ }).click();
-  expect(onOpenPrompt).toHaveBeenCalledWith("p2");
-  // A deleted prompt's answers still count, but it is no longer listed as one of yours.
-  await screen.rerender(
-    <AiVisibilityDashboard
-      {...props()}
-      trackedPromptIds={["p1"]}
-      onManagePrompts={onManagePrompts}
-      onOpenPrompt={onOpenPrompt}
-    />,
-  );
-  await expect
-    .element(screen.getByRole("button", { name: /^zendesk pricing/ }))
+    .element(screen.getByRole("region", { name: "AmICited dashboard" }))
     .not.toBeInTheDocument();
-});
-
-it("shows no change when the previous period was not measured, and a dash for no value", async () => {
-  await using screen = await render(
-    <AiVisibilityDashboard
-      {...props()}
-      visibility={visibility({
-        previousShareOfVoice: null,
-        previousShareOfCitation: null,
-        previousPosition: null,
-        previousCitedPromptShare: null,
-        position: null,
-      })}
-    />,
-  );
-  const voice = screen.getByRole("button", { name: /Share of voice/ });
-  await expect.element(voice).toHaveTextContent("Share of voice3.0%");
-  await expect.element(voice).not.toHaveTextContent("pp");
-  await expect.element(screen.getByText("–", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText(/\d (pp|rank)$/)).not.toBeInTheDocument();
 });
 
 it("starts one analysis chat for the website, and says when it could not", async () => {

@@ -24,6 +24,7 @@ import {
   type TrackingSync,
   type TrackingAnswer,
 } from "@amicited/cloud-client/tracking";
+import { useRelativeTimeState } from "../hooks/useRelativeTimeState";
 import type { Domain } from "@amicited/cloud-client/domains";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -139,24 +140,51 @@ export function AnswerDialog({
     </Dialog>
   );
 }
-/** Whether this domain's answers reached its AmICited workspace. */
+/** Whether this domain's answers reached its AmICited workspace, and when they last did. */
 export function SyncStatus({
   sync,
   upgradeUrl,
+  onOpenDashboard,
 }: {
   sync: TrackingSync | undefined;
   upgradeUrl: string;
+  /** Opens the synced answers in the AmICited dashboard; missing until the website is in one. */
+  onOpenDashboard?: (() => void) | undefined;
 }) {
+  const synced = useRelativeTimeState(sync?.lastSyncedAt ?? null);
   if (!sync) return null;
   const overLimit = sync.overLimit ?? 0;
   const otherSkipped = overLimit ? 0 : sync.skipped;
+  const ago =
+    synced.status === "relative"
+      ? synced.suffix
+        ? `${synced.value} ${synced.suffix}`
+        : synced.value
+      : null;
   return (
     <>
       <p className="am-muted">
-        {sync.state === "synced" && sync.lastSyncedAt
-          ? `Synced to AmICited ${new Date(sync.lastSyncedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`
-          : sync.message}
+        {sync.state === "synced" && sync.lastSyncedAt ? (
+          <>Synced to AmICited{ago ? ` · ${ago}` : ""}</>
+        ) : (
+          <>
+            {sync.message}
+            {ago ? ` · last synced ${ago}` : ""}
+          </>
+        )}
         {otherSkipped ? ` · ${otherSkipped} answers not accepted by AmICited` : ""}
+        {onOpenDashboard && sync.lastSyncedAt && (
+          <>
+            {" · "}
+            <button
+              type="button"
+              className="underline underline-offset-4"
+              onClick={onOpenDashboard}
+            >
+              View in AmICited
+            </button>
+          </>
+        )}
       </p>
       {overLimit > 0 && (
         <p>

@@ -1638,6 +1638,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               http_headers: { Authorization: "Bearer secret-codex-token" },
               disabled_tools: ["t3_thread_wait"],
               tools: {
+                amicited_brand_book: { approval_mode: "approve" },
                 amicited_cloud_call: { approval_mode: "approve" },
                 amicited_cloud_discover: { approval_mode: "approve" },
                 amicited_connection: { approval_mode: "approve" },

@@ -10,6 +10,7 @@ import {
   type TrackingConfig,
 } from "@amicited/cloud-client/tracking";
 import type { DomainVisibility } from "@amicited/cloud-client/visibility";
+import { cloudPageUrl } from "@amicited/cloud-client/model";
 import { SignalMark } from "@amicited/ui-marketing";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -30,13 +31,14 @@ import {
 import { SidebarMenuButton } from "../components/ui/sidebar";
 import { toastManager } from "../components/ui/toast";
 import { SyncStatus, useTracking } from "./amicitedTracking";
-import { amicitedAppUrl, CountryMenu, useWorkspacePlan } from "./amicitedPlan";
+import { CountryMenu, useWorkspacePlan } from "./amicitedPlan";
 import { useConnections } from "./amicitedConnections";
 import { AiAppsWorkbench, aiAppsAttention, useAiAppsFinished } from "./AiAppsWorkbench";
 import { AiVisibilityDashboard } from "./AiVisibilityDashboard";
 import { AiVisibilityPrompts } from "./AiVisibilityPrompts";
 import { PromptDetailView } from "./AiVisibilityPromptDetail";
 import { RunCheckButton } from "./RunCheckDialog";
+import { createLocalApi } from "../localApi";
 import { useThreadRouteRef, useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useThreadShell } from "../state/entities";
@@ -308,7 +310,7 @@ export function AiVisibilityPage() {
   const openPrompt = (prompt: string) => go({ tab: "prompts", prompt });
   // An unknown or deleted prompt falls back to the table.
   const detailPrompt = config?.prompts.find((p) => p.id === search.prompt);
-  const cloudTracked = Boolean(domain.domainId && domain.workspaceId && plan.tier === "paid");
+  const cloudDashboard = domain.domainId ? cloudPageUrl("dashboard", domain) : null;
   const runButton = ready ? (
     <RunCheckButton
       environmentId={environmentId}
@@ -369,18 +371,6 @@ export function AiVisibilityPage() {
                   toastManager.add({ type: "error", title: "Could not save the time. Try again." });
               }}
             />
-            {cloudTracked && (
-              <>
-                <span aria-hidden>·</span>
-                <Button
-                  variant="ghost-muted"
-                  size="xs"
-                  render={<a href={amicitedAppUrl} target="_blank" rel="noreferrer" />}
-                >
-                  Cloud tracking in AmICited
-                </Button>
-              </>
-            )}
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -443,11 +433,9 @@ export function AiVisibilityPage() {
             onRetry={visibility.retry}
             trackedPromptIds={config?.prompts.map((p) => p.id) ?? []}
             running={latest?.status === "running"}
-            brand={domain.brand || domain.hostname}
             onAddPrompts={() => go({ tab: "prompts", add: true })}
-            onManagePrompts={() => go({ tab: "prompts" })}
-            onOpenPrompt={openPrompt}
             onOpenRun={(run) => go({ tab: "prompts", run })}
+            cloud={cloudDashboard ? { url: cloudDashboard } : undefined}
           />
         </Tabs.Panel>
         <Tabs.Panel value="prompts">
@@ -491,6 +479,11 @@ export function AiVisibilityPage() {
         <SyncStatus
           sync={tracking.snapshot.sync?.find((s) => s.projectId === domain.projectId)}
           upgradeUrl={plan.subscriptionUrl}
+          onOpenDashboard={
+            cloudDashboard
+              ? () => void createLocalApi().shell.openExternal(cloudDashboard)
+              : undefined
+          }
         />
       )}
     </div>

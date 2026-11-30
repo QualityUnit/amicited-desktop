@@ -58,6 +58,9 @@ vi.mock("./amicitedConnections", () => ({
 vi.mock("./amicitedAccount", () => ({
   useAmicitedAccount: () => ({ account: { state: "signed_in" } }),
 }));
+vi.mock("./CloudDashboard", () => ({
+  CloudDashboard: ({ url }: { url: string }) => <a href={url}>AmICited dashboard</a>,
+}));
 vi.mock("../components/preview/usePreviewSession", () => ({ usePreviewSession: () => {} }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "fixture" }));
 vi.mock("../hooks/useHandleNewThread", () => ({ useNewThreadHandler: () => async () => null }));

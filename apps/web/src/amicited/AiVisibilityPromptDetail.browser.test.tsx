@@ -44,6 +44,9 @@ vi.mock("./amicitedTracking", () => ({
 vi.mock("./amicitedConnections", () => ({
   useConnections: () => ({ snapshot: { connections: [] } }),
 }));
+vi.mock("./CloudDashboard", () => ({
+  CloudDashboard: ({ url }: { url: string }) => <a href={url}>AmICited prompts</a>,
+}));
 
 const environmentId = EnvironmentId.make("fixture");
 const domain = {
@@ -51,6 +54,8 @@ const domain = {
   hostname: "northwind.io",
   brand: "Northwind",
   connectionRef: "workspace",
+  workspaceId: "w1",
+  domainId: "d1",
 };
 const config: TrackingConfig = {
   projectId: "project",
@@ -176,7 +181,7 @@ const renderDetail = (onBack: () => void, days = 7) =>
     />,
   );
 
-it("shows the prompt's totals, each app per day, brands, domains and latest answers", async () => {
+it("shows the prompt's latest answers, and links its history in AmICited", async () => {
   const { read, answer, openExternal } = setup();
   await using screen = await renderDetail(() => {});
   await expect
@@ -190,24 +195,10 @@ it("shows the prompt's totals, each app per day, brands, domains and latest answ
     environmentId,
     input: { projectId: "project", promptId: "p1", days: 7 },
   });
+  // Charts and per-day history are AmICited's prompts page for this website.
   await expect
-    .element(screen.getByRole("region", { name: "Totals" }))
-    .toHaveTextContent("Share of voice50.0%Avg position#2Citations2in 2 answersApps cited2 of 2");
-
-  const grid = screen.getByRole("group", { name: "Results by day" });
-  await expect.element(grid.getByRole("img", { name: /^ChatGPT, .+: #2$/ })).toBeVisible();
-  await expect.element(grid.getByRole("img", { name: /^ChatGPT, .+: Signed out$/ })).toBeVisible();
-  await expect.element(grid.getByRole("img", { name: /^Perplexity, .+: Named$/ })).toBeVisible();
-  // Seven days in the period, two of them checked.
-  await expect.element(grid.getByRole("img", { name: /^ChatGPT, / }).nth(6)).toBeVisible();
-  await expect.element(grid.getByRole("img", { name: /: No check$/ }).nth(9)).toBeVisible();
-
-  await expect
-    .element(screen.getByRole("heading", { name: "Brand mentions", exact: true }))
-    .toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: "Perplexity", exact: true }))
-    .toBeVisible();
+    .element(screen.getByRole("link", { name: "AmICited prompts" }))
+    .toHaveAttribute("href", "https://app.flowhunt.io/amicited/prompts?ws=w1&domainId=d1");
 
   const chatgpt = screen.getByRole("listitem", { name: "ChatGPT", exact: true });
   await expect.element(chatgpt).toMatchTextContent(/#2.*1\. HubSpot 2\. Northwind/);
@@ -225,15 +216,7 @@ it("shows the prompt's totals, each app per day, brands, domains and latest answ
     .not.toBeInTheDocument();
 });
 
-it("leaves out brands without brand data, and says when the period has no answers", async () => {
-  setup(result({ brands: result().brands.filter((b) => b.you), shareOfVoice: 100 }));
-  {
-    await using screen = await renderDetail(() => {});
-    await expect.element(screen.getByRole("heading", { name: "By day" })).toBeVisible();
-    await expect
-      .element(screen.getByRole("heading", { name: "Brand mentions", exact: true }))
-      .not.toBeInTheDocument();
-  }
+it("says when the period has no answers", async () => {
   setup(
     result({
       answers: 0,
@@ -246,12 +229,10 @@ it("leaves out brands without brand data, and says when the period has no answer
       lastDay: null,
     }),
   );
-  {
-    await using screen = await renderDetail(() => {});
-    await expect.element(screen.getByText("No answers in this period")).toBeVisible();
-    await expect.element(screen.getByText("Cited", { exact: true })).not.toBeInTheDocument();
-    await expect.element(screen.getByRole("region", { name: "Totals" })).not.toBeInTheDocument();
-  }
+  await using screen = await renderDetail(() => {});
+  await expect.element(screen.getByText("No answers in this period")).toBeVisible();
+  await expect.element(screen.getByText("Cited", { exact: true })).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("listitem", { name: "ChatGPT" })).not.toBeInTheDocument();
 });
 
 it("edits and deletes through the save path, then goes back after a delete", async () => {

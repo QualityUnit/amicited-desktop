@@ -1,5 +1,6 @@
 import { Connections } from "./Connections.ts";
 import { ConnectionId } from "@amicited/cloud-client/connectionsRpc";
+import { brandBookResult, domainByProject } from "@amicited/cloud-client/domainModel";
 import { jsonToolResult } from "./toolResult.ts";
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -33,6 +34,12 @@ export const CloudToolkit = Toolkit.make(
       connectionId: ConnectionId,
     }),
   }),
+  Tool.make("amicited_brand_book", {
+    ...shared,
+    description:
+      "Read this website's brand book (voice, words to avoid, allowed claims, output format) before writing or reviewing content for the brand, and follow it.",
+    parameters: Tool.EmptyParams,
+  }).annotate(Tool.Readonly, true),
   Tool.make("amicited_cloud_discover", {
     ...shared,
     description:
@@ -70,6 +77,16 @@ const call = Effect.fn("AmicitedCloud.proxy")(function* (
       }),
   });
   return { kind: "amicited-cloud-result", tool, result };
+});
+const brandBook = Effect.fn("AmicitedCloud.brandBook")(function* () {
+  const caller = yield* readCaller();
+  const projectId = caller.caller?.projectId;
+  const root = yield* AmicitedCloud;
+  const domains = yield* Effect.promise(() => root.domains?.list() ?? Promise.resolve([]));
+  const markdown = projectId
+    ? yield* Effect.promise(() => root.account?.brandBook(projectId) ?? Promise.resolve(null))
+    : null;
+  return brandBookResult(domainByProject(domains, projectId), markdown);
 });
 const guardedCall = Effect.fn("AmicitedCloud.guardedCall")(function* (params: {
   tool: string;
@@ -166,6 +183,7 @@ export const layer = McpToolAccess.toLayer(CloudToolkit, {
       return yield* jsonToolResult({ connection: row, requested: true });
     }),
   ),
+  amicited_brand_book: McpToolAccess.reads(() => brandBook().pipe(Effect.flatMap(jsonToolResult))),
   amicited_cloud_discover: McpToolAccess.reads(({ tool, arguments: args }) =>
     call(tool, args).pipe(Effect.flatMap(jsonToolResult)),
   ),

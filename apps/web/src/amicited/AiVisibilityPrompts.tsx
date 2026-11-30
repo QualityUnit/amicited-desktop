@@ -29,6 +29,7 @@ import {
 } from "../components/ui/table";
 import { aiAppIcons } from "./aiAppIcons";
 import { AnswerDialog, BudgetBar, type useTracking } from "./amicitedTracking";
+import { planOffer } from "@amicited/cloud-client/plans";
 import { AmicitedPlanLink, useWorkspacePlan } from "./amicitedPlan";
 import {
   AddPromptsDialog,
@@ -188,6 +189,9 @@ export function AiVisibilityPrompts({
     environmentId,
     domain,
   );
+  // A paid plan nearing its per-website prompt cap is offered the plan that fits.
+  const offer = plan.tier === "paid" ? planOffer(plan.name, config.prompts.length) : null;
+  const upgrade = offer?.kind === "upgrade" ? offer : null;
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [answer, setAnswer] = useState<TrackingAnswer | null>(null);
@@ -390,13 +394,25 @@ export function AiVisibilityPrompts({
         </section>
       )}
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs text-muted-foreground">
-        {plan.tier !== "paid" && <LockIcon aria-hidden className="size-3.5" />}
+        {(plan.tier !== "paid" || upgrade) && <LockIcon aria-hidden className="size-3.5" />}
         <span>
-          <strong className="text-foreground">AmICited</strong> · More than 20 prompts · Other
-          countries{plan.tier === "paid" && ` · Included in your ${plan.name} plan`}
+          <strong className="text-foreground">AmICited</strong> ·{" "}
+          {upgrade
+            ? upgrade.text
+            : `More than 20 prompts · Other countries${plan.tier === "paid" ? ` · Included in your ${plan.name} plan` : ""}`}
         </span>
         <span className="ml-auto">
-          <AmicitedPlanLink plan={plan} asButton />
+          {upgrade ? (
+            <Button
+              variant="outline"
+              size="sm"
+              render={<a href={plan.subscriptionUrl} target="_blank" rel="noreferrer" />}
+            >
+              {upgrade.label}
+            </Button>
+          ) : (
+            <AmicitedPlanLink plan={plan} asButton />
+          )}
         </span>
       </div>
       {adding && (

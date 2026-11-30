@@ -15,7 +15,13 @@ Chats under a domain use its website for checks. Chats without a domain stay in
 Connecting gives access to free AmICited tools that use workspace credits;
 welcome credits cover new accounts. A 7-day trial (card required) or eligible
 paid plan unlocks the full set. Pro is EUR 120/month after the trial. A refusal
-from a paid tool leaves local and free tools available.
+from a paid tool leaves local and free tools available. Workspaces that already
+have a plan or trial are never offered the trial again: when a website nears its
+plan's prompt limit, the app suggests the plan that fits instead.
+
+Agents read the website's Brand Book in AmICited before they write, and follow
+its voice, words to avoid and allowed claims. Without a Brand Book they use the
+brand profile saved in the website's settings.
 
 ### CMS and site files
 
@@ -70,18 +76,18 @@ The page has three tabs:
 - **Prompts** lists the tracked prompts. Choose Add prompts to paste them,
   upload a CSV, or generate them from a web page. This computer checks up to 20
   prompts a day across all workspaces.
-- **Dashboard** shows share of voice, share of citation, position, and how many
-  of your prompts cite you, with the top brands and domains in the answers. Pick
-  Last 7 days or Last 30 days at the top right. Changes against the previous
-  period show only for 7 days, because results are kept for about 30 days.
-  Once there are answers, Analyze with agent opens a chat where the agent reads
-  them and files Issues for what to change on the website.
+- **Dashboard** opens the website's AmICited dashboard in your browser, with
+  share of voice over time, competitors and cited domains. It also lists the
+  checks this computer ran. Once there are answers, Analyze with agent opens a
+  chat where the agent reads them and files Issues for what to change on the
+  website.
 
-Choose a prompt in the Prompts list, or in Who ranks on your prompts on the
-Dashboard, to open its own page. It shows that prompt's numbers for the chosen
-period, a day-by-day grid of each AI app's result, the brands and domains its
-answers name, and each app's latest answer with its sources. Brands appear only
-when the answers name other brands. You can edit or delete the prompt there.
+Answers sync to AmICited as soon as a check finishes, and the app retries every
+minute until they arrive. The line under the tabs says when they last synced.
+
+Choose a prompt in the Prompts list to open its own page. It links to the
+prompt's history in AmICited and shows each app's latest answer with its
+sources. You can edit or delete the prompt there.
 
 Run and watch checks today's prompts now and shows the check while it runs.
 Hiding the window does not stop the check. When an ask fails, Report on GitHub

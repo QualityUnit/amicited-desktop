@@ -9,25 +9,18 @@ import type {
 } from "@amicited/cloud-client/tracking";
 import type { PromptDetail } from "@amicited/cloud-client/visibility";
 import type { Domain } from "@amicited/cloud-client/domains";
+import { cloudPageUrl } from "@amicited/cloud-client/model";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { createLocalApi } from "../localApi";
-import { cn } from "../lib/utils";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { aiAppIcons } from "./aiAppIcons";
 import { AnswerDialog } from "./amicitedTracking";
 import { PromptNotice, usePromptEdits } from "./AiVisibilityPrompts";
-import {
-  ShareChart,
-  dayLabel,
-  otherSeries,
-  ownSeries,
-  percent,
-  rank,
-} from "./AiVisibilityDashboard";
+import { dayLabel } from "./AiVisibilityDashboard";
+import { CloudDashboard } from "./CloudDashboard";
 import { engineLabel, failureLabels, plainReason } from "./trackingPresentation";
 
 const promptCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -115,36 +108,6 @@ function checkedAt(iso: string | null, day: string | null) {
     ? `today ${time}`
     : `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
 }
-const periodDays = (from: string, to: string) => {
-  const days: string[] = [];
-  for (let day = from; day <= to && days.length < 31;) {
-    days.push(day);
-    const next = new Date(`${day}T12:00:00Z`);
-    next.setUTCDate(next.getUTCDate() + 1);
-    day = next.toISOString().slice(0, 10);
-  }
-  return days;
-};
-
-function Section({
-  title,
-  aside,
-  children,
-}: {
-  title: string;
-  aside?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="min-w-0 p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {aside}
-      </div>
-      {children}
-    </section>
-  );
-}
 
 export function PromptDetailView({
   environmentId,
@@ -220,7 +183,7 @@ export function PromptDetailView({
         No answers in this period
       </div>
     );
-  else body = <DetailResults detail={detail} engines={config.engines} onOpen={openAnswer} />;
+  else body = <DetailResults detail={detail} onOpen={openAnswer} />;
 
   return (
     <div className="flex flex-col gap-5">
@@ -302,6 +265,15 @@ export function PromptDetailView({
           </div>
         )}
       </header>
+      {domain.domainId && (
+        <CloudDashboard
+          compact
+          url={cloudPageUrl("prompts", domain)}
+          title="This prompt's history, competitors and sources"
+          description="AmICited charts every check of this prompt, from this computer and the cloud."
+          action="Open in AmICited"
+        />
+      )}
       {body}
       <AnswerDialog answer={answer} onClose={() => setAnswer(null)} />
     </div>
@@ -310,63 +282,13 @@ export function PromptDetailView({
 
 function DetailResults({
   detail,
-  engines,
   onOpen,
 }: {
   detail: PromptDetail;
-  engines: readonly TrackingEngine[];
   onOpen(runId: string, engine: TrackingEngine): void;
 }) {
-  // The website's apps first, then any app that answered before it was removed.
-  const apps = [
-    ...new Set([...engines, ...detail.days.flatMap((d) => d.checks.map((c) => c.engine))]),
-  ];
-  const tiles = [
-    { label: "Share of voice", value: percent(detail.shareOfVoice) },
-    { label: "Avg position", value: rank(detail.position) },
-    {
-      label: "Citations",
-      value: detail.answers ? String(detail.citations) : "–",
-      note: detail.citations
-        ? `in ${detail.citedAnswers} answer${detail.citedAnswers === 1 ? "" : "s"}`
-        : null,
-    },
-    {
-      label: "Apps cited",
-      value: detail.appsAnswered ? `${detail.appsCited} of ${detail.appsAnswered}` : "–",
-    },
-  ];
-  const brandData = detail.brands.some((b) => !b.you);
   return (
     <div className="flex flex-col gap-6">
-      <section
-        aria-label="Totals"
-        className="grid grid-cols-2 overflow-hidden rounded-xl border bg-card md:grid-cols-4"
-      >
-        {tiles.map((tile) => (
-          <div
-            key={tile.label}
-            className="border-r p-4 last:border-r-0 max-md:even:border-r-0 max-md:nth-[-n+2]:border-b"
-          >
-            <span className="block text-xs text-muted-foreground">{tile.label}</span>
-            <span className="mt-1 flex items-baseline gap-2">
-              <span className="text-2xl font-semibold tabular-nums">{tile.value}</span>
-              {tile.note && <span className="text-xs text-muted-foreground">{tile.note}</span>}
-            </span>
-          </div>
-        ))}
-      </section>
-      {brandData && <BrandMentions detail={detail} />}
-      <div className="grid overflow-hidden rounded-xl border bg-card lg:grid-cols-[1fr_240px]">
-        <Section title="By day">
-          <DayGrid detail={detail} apps={apps} />
-        </Section>
-        <div className="border-t lg:border-t-0 lg:border-l">
-          <Section title="Cited domains">
-            <CitedDomains domains={detail.domains} />
-          </Section>
-        </div>
-      </div>
       <section className="rounded-xl border bg-card">
         <h2 className="border-b px-4 py-3 text-sm font-semibold">Latest answers</h2>
         <ul className="flex flex-col divide-y">
@@ -376,203 +298,6 @@ function DetailResults({
         </ul>
       </section>
     </div>
-  );
-}
-
-function BrandMentions({ detail }: { detail: PromptDetail }) {
-  const [app, setApp] = useState<"all" | TrackingEngine>("all");
-  const others = detail.brands.filter((b) => !b.you);
-  const own = detail.brands.find((b) => b.you);
-  const charted = [
-    ...others.slice(0, otherSeries.length).map((b, i) => ({ ...b, series: otherSeries[i]! })),
-    ...(own ? [{ ...own, series: ownSeries }] : []),
-  ];
-  const appTabs = detail.brands[0]?.engines.map((e) => e.engine) ?? [];
-  const shown = app !== "all" && appTabs.includes(app) ? app : "all";
-  const lines = charted.map((b) => ({
-    name: b.name,
-    series: b.series,
-    own: b.you,
-    points: shown === "all" ? b.days : (b.engines.find((e) => e.engine === shown)?.days ?? []),
-  }));
-  return (
-    <div className="grid overflow-hidden rounded-xl border bg-card lg:grid-cols-[1fr_240px]">
-      <Section
-        title="Brand mentions over time"
-        aside={
-          appTabs.length > 1 && (
-            <ToggleGroup
-              aria-label="AI app"
-              value={[shown]}
-              onValueChange={(values) => {
-                const next = appTabs.find((engine) => engine === values[0]);
-                if (values[0]) setApp(next ?? "all");
-              }}
-            >
-              <Toggle value="all">All</Toggle>
-              {appTabs.map((engine) => (
-                <Toggle key={engine} value={engine}>
-                  {engineLabel(engine)}
-                </Toggle>
-              ))}
-            </ToggleGroup>
-          )
-        }
-      >
-        <ShareChart
-          from={detail.from}
-          to={detail.to}
-          lines={lines.map((l) => ({
-            ...l,
-            points: l.points.map((p) => ({ day: p.day, value: p.share })),
-          }))}
-          label="Brand mentions"
-          period={periodDays(detail.from, detail.to).length}
-        />
-      </Section>
-      <div className="border-t lg:border-t-0 lg:border-l">
-        <Section
-          title="Brand mentions"
-          aside={<span className="text-xs text-muted-foreground">Share</span>}
-        >
-          <ol className="flex flex-col divide-y text-sm">
-            {detail.brands.map((b) => {
-              const series = charted.find((c) => c.name === b.name)?.series;
-              return (
-                <li key={b.name} className="flex items-center gap-2 py-2">
-                  <span
-                    className={cn(
-                      "size-2 shrink-0 rounded-full",
-                      series?.dot ?? "bg-muted-foreground/40",
-                    )}
-                  />
-                  <span className={cn("min-w-0 flex-1 truncate", b.you && "font-medium")}>
-                    {b.name}
-                  </span>
-                  {b.you && <Badge variant="info">you</Badge>}
-                  <span className="tabular-nums">{b.share.toFixed(1)}%</span>
-                </li>
-              );
-            })}
-          </ol>
-        </Section>
-      </div>
-    </div>
-  );
-}
-
-const cellStyles = {
-  hit: "bg-primary",
-  miss: "bg-muted-foreground/25",
-  failed: "bg-warning",
-  none: "border border-dashed",
-};
-const cellKind = (check: Check | undefined) =>
-  !check
-    ? "none"
-    : check.status !== "answered"
-      ? "failed"
-      : check.named || check.citations > 0
-        ? "hit"
-        : "miss";
-
-/** One cell per app and day of the period: named or cited, not named, could not check, or no check. */
-function DayGrid({ detail, apps }: { detail: PromptDetail; apps: readonly TrackingEngine[] }) {
-  const columns = periodDays(detail.from, detail.to);
-  const byDay = new Map(detail.days.map((d) => [d.day, d.checks]));
-  const template = { gridTemplateColumns: `repeat(${columns.length}, minmax(0.5rem, 1fr))` };
-  const [hover, setHover] = useState<string | null>(null);
-  return (
-    <div className="overflow-x-auto">
-      <div
-        role="group"
-        aria-label="Results by day"
-        className="flex min-w-md flex-col gap-1.5"
-        onMouseLeave={() => setHover(null)}
-      >
-        {apps.map((engine) => (
-          <div key={engine} className="flex items-center gap-3">
-            <span className="flex w-36 shrink-0 items-center gap-2 text-sm">
-              <AppLogo engine={engine} />
-              <span className="truncate">{engineLabel(engine)}</span>
-            </span>
-            <div className="grid flex-1 gap-0.5" style={template}>
-              {columns.map((day) => {
-                const check = byDay.get(day)?.find((c) => c.engine === engine);
-                const label = `${engineLabel(engine)}, ${dayLabel(day)}: ${
-                  check ? checkLabel(check) : "No check"
-                }`;
-                return (
-                  <span
-                    key={day}
-                    role="img"
-                    aria-label={label}
-                    onMouseEnter={() => setHover(label)}
-                    className={cn("h-5 rounded-sm", cellStyles[cellKind(check)])}
-                  />
-                );
-              })}
-            </div>
-          </div>
-        ))}
-        <div className="flex gap-3 text-xs text-muted-foreground">
-          <span className="w-36 shrink-0" />
-          <span className="flex flex-1 justify-between">
-            <span>{dayLabel(detail.from)}</span>
-            <span>{dayLabel(detail.to)}</span>
-          </span>
-        </div>
-        {/* The hovered cell, for pointers; screen readers read each cell's name. */}
-        <p aria-hidden className="min-h-4 text-xs">
-          {hover}
-        </p>
-      </div>
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        {(
-          [
-            ["hit", "Named or cited"],
-            ["miss", "Not named"],
-            ["failed", "Could not check"],
-            ["none", "No check"],
-          ] as const
-        ).map(([kind, label]) => (
-          <span key={kind} className="flex items-center gap-1.5">
-            <span aria-hidden className={cn("size-2.5 rounded-sm", cellStyles[kind])} />
-            {label}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function CitedDomains({ domains }: { domains: PromptDetail["domains"] }) {
-  if (!domains.length) return <p className="text-sm text-muted-foreground">–</p>;
-  const top = Math.max(1, ...domains.map((d) => d.count));
-  return (
-    <ol className="flex flex-col gap-2.5 text-sm">
-      {/* The most cited few keep this column about as tall as the day grid beside it. */}
-      {domains.slice(0, 6).map((d) => (
-        <li key={d.domain} className="flex flex-col gap-1">
-          <span className="flex items-center gap-2">
-            <span className={cn("min-w-0 flex-1 truncate", d.you && "font-medium")}>
-              {d.domain}
-            </span>
-            {d.you && <Badge variant="info">you</Badge>}
-            <span className="tabular-nums">{d.count}</span>
-          </span>
-          <span className="h-1 rounded-full bg-muted">
-            <span
-              className={cn(
-                "block h-full rounded-full",
-                d.you ? "bg-primary" : "bg-muted-foreground/50",
-              )}
-              style={{ width: `${(d.count / top) * 100}%` }}
-            />
-          </span>
-        </li>
-      ))}
-    </ol>
   );
 }
 

@@ -537,12 +537,27 @@ it("grants paid reads per chat, always asks for writes, and refuses known free a
   await waiting.promise;
   await cloud.answerApproval(cloud.pendingApprovals()[0]!.requestId, "decline");
   await write;
+  // A plan's prompt cap asks for the next plan and keeps the workspace's full access.
+  cloud.plan = () => "Pro";
+  fake.refuse("Allowed limit of AmICited Prompt reached. Please upgrade your plan.");
+  expect(await cloud.call("paid_read")).toMatchObject({
+    structuredContent: { code: "plan_limit", action: "Upgrade to Premium" },
+  });
+  await expect(cloud.connectionForRequest("track", true, false)).resolves.toMatchObject({
+    access: "full",
+  });
+  delete cloud.plan;
   fake.refuse("Pro plan required");
   await cloud.call("paid_read");
   expect(await cloud.requestCall("thread", "paid_write", {})).toMatchObject({
     isError: true,
-    structuredContent: { code: "plan_required" },
+    structuredContent: { code: "plan_required", action: "Start 7-day free trial" },
   });
+  cloud.plan = () => "Starter";
+  expect(await cloud.requestCall("thread", "paid_write", {})).toMatchObject({
+    structuredContent: { code: "plan_required", action: "Upgrade to Pro" },
+  });
+  delete cloud.plan;
   expect(cloud.pendingApprovals()).toEqual([]);
   fake.refuse("");
   cloud.resetAccess();

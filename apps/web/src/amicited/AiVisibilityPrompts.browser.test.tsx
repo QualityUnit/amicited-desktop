@@ -42,7 +42,7 @@ vi.mock("./amicitedAccount", () => ({
     const current = { id: "current", access: "free", plan: "Free" };
     const workspace = {
       id: "workspace",
-      access: state.plan === "Enterprise" ? "full" : "free",
+      access: ["Enterprise", "Pro", "Trial"].includes(state.plan) ? "full" : "free",
       plan: state.plan,
     };
     return { account: { state: "signed_in", workspaces: [current, workspace] }, current };
@@ -222,6 +222,19 @@ it.each([
       .element(screen.getByRole("link", { name: /Start 7-day trial/ }))
       .not.toBeInTheDocument();
   expect(savedPrompts(save).find((p) => p.id === "p3")?.enabled).toBe(true);
+});
+
+it("offers a paid workspace the plan that fits once its prompts near the cap", async () => {
+  const prompt = (id: string) => ({ id, text: id, enabled: true, created: "2026-11-01" });
+  setup({
+    plan: "Trial",
+    configs: [{ ...config, prompts: [...config.prompts, prompt("p4"), prompt("p5")] }],
+  });
+  await using screen = await renderTab(() => {});
+  await expect.element(screen.getByText(/Pro tracks up to 800 prompts per website/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("link", { name: "Upgrade to Pro" }))
+    .toHaveAttribute("href", "https://app.flowhunt.io/amicited/subscription?ws=workspace");
 });
 
 it("offers adding prompts on an empty website", async () => {
