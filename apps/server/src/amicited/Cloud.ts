@@ -2,7 +2,6 @@ import {
   AccountConnections,
   accountSignInEnabled,
   createAccountDomain,
-  readAccountBrandBook,
   readAccountDomains,
   readAccountUserinfo,
   readAccountWorkspacePlan,
@@ -192,8 +191,6 @@ export const layer = Layer.effect(
                 readAccountDomains(token, restUrl, workspaceId),
               workspacePlan: (token: string, workspaceId: string) =>
                 readAccountWorkspacePlan(token, restUrl, workspaceId),
-              brandBook: (token: string, workspaceId: string, domainId: string) =>
-                readAccountBrandBook(token, restUrl, workspaceId, domainId),
             },
           }
         : {}),

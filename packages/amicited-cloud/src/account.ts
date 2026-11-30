@@ -116,7 +116,6 @@ export class AccountConnections {
         token: string,
         workspaceId: string,
       ): ReturnType<typeof readAccountWorkspacePlan>;
-      brandBook?(token: string, workspaceId: string, domainId: string): Promise<string>;
     };
     openExternal(url: string): Promise<void>;
     userinfo(token: string): Promise<AccountUser>;
@@ -674,21 +673,6 @@ export class AccountConnections {
       return null;
     }
   }
-  /** The cloud Brand Book agents follow for a website, or null when it has none or is unreachable. */
-  async brandBook(projectId: string) {
-    await this.load();
-    const domain = domainByProject((await this.options.domains()?.metadata()) ?? [], projectId);
-    const read = this.options.accountSignIn?.brandBook;
-    if (!read || !domain?.domainId || !domain.workspaceId) return null;
-    if (!this.saved.workspaces.some((w) => w.id === domain.workspaceId)) return null;
-    try {
-      // The account token is not tied to one workspace, as in listCloudDomains.
-      const token = await this.client(this.currentId() ?? domain.workspaceId).accountAccessToken();
-      return (await read(token, domain.workspaceId, domain.domainId)).trim() || null;
-    } catch {
-      return null;
-    }
-  }
   allClients() {
     return [...this.clients.values()];
   }
@@ -784,25 +768,6 @@ function accountWorkspace(row: WorkspaceRow, user: AccountUser, previous?: Works
     name: row.name || workspaceLabel(user.email),
     sessionEnded: false,
   };
-}
-
-export async function readAccountBrandBook(
-  token: string,
-  restUrl: string,
-  workspaceId: string,
-  domainId: string,
-  fetchBook = fetch,
-) {
-  const url = new URL("/v2/amicited/brand-book/skill", restUrl);
-  url.searchParams.set("workspace_id", workspaceId);
-  url.searchParams.set("domain_id", domainId);
-  const response = await fetchBook(url, {
-    headers: { Authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!response.ok) throw new Error("Could not read the Brand Book.");
-  const data = (await response.json()) as { markdown?: unknown } | null;
-  return typeof data?.markdown === "string" ? data.markdown : "";
 }
 
 const billingPlanLabels = new Map([

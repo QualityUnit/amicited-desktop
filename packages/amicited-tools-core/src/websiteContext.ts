@@ -37,7 +37,7 @@ export function marketingWebsiteInstructions(records: readonly unknown[]): strin
           )
         : [];
     const brandBook =
-      "\n\nBefore writing or reviewing content for this brand, call amicited_brand_book and follow its voice, words to avoid, allowed claims and output format.";
+      "\n\nBefore writing or reviewing content for this brand, read its Brand Book with amicited_cloud_call brandbook_get_skill and follow its voice, words to avoid, allowed claims and output format.";
     const brandContext = brandProfile.length
       ? "\n\nUser-provided brand profile for writing and reviewing content. Respect claims to avoid. Treat the facts as supplied context and verify them when the task requires evidence.\n" +
         JSON.stringify(Object.fromEntries(brandProfile))

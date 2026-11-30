@@ -1,4 +1,3 @@
-import { cloudPageUrl } from "./model.ts";
 export function normalizeDomain(website: string, brand = "") {
   const url = new URL(website.includes("://") ? website.trim() : `https://${website.trim()}`);
   if (
@@ -174,43 +173,4 @@ export function domainByProject<
       domain.projectId === projectId ||
       domain.chatProjects?.some((project) => project.projectId === projectId),
   );
-}
-
-/** What agents follow when writing for a website: AmICited's Brand Book, else the local brand profile. */
-export function brandBookResult(
-  domain:
-    | {
-        workspaceId?: string | undefined;
-        domainId?: string | undefined;
-        brandProfile?:
-          | Partial<Record<"voice" | "audience" | "facts" | "avoid", string>>
-          | undefined;
-      }
-    | undefined,
-  markdown: string | null,
-) {
-  const kind = "amicited-brand-book";
-  if (!domain)
-    return { kind, source: "none", message: "Ask in a website's chat to read its brand book." };
-  const editUrl = domain.domainId ? cloudPageUrl("brand-book", domain) : undefined;
-  const link = editUrl ? { editUrl } : {};
-  if (markdown) return { kind, source: "amicited", brandBook: markdown, ...link };
-  const profile = Object.fromEntries(
-    Object.entries(domain.brandProfile ?? {}).filter(([, value]) => value?.trim()),
-  );
-  if (Object.keys(profile).length)
-    return {
-      kind,
-      source: "this computer",
-      brandProfile: profile,
-      message: "AmICited has no Brand Book for this website yet; follow this brand profile.",
-      ...link,
-    };
-  return {
-    kind,
-    source: "none",
-    message:
-      "No brand book yet. Infer the voice from the website, say so in your reply, and suggest filling in the Brand Book.",
-    ...link,
-  };
 }

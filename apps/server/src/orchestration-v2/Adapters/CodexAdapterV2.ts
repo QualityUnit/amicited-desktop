@@ -1433,7 +1433,6 @@ function codexThreadRuntimeParams(input: {
               disabled_tools: [CODEX_DIRECT_ONLY_T3_TOOL],
               // AmICited checks cloud permissions against the action and its arguments.
               tools: {
-                amicited_brand_book: { approval_mode: "approve" },
                 amicited_cloud_call: { approval_mode: "approve" },
                 amicited_cloud_discover: { approval_mode: "approve" },
                 amicited_connection: { approval_mode: "approve" },

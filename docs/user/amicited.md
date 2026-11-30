@@ -20,8 +20,7 @@ have a plan or trial are never offered the trial again: when a website nears its
 plan's prompt limit, the app suggests the plan that fits instead.
 
 Agents read the website's Brand Book in AmICited before they write, and follow
-its voice, words to avoid and allowed claims. Without a Brand Book they use the
-brand profile saved in the website's settings.
+its voice, words to avoid and allowed claims.
 
 ### CMS and site files
 

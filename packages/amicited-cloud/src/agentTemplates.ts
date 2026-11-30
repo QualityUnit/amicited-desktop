@@ -4,7 +4,7 @@ const discover =
   "Use amicited_cloud_discover to find the relevant tools for this domain and amicited_cloud_call for tools returned by discovery. ";
 /** First, so every agent writes in the brand's voice and keeps to its allowed claims. */
 const brand =
-  "Call amicited_brand_book first and follow its voice, words to avoid, allowed claims and output format in everything you write. ";
+  "First read the Brand Book: call amicited_cloud_call with brandbook_get_skill, and follow its voice, words to avoid, allowed claims and output format in everything you write. ";
 const draftOnly = " Leave the result in this chat for review.";
 
 export const agentColors = [
