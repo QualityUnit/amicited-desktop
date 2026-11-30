@@ -1,4 +1,5 @@
 import { OpenAI, ClaudeAI } from "../components/Icons";
+import { aiAppIcons } from "./aiAppIcons";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../state/server";
 import { getProviderSummary } from "../components/settings/providerStatus";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited marketing styles. */
@@ -11,7 +12,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { connectionCatalogue, signInIsOptional } from "@amicited/cloud-client/connections";
-import { engineNeedsConnect } from "@amicited/cloud-client/tracking";
+import {
+  engineNeedsConnect,
+  supportedEngines,
+  type TrackingEngine,
+} from "@amicited/cloud-client/tracking";
 import type {
   BrowserChoice,
   ConnectionId,
@@ -82,6 +87,14 @@ const browserChoice = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.connections.useBrowser",
   label: "connections:useBrowser",
 });
+const verifyCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  tag: "amicited.connections.verify",
+  label: "connections:verify",
+});
+const stopVerifyCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  tag: "amicited.connections.stopVerify",
+  label: "connections:stopVerify",
+});
 export function useConnections(destination?: EnvironmentId) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentId = destination ?? primaryEnvironmentId;
@@ -97,8 +110,13 @@ export function useConnections(destination?: EnvironmentId) {
     done = useAtomCommand(finish),
     remove = useAtomCommand(disconnect),
     probe = useAtomCommand(check),
-    choose = useAtomCommand(browserChoice);
+    choose = useAtomCommand(browserChoice),
+    startCheck = useAtomCommand(verifyCommand),
+    stopCheck = useAtomCommand(stopVerifyCommand);
   const allowed = useAtomValue(environmentId ? connect.permissionAtom(environmentId) : unavailable);
+  const canVerify = useAtomValue(
+    environmentId ? verifyCommand.permissionAtom(environmentId) : unavailable,
+  );
   const act = async (
     action: "connect" | "cancel" | "finish" | "disconnect" | "check",
     connectionId: ConnectionId,
@@ -124,7 +142,36 @@ export function useConnections(destination?: EnvironmentId) {
     if (r._tag === "Failure")
       toastManager.add({ type: "error", title: "Could not change the browser. Please try again." });
   };
-  return { snapshot, environmentId, allowed, act, chooseBrowser };
+  /** Starts an AI app's check; progress arrives on the subscription. */
+  const verify = async (input: {
+    engine: TrackingEngine;
+    prompt: string;
+    threadId: string;
+    projectId?: string;
+  }) => {
+    if (!environmentId) return;
+    const r = await startCheck({ environmentId, input });
+    if (r._tag === "Failure")
+      toastManager.add({ type: "error", title: "Could not start the check. Please try again." });
+  };
+  const stopVerify = async (engine: TrackingEngine) => {
+    if (!environmentId) return;
+    const r = await stopCheck({ environmentId, input: { engine } });
+    if (r._tag === "Failure")
+      toastManager.add({ type: "error", title: "Could not stop the check. Please try again." });
+  };
+  return {
+    snapshot,
+    /** False until the first snapshot arrives, while `snapshot` is an empty placeholder. */
+    loaded: Option.isSome(AsyncResult.value(result)),
+    environmentId,
+    allowed,
+    canVerify,
+    act,
+    chooseBrowser,
+    verify,
+    stopVerify,
+  };
 }
 const labels = {
   connected: "Connected",
@@ -145,55 +192,46 @@ export function ConnectAiAppsGrid({
     <section>
       <h2 className="am-section-label">AI apps to track</h2>
       <div className="am-engine-grid">
-        {(["chatgpt", "perplexity", "gemini", "claude", "google_overviews", "google"] as const).map(
-          (engine) => {
-            const id = ["gemini", "google_overviews"].includes(engine) ? "google" : engine;
-            const row = state.snapshot.connections.find((r) => r.id === id);
-            const signInFree = !engineNeedsConnect(engine);
-            const connected = signInFree || row?.status === "connected";
-            return (
-              <article className="am-engine-tile" key={engine}>
-                <span className="am-engine-logo">
-                  {engine === "chatgpt" ? (
-                    <OpenAI />
-                  ) : engine === "claude" ? (
-                    <ClaudeAI />
-                  ) : (
-                    <span className="am-brand-avatar">
-                      {engine === "perplexity" ? "PX" : engine === "gemini" ? "GE" : "G"}
-                    </span>
-                  )}
-                </span>
-                <strong>{engineLabel(engine)}</strong>
-                {connected ? (
-                  <label>
-                    <Checkbox
-                      checked={!excluded.includes(engine)}
-                      onCheckedChange={() => onToggle(engine)}
-                    />{" "}
-                    Connected
-                  </label>
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={!state.allowed}
-                    onClick={() => void state.act("connect", id as ConnectionId)}
-                  >
-                    Connect
-                  </Button>
-                )}
-                <small>
-                  {signInFree
-                    ? "No sign-in needed"
-                    : connected
-                      ? "Sign-in stays on this computer"
-                      : "Sign in inside AmICited"}
-                </small>
-              </article>
-            );
-          },
-        )}
+        {supportedEngines.map((engine) => {
+          const id = ["gemini", "google_overviews"].includes(engine) ? "google" : engine;
+          const row = state.snapshot.connections.find((r) => r.id === id);
+          const signInFree = !engineNeedsConnect(engine);
+          const connected = signInFree || row?.status === "connected";
+          const AppIcon = aiAppIcons[engine];
+          return (
+            <article className="am-engine-tile" key={engine}>
+              <span className="am-engine-logo">
+                <AppIcon />
+              </span>
+              <strong>{engineLabel(engine)}</strong>
+              {connected ? (
+                <label>
+                  <Checkbox
+                    checked={!excluded.includes(engine)}
+                    onCheckedChange={() => onToggle(engine)}
+                  />{" "}
+                  Connected
+                </label>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!state.allowed}
+                  onClick={() => void state.act("connect", id as ConnectionId)}
+                >
+                  Connect
+                </Button>
+              )}
+              <small>
+                {signInFree
+                  ? "No sign-in needed"
+                  : connected
+                    ? "Sign-in stays on this computer"
+                    : "Sign in inside AmICited"}
+              </small>
+            </article>
+          );
+        })}
       </div>
       <p className="am-muted">
         Apps that answer without a sign-in are on already. Connect the others to track them; your
@@ -494,11 +532,14 @@ export function ConnectionBrowserPage({
   threadId,
   tabId,
   zIndex = 30,
+  layoutVersion,
 }: {
   environmentId: EnvironmentId;
   threadId: string;
   tabId: string;
   zIndex?: number;
+  /** Changes when content above moves the page without resizing it, so the desktop surface follows. */
+  layoutVersion?: string;
 }) {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const threadRef = scopeThreadRef(environmentId, ThreadId.make(threadId));
@@ -521,6 +562,7 @@ export function ConnectionBrowserPage({
       tabId={runtimeTabId}
       visible
       zIndex={zIndex}
+      {...(layoutVersion === undefined ? {} : { layoutVersion })}
       className="h-full w-full"
     />
   );

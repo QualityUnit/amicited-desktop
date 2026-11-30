@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { MCP_SERVER_KEY } from "@amicited/identity";
 import { TrackingToolkit } from "../../apps/server/src/amicited/TrackingToolkit.ts";
+import { IssuesToolkit } from "../../apps/server/src/amicited/IssuesToolkit.ts";
+import { analyzeVisibilityPrompt } from "../../packages/amicited-cloud/src/issues.ts";
 import { SitePreviewToolkit } from "../../apps/server/src/amicited/SitePreview.ts";
 import { domainInstruction } from "../../packages/amicited-cloud/src/domainModel.ts";
 import { CloudToolkit } from "../../apps/server/src/amicited/CloudToolkit.ts";
@@ -321,6 +323,8 @@ export const McpToolUseCase = Schema.Struct({
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
   prompt: Schema.String,
+  /** Replaces `prompt` with a first message the app writes, read from source. */
+  promptFrom: Schema.optional(Schema.Literals(["ai-visibility-analysis"])),
   /** Records for the context chips `prompt` links, projected as T3 sends them. */
   promptContext: Schema.optional(Schema.Struct({ records: Schema.Array(ComposerContextRecord) })),
   expect: McpToolUseExpect,
@@ -443,6 +447,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   SitePreviewToolkit,
   CloudToolkit,
   TrackingToolkit,
+  IssuesToolkit,
   PullRequestsToolkit,
   PreviewToolkit,
   DeviceToolkit,
@@ -2329,7 +2334,10 @@ const main = Effect.gen(function* () {
       .filter((name) => name.endsWith(".ndjson"))
       .toSorted()
       .map((name) => path.join(casesDir, name));
-  const cases = (yield* Effect.forEach(caseFiles, (file) => readNdjson(file, decodeCase))).flat();
+  const sourcePrompts = { "ai-visibility-analysis": analyzeVisibilityPrompt("example.com") };
+  const cases = (yield* Effect.forEach(caseFiles, (file) => readNdjson(file, decodeCase)))
+    .flat()
+    .map((c) => (c.promptFrom ? { ...c, prompt: sourcePrompts[c.promptFrom] } : c));
   const wanted = flags.case?.flatMap((ids) => ids.split(","));
   const codex = isCodex(flags.model);
   const harness = codex ? "codex" : "claude";

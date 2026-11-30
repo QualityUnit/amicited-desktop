@@ -25,6 +25,7 @@ import {
 import { SettingsRow, SettingsSection } from "../components/settings/settingsLayout";
 import { openCloudSubscription } from "../amicitedSubscription";
 import { Button } from "../components/ui/button";
+import { useWorkspaceSearch } from "./workspaceSearch";
 import {
   Menu,
   MenuGroup,
@@ -34,6 +35,7 @@ import {
   MenuRadioGroup,
   MenuRadioItem,
   MenuRadioItemIndicator,
+  MenuSearchInput,
   MenuSeparator,
   MenuTrigger,
 } from "../components/ui/menu";
@@ -269,13 +271,19 @@ function WorkspaceAvatar({
 
 export function WorkspaceSwitcher({ compact = false }: { compact?: boolean }) {
   const actions = useAccountActions();
+  const [query, setQuery] = useState("");
+  // Sign-in keeps only the first page of an account's workspaces; the search finds the rest.
+  const found = useWorkspaceSearch(actions.account?.accountWide ? query : "");
   if (!actions.account || !actions.current) return null;
   const { account, current } = actions;
   const needing = account.workspaces.filter(
     (w) => w.id !== current.id && (w.attentionCount > 0 || w.sessionEnded),
   );
+  const term = query.trim().toLowerCase();
+  const listed = account.workspaces.filter((w) => w.name.toLowerCase().includes(term));
+  const others = found.rows.filter((row) => !account.workspaces.some((w) => w.id === row.id));
   return (
-    <Menu>
+    <Menu onOpenChange={(open) => !open && setQuery("")}>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -309,8 +317,18 @@ export function WorkspaceSwitcher({ compact = false }: { compact?: boolean }) {
             <MenuGroupLabel>
               <span data-am="am-ws-email">{current.email}</span>
             </MenuGroupLabel>
+            {account.workspaces.length > 5 && (
+              <MenuSearchInput
+                autoFocus
+                aria-label="Search workspaces"
+                placeholder="Search workspaces"
+                value={query}
+                busy={found.searching}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            )}
             <MenuRadioGroup value={current.id}>
-              {account.workspaces.map((w) => (
+              {listed.map((w) => (
                 <Tooltip key={w.id}>
                   <TooltipTrigger
                     render={
@@ -345,6 +363,19 @@ export function WorkspaceSwitcher({ compact = false }: { compact?: boolean }) {
                 </Tooltip>
               ))}
             </MenuRadioGroup>
+            {others.map((w) => (
+              <MenuItem key={w.id} onClick={() => void actions.switch(w.id)}>
+                <span data-am="am-ws-row">
+                  <WorkspaceAvatar workspace={w} />
+                  <span data-am="am-ws-text">
+                    <span data-am="am-ws-name">{w.name}</span>
+                  </span>
+                </span>
+              </MenuItem>
+            ))}
+            {term && !found.searching && listed.length + others.length === 0 && (
+              <p data-am="am-ws-empty">No matching workspaces</p>
+            )}
           </MenuGroup>
           <MenuSeparator />
           <div data-am="am-ws-actions">

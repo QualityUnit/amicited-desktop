@@ -43,18 +43,38 @@ export class GeminiEngine extends VisibilityEngine {
     await this.typeAndSubmit(page, prompt, ctx);
   }
 
-  /** Gets past the consent screen and stops on Google's sign-in interstitial. */
+  /**
+   * Waits for the prompt box, gets past the consent dialog and stops on Google's sign-in pages.
+   * Gemini opens the dialog over the prompt box a few seconds after loading, so until this
+   * browser has answered it the page counts as ready only once the dialog had time to show.
+   */
   private async prepare(page: EnginePage, ctx: EngineContext) {
-    for (let attempt = 0; ; attempt++) {
+    const start = ctx.now().getTime();
+    for (;;) {
+      const waited = ctx.now().getTime() - start;
       // A page mid-navigation fails to run scripts, and so do accounts.google.com and
       // consent.google.com, which the connector has no access to.
-      const state = await page.run(prepareGemini, null).catch(() => null);
-      if (state?.step === "ready" || (state?.step === "consent" && attempt >= 4)) return state;
-      if (state?.step === "signin" || attempt >= 4)
+      const state = await page
+        .run(prepareGemini, { input: this.selectors.input })
+        .catch(() => null);
+      // Signed in, Gemini still bounces some accounts from /app to this page; only the user can
+      // get past it, so the check waits for them either way.
+      if (state?.step === "landing")
+        throw new EngineStop(
+          "logged_out",
+          state.signedIn
+            ? "Gemini shows its welcome page instead of a chat for this Google account. Start a chat in the page below, or sign in with another account."
+            : "Gemini asks you to sign in.",
+        );
+      if (state?.step === "signin" || (!state && waited >= 10_000))
         throw new EngineStop(
           "logged_out",
           "Google is showing a sign-in or consent page. Open gemini.google.com in your browser and finish it.",
         );
+      if (state?.step === "ready" && (state.signedIn || state.consentAnswered || waited >= 10_000))
+        return state;
+      // `typeAndSubmit` reports a prompt box that never showed.
+      if (waited >= 20_000 && state) return state;
       await this.pause(ctx, 1_500, 2_500);
     }
   }

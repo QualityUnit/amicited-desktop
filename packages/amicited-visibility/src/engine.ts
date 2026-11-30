@@ -21,6 +21,8 @@ export interface EngineQuery extends Subject {
   readonly prompt: string;
   readonly country: string;
 }
+/** The phases of a run, in order: open the page, put the prompt, read the answer. */
+export type EngineStep = "open" | "ask" | "read";
 /** Time and cancellation come from the caller so tests and the scheduler control them. */
 export interface EngineContext {
   readonly signal: AbortSignal;
@@ -28,6 +30,8 @@ export interface EngineContext {
   readonly now: () => Date;
   /** Uniform in [0, 1). */
   readonly random: () => number;
+  /** Called as a run enters each step. */
+  readonly step?: (step: EngineStep) => void;
 }
 export interface EngineSelectors {
   readonly input?: string;
@@ -171,11 +175,14 @@ export abstract class VisibilityEngine {
     let session: ProbeResult = "unknown";
     try {
       ctx.signal.throwIfAborted();
+      ctx.step?.("open");
       await page.goto(this.entryUrl(query.prompt, query.country), {
         timeoutMs: this.timing.navigationTimeoutMs,
       });
       session = await this.checkpoint(page);
+      ctx.step?.("ask");
       await this.ask(page, query.prompt, ctx);
+      ctx.step?.("read");
       await this.waitForAnswer(page, ctx);
       const answer = await this.extract(page, ctx);
       const after = await this.observe(page).catch(() => ({

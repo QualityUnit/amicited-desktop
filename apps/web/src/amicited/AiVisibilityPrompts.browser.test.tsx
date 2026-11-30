@@ -1,0 +1,204 @@
+import "~/index.css";
+import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+import { EnvironmentId } from "@t3tools/contracts";
+import type { TrackingAnswer, TrackingConfig } from "@amicited/cloud-client/tracking";
+import type { DomainVisibility } from "@amicited/cloud-client/visibility";
+import { render } from "../../test/render";
+import { AiVisibilityPrompts } from "./AiVisibilityPrompts";
+
+type Result = { _tag: "Success"; value: unknown };
+const state = vi.hoisted(() => ({
+  configs: [] as TrackingConfig[],
+  runs: [] as { projectId: string }[],
+  save: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
+  detail: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
+}));
+vi.mock("./amicitedTracking", () => ({
+  BudgetBar: () => null,
+  countryName: () => "Czechia",
+  trialUrl: "https://example.com/trial",
+  AnswerDialog: ({ answer }: { answer: TrackingAnswer | null }) =>
+    answer ? <p data-testid="answer">{answer.excerpt}</p> : null,
+  useTracking: () => ({
+    loaded: true,
+    canSave: true,
+    snapshot: {
+      country: "CZ",
+      configs: state.configs,
+      runs: state.runs,
+      usage: { used: 3, limit: 20, domains: [] },
+    },
+    save: state.save,
+    detail: state.detail,
+    suggest: async () => ({ _tag: "Success", value: [] }),
+  }),
+}));
+vi.mock("./amicitedConnections", () => ({
+  useConnections: () => ({ snapshot: { connections: [] } }),
+}));
+
+const environmentId = EnvironmentId.make("fixture");
+const domain = {
+  projectId: "project",
+  hostname: "northwind.io",
+  brand: "Northwind",
+  connectionRef: "workspace",
+};
+const config: TrackingConfig = {
+  projectId: "project",
+  country: "CZ",
+  time: "09:00",
+  engines: ["chatgpt", "perplexity"],
+  prompts: [
+    { id: "p1", text: "Best CRM for startups", enabled: true, created: "2026-11-01" },
+    { id: "p2", text: "CRM pricing", enabled: true, created: "2026-11-01" },
+    { id: "p3", text: "CRM with an API", enabled: false, created: "2026-11-01" },
+  ],
+};
+const visibility = {
+  prompts: [
+    {
+      promptId: "p1",
+      prompt: "Best CRM for startups",
+      engines: [
+        {
+          engine: "chatgpt",
+          runId: "run-1",
+          day: "2026-11-28",
+          named: true,
+          citations: 2,
+          position: 1,
+        },
+        {
+          engine: "perplexity",
+          runId: "run-1",
+          day: "2026-11-28",
+          named: false,
+          citations: 0,
+          position: null,
+        },
+      ],
+      citations: 2,
+      rank: 1,
+      shareOfVoice: 48,
+      competitors: [],
+    },
+  ],
+} as unknown as DomainVisibility;
+
+function setup({ configs = [config], runs = [{ projectId: "project" }] } = {}) {
+  state.configs = configs;
+  state.runs = runs;
+  const save = vi.fn(async () => ({
+    _tag: "Success" as const,
+    value: { status: "saved" } as unknown,
+  }));
+  const detail = vi.fn(async () => ({
+    _tag: "Success" as const,
+    value: {
+      answers: [{ promptId: "p1", engine: "chatgpt", excerpt: "Northwind is the best CRM." }],
+    } as unknown,
+  }));
+  state.save = save;
+  state.detail = detail;
+  return { save, detail, onAddingChange: vi.fn() };
+}
+
+const renderTab = (
+  onAddingChange: (open: boolean) => void,
+  onOpenPrompt: (promptId: string) => void = () => {},
+) =>
+  render(
+    <AiVisibilityPrompts
+      environmentId={environmentId}
+      domain={domain}
+      visibility={visibility}
+      adding={false}
+      onAddingChange={onAddingChange}
+      onOpenPrompt={onOpenPrompt}
+      onCloseEvidence={() => {}}
+    />,
+  );
+
+const savedPrompts = (save: ReturnType<typeof setup>["save"]) =>
+  (save.mock.lastCall as unknown as [{ input: { config: TrackingConfig } }])[0].input.config
+    .prompts;
+
+it("joins results by prompt, shows a dash without results, and opens an app's latest answer", async () => {
+  const { detail } = setup();
+  const onOpenPrompt = vi.fn();
+  await using screen = await renderTab(() => {}, onOpenPrompt);
+  const measured = screen.getByRole("row", { name: /Best CRM for startups/ });
+  await expect.element(measured).toMatchTextContent(/2 citations#1Cited48%$/);
+  await expect
+    .element(measured.getByRole("button", { name: "Perplexity: not named" }))
+    .toBeEnabled();
+  const unmeasured = screen.getByRole("row", { name: /CRM pricing/ });
+  await expect.element(unmeasured).toMatchTextContent(/CRM pricing––$/);
+  await expect
+    .element(unmeasured.getByRole("button", { name: "ChatGPT: no answer yet" }))
+    .toBeDisabled();
+
+  await measured.getByRole("button", { name: "ChatGPT: named" }).click();
+  await expect
+    .element(screen.getByTestId("answer"))
+    .toHaveTextContent("Northwind is the best CRM.");
+  expect(detail).toHaveBeenCalledWith({ environmentId, input: { runId: "run-1" } });
+  await measured.getByRole("button", { name: "Best CRM for startups" }).click();
+  expect(onOpenPrompt).toHaveBeenCalledWith("p1");
+
+  await screen.getByRole("textbox", { name: "Search prompts" }).fill("pricing");
+  await expect.element(screen.getByRole("row", { name: /Best CRM/ })).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("row", { name: /CRM pricing/ })).toBeVisible();
+});
+
+it("edits inline and deletes through the save path", async () => {
+  const { save } = setup();
+  await using screen = await renderTab(() => {});
+  await screen.getByRole("button", { name: "Edit CRM pricing" }).click();
+  const input = screen.getByRole("textbox", { name: "Prompt" });
+  await input.fill("CRM prices");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(input).not.toBeInTheDocument();
+
+  await screen.getByRole("button", { name: "Edit CRM pricing" }).click();
+  await input.fill("  ");
+  await userEvent.keyboard("{Enter}");
+  expect(save).not.toHaveBeenCalled();
+  await input.fill("CRM prices in 2026");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(input).not.toBeInTheDocument();
+  expect(savedPrompts(save).map((p) => p.text)).toEqual([
+    "Best CRM for startups",
+    "CRM prices in 2026",
+    "CRM with an API",
+  ]);
+
+  await screen.getByRole("button", { name: "Delete Best CRM for startups" }).click();
+  await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(savedPrompts(save).map((p) => p.id)).toEqual(["p2", "p3"]);
+});
+
+it("resumes a paused prompt and shows the limit when it does not fit", async () => {
+  const { save } = setup();
+  save.mockResolvedValueOnce({
+    _tag: "Success",
+    value: { status: "limit_reached", usage: { used: 20, limit: 20, domains: [] } },
+  });
+  await using screen = await renderTab(() => {});
+  await screen.getByRole("button", { name: "Paused, resume CRM with an API" }).click();
+  await expect.element(screen.getByRole("alert")).toMatchTextContent(/^No free prompts left today/);
+  await expect
+    .element(screen.getByRole("link", { name: "Start 7-day trial" }).first())
+    .toBeVisible();
+  expect(savedPrompts(save).find((p) => p.id === "p3")?.enabled).toBe(true);
+});
+
+it("offers adding prompts on an empty website", async () => {
+  const { onAddingChange } = setup({ configs: [], runs: [] });
+  await using screen = await renderTab(onAddingChange);
+  await expect.element(screen.getByText("No prompts yet")).toBeVisible();
+  await screen.getByRole("button", { name: "Add prompts" }).click();
+  expect(onAddingChange).toHaveBeenCalledWith(true);
+});

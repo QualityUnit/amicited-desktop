@@ -12,17 +12,13 @@ import {
 } from "@amicited/visibility/result";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
-import { DomainVisibility } from "./visibility.ts";
+import { VerificationStep } from "./connectionsRpc.ts";
+import { DomainVisibility, PromptDetail } from "./visibility.ts";
 export const TrackingEngine = EngineId;
-const engineLabels = {
-  chatgpt: "ChatGPT",
-  perplexity: "Perplexity",
-  gemini: "Gemini",
-  claude: "Claude",
-  google: "Google AI Mode",
-  google_overviews: "Google AI Overviews",
-};
 export type TrackingEngine = typeof TrackingEngine.Type;
+export function engineLabel(engine: TrackingEngine) {
+  return engines[engine].label;
+}
 export function trackingBrowserThread(projectId: string) {
   return `amicited-visibility:${projectId}`;
 }
@@ -33,15 +29,30 @@ export function engineConnection(engine: TrackingEngine) {
 export function engineNeedsConnect(engine: TrackingEngine) {
   return engines[engine].requiresLogin;
 }
-/** Engines that answer signed out are on by default; the rest need their site connected. */
+/** Google AI Mode's page changed and its engine cannot ask there yet. */
+const unsupportedEngines: readonly TrackingEngine[] = ["google"];
+/** The AI apps AmICited offers and tracks, in order; saved configs drop the rest when read. */
+export const supportedEngines: readonly TrackingEngine[] = engineIds.filter(
+  (engine) => !unsupportedEngines.includes(engine),
+);
+export function isSupportedEngine(engine: TrackingEngine) {
+  return supportedEngines.includes(engine);
+}
+/** Engines that answer signed out are on by default; the rest need their site connected or the app verified. */
 export function availableEngines(
-  connections: readonly { readonly id: string; readonly status: string }[],
+  connections: readonly {
+    readonly id: string;
+    readonly status: string;
+    readonly verifications?:
+      | { readonly [E in TrackingEngine]?: { readonly status: string } | undefined }
+      | undefined;
+  }[],
 ): TrackingEngine[] {
-  return engineIds.filter(
-    (engine) =>
-      !engineNeedsConnect(engine) ||
-      connections.some((c) => c.id === engineConnection(engine) && c.status === "connected"),
-  );
+  return supportedEngines.filter((engine) => {
+    if (!engineNeedsConnect(engine)) return true;
+    const row = connections.find((c) => c.id === engineConnection(engine));
+    return row?.status === "connected" || row?.verifications?.[engine]?.status === "passed";
+  });
 }
 export class TrackingFailure extends Schema.TaggedError<TrackingFailure>()("TrackingFailure", {
   message: Schema.String,
@@ -85,8 +96,21 @@ export const TrackingAnswer = Schema.Struct({
   browser: Schema.optionalKey(Schema.String),
 });
 export type TrackingAnswer = typeof TrackingAnswer.Type;
+/** The ask a running check is on. Live only: never persisted, absent between asks. */
+export const TrackingCurrentAsk = Schema.Struct({
+  promptId: Schema.String,
+  engine: TrackingEngine,
+  /** The same steps AI app verification shows. */
+  step: VerificationStep,
+  /** When this ask started, ISO. */
+  startedAt: Schema.String,
+});
+export type TrackingCurrentAsk = typeof TrackingCurrentAsk.Type;
 export const TrackingRun = Schema.Struct({
   id: Schema.String,
+  current: Schema.optionalKey(TrackingCurrentAsk),
+  /** Started with Run and watch, so its asks show in a live page; other runs use hidden windows. */
+  watched: Schema.optionalKey(Schema.Boolean),
   engines: Schema.optionalKey(Schema.Array(TrackingEngine)),
   fixes: Schema.optionalKey(Schema.Array(Schema.String)),
   fixesSource: Schema.optionalKey(Schema.Literals(["assistant", "template"])),
@@ -175,8 +199,23 @@ export const trackingRpcs = [
     error: TrackingFailure,
   }),
   Rpc.make("amicited.tracking.visibility", {
-    payload: { projectId: Schema.optionalKey(Schema.String) },
+    payload: {
+      projectId: Schema.optionalKey(Schema.String),
+      /** The period ending today, in local days; 30 by default. Runs keep about 30 days. */
+      days: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 }))),
+    },
     success: Schema.Array(DomainVisibility),
+    error: TrackingFailure,
+  }),
+  Rpc.make("amicited.tracking.prompt", {
+    payload: {
+      projectId: Schema.String,
+      promptId: Schema.String,
+      /** The period ending today, in local days; 30 by default. Runs keep about 30 days. */
+      days: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 }))),
+    },
+    /** Null when the website is not one of this computer's. */
+    success: Schema.NullOr(PromptDetail),
     error: TrackingFailure,
   }),
   Rpc.make("amicited.tracking.save", {
@@ -185,8 +224,21 @@ export const trackingRpcs = [
     error: TrackingFailure,
   }),
   Rpc.make("amicited.tracking.suggest", {
-    payload: { projectId: Schema.String, category: Schema.String },
+    payload: {
+      projectId: Schema.String,
+      category: Schema.optionalKey(Schema.String),
+      /** The page to read; the website's home page by default. */
+      url: Schema.optionalKey(Schema.String),
+      /** Prompts already tracked or suggested, left out of the result. */
+      avoid: Schema.optionalKey(Schema.Array(Schema.String)),
+    },
     success: Schema.Array(Schema.String),
+    error: TrackingFailure,
+  }),
+  Rpc.make("amicited.tracking.reportIssue", {
+    payload: { runId: Schema.String },
+    /** The Issue id; the same run always files the same Issue. */
+    success: Schema.String,
     error: TrackingFailure,
   }),
   Rpc.make("amicited.tracking.dismiss", {
@@ -303,8 +355,8 @@ export function trackingFindings(
         kind: "fix" as const,
         priority: old?.mentioned ? ("high" as const) : ("medium" as const),
         title: old?.mentioned
-          ? `Visibility dropped on ${engineLabels[a.engine]}`
-          : `${engineLabels[a.engine]} recommends ${a.competitorsMentioned[0]} instead`,
+          ? `Visibility dropped on ${engineLabel(a.engine)}`
+          : `${engineLabel(a.engine)} recommends ${a.competitorsMentioned[0]} instead`,
         body: a.prompt,
       },
     ];

@@ -1979,11 +1979,14 @@ export const layerWsRpc = (
         "amicited.tracking.detail": ({ runId, threadId }) =>
           tracking.detail(runId ?? threadId ?? ""),
         "amicited.tracking.subscribe": () => tracking.subscribe(),
-        "amicited.tracking.visibility": ({ projectId }) => tracking.visibility(projectId),
+        "amicited.tracking.visibility": ({ projectId, days }) =>
+          tracking.visibility(projectId, days),
+        "amicited.tracking.prompt": ({ projectId, promptId, days }) =>
+          tracking.prompt(projectId, promptId, days),
         "amicited.tracking.save": ({ config, replacePromptId }) =>
           tracking.save(config, replacePromptId),
-        "amicited.tracking.suggest": ({ projectId, category }) =>
-          tracking.suggest(projectId, category),
+        "amicited.tracking.suggest": (input) => tracking.suggest(input),
+        "amicited.tracking.reportIssue": ({ runId }) => tracking.reportIssue(runId),
         "amicited.tracking.dismiss": ({ key, mode }) => tracking.dismiss(key, mode),
         "amicited.tracking.checkMissing": ({ runId }) => tracking.checkMissing(runId),
         "amicited.tracking.run": ({ projectId, stop, threadId, watch }) =>
@@ -2001,6 +2004,9 @@ export const layerWsRpc = (
         "amicited.connections.connect": ({ connectionId, threadId }) =>
           connections.run((e) => e.connect(connectionId, threadId)),
         "amicited.connections.useBrowser": ({ use }) => connections.useBrowser(use),
+        "amicited.connections.verify": (input) => tracking.verify(input),
+        "amicited.connections.stopVerify": ({ engine }) =>
+          connections.run((e) => e.stopVerify(engine)),
         "amicited.account.status": () =>
           Effect.tryPromise({
             try: () => cloud.account!.status(),

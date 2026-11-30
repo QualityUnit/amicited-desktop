@@ -1,31 +1,42 @@
-import { useEffect, useEffectEvent, useState } from "react";
-import { ScanEye } from "lucide-react";
-import { ThreadId, type EnvironmentId } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { ChevronDown, Lock, ScanEye } from "lucide-react";
+import { Tabs } from "@base-ui/react/tabs";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import {
-  createEnvironmentRpcCommand,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import {
-  availableEngines,
-  trackingBrowserThread,
-  type TrackingRun,
+  engineConnection,
+  supportedEngines,
+  type TrackingConfig,
 } from "@amicited/cloud-client/tracking";
 import type { DomainVisibility } from "@amicited/cloud-client/visibility";
-import type { Domain } from "@amicited/cloud-client/domains";
-import { marketingNavigate, SignalMark } from "@amicited/ui-marketing";
+import { SignalMark } from "@amicited/ui-marketing";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { NewDomainDialog, useDomains } from "../marketingDomains";
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select";
 import { SidebarMenuButton } from "../components/ui/sidebar";
-import { usePreviewSession } from "../components/preview/usePreviewSession";
-import { useThreadPreviewState } from "../previewStateStore";
+import { toastManager } from "../components/ui/toast";
 import { SyncStatus, useTracking } from "./amicitedTracking";
-import { ConnectionBrowserPage, useConnections } from "./amicitedConnections";
+import { useConnections } from "./amicitedConnections";
+import { AiAppsWorkbench, aiAppsAttention, useAiAppsFinished } from "./AiAppsWorkbench";
+import { AiVisibilityDashboard } from "./AiVisibilityDashboard";
+import { AiVisibilityPrompts } from "./AiVisibilityPrompts";
+import { PromptDetailView } from "./AiVisibilityPromptDetail";
+import { RunCheckButton } from "./RunCheckDialog";
 import { useAmicitedAccount } from "./amicitedAccount";
-import { SetupTrackingPrompts } from "./SetupTrackingPrompts";
 import { useThreadRouteRef, useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useThreadShell } from "../state/entities";
@@ -37,12 +48,49 @@ const visibilityCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "tracking:visibility",
 });
 
+const subscriptionUrl = "https://app.flowhunt.io/amicited/subscription";
+
 const configured = (tracking: ReturnType<typeof useTracking>, projectId: string) =>
   tracking.snapshot.configs.some(
     (c) => c.projectId === projectId && c.engines.length > 0 && c.prompts.some((p) => p.enabled),
   );
 
-/** Sits under Issues; says "Set up" until a website tracks prompts. */
+const tabs = ["dashboard", "prompts", "apps"] as const;
+type VisibilityTab = (typeof tabs)[number];
+interface VisibilitySearch {
+  site?: string | undefined;
+  tab?: VisibilityTab | undefined;
+  /** The Add prompts dialog is open. */
+  add?: boolean | undefined;
+  /** The check an Issue links to; kept so its link still names it. */
+  run?: string | undefined;
+  /** The prompt whose detail the Prompts tab shows. */
+  prompt?: string | undefined;
+}
+/** Website, tab and dialog live in the URL so a reload or a link keeps them. */
+export function parseVisibilitySearch(search: Record<string, unknown>): VisibilitySearch {
+  const text = (value: unknown) =>
+    typeof value === "string" || typeof value === "number" ? String(value) : undefined;
+  const tab = tabs.find((t) => t === search.tab);
+  const site = text(search.site);
+  const run = text(search.run);
+  const prompt = text(search.prompt);
+  return {
+    ...(site ? { site } : {}),
+    ...(tab ? { tab } : {}),
+    ...(search.add === true || text(search.add) === "1" ? { add: true } : {}),
+    ...(run ? { run } : {}),
+    ...(prompt ? { prompt } : {}),
+  };
+}
+
+const periods = [
+  { days: 7, label: "Last 7 days" },
+  { days: 30, label: "Last 30 days" },
+] as const;
+type Period = (typeof periods)[number]["days"];
+
+/** Sits under Issues; follows an AI app check, else says "Set up" until a website tracks prompts. */
 export function AiVisibilitySidebarRow({
   active,
   onOpen,
@@ -53,6 +101,8 @@ export function AiVisibilitySidebarRow({
   const environmentId = usePrimaryEnvironmentId();
   const tracking = useTracking(environmentId ?? undefined);
   const domains = useDomains(environmentId);
+  const connections = useConnections(environmentId ?? undefined);
+  const attention = aiAppsAttention(connections.snapshot.connections);
   const routeRef = useThreadRouteRef();
   const routeThread = useThreadShell(routeRef);
   const routeTarget = useThreadRouteTarget();
@@ -89,27 +139,47 @@ export function AiVisibilitySidebarRow({
       >
         <ScanEye />
         <span className="flex-1">AI Visibility</span>
-        {needsSetup && <span className="text-xs text-muted-foreground">Set up</span>}
-        {summary && (
+        {attention ? (
           <span
-            role="img"
-            aria-label={`Named by ${summary.namedEngines} of ${summary.checkedEngines} AI assistants`}
-            className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums text-foreground"
+            className={`text-xs ${
+              attention === "Needs you"
+                ? "text-warning-foreground"
+                : attention === "Failed"
+                  ? "text-destructive"
+                  : "text-info-foreground"
+            }`}
           >
-            {summary.namedEngines} of {summary.checkedEngines}
-            <SignalMark size={16} levels={summary.engines.map(engineLevel)} className="shrink-0" />
+            {attention}
           </span>
+        ) : needsSetup ? (
+          <span className="text-xs text-muted-foreground">Set up</span>
+        ) : (
+          summary && (
+            <span
+              role="img"
+              aria-label={`Named by ${summary.namedEngines} of ${summary.checkedEngines} AI assistants`}
+              className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums text-foreground"
+            >
+              {summary.namedEngines} of {summary.checkedEngines}
+              <SignalMark
+                size={16}
+                levels={summary.engines.map(engineLevel)}
+                className="shrink-0"
+              />
+            </span>
+          )
         )}
       </SidebarMenuButton>
     </div>
   );
 }
 
-function useVisibility(environmentId: EnvironmentId | null, refreshKey: string) {
+function useVisibility(environmentId: EnvironmentId | null, refreshKey: string, days: Period) {
   const read = useEffectEvent(useAtomCommand(visibilityCommand));
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{
     environmentId: EnvironmentId;
+    days: Period;
     rows: readonly DomainVisibility[];
     failed: boolean;
   }>();
@@ -117,14 +187,15 @@ function useVisibility(environmentId: EnvironmentId | null, refreshKey: string) 
   useEffect(() => {
     if (!environmentId) return;
     let active = true;
-    void read({ environmentId, input: {} }).then((r) => {
+    void read({ environmentId, input: { days } }).then((r) => {
       if (!active) return;
       setResult((previous) => ({
         environmentId,
+        days,
         rows:
           r._tag === "Success"
             ? r.value
-            : previous?.environmentId === environmentId
+            : previous?.environmentId === environmentId && previous.days === days
               ? previous.rows
               : [],
         failed: r._tag === "Failure",
@@ -134,17 +205,30 @@ function useVisibility(environmentId: EnvironmentId | null, refreshKey: string) 
       active = false;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A tracking run changing is what changes the shares, so it rereads them.
-  }, [environmentId, refreshKey, attempt]);
+  }, [environmentId, refreshKey, attempt, days]);
   return {
-    result: result?.environmentId === environmentId ? result : undefined,
+    result: result?.environmentId === environmentId && result.days === days ? result : undefined,
     retry: () => setAttempt((value) => value + 1),
   };
 }
+
+const countryName = (country: string) =>
+  country === "ZZ"
+    ? "Location unavailable"
+    : (new Intl.DisplayNames([navigator.language], { type: "region" }).of(country) ??
+      "Location unavailable");
 
 export function AiVisibilityPage() {
   const environmentId = usePrimaryEnvironmentId();
   const domains = useDomains(environmentId);
   const tracking = useTracking(environmentId ?? undefined);
+  const connections = useConnections(environmentId ?? undefined);
+  const appsFinished = useAiAppsFinished(connections.snapshot.connections);
+  const { account } = useAmicitedAccount(environmentId);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const search = parseVisibilitySearch(location.search as Record<string, unknown>);
+  const [days, setDays] = useState<Period>(30);
   const [newDomainOpen, setNewDomainOpen] = useState(false);
   const refreshKey = tracking.snapshot.runs
     .map((r) => `${r.id}:${r.status}:${r.answered ?? r.answers.length}`)
@@ -152,19 +236,15 @@ export function AiVisibilityPage() {
   const visibility = useVisibility(
     domains.loaded && domains.rows.length ? environmentId : null,
     refreshKey,
+    days,
   );
-  return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <header>
-        <h1 className="text-xl font-semibold">AI Visibility</h1>
-        <p className="text-sm text-muted-foreground">
-          How AI answers name and cite your websites, from the checks on this computer over the last
-          30 days.
-        </p>
-      </header>
-      {domains.readFailed || tracking.failed ? (
-        <div>
-          <p role="alert">Could not load AI visibility.</p>
+  const heading = <h1 className="text-xl font-semibold">AI Visibility</h1>;
+  if (domains.readFailed || tracking.failed)
+    return (
+      <div className="mx-auto flex max-w-5xl flex-col gap-4">
+        {heading}
+        <div className="flex items-center gap-3 text-sm">
+          <span role="alert">Could not load AI visibility.</span>
           <Button
             variant="outline"
             size="sm"
@@ -176,505 +256,322 @@ export function AiVisibilityPage() {
             Retry
           </Button>
         </div>
-      ) : !environmentId || !domains.loaded || !tracking.loaded ? (
+      </div>
+    );
+  if (!environmentId || !domains.loaded || !tracking.loaded)
+    return (
+      <div className="mx-auto flex max-w-5xl flex-col gap-4">
+        {heading}
         <p role="status" className="text-sm text-muted-foreground">
           Loading AI visibility…
         </p>
-      ) : domains.rows.length === 0 ? (
-        <div className="flex flex-col items-start gap-3">
-          <p className="text-sm text-muted-foreground">Add a website to track its AI visibility.</p>
-          <Button size="sm" onClick={() => setNewDomainOpen(true)}>
-            Add website
-          </Button>
-          <NewDomainDialog
-            destination={environmentId}
-            open={newDomainOpen}
-            onOpenChange={setNewDomainOpen}
-          />
-        </div>
-      ) : (
-        domains.rows.map((domain) => (
-          <DomainVisibilityCard
-            key={domain.projectId}
-            domain={domain}
-            environmentId={environmentId}
-            tracking={tracking}
-            visibility={
-              visibility.result?.rows.find((v) => v.projectId === domain.projectId) ?? null
-            }
-            loadingResults={!visibility.result}
-          />
-        ))
-      )}
-      {visibility.result?.failed && (
-        <div>
-          <p role="alert">Could not refresh visibility results.</p>
-          <Button variant="outline" size="sm" onClick={visibility.retry}>
-            Retry results
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function DomainVisibilityCard({
-  domain,
-  environmentId,
-  tracking,
-  visibility,
-  loadingResults,
-}: {
-  domain: Domain;
-  environmentId: EnvironmentId;
-  tracking: ReturnType<typeof useTracking>;
-  visibility: DomainVisibility | null;
-  loadingResults: boolean;
-}) {
-  const connections = useConnections(environmentId);
-  const { account } = useAmicitedAccount(environmentId);
-  const cloudTracked = Boolean(
-    domain.domainId &&
-    account?.workspaces.some(
-      (workspace) => workspace.id === domain.workspaceId && workspace.access === "full",
-    ),
-  );
-  const [settingUp, setSettingUp] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const [watching, setWatching] = useState(false);
-  const [alreadyChecked, setAlreadyChecked] = useState(false);
+      </div>
+    );
+  const domain = domains.rows.find((d) => d.projectId === search.site) ?? domains.rows[0];
+  if (!domain)
+    return (
+      <div className="mx-auto flex max-w-5xl flex-col items-start gap-4">
+        {heading}
+        <Button size="sm" onClick={() => setNewDomainOpen(true)}>
+          Add website
+        </Button>
+        <NewDomainDialog
+          destination={environmentId}
+          open={newDomainOpen}
+          onOpenChange={setNewDomainOpen}
+        />
+      </div>
+    );
   const config = tracking.snapshot.configs.find((c) => c.projectId === domain.projectId);
-  const sync = tracking.snapshot.sync?.find((s) => s.projectId === domain.projectId);
+  const tracked = config?.prompts.length ?? 0;
+  const ready = configured(tracking, domain.projectId);
+  const tab: VisibilityTab =
+    search.tab ??
+    (location.pathname.startsWith("/prompts")
+      ? "prompts"
+      : !appsFinished && !ready
+        ? "apps"
+        : tracked === 0
+          ? "prompts"
+          : "dashboard");
+  const go = (next: VisibilitySearch) =>
+    void navigate({ to: "/visibility", search: { site: domain.projectId, ...next } });
   const latest = tracking.snapshot.runs.find(
     (r) => r.projectId === domain.projectId && r.status !== "missed",
   );
-  const running = latest?.status === "running";
-  const ready = configured(tracking, domain.projectId);
-  const usesConnector = connections.snapshot.browser?.use === "connector";
-  const run = async (stop = false) => {
-    setError("");
-    setAlreadyChecked(false);
-    setPending(true);
-    if (!stop) setWatching(true);
-    const response = await tracking.run({
-      environmentId,
-      input: { projectId: domain.projectId, ...(stop ? { stop } : { watch: true }) },
-    });
-    setPending(false);
-    if (response._tag === "Failure") {
-      const failure = squashAtomCommandFailure(response);
-      setError(
-        failure instanceof Error ? failure.message : "Could not update the check. Try again.",
-      );
-      if (!stop) setWatching(false);
-    } else if (!stop && latest?.outcome === "ok" && latest.id === response.value) {
-      setAlreadyChecked(true);
-    }
-  };
-  const openPrompts = () =>
-    marketingNavigate(`/prompts?site=${encodeURIComponent(domain.projectId)}`);
-  const brand = domain.brand || domain.hostname;
-  return (
-    <section className="flex flex-col gap-4 rounded-xl border bg-card p-5">
-      <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold">{domain.hostname}</h2>
-          <p className="text-xs text-muted-foreground">Local tracking · this computer</p>
-          {cloudTracked && (
-            <a
-              className="text-xs underline"
-              href="https://app.flowhunt.io/amicited"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Cloud tracking in AmICited
-            </a>
-          )}
-          {config && ready && (
-            <p className="text-xs text-muted-foreground">
-              {plural(config.prompts.filter((p) => p.enabled).length, "prompt")} · checked daily at{" "}
-              {config.time} on this computer
-            </p>
-          )}
-        </div>
-        {config && !settingUp && (
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={openPrompts}>
-              Prompts and answers
-            </Button>
-            {running ? (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!tracking.canRun || pending}
-                onClick={() => void run(true)}
-              >
-                Stop check
-              </Button>
-            ) : ready ? (
-              <Button size="sm" disabled={!tracking.canRun || pending} onClick={() => void run()}>
-                {pending ? "Starting…" : "Run and watch"}
-              </Button>
-            ) : null}
-          </div>
-        )}
-      </header>
-      {settingUp ? (
-        <SetupTrackingPrompts
-          domain={domain}
-          destination={environmentId}
-          engines={availableEngines(connections.snapshot.connections)}
-          initialPrompts={[]}
-          onBack={() => setSettingUp(false)}
-          onComplete={async (saved) => {
-            setSettingUp(false);
-            if (saved) await run();
-          }}
-        />
-      ) : !config || !ready ? (
-        <div className="flex flex-col items-start gap-3">
-          <p className="text-sm">
-            Track how often AI answers mention {brand} and cite {domain.hostname}. Add your own
-            questions or use suggestions. Up to 20 prompts a day run free on this computer.
-          </p>
-          <Button disabled={!tracking.canSave} onClick={() => setSettingUp(true)}>
-            Set up AI visibility
-          </Button>
-        </div>
-      ) : loadingResults && !running ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          Loading visibility results…
-        </p>
-      ) : !visibility?.lastCheckDay && !visibility?.answers ? (
-        <p className="text-sm text-muted-foreground">
-          {running
-            ? "The first check is running on this computer. Results appear here as answers arrive."
-            : latest
-              ? "This check has no answers yet."
-              : `The first check runs at ${config.time}, or run it now.`}
-        </p>
-      ) : (
-        visibility && <VisibilityResults visibility={visibility} />
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      {alreadyChecked && !running && (
-        <p role="status" className="text-sm text-muted-foreground">
-          These prompts have already been checked today.
-        </p>
-      )}
-      {(running || pending) &&
-        watching &&
-        (usesConnector ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            Watch the check in the browser connected through AmICited Connector.
-          </p>
-        ) : (
-          <LiveCheckBrowser environmentId={environmentId} projectId={domain.projectId} />
-        ))}
-      {config && latest && <RunStatus run={latest} />}
-      {config && <SyncStatus sync={sync} />}
-    </section>
+  const rows = connections.snapshot.connections;
+  const connected = supportedEngines.filter(
+    (id) =>
+      rows.find((r) => r.id === engineConnection(id))?.verifications?.[id]?.status === "passed",
+  ).length;
+  const attention = aiAppsAttention(rows);
+  const current = visibility.result?.rows.find((v) => v.projectId === domain.projectId) ?? null;
+  const toDashboard = () => go({ tab: "dashboard" });
+  const openPrompt = (prompt: string) => go({ tab: "prompts", prompt });
+  // An unknown or deleted prompt falls back to the table.
+  const detailPrompt = config?.prompts.find((p) => p.id === search.prompt);
+  const cloudTracked = Boolean(
+    domain.domainId &&
+    account?.workspaces.some((w) => w.id === domain.workspaceId && w.access === "full"),
   );
-}
-
-function LiveCheckBrowser({
-  environmentId,
-  projectId,
-}: {
-  environmentId: EnvironmentId;
-  projectId: string;
-}) {
-  const threadId = ThreadId.make(trackingBrowserThread(projectId));
-  const threadRef = scopeThreadRef(environmentId, threadId);
-  usePreviewSession(threadRef);
-  const preview = useThreadPreviewState(threadRef);
-  const tab = Object.values(preview.sessions)[0];
+  const runButton = ready ? (
+    <RunCheckButton
+      environmentId={environmentId}
+      domain={domain}
+      {...(latest ? {} : { idleLabel: "Run first check" })}
+      onViewResults={toDashboard}
+    />
+  ) : null;
   return (
-    <div
-      role="region"
-      aria-label="Live check browser"
-      className="overflow-hidden rounded-lg border"
-    >
-      {tab ? (
-        <div className="aspect-video">
-          <ConnectionBrowserPage
-            key={tab.tabId}
-            environmentId={environmentId}
-            threadId={threadId}
-            tabId={tab.tabId}
-          />
-        </div>
-      ) : (
-        <p role="status" className="p-3 text-sm text-muted-foreground">
-          Waiting for the next browser step…
-        </p>
-      )}
-    </div>
-  );
-}
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-/** What the latest check did, so a slow or failing run is visible rather than a frozen button. */
-function RunStatus({ run }: { run: TrackingRun }) {
-  const failed = run.answers.filter((a) => a.status !== "answered");
-  const reason = failed.findLast((a) => a.reason)?.reason;
-  const problem =
-    failed.length > 0
-      ? `${plural(failed.length, "check")} could not run${reason ? `: ${reason}` : "."}`
-      : null;
-  if (run.status === "running")
-    return (
-      <p className="text-xs text-muted-foreground">
-        Checking now: {run.answers.length} of {run.total} done.
-        {problem && <span className="text-destructive"> {problem}</span>}
-      </p>
-    );
-
-  const answered = run.answers.length - failed.length;
-  return (
-    <p className={problem ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
-      Last check ({run.day}): {answered} of {run.total} answered.{" "}
-      {problem ?? (run.status === "complete" ? "" : "It stopped before finishing.")}
-    </p>
-  );
-}
-
-type Metric = "shareOfVoice" | "shareOfCitation";
-const metrics: { key: Metric; label: string; hint: string }[] = [
-  { key: "shareOfVoice", label: "Share of voice", hint: "Your mentions of all brand mentions" },
-  { key: "shareOfCitation", label: "Share of citation", hint: "Links to your site of all links" },
-];
-const previousOf = {
-  shareOfVoice: "previousShareOfVoice",
-  shareOfCitation: "previousShareOfCitation",
-} as const;
-
-function VisibilityResults({ visibility }: { visibility: DomainVisibility }) {
-  const [metric, setMetric] = useState<Metric>("shareOfVoice");
-  const label = metrics.find((m) => m.key === metric)!.label;
-  return (
-    <div className="flex flex-col gap-3">
-      <div>
-        <p className="text-sm font-semibold">
-          {visibility.namedAnswers !== undefined && visibility.answers > 0
-            ? `Brand named in ${visibility.namedAnswers} of ${visibility.answers} collected answers`
-            : visibility.answers
-              ? `${visibility.answers} collected answers`
-              : "No answers collected"}
-        </p>
-        <p className="text-xs text-muted-foreground">
-          Last 30 days
-          {visibility.planned !== undefined &&
-            ` · ${visibility.answers} of ${visibility.planned} planned checks returned an answer`}
-          {visibility.checked !== undefined &&
-          visibility.planned !== undefined &&
-          visibility.checked < visibility.planned
-            ? ` · ${plural(visibility.planned - visibility.checked, "check")} missing`
-            : ""}
-          {visibility.lastCheckDay && ` · last check ${dayLabel(visibility.lastCheckDay)}`}
-        </p>
-      </div>
-      {visibility.history?.length ? (
-        <details className="text-sm">
-          <summary>Answers and cited pages by check</summary>
-          <ul className="mt-2 flex max-h-52 flex-col gap-1 overflow-auto">
-            {visibility.history.map((run) => (
-              <li key={run.id}>
+    <div className="mx-auto flex max-w-5xl flex-col gap-5">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          {heading}
+          <div className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground sm:text-xs">
+            {domains.rows.length > 1 ? (
+              <Menu>
+                <MenuTrigger render={<Button variant="ghost" size="xs" />}>
+                  {domain.hostname}
+                  <ChevronDown />
+                </MenuTrigger>
+                <MenuPopup align="start">
+                  {domains.rows.map((d) => (
+                    <MenuItem
+                      key={d.projectId}
+                      onClick={() =>
+                        go({ site: d.projectId, ...(search.tab ? { tab: search.tab } : {}) })
+                      }
+                    >
+                      {d.hostname}
+                    </MenuItem>
+                  ))}
+                </MenuPopup>
+              </Menu>
+            ) : (
+              // Right padding matches the xs buttons after it, so the dots sit evenly.
+              <span className="pr-2 font-medium text-foreground">{domain.hostname}</span>
+            )}
+            <span aria-hidden>·</span>
+            <CountryMenu country={config?.country ?? tracking.snapshot.country} />
+            <span aria-hidden>·</span>
+            <CheckTime
+              config={config}
+              disabled={!tracking.canSave}
+              onSave={async (time) => {
+                if (!config) return;
+                const r = await tracking.save({
+                  environmentId,
+                  input: { config: { ...config, time } },
+                });
+                if (r._tag === "Failure")
+                  toastManager.add({ type: "error", title: "Could not save the time. Try again." });
+              }}
+            />
+            {cloudTracked && (
+              <>
+                <span aria-hidden>·</span>
                 <Button
+                  variant="ghost-muted"
                   size="xs"
-                  variant="ghost"
-                  onClick={() =>
-                    marketingNavigate(
-                      `/prompts?site=${encodeURIComponent(visibility.projectId)}&run=${encodeURIComponent(run.id)}`,
-                    )
+                  render={
+                    <a href="https://app.flowhunt.io/amicited" target="_blank" rel="noreferrer" />
                   }
                 >
-                  {dayLabel(run.day)} · {run.answers} of {run.total} answered
+                  Cloud tracking in AmICited
                 </Button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-      <div className="grid gap-4 md:grid-cols-[1fr_220px]">
-        <div className="flex flex-col gap-3">
-          <div role="tablist" aria-label="Metric" className="grid grid-cols-2 gap-2">
-            {metrics.map((m) => {
-              const value = visibility[m.key];
-              const previous = visibility[previousOf[m.key]];
-              return (
-                <button
-                  key={m.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={metric === m.key}
-                  onClick={() => setMetric(m.key)}
-                  className={`rounded-lg border p-3 text-left ${metric === m.key ? "border-primary" : ""}`}
-                >
-                  <span className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    {m.label}
-                  </span>
-                  <span className="block text-2xl font-semibold tabular-nums">
-                    {value === null ? "–" : `${value.toFixed(1)}%`}
-                  </span>
-                  <span className="block text-xs text-muted-foreground">
-                    {value === null
-                      ? m.hint
-                      : previous === null
-                        ? "No previous data"
-                        : `${value - previous >= 0 ? "+" : ""}${(value - previous).toFixed(1)} pts vs previous 30 days`}
-                  </span>
-                </button>
-              );
-            })}
+              </>
+            )}
           </div>
-          <ShareChart visibility={visibility} metric={metric} label={label} />
-          <p className="text-xs text-muted-foreground">
-            {visibility.answers} answers in the last 30 days
-            {visibility.lastDay ? ` · last answer ${dayLabel(visibility.lastDay)}` : ""}
-          </p>
         </div>
-        <div>
-          <h3 className="mb-2 text-sm font-medium">Top brands</h3>
-          {visibility.brands.length ? (
-            <ol className="flex flex-col gap-1.5 text-sm">
-              {visibility.brands.map((b) => (
-                <li key={b.name} className="flex items-center justify-between gap-2">
-                  <span className={b.you ? "font-medium" : ""}>
-                    {b.name}
-                    {b.you && <span className="ml-1 text-xs text-muted-foreground">you</span>}
-                  </span>
-                  <span className="tabular-nums text-muted-foreground">{b.share.toFixed(1)}%</span>
-                </li>
+        <div className="flex items-center gap-2">
+          <Select
+            value={days}
+            onValueChange={(value) => {
+              if (value === 7 || value === 30) setDays(value);
+            }}
+          >
+            <SelectTrigger size="sm" aria-label="Period">
+              <SelectValue>{periods.find((p) => p.days === days)!.label}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {periods.map((p) => (
+                <SelectItem key={p.days} value={p.days}>
+                  {p.label}
+                </SelectItem>
               ))}
-            </ol>
-          ) : (
-            <p className="text-sm text-muted-foreground">No brands named yet.</p>
-          )}
+            </SelectPopup>
+          </Select>
+          {runButton}
         </div>
-      </div>
+      </header>
+      <Tabs.Root
+        value={tab}
+        onValueChange={(value) => {
+          const next = tabs.find((t) => t === value);
+          if (next) go({ tab: next });
+        }}
+        className="flex flex-col gap-5"
+      >
+        <Tabs.List aria-label="AI Visibility" className="flex gap-1 border-b">
+          <PageTab value="dashboard">Dashboard</PageTab>
+          <PageTab value="prompts">
+            Prompts
+            {tracked > 0 && <Badge variant="secondary">{tracked}</Badge>}
+          </PageTab>
+          <PageTab value="apps">
+            AI apps
+            {attention ? (
+              <Badge
+                variant={
+                  attention === "Needs you" ? "warning" : attention === "Failed" ? "error" : "info"
+                }
+              >
+                {attention}
+              </Badge>
+            ) : connected > 0 ? (
+              <Badge variant="success">{connected} connected</Badge>
+            ) : null}
+          </PageTab>
+        </Tabs.List>
+        <Tabs.Panel value="dashboard">
+          <AiVisibilityDashboard
+            environmentId={environmentId}
+            hostname={domain.hostname}
+            visibility={current}
+            loading={!visibility.result}
+            failed={visibility.result?.failed ?? false}
+            onRetry={visibility.retry}
+            trackedPromptIds={config?.prompts.map((p) => p.id) ?? []}
+            running={latest?.status === "running"}
+            brand={domain.brand || domain.hostname}
+            onAddPrompts={() => go({ tab: "prompts", add: true })}
+            onManagePrompts={() => go({ tab: "prompts" })}
+            onOpenPrompt={openPrompt}
+            onOpenRun={(run) => go({ tab: "prompts", run })}
+          />
+        </Tabs.Panel>
+        <Tabs.Panel value="prompts">
+          {detailPrompt ? (
+            <PromptDetailView
+              environmentId={environmentId}
+              domain={domain}
+              prompt={detailPrompt}
+              days={days}
+              refreshKey={refreshKey}
+              onBack={() => go({ tab: "prompts" })}
+            />
+          ) : (
+            <AiVisibilityPrompts
+              environmentId={environmentId}
+              domain={domain}
+              visibility={current}
+              adding={search.add ?? false}
+              onAddingChange={(open) =>
+                go({
+                  tab: "prompts",
+                  ...(open ? { add: true } : {}),
+                  ...(search.run ? { run: search.run } : {}),
+                })
+              }
+              onOpenPrompt={openPrompt}
+              evidenceRunId={search.run}
+              onCloseEvidence={() => go({ tab: "prompts" })}
+            />
+          )}
+        </Tabs.Panel>
+        <Tabs.Panel value="apps">
+          <AiAppsWorkbench
+            environmentId={environmentId}
+            connections={connections}
+            projectId={domain.projectId}
+          />
+        </Tabs.Panel>
+      </Tabs.Root>
+      {config && (
+        <SyncStatus sync={tracking.snapshot.sync?.find((s) => s.projectId === domain.projectId)} />
+      )}
     </div>
   );
 }
 
-const dayLabel = (day: string) =>
-  new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-const daysBetween = (from: string, to: string) =>
-  Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
-
-/** One series over the 30-day window, 0–100%, with a hover readout per checked day. */
-function ShareChart({
-  visibility,
-  metric,
-  label,
-}: {
-  visibility: DomainVisibility;
-  metric: Metric;
-  label: string;
-}) {
-  const [hover, setHover] = useState<number | null>(null);
-  const width = 600;
-  const height = 180;
-  const pad = { left: 36, right: 12, top: 10, bottom: 24 };
-  const span = Math.max(1, daysBetween(visibility.from, visibility.to));
-  const x = (day: string) =>
-    pad.left + (daysBetween(visibility.from, day) / span) * (width - pad.left - pad.right);
-  const y = (value: number) => pad.top + (1 - value / 100) * (height - pad.top - pad.bottom);
-  const points = visibility.days.flatMap((d) =>
-    d[metric] === null ? [] : [{ day: d.day, value: d[metric]!, x: x(d.day), y: y(d[metric]!) }],
-  );
-  const active = hover === null ? null : points[hover];
+function PageTab({ value, children }: { value: VisibilityTab; children: ReactNode }) {
   return (
-    <figure className="m-0">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="w-full text-muted-foreground"
-        role="img"
-        aria-label={`${label} by day, last 30 days`}
-        onMouseLeave={() => setHover(null)}
+    <Tabs.Tab
+      value={value}
+      className="-mb-px flex items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-active:border-primary data-active:font-medium data-active:text-foreground"
+    >
+      {children}
+    </Tabs.Tab>
+  );
+}
+
+/** Checks ask from this computer's country; other countries run in the cloud. */
+function CountryMenu({ country }: { country: string }) {
+  const name = countryName(country);
+  return (
+    <Menu>
+      <MenuTrigger render={<Button variant="ghost-muted" size="xs" />}>{name}</MenuTrigger>
+      <MenuPopup align="start">
+        <MenuItem>{name} (this computer)</MenuItem>
+        <MenuItem onClick={() => window.open(subscriptionUrl, "_blank", "noopener,noreferrer")}>
+          <Lock />
+          Other countries
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function CheckTime({
+  config,
+  disabled,
+  onSave,
+}: {
+  config: TrackingConfig | undefined;
+  disabled: boolean;
+  onSave(time: string): Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const time = config?.time ?? "09:00";
+  if (!config) return <span>Checked daily at {time}</span>;
+  const valid = /^([01]\d|2[0-3]):[0-5]\d$/.test(draft);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setDraft(time);
+      }}
+    >
+      <PopoverTrigger
+        render={<Button variant="ghost-muted" size="xs" disabled={disabled} />}
+        aria-label={`Checked daily at ${time}. Change time`}
       >
-        {[0, 25, 50, 75, 100].map((tick) => (
-          <g key={tick}>
-            <line
-              x1={pad.left}
-              x2={width - pad.right}
-              y1={y(tick)}
-              y2={y(tick)}
-              stroke="currentColor"
-              strokeOpacity={tick === 0 ? 0.4 : 0.12}
-            />
-            <text
-              x={pad.left - 6}
-              y={y(tick) + 4}
-              textAnchor="end"
-              fontSize="10"
-              fill="currentColor"
-            >
-              {tick}%
-            </text>
-          </g>
-        ))}
-        {[visibility.from, visibility.to].map((day, i) => (
-          <text
-            key={day}
-            x={x(day)}
-            y={height - 6}
-            textAnchor={i ? "end" : "start"}
-            fontSize="10"
-            fill="currentColor"
-          >
-            {dayLabel(day)}
-          </text>
-        ))}
-        {points.length > 1 && (
-          <polyline
-            points={points.map((p) => `${p.x},${p.y}`).join(" ")}
-            fill="none"
-            stroke="var(--primary)"
-            strokeWidth={2}
-            strokeLinejoin="round"
-            strokeLinecap="round"
+        Checked daily at {time}
+      </PopoverTrigger>
+      <PopoverPopup align="start">
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!valid) return;
+            setOpen(false);
+            if (draft !== time) void onSave(draft);
+          }}
+        >
+          <Input
+            type="time"
+            size="sm"
+            aria-label="Daily check time"
+            value={draft}
+            onChange={(event) => setDraft(event.currentTarget.value)}
           />
-        )}
-        {active && (
-          <line
-            x1={active.x}
-            x2={active.x}
-            y1={pad.top}
-            y2={height - pad.bottom}
-            stroke="currentColor"
-            strokeOpacity={0.3}
-          />
-        )}
-        {points.map((p, i) => (
-          <g key={p.day} onMouseEnter={() => setHover(i)}>
-            <rect
-              x={p.x - 12}
-              y={pad.top}
-              width={24}
-              height={height - pad.top - pad.bottom}
-              fill="transparent"
-            />
-            <circle
-              cx={p.x}
-              cy={p.y}
-              r={hover === i ? 5 : 4}
-              fill="var(--primary)"
-              stroke="var(--background)"
-              strokeWidth={2}
-            />
-          </g>
-        ))}
-      </svg>
-      <figcaption className="h-4 text-xs text-muted-foreground" aria-live="polite">
-        {active ? `${dayLabel(active.day)} · ${label} ${active.value.toFixed(1)}%` : ""}
-      </figcaption>
-    </figure>
+          <Button type="submit" size="sm" disabled={!valid}>
+            Save
+          </Button>
+        </form>
+      </PopoverPopup>
+    </Popover>
   );
 }

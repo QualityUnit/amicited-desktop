@@ -77,7 +77,7 @@ export const chatgptStatus = pageScript(
     const notice =
       chars > 0
         ? null
-        : (/(you[’']ve (reached|hit) [^.!]{0,80}(limit|cap)[^.!]{0,120}|too many requests[^.!]{0,80}|unusual activity[^.!]{0,120}|something went wrong[^.!]{0,120}|an error occurred[^.!]{0,120}|network error[^.!]{0,80})/i.exec(
+        : (/(you[’']ve (reached|hit) [^.!]{0,80}(limit|cap)[^.!]{0,120}|too many requests[^.!]{0,80}|unusual activity[^.!]{0,120}|something went wrong[^.!]{0,120}|an error occurred[^.!]{0,120}|network error[^.!]{0,80}|unable to connect|chat stopped unexpectedly)/i.exec(
             page,
           )?.[0] ?? null);
     const dialogs = [...d.querySelectorAll('dialog[open], [role="dialog"]')];

@@ -1,5 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { AiVisibilityPage } from "../amicited/AiVisibility";
+import { AiVisibilityPage, parseVisibilitySearch } from "../amicited/AiVisibility";
 
-export const Route = createFileRoute("/_chat/visibility")({ component: AiVisibilityPage });
+export const Route = createFileRoute("/_chat/visibility")({
+  validateSearch: parseVisibilitySearch,
+  component: AiVisibilityPage,
+});

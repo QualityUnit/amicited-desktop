@@ -1,11 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off - Recorded pages are read synchronously by these tests.
+/// <reference lib="dom" />
 import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import type { EngineContext } from "../engine.ts";
 import type { EnginePage, PageScript } from "../page.ts";
 import { answeredResult, type Subject } from "../result.ts";
 import { GoogleOverviewsEngine, googleAnswer } from "./googleOverviews.ts";
-import type { GoogleSearchSnapshot } from "./googleOverviews.scripts.ts";
+import { readGoogleSearch, type GoogleSearchSnapshot } from "./googleOverviews.scripts.ts";
 
 const engine = new GoogleOverviewsEngine();
 
@@ -107,6 +108,14 @@ describe("Google results pages", () => {
       "https://facebook.com/",
     ]);
     expect(result.search?.domainAt).toEqual([1]);
+  });
+
+  it("leaves the screen-reader highlight markers out of the overview text", async () => {
+    document.body.innerHTML = `<div id="rso"><div data-subtree="aimc"><div data-container-id="main-col">
+      <span>The best tools </span><mark><span data-skip-highlighting=""> [Začiatok zvýraznenia] </span>depend on your team<span data-skip-highlighting=""> [Koniec zvýraznenia] </span></mark>.
+    </div></div></div>`;
+    const snapshot = await readGoogleSearch.fn({ selectors: engine.search, full: false });
+    expect(snapshot.overview?.text).toBe("The best tools depend on your team.");
   });
 });
 

@@ -13,7 +13,7 @@ interface GeminiNode extends PageNode {
   querySelectorAll(selector: string): ArrayLike<GeminiNode> & Iterable<GeminiNode>;
 }
 interface GeminiWindow extends Omit<PageWindow, "document"> {
-  readonly document: GeminiNode;
+  readonly document: GeminiNode & { readonly cookie: string };
   setTimeout(handler: () => void, ms: number): unknown;
 }
 export interface GeminiLink {
@@ -22,39 +22,53 @@ export interface GeminiLink {
 }
 
 interface GeminiPageState {
-  /** `consent` means a consent screen was just answered and the page is moving on. */
-  readonly step: "ready" | "consent" | "signin";
+  /**
+   * `ready` means the prompt box shows. `consent` means a consent screen was just answered and
+   * the page is moving on. `landing` is the welcome page ("Chat with Gemini") Gemini shows
+   * instead of a chat when it wants a sign-in.
+   */
+  readonly step: "ready" | "loading" | "consent" | "signin" | "landing";
   readonly signedIn: boolean;
+  /** Google's consent choice is stored in the readable `SOCS` cookie. */
+  readonly consentAnswered: boolean;
 }
 /**
  * Answers Google's consent screen with "Reject all" (on gemini.google.com or consent.google.com)
- * and reports a sign-in interstitial. Rejecting keeps the user's choices as private as possible.
+ * and reports a sign-in interstitial or the welcome page. Rejecting keeps the user's choices as
+ * private as possible.
  */
-export const prepareGemini = pageScript("prepareGemini", (_arg: null): GeminiPageState => {
-  const w = globalThis as unknown as GeminiWindow;
-  const shown = (node: GeminiNode | null) => {
-    if (!node) return false;
-    const box = node.getBoundingClientRect();
-    return box.width > 0 && box.height > 0;
-  };
-  // Gemini keeps the Google bar's account link in the DOM but hides it.
-  const signedIn = !!w.document.querySelector('a[href*="accounts.google.com/SignOutOptions"]');
-  const host = new URL(w.location.href).hostname;
-  if (host === "accounts.google.com") return { step: "signin", signedIn };
-  // consent.google.com posts "Reject all" from the form that sets set_eom=true.
-  const reject =
-    host === "consent.google.com"
-      ? (w.document
-          .querySelector('input[name="set_eom"][value="true"]')
-          ?.closest("form")
-          ?.querySelector("button") ?? null)
-      : w.document.querySelector('button[data-test-id="reject-button"]');
-  if (reject && shown(reject)) {
-    reject.click();
-    return { step: "consent", signedIn };
-  }
-  return { step: "ready", signedIn };
-});
+export const prepareGemini = pageScript(
+  "prepareGemini",
+  (arg: { readonly input: string }): GeminiPageState => {
+    const w = globalThis as unknown as GeminiWindow;
+    const shown = (node: GeminiNode | null) => {
+      if (!node) return false;
+      const box = node.getBoundingClientRect();
+      return box.width > 0 && box.height > 0;
+    };
+    // Gemini keeps the Google bar's account link in the DOM but hides it.
+    const signedIn = !!w.document.querySelector('a[href*="accounts.google.com/SignOutOptions"]');
+    const consentAnswered = /(?:^|;\s*)SOCS=/.test(w.document.cookie);
+    const host = new URL(w.location.href).hostname;
+    if (host === "accounts.google.com") return { step: "signin", signedIn, consentAnswered };
+    // consent.google.com posts "Reject all" from the form that sets set_eom=true.
+    const reject =
+      host === "consent.google.com"
+        ? (w.document
+            .querySelector('input[name="set_eom"][value="true"]')
+            ?.closest("form")
+            ?.querySelector("button") ?? null)
+        : w.document.querySelector('button[data-test-id="reject-button"]');
+    if (reject && shown(reject)) {
+      reject.click();
+      return { step: "consent", signedIn, consentAnswered };
+    }
+    if (shown(w.document.querySelector("landing-page-variant-a")))
+      return { step: "landing", signedIn, consentAnswered };
+    const ready = shown(w.document.querySelector(arg.input));
+    return { step: ready ? "ready" : "loading", signedIn, consentAnswered };
+  },
+);
 
 /**
  * Opens each inline citation chip of the latest answer and reads the source cards it shows.

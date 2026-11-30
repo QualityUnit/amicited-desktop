@@ -1,5 +1,12 @@
-import type { ConnectionId, ConnectionsSnapshot } from "./connectionsRpc.ts";
+import type {
+  ConnectionId,
+  ConnectionsSnapshot,
+  ConnectionVerification,
+  VerificationStep,
+} from "./connectionsRpc.ts";
+import type { EngineContext, VisibilityEngine } from "@amicited/visibility/engine";
 import { engines } from "@amicited/visibility/engines";
+import type { EngineId, VisibilityResult } from "@amicited/visibility/result";
 import { inspect, type EnginePage } from "@amicited/visibility/page";
 import {
   challengeSelectors,
@@ -47,6 +54,50 @@ export async function probePage(id: SiteId, page: EnginePage): Promise<ProbeResu
   });
 }
 type Row = ConnectionsSnapshot["connections"][number];
+type Verification = ConnectionVerification | undefined;
+type Verifications = { -readonly [E in EngineId]?: ConnectionVerification };
+type Tab = { page: EnginePage; tabId?: string; close(): Promise<unknown> };
+export interface VerificationRun {
+  readonly engine: VisibilityEngine;
+  readonly prompt: string;
+  /** The thread whose browser shows the check's tab. */
+  readonly threadId: string;
+  readonly country: string;
+  readonly context: Omit<EngineContext, "signal" | "step">;
+  /** Files or closes the check's Issue once it ends; returns the open Issue's id, if any. */
+  readonly settle?: (verification: ConnectionVerification) => Promise<string | undefined>;
+}
+interface ActiveVerification {
+  readonly controller: AbortController;
+  readonly run: VerificationRun;
+  /** Started by `resumeVerifications`, so it is not continued automatically a second time. */
+  readonly resumed: boolean;
+  tab?: Tab;
+}
+/** A stopped check falls back to the pass before it, or to not verified. */
+function stopped(v: ConnectionVerification | undefined): ConnectionVerification | undefined {
+  return v?.status === "passed" ? v : v?.previous && { status: "passed", ...v.previous };
+}
+function outcome(
+  result: VisibilityResult,
+  engine: VisibilityEngine,
+): Pick<ConnectionVerification, "status" | "reason" | "message" | "answerPreview"> {
+  const text = result.text.trim();
+  // An app that may show no answer for a query (AI Overviews) is verified once its page was read.
+  if (result.status === "answered" && (text || engine.timing.answerOptional))
+    return { status: "passed", answerPreview: text.replace(/\s+/g, " ").slice(0, 300) };
+  if (result.status === "blocked" || result.status === "logged_out")
+    return {
+      status: "needs_user",
+      reason: result.status === "blocked" ? "captcha" : "sign_in",
+      ...(result.reason ? { message: result.reason } : {}),
+    };
+  return {
+    status: "failed",
+    reason: "failed",
+    message: result.reason ?? "The answer could not be read.",
+  };
+}
 export interface ConnectionBrowser {
   /** Opens a page for a site; a visible thread asks for a tab the user can sign in through. */
   open(
@@ -72,6 +123,8 @@ export class BrowserConnections {
   private rows = new Map<ConnectionId, Row>();
   private queues = new Map<ConnectionId, Promise<unknown>>();
   private pending = new Map<ConnectionId, { page: EnginePage; close(): Promise<unknown> }>();
+  /** Checks and the tabs they keep open; separate from `pending`, so finishing sign-ins never closes them. */
+  private verifications = new Map<EngineId, ActiveVerification>();
   private requests = new Map<string, ConnectionsSnapshot["requests"][number]>();
   private usage: ConnectionsSnapshot["usage"] = null;
   private listeners = new Set<() => void>();
@@ -82,8 +135,21 @@ export class BrowserConnections {
   }
   restore(saved: readonly Row[]) {
     for (const row of saved) {
-      const { tabId: _tab, threadId: _thread, ...rest } = row;
-      if (row.id !== "gemini") this.rows.set(row.id, { ...rest, signingIn: false });
+      const { tabId: _tab, threadId: _thread, verifications, ...rest } = row;
+      const kept: Verifications = {};
+      for (const [engine, v] of Object.entries(verifications ?? {}) as [EngineId, Verification][]) {
+        // A check that was running when the app stopped did not finish, and its tab is gone.
+        const restored = v?.status === "running" ? stopped(v) : v;
+        if (!restored) continue;
+        const { tabId: _tab, threadId: _thread, ...bare } = restored;
+        kept[engine] = bare;
+      }
+      if (row.id !== "gemini")
+        this.rows.set(row.id, {
+          ...rest,
+          signingIn: false,
+          ...(Object.keys(kept).length ? { verifications: kept } : {}),
+        });
     }
   }
   subscribe(f: () => void) {
@@ -125,6 +191,170 @@ export class BrowserConnections {
         : {}),
     });
     this.changed();
+  }
+  /** An AI app's check, stored on the row of the site whose sign-in it uses. */
+  verification(engine: EngineId): ConnectionVerification | undefined {
+    return this.row(engines[engine].site).verifications?.[engine];
+  }
+  /** Sets or clears an app's check; its tab is the one its live check keeps open, if any. */
+  private setVerification(engine: EngineId, verification: Verification) {
+    const site = engines[engine].site;
+    const { verifications, ...row } = this.row(site);
+    const all: Verifications = { ...verifications };
+    delete all[engine];
+    if (verification) {
+      const { tabId: _tab, threadId: _thread, ...bare } = verification;
+      const active = this.verifications.get(engine);
+      all[engine] = active?.tab?.tabId
+        ? { ...bare, tabId: active.tab.tabId, threadId: active.run.threadId }
+        : bare;
+    }
+    this.rows.set(site, { ...row, ...(Object.keys(all).length ? { verifications: all } : {}) });
+    this.changed();
+  }
+  /** Aborts a check and closes its tab without touching its state. */
+  private async stopVerification(engine: EngineId) {
+    const active = this.verifications.get(engine);
+    if (!active) return;
+    this.verifications.delete(engine);
+    active.controller.abort();
+    await active.tab?.close().catch(() => {});
+  }
+  /** Stops an app's check: back to the pass before it, or to not verified. */
+  async stopVerify(engine: EngineId) {
+    const verification = this.verification(engine);
+    await this.stopVerification(engine);
+    if (verification && verification.status !== "passed")
+      this.setVerification(engine, stopped(verification));
+    return this.snapshot();
+  }
+  /**
+   * Asks an AI app a prompt in a visible tab and reads the answer. Returns once the check has
+   * started; `done` settles when it ends. A new check replaces the app's previous one and its tab.
+   */
+  async verify(run: VerificationRun, resumed = false) {
+    const engine = run.engine.id;
+    const key = this.adapter(run.engine.site);
+    if (engines[engine].site !== key) throw new Error("This engine does not use this connection.");
+    await this.stopVerification(engine);
+    const passed = stopped(this.verification(engine));
+    const previous = passed && {
+      prompt: passed.prompt,
+      answerPreview: passed.answerPreview ?? "",
+      startedAt: passed.startedAt,
+      finishedAt: passed.finishedAt ?? passed.startedAt,
+    };
+    const active: ActiveVerification = { controller: new AbortController(), run, resumed };
+    this.verifications.set(engine, active);
+    const started: ConnectionVerification = {
+      status: "running",
+      step: "open",
+      prompt: run.prompt,
+      startedAt: run.context.now().toISOString(),
+      ...(previous ? { previous } : {}),
+    };
+    this.setVerification(engine, started);
+    // Checks of one site run one at a time; a stopped check's open tab does not hold the queue.
+    const done = this.serial(key, () => this.runVerification(key, active, run, started)).catch(
+      () => {},
+    );
+    return { snapshot: this.snapshot(), done };
+  }
+  private async runVerification(
+    key: SiteId,
+    active: ActiveVerification,
+    run: VerificationRun,
+    started: ConnectionVerification,
+  ) {
+    const id = run.engine.id;
+    const live = () => this.verifications.get(id) === active;
+    const signal = active.controller.signal;
+    let step: VerificationStep = "open";
+    let result: ReturnType<typeof outcome>;
+    try {
+      if (!live()) return;
+      const tab = await this.browser.open(key, run.threadId);
+      if (!live()) {
+        await tab.close();
+        return;
+      }
+      active.tab = tab;
+      this.setVerification(id, this.verification(id));
+      result = outcome(
+        await run.engine.run(
+          tab.page,
+          { prompt: run.prompt, brand: "", domain: "", country: run.country },
+          {
+            ...run.context,
+            signal,
+            step: (next) => {
+              step = next;
+              if (live()) this.setVerification(id, { ...started, step });
+            },
+          },
+        ),
+        run.engine,
+      );
+    } catch (error) {
+      if (!live()) return;
+      result = {
+        status: "failed",
+        reason: "failed",
+        message: error instanceof Error ? error.message : "The check could not run.",
+      };
+    }
+    if (!live()) return;
+    const { previous, step: _step, ...rest } = started;
+    const end = { ...rest, ...result, finishedAt: run.context.now().toISOString() };
+    const finished: ConnectionVerification =
+      result.status === "passed" ? end : { ...end, step, ...(previous ? { previous } : {}) };
+    const issueId = await run.settle?.(finished).catch(() => undefined);
+    if (!live()) return;
+    const verification = issueId ? { ...finished, issueId } : finished;
+    // A failed check keeps its tab, so the user can sign in or pass a CAPTCHA there.
+    if (result.status === "passed") {
+      // Published before the tab closes, so a Stop or a new check during the close is not overwritten.
+      this.verifications.delete(id);
+      this.setVerification(id, verification);
+      await active.tab?.close().catch(() => {});
+    } else this.setVerification(id, verification);
+  }
+  /**
+   * Continues checks that wait for the user once the page kept open for them is signed in, or past
+   * its challenge. The sign-in is the site's, so one ready page continues all of that site's apps.
+   * Each stop gets one automatic retry, so a refusing site is not asked in a loop.
+   */
+  async resumeVerifications() {
+    const waiting = Array.from(this.verifications).flatMap(([id, active]) => {
+      const v = this.verification(id);
+      return v?.status === "needs_user" && !active.resumed ? [{ id, active, v }] : [];
+    });
+    const signedIn = new Set<SiteId>();
+    const pastChallenge = new Set<SiteId>();
+    for (const { id, active, v } of waiting) {
+      const page = active.tab?.page;
+      if (!page || page.isClosed?.()) continue;
+      const site = active.run.engine.site;
+      // The page may be mid-navigation while the user signs in; the next tick reads it again.
+      const probe = await probePage(site, page).catch(() => "unknown" as const);
+      if (this.verifications.get(id) !== active) continue;
+      if (probe === "logged_in") signedIn.add(site);
+      if (v.reason === "captcha" && probe === "logged_out") pastChallenge.add(site);
+    }
+    const started = waiting
+      .filter(
+        ({ id, active, v }) =>
+          this.verifications.get(id) === active &&
+          (signedIn.has(active.run.engine.site) ||
+            (v.reason === "captcha" && pastChallenge.has(active.run.engine.site))),
+      )
+      .map(({ active }) =>
+        this.verify(active.run, true).then(
+          (check) => check.done,
+          () => {},
+        ),
+      );
+    return { done: Promise.all(started) };
   }
   private serial<T>(id: ConnectionId, f: () => Promise<T>) {
     const next = (this.queues.get(id) ?? Promise.resolve()).then(f);
@@ -205,7 +435,21 @@ export class BrowserConnections {
       return this.snapshot();
     });
   }
-  cancel(id: ConnectionId) {
+  private enginesOf(id: ConnectionId) {
+    return Object.values(engines)
+      .filter((e) => e.site === id)
+      .map((e) => e.id);
+  }
+  /** Ends a sign-in, and stops the site's checks: back to the pass before each, or to not verified. */
+  async cancel(id: ConnectionId) {
+    let stoppedCheck = false;
+    for (const engine of this.enginesOf(id)) {
+      const verification = this.verification(engine);
+      if (verification && verification.status !== "passed") stoppedCheck = true;
+      await this.stopVerify(engine);
+    }
+    // An aborted check may still hold the queue until its closed page errors.
+    if (stoppedCheck && !this.pending.has(id)) return this.snapshot();
     return this.serial(id, async () => {
       await this.pending.get(id)?.close();
       this.pending.delete(id);
@@ -217,6 +461,7 @@ export class BrowserConnections {
     await this.cancel(id);
     return this.serial(id, async () => {
       await this.browser.clearCookies(sites[this.adapter(id)].cookies);
+      for (const engine of this.enginesOf(id)) this.setVerification(engine, undefined);
       this.update(id, { status: "signed_out", lastChecked: new Date().toISOString() });
       return this.snapshot();
     });
@@ -271,6 +516,12 @@ export class BrowserConnections {
     });
   }
   async close() {
-    for (const id of this.pending.keys()) await this.cancel(id);
+    // A check's state stays as it is; `restore` treats one that was running as stopped.
+    for (const id of this.verifications.keys()) await this.stopVerification(id);
+    for (const [id, tab] of this.pending) {
+      await tab.close().catch(() => {});
+      this.pending.delete(id);
+      this.update(id, { signingIn: false });
+    }
   }
 }
