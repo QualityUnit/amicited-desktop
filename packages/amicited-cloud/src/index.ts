@@ -20,6 +20,7 @@ import {
   type ErrorKind,
 } from "./model.ts";
 import { planOffer } from "./plans.ts";
+import { renderSignInPage } from "./signInPage.ts";
 export * from "./model.ts";
 export interface SecretStorage {
   read(): Promise<string | undefined>;
@@ -34,6 +35,14 @@ interface Credential {
   expiresAt?: number;
 }
 const MAX_TOOL_PAGES = 20;
+const SIGN_IN_PAGE_HEADERS = {
+  "Content-Type": "text/html; charset=utf-8",
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Content-Security-Policy":
+    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+};
 class OAuthCallbackError extends Error {
   readonly code: string;
   readonly description: string;
@@ -689,7 +698,7 @@ export class CloudClient {
     const server = NodeHttp.createServer((req, res) => {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
       if (url.pathname !== "/callback" || url.searchParams.get("state") !== state) {
-        res.writeHead(400).end("Invalid sign-in response.");
+        res.writeHead(400, SIGN_IN_PAGE_HEADERS).end(renderSignInPage({ kind: "invalid" }));
         return;
       }
       const code = url.searchParams.get("code");
@@ -703,15 +712,15 @@ export class CloudClient {
           description: error.description,
         });
         rejectCode(error);
-        res.writeHead(200, {
-          "Content-Type": "text/plain; charset=utf-8",
-          "Cache-Control": "no-store",
-        });
-        res.end(`${error.description}\n\nYou can close this tab and return to AmICited Desktop.`);
+        res
+          .writeHead(200, SIGN_IN_PAGE_HEADERS)
+          .end(
+            renderSignInPage({ kind: "failed", description: error.description, code: error.code }),
+          );
         return;
       }
       resolveCode(code);
-      res.end("You can return to AmICited Desktop.");
+      res.writeHead(200, SIGN_IN_PAGE_HEADERS).end(renderSignInPage({ kind: "success" }));
     });
     const controller = new AbortController();
     const cancel = () => {

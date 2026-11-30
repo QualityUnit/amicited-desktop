@@ -23,6 +23,7 @@ async function fixture() {
   let initializations = 0;
   let listings = 0;
   let stuckCursor = false;
+  let signInPages: { invalid: Response; success: Response } | undefined;
   const argumentsByTool: Record<string, unknown> = {};
   let origin = "";
   const server = NodeHttp.createServer(async (req, res) => {
@@ -188,11 +189,16 @@ async function fixture() {
             callback.searchParams.set("state", url.searchParams.get("state")!);
             const wrongState = new URL(callback);
             wrongState.searchParams.set("state", "wrong");
-            expect((await fetch(wrongState)).status).toBe(400);
-            await fetch(callback);
+            const invalid = await fetch(wrongState);
+            expect(invalid.status).toBe(400);
+            const success = await fetch(callback);
+            signInPages = { invalid, success };
           }),
         ...overrides,
       });
+    },
+    get signInPages() {
+      return signInPages;
     },
     setToken(value: string) {
       token = value;
@@ -317,6 +323,12 @@ it("discovers OAuth, uses state and PKCE, persists and refreshes without exposin
     state: "connected",
     scopes: ["amicited:read", "amicited:write"],
   });
+  const { invalid, success } = fake.signInPages!;
+  expect(invalid.headers.get("content-type")).toBe("text/html; charset=utf-8");
+  expect(await invalid.text()).toContain("This sign-in link is no longer valid");
+  expect(success.status).toBe(200);
+  expect(success.headers.get("content-type")).toBe("text/html; charset=utf-8");
+  expect(await success.text()).toContain("signed in");
   expect(fake.stored).toContain("refresh");
   fake.expire();
   expect((await fake.make().status()).state).toBe("connected");
@@ -672,25 +684,38 @@ it.each([
   "preserves OAuth callback %s and its description",
   async (code, description, reconnect = false) => {
     await using fake = await fixture();
+    let response: Response | undefined;
     const cloud = fake.make(async (value) => {
       const authorize = new URL(value);
       const callback = new URL(authorize.searchParams.get("redirect_uri")!);
       callback.searchParams.set("state", authorize.searchParams.get("state")!);
       callback.searchParams.set("error", code);
       callback.searchParams.set("error_description", description);
-      const response = await fetch(callback);
-      expect(response.headers.get("content-type")).toContain("text/plain");
-      expect(await response.text()).toContain(description);
+      response = await fetch(callback);
     });
     if (reconnect) {
       expect(await cloud.connectApiKey("existing-key")).toMatchObject({ state: "connected" });
-      expect(await cloud.connectOAuth()).toMatchObject({ state: "connected" });
+    }
+    const connection = await cloud.connectOAuth();
+    expect(response?.status).toBe(200);
+    expect(response?.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(response?.headers.get("content-security-policy")).toContain("default-src 'none'");
+    const body = await response?.text();
+    expect(body).toContain(`>${code}</code>`);
+    if (description.includes("<script>")) {
+      expect(body).toContain("Unexpected refusal &lt;script&gt;alert(1)&lt;/script&gt;");
+      expect(body).not.toContain("<script>");
+    } else {
+      expect(body).toContain(description);
+    }
+    if (reconnect) {
+      expect(connection).toMatchObject({ state: "connected" });
       expect(await cloud.status()).toMatchObject({ state: "connected" });
       expect(fake.stored).toContain("existing-key");
       await cloud.disconnect();
       return;
     }
-    expect(await cloud.connectOAuth()).toMatchObject({
+    expect(connection).toMatchObject({
       state: "error",
       kind: "auth",
       code,
