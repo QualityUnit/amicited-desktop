@@ -387,19 +387,42 @@ export class AccountConnections {
     const generation = this.generation;
     const client = this.client(id);
     const pending = this.planRefreshes.get(client);
-    if (pending?.generation === generation) return pending.promise;
-    const promise = this.readPlans(id, account, client, generation, avatar).finally(() => {
-      if (this.planRefreshes.get(client)?.promise === promise) this.planRefreshes.delete(client);
-    });
-    this.planRefreshes.set(client, { generation, promise });
-    return promise;
+    let plans = pending?.generation === generation ? pending.promise : undefined;
+    if (!plans) {
+      const promise = this.readPlans(id, account, client, generation).finally(() => {
+        if (this.planRefreshes.get(client)?.promise === promise) this.planRefreshes.delete(client);
+      });
+      this.planRefreshes.set(client, { generation, promise });
+      plans = promise;
+    }
+    return avatar
+      ? Promise.all([plans, this.refreshAvatar(client, generation)]).then(() => {})
+      : plans;
+  }
+  // The avatar can change in FlowHunt too, and sessions saved before it was read have none.
+  private async refreshAvatar(client: CloudClient, generation: number) {
+    const avatarUrl = await (async () =>
+      (await this.options.userinfo(await client.accountAccessToken())).avatarUrl)().catch(
+      () => undefined,
+    );
+    if (!avatarUrl) return;
+    await this.serial(async () => {
+      if (
+        generation !== this.generation ||
+        this.saved.workspaces.every((w) => w.avatarUrl === avatarUrl)
+      )
+        return;
+      await this.save({
+        ...this.saved,
+        workspaces: this.saved.workspaces.map((w) => ({ ...w, avatarUrl })),
+      });
+    }).catch(() => {});
   }
   private async readPlans(
     id: string,
     account: NonNullable<AccountConnections["options"]["accountSignIn"]>,
     client: CloudClient,
     generation: number,
-    avatar: boolean,
   ) {
     const plans = new Map<
       string,
@@ -436,13 +459,6 @@ export class AccountConnections {
       })().catch(() => undefined);
       if (plan) plans.set(id, { ...catalogEntry, ...plan });
     }
-    // The avatar can change in FlowHunt too, and sessions saved before it was read have none.
-    const avatarUrl = avatar
-      ? await (async () =>
-          (await this.options.userinfo(await client.accountAccessToken())).avatarUrl)().catch(
-          () => undefined,
-        )
-      : undefined;
     try {
       await this.serial(async () => {
         if (generation !== this.generation) return;
@@ -451,11 +467,7 @@ export class AccountConnections {
             this.saved.workspaces.filter((w) => catalogPlans.has(w.id)).map((w) => w.id),
           );
         }
-        const workspaces = this.saved.workspaces.map((w) => ({
-          ...w,
-          ...plans.get(w.id),
-          ...(avatarUrl ? { avatarUrl } : {}),
-        }));
+        const workspaces = this.saved.workspaces.map((w) => ({ ...w, ...plans.get(w.id) }));
         // Website loads refresh often, so an unchanged result skips the write and status push.
         if (JSON.stringify(workspaces) === JSON.stringify(this.saved.workspaces)) return;
         await this.save({ ...this.saved, workspaces });

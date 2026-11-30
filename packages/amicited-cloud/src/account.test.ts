@@ -316,7 +316,11 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   const switched = await account.switchWorkspace("four");
   expect(switched.currentWorkspaceId).toBe("four");
   expect(switched.workspaces.map((w) => w.id)).toEqual(["one", "two", "three", "four"]);
-  expect(switched.workspaces.at(-1)).toMatchObject({ plan: "Enterprise", access: "full" });
+  expect(switched.workspaces.at(-1)).toMatchObject({
+    plan: "Enterprise",
+    access: "full",
+    avatarUrl: "https://cdn.test/a.png",
+  });
   await expect(account.switchWorkspace("missing")).rejects.toThrow("Workspace not found");
   expect(requests).toEqual([
     { limit: 10 },
