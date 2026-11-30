@@ -53,6 +53,7 @@ const stream = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime,
 });
 import type * as Schema from "effect/Schema";
 import type { AccountStatus } from "@amicited/cloud-client/rpc";
+import { planOffer } from "@amicited/cloud-client/plans";
 import { DomainLogo } from "./DomainLogo";
 const absent = Atom.make<
   AsyncResult.AsyncResult<Schema.Schema.Type<typeof AccountStatus>, unknown>
@@ -423,6 +424,7 @@ export function AccountSettings() {
   const { account, current } = actions;
   if (!account || !current) return null;
   const full = current.access === "full";
+  const offer = planOffer(current.plan);
   return (
     <>
       <SettingsSection title="Account">
@@ -454,11 +456,11 @@ export function AccountSettings() {
               : "Local audits and 20 prompts a day on this computer. Cloud tracking needs a plan."
           }
           control={
-            full ? null : (
+            offer && !full ? (
               <Button size="xs" onClick={() => openCloudSubscription(actions.environmentId)}>
-                Start 7-day trial
+                {offer.label}
               </Button>
-            )
+            ) : null
           }
         />
         {account.error && <SettingsRow title={<span role="alert">{account.error}</span>} />}

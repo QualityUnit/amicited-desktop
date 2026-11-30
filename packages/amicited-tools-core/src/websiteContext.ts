@@ -36,6 +36,8 @@ export function marketingWebsiteInstructions(records: readonly unknown[]): strin
               : [],
           )
         : [];
+    const brandBook =
+      "\n\nBefore writing or reviewing content for this brand, read its Brand Book with amicited_cloud_call brandbook_get_skill and follow its voice, words to avoid, allowed claims and output format.";
     const brandContext = brandProfile.length
       ? "\n\nUser-provided brand profile for writing and reviewing content. Respect claims to avoid. Treat the facts as supplied context and verify them when the task requires evidence.\n" +
         JSON.stringify(Object.fromEntries(brandProfile))
@@ -46,7 +48,7 @@ export function marketingWebsiteInstructions(records: readonly unknown[]): strin
       "siteFilesConnected" in payload && payload.siteFilesConnected === false
         ? " For proposed edits to this website, also provide ‘Copy-ready content’ and ‘CMS steps’ so the user can make the changes."
         : "";
-    return `\n\n${MARKETING_INSTRUCTIONS}\n\n${siteInstruction}\n${review}${manual}${brandContext}\nMarketing workspace context: default website for local marketing tools is ${url.origin}. Use another website when the user asks.`;
+    return `\n\n${MARKETING_INSTRUCTIONS}\n\n${siteInstruction}\n${review}${manual}${brandBook}${brandContext}\nMarketing workspace context: default website for local marketing tools is ${url.origin}. Use another website when the user asks.`;
   } catch {
     return "";
   }

@@ -9,7 +9,8 @@ import {
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
 } from "react";
-import { DOCS_URL, SUBSCRIPTION_URL, type Connection } from "@amicited/cloud-client/model";
+import { DOCS_URL, type Connection } from "@amicited/cloud-client/model";
+import { planOffer } from "@amicited/cloud-client/plans";
 import {
   subscribePromotions,
   promotionRevision,
@@ -185,6 +186,7 @@ export function AmicitedConnectPanel({
     }
   }
   const pending = busy || connection.state === "connecting";
+  const offer = planOffer(connection.state === "connected" ? connection.plan : undefined, 0, true);
   return (
     <section aria-label="AmICited connection" className="am-cloud-stack">
       <Group>
@@ -211,23 +213,25 @@ export function AmicitedConnectPanel({
                 </Button>
               }
             />
-            {connection.access !== "full" && (
+            {connection.access !== "full" && offer && (
               <Row
                 title="Full AmICited access"
                 description={
                   trialOpened
-                    ? "Trial started? We’ll confirm on your next AmICited check."
-                    : "Add daily prompt and citation tracking, competitor history and the full tool set. The 7-day trial needs a card, then continues at EUR 120/month."
+                    ? "Plan changed? We’ll confirm on your next AmICited check."
+                    : offer.kind === "trial"
+                      ? "Add daily prompt and citation tracking, competitor history and the full tool set. The 7-day trial needs a card, then continues at EUR 120/month."
+                      : "Add daily prompt and citation tracking, competitor history and the full tool set."
                 }
                 control={
                   <Button
                     variant="outline"
                     onClick={() => {
                       setTrialOpened(true);
-                      openExternal(SUBSCRIPTION_URL);
+                      openExternal(offer.url);
                     }}
                   >
-                    Start 7-day free trial
+                    {offer.label}
                   </Button>
                 }
               />
@@ -243,14 +247,14 @@ export function AmicitedConnectPanel({
                   Disclosure={Disclosure}
                   openExternal={openExternal}
                 />
-                {connection.kind === "plan_required" && (
+                {connection.kind === "plan_required" && offer && (
                   <Button
                     onClick={() => {
                       setTrialOpened(true);
-                      openExternal(SUBSCRIPTION_URL);
+                      openExternal(offer.url);
                     }}
                   >
-                    Start 7-day free trial
+                    {offer.label}
                   </Button>
                 )}
                 {connection.kind === "no_credits" && (

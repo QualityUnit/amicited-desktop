@@ -358,9 +358,14 @@ export function CloudToolResultCard({
         : discovery
           ? "Looked up AmICited tools"
           : `${failed ? "Could not check" : cloud.tool.endsWith("_start") ? "Started checking" : ["running", "pending"].includes(String(data.status)) ? "Checking" : "Checked"} ${toolTitle}${target}`;
+  // Results saved before offers became plan-aware carry no action and offered the trial.
+  const action =
+    typeof structured.action === "string" ? structured.action : "Start 7-day free trial";
   const summary =
     data.code === "plan_required"
-      ? "Needs a Pro plan or trial. Free checks still work."
+      ? action === "Start 7-day free trial"
+        ? "Needs a Pro plan or trial. Free checks still work."
+        : "Needs a Pro plan. Free checks still work."
       : [
           data.message,
           data.error,
@@ -389,7 +394,7 @@ export function CloudToolResultCard({
           <p role="alert">{summary}</p>
           {structured.kind === "amicited-upgrade" && (
             <MarketingButton size="xs" variant="outline" onClick={onStartTrial}>
-              Start 7-day free trial
+              {action}
             </MarketingButton>
           )}
         </div>

@@ -407,14 +407,16 @@ export function SidebarControl({ marketer = false }: { marketer?: boolean } = {}
   );
 }
 
-function useWindowControlsInsetStyle() {
+function useWindowControlsInsetStyle(marketer: boolean) {
   const isMacosDesktop = isElectron && isMacPlatform(navigator.platform);
   const isWindowFullscreen = useSyncExternalStore(
     subscribeToWindowFullscreen,
     readWindowFullscreen,
   );
+  // In full screen the traffic lights slide over the top-left when the pointer reaches the top,
+  // covering the collapsed sidebar's toggle, so the marketer shell keeps the gap there too.
   const windowControlsInsetStyle = (
-    isMacosDesktop && !isWindowFullscreen
+    isMacosDesktop && (marketer || !isWindowFullscreen)
       ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET }
       : {}
   ) as CSSProperties;
@@ -454,7 +456,7 @@ export function AppSidebarLayout({
     }
     setSidebarWidth(resolveInitialThreadSidebarWidth(null, viewportWidth));
   };
-  const windowControlsInsetStyle = useWindowControlsInsetStyle();
+  const windowControlsInsetStyle = useWindowControlsInsetStyle(marketer);
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,

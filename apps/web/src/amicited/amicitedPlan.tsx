@@ -13,7 +13,7 @@ import {
 } from "../components/ui/menu";
 import { useAmicitedAccount } from "./amicitedAccount";
 
-export const amicitedAppUrl = "https://app.flowhunt.io/amicited";
+const amicitedAppUrl = "https://app.flowhunt.io/amicited";
 
 /** FlowHunt opens the subscription of the workspace named by `ws`. */
 function subscriptionUrl(workspaceId?: string) {

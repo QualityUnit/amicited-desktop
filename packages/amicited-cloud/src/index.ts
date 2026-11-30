@@ -15,11 +15,11 @@ import {
   ACCOUNT_SCOPES,
   MCP_URL,
   SCOPES,
-  SUBSCRIPTION_URL,
   sessionRejected,
   type Connection,
   type ErrorKind,
 } from "./model.ts";
+import { planOffer } from "./plans.ts";
 export * from "./model.ts";
 export interface SecretStorage {
   read(): Promise<string | undefined>;
@@ -100,37 +100,43 @@ export type ToolFailureCode =
   | "no_credits"
   | "scope_missing"
   | "not_found"
-  | "plan_required";
-export function toolFailure(message: string) {
-  const code: ToolFailureCode = /Pro plan|plan.*required|upgrade/i.test(message)
-    ? "plan_required"
-    : /scope|amicited:(?:read|write|spending)/i.test(message)
-      ? "scope_missing"
-      : /credit|balance/i.test(message)
-        ? "no_credits"
-        : /429|rate.limit|hourly.*limit/i.test(message)
-          ? "rate_limited"
-          : /not.found|does not exist|unknown (?:tool|domain)/i.test(message)
-            ? "not_found"
-            : "invalid_request";
+  | "plan_required"
+  | "plan_limit";
+/** `plan` is the workspace's plan label, so a paid workspace is offered an upgrade, not the trial. */
+export function toolFailure(message: string, plan?: string) {
+  // FlowHunt refuses at a plan's cap with "Allowed limit of AmICited Prompt reached. Please upgrade your plan."
+  const code: ToolFailureCode = /\blimit of\b[^.]*\breached/i.test(message)
+    ? "plan_limit"
+    : /Pro plan|plan.*required|upgrade/i.test(message)
+      ? "plan_required"
+      : /scope|amicited:(?:read|write|spending)/i.test(message)
+        ? "scope_missing"
+        : /credit|balance/i.test(message)
+          ? "no_credits"
+          : /429|rate.limit|hourly.*limit/i.test(message)
+            ? "rate_limited"
+            : /not.found|does not exist|unknown (?:tool|domain)/i.test(message)
+              ? "not_found"
+              : "invalid_request";
+  const offer = code === "plan_required" || code === "plan_limit" ? planOffer(plan, 0, true) : null;
   return {
     isError: true,
     content: [{ type: "text", text: message }],
     structuredContent: {
-      kind: code === "plan_required" ? "amicited-upgrade" : "amicited-tool-failure",
+      kind: offer ? "amicited-upgrade" : "amicited-tool-failure",
       code,
       message,
       ...(code === "no_credits"
         ? { nextStep: "Add workspace credits in AmICited, then try again." }
         : {}),
-      ...(code === "plan_required"
-        ? { action: "Start 7-day free trial", url: SUBSCRIPTION_URL }
-        : {}),
+      ...(offer ? { action: offer.label, url: offer.url } : {}),
     },
   };
 }
 export class CloudClient {
   domains?: DomainConnections;
+  /** The workspace's plan label; the account sets it for each workspace client. */
+  plan?: () => string | undefined;
   projects?: import("./projects.ts").LocalProjects;
   account?: import("./account.ts").AccountConnections;
   setup?: {
@@ -160,11 +166,14 @@ export class CloudClient {
 
   async connectionForRequest(request: string, offersAllowed: boolean, firstWin: boolean) {
     const connection = await this.status();
+    const offer = planOffer(this.plan?.());
     if (connection.state === "connected")
       return {
         state: "connected",
         kind: "amicited-connection",
         access: connection.access ?? "unknown",
+        // Paid workspaces hear about the next plan, never the trial.
+        ...(connection.access === "free" && offer ? { offer: offer.label } : {}),
         tools: ["amicited_cloud_discover", "amicited_cloud_call"],
         instruction:
           "Use amicited_cloud_discover with list_toolsets, search_tools and describe_tool, then amicited_cloud_call with the real tool name and arguments, including free_* tools. Free checks use a small amount of workspace credits, covered by a new account’s welcome credits; no paid plan is needed. Run requested tools directly. Full access permits reads and writes; only destructive actions ask for confirmation. Ask before acting mode keeps app approvals and chat grants. Mention workspace credit use in your reply. Never claim a tool ran unless its call succeeded.",
@@ -275,7 +284,10 @@ export class CloudClient {
       this.current.access === "free"
     )
       return toolFailure(
-        "This AmICited tool needs a Pro plan. Start a trial to use it; local tools and no-plan checks remain available.",
+        planOffer(this.plan?.(), 0, true)?.kind === "trial"
+          ? "This AmICited tool needs a Pro plan. Start a trial to use it; local tools and no-plan checks remain available."
+          : "This AmICited tool needs a Pro plan. Upgrade to use it; local tools and no-plan checks remain available.",
+        this.plan?.(),
       );
     const policy = await this.toolPolicy(tool);
     const free =
@@ -575,6 +587,7 @@ export class CloudClient {
             typeof record(part).text === "string" ? [record(part).text] : [],
           )
           .join("\n"),
+        this.plan?.(),
       );
     }
     return result;

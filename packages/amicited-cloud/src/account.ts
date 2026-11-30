@@ -211,6 +211,7 @@ export class AccountConnections {
         },
         target,
       );
+      client.plan = () => this.saved.workspaces.find((w) => w.id === id)?.plan;
       this.clients.set(id, client);
     }
     return client;

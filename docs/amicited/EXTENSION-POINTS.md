@@ -464,7 +464,7 @@ marketing results use `WorkLogButton` and `WorkLogDetails` through the UI adapte
 - `apps/web/src/components/chat/ComposerPendingApprovalActions.tsx`: optional ghost decline control for marketer approvals, preserving the default upstream presentation.
 - `apps/web/src/marketingOffer.browser.test.tsx`: supplies the report-question hook at its mocked subscription boundary.
 
-- `apps/web/src/components/AppSidebarLayout.tsx`: shares the existing macOS fullscreen-aware title-bar inset hook with the marketer boundary.
+- `apps/web/src/components/AppSidebarLayout.tsx`: shares the existing macOS fullscreen-aware title-bar inset hook with the marketer boundary. The marketer shell keeps the inset in full screen, where the traffic lights slide over the collapsed sidebar toggle.
 - `apps/web/src/rpc/amicitedCloud.tsx`: accepts connection-tool offers through the existing trial card and persistent promotion gate.
 - `apps/web/src/marketingOffer.browser.test.tsx`: extends the existing offer table to connection results and hidden offers.
 - `apps/server/scripts/dev-replay-agent.ts`: registers the controlled hidden-offer marketing scenario.
