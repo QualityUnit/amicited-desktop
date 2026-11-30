@@ -9,6 +9,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import { connectCaptureAgent, type CaptureMcpServer } from "@amicited/cloud-client/capture";
+import { overlayAmicitedEnv } from "@amicited/identity/env";
 import * as NodeReadline from "node:readline";
 
 interface LogicalFrame {
@@ -116,6 +117,7 @@ const REPLAYED_REQUESTS = new Set(["session/request_permission", "elicitation/cr
 
 const CHUNK_DELAY_MS = 30;
 const FRAME_DELAY_MS = 250;
+if (import.meta.main) overlayAmicitedEnv();
 const MAX_RECORDED_DELAY_MS = process.env.T3CODE_DEV_REPLAY_CAPTURE === "1" ? 30_000 : 2_000;
 const WORDS_PER_CHUNK = 3;
 

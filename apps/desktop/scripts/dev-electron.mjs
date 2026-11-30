@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { overlayAmicitedEnv } from "@amicited/identity/env";
 import {
   desktopDir,
   resolveDevProtocolClient,
@@ -10,6 +11,7 @@ import {
 } from "./electron-launcher.mjs";
 import { waitForResources } from "./wait-for-resources.mjs";
 
+overlayAmicitedEnv();
 const devServerUrl = process.env.VITE_DEV_SERVER_URL?.trim();
 if (!devServerUrl) {
   throw new Error("VITE_DEV_SERVER_URL is required for desktop development.");
