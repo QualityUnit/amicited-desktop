@@ -1,12 +1,21 @@
-import { WorkLogRow } from "../components/chat/WorkLog";
-import { Button } from "../components/ui/button";
+import type { PendingCloudApproval } from "@amicited/cloud-client/rpc";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import {
+  AllowedToolApprovalRow,
+  ToolApprovalCard,
+  type ToolApprovalPresentation,
+} from "../amicited/ToolApprovalCard";
+import {
+  useRecordToolApproval,
+  useResolvedToolApprovals,
+  useToolApprovalPreference,
+} from "../amicited/useToolApprovalState";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../components/ui/collapsible";
-import { ChevronRight, Cloud } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useThreadVisibleTurnItems } from "../state/entities";
-import { SignalMark, useWorkspaceMode } from "@amicited/ui-marketing";
-import { useState } from "react";
+import { useWorkspaceMode } from "@amicited/ui-marketing";
 import { useAtomValue } from "@effect/atom-react";
 import {
   createEnvironmentRpcCommand,
@@ -14,7 +23,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
-import { usePrimaryEnvironmentId } from "../state/environments";
 export function CloudDisclosure({
   label,
   children,
@@ -42,15 +50,6 @@ const approvalStream = createEnvironmentRpcSubscriptionAtomFamily(connectionAtom
   idleTtlMs: 0,
 });
 const emptyPending: readonly PendingCloudApproval[] = [];
-type PendingCloudApproval = {
-  requestId: string;
-  threadId: string;
-  tool: string;
-  free: boolean;
-  readOnly: boolean;
-  arguments: Record<string, unknown>;
-  message: string;
-};
 const noApprovals = Atom.make(AsyncResult.success(emptyPending));
 export function useCloudApprovals(
   environmentId: import("@t3tools/contracts").EnvironmentId | null | undefined,
@@ -60,60 +59,92 @@ export function useCloudApprovals(
   );
   return Option.getOrElse(AsyncResult.value(value), () => emptyPending);
 }
+type CloudCallAnchor = { id: string; tool: unknown; arguments: unknown; active: boolean };
+
 export function CloudPendingApprovals({
   threadRef,
   tool,
   arguments: args,
   fallback,
   unclaimed,
+  anchor,
+  active = true,
 }: {
-  threadRef: import("@t3tools/contracts").ScopedThreadRef | null;
+  threadRef: ScopedThreadRef | null;
   fallback?: React.ReactNode;
-  unclaimed?: readonly { tool: unknown; arguments: unknown }[];
+  unclaimed?: readonly CloudCallAnchor[];
   tool?: unknown;
   arguments?: unknown;
+  anchor?: string | undefined;
+  active?: boolean;
 }) {
   const requests = useCloudApprovals(threadRef?.environmentId);
-  const matching = requests.filter(
-    (request) =>
-      request.threadId === threadRef?.threadId &&
-      (unclaimed
-        ? !unclaimed.some((call) => matchesCloudApproval(request, call.tool, call.arguments))
-        : tool === undefined || matchesCloudApproval(request, tool, args)),
+  const resolved = useResolvedToolApprovals(threadRef);
+  const matching = !active
+    ? []
+    : requests.filter(
+        (request) =>
+          request.threadId === threadRef?.threadId &&
+          !resolved.has(request.requestId) &&
+          (unclaimed
+            ? !unclaimed.some(
+                (call) => call.active && matchesCloudApproval(request, call.tool, call.arguments),
+              )
+            : tool === undefined || matchesCloudApproval(request, tool, args)),
+      );
+  const allowed = [...resolved.values()].filter(
+    (result) =>
+      result.source === "cloud" &&
+      (unclaimed ? !unclaimed.some((call) => call.id === result.anchor) : result.anchor === anchor),
   );
-  return matching.length
-    ? matching.map((request) => (
-        <CloudApproval
-          key={request.requestId}
-          request={request}
-          tool={request.tool}
-          environmentId={threadRef?.environmentId}
-        />
-      ))
-    : (fallback ?? null);
+  const content = (
+    <>
+      {allowed.map((result) => (
+        <AllowedToolApprovalRow key={result.id} result={result} />
+      ))}
+      {matching.length && threadRef
+        ? matching.map((request) => (
+            <CloudApproval
+              key={request.requestId}
+              request={request}
+              threadRef={threadRef}
+              anchor={anchor}
+            />
+          ))
+        : fallback}
+    </>
+  );
+  if (!unclaimed || (allowed.length === 0 && matching.length === 0)) return content;
+  return (
+    <div className="messages-timeline-row-frame">
+      <div className="chat-content-lane">{content}</div>
+    </div>
+  );
 }
-export function CloudUnclaimedApprovals({
-  threadRef,
-}: {
-  threadRef: import("@t3tools/contracts").ScopedThreadRef | null;
-}) {
+
+export function CloudUnclaimedApprovals({ threadRef }: { threadRef: ScopedThreadRef | null }) {
   const visible = useThreadVisibleTurnItems(threadRef);
   const marketer = useWorkspaceMode() === "marketer";
   const claimed = marketer
     ? visible.flatMap(({ item }) => {
-        if (
-          item.type !== "dynamic_tool" ||
-          !item.toolName?.includes("amicited_cloud_call") ||
-          item.status === "completed" ||
-          item.status === "failed"
-        )
+        if (item.type !== "dynamic_tool" || !item.toolName?.includes("amicited_cloud_call"))
           return [];
         const input = item.input as { tool?: unknown; arguments?: unknown } | undefined;
-        return input ? [{ tool: input.tool, arguments: input.arguments }] : [];
+        return input?.tool
+          ? [
+              {
+                tool: input.tool,
+                arguments: input.arguments,
+                id: item.id,
+                active: item.status !== "completed" && item.status !== "failed",
+              },
+            ]
+          : [];
       })
     : [];
   return <CloudPendingApprovals threadRef={threadRef} unclaimed={claimed} />;
 }
+
 function matchesCloudApproval(request: PendingCloudApproval, tool: unknown, args: unknown) {
   const normalize = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(normalize);
@@ -132,98 +163,77 @@ function matchesCloudApproval(request: PendingCloudApproval, tool: unknown, args
 }
 function CloudApproval({
   request,
-  environmentId: destination,
+  threadRef,
+  anchor,
 }: {
-  request: {
-    requestId: string;
-    message: string;
-    free: boolean;
-    readOnly?: boolean;
-    arguments?: Record<string, unknown>;
-  };
-  tool: string;
-  environmentId?: import("@t3tools/contracts").EnvironmentId | undefined;
+  request: PendingCloudApproval;
+  threadRef: ScopedThreadRef;
+  anchor?: string | undefined;
 }) {
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const environmentId = destination ?? primaryEnvironmentId;
+  const { environmentId } = threadRef;
   const answer = useAtomCommand(approval);
   const allowed = useAtomValue(approval.permissionAtom(environmentId));
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState(false);
-  const marketer = useWorkspaceMode() === "marketer";
+  const preference = useToolApprovalPreference(environmentId);
+  const record = useRecordToolApproval(threadRef);
+  const destructive = request.family === "deletes";
+  const target =
+    request.family === "deletes" ? undefined : ({ kind: "amicited", key: request.family } as const);
+  const presentation: ToolApprovalPresentation = {
+    app: "AmICited",
+    amicited: true,
+    title: request.title,
+    subtitle: request.consequence,
+    arguments: request.arguments,
+    summaryArguments: request.summaryArguments,
+    destructive,
+  };
+  const resolution = { id: request.requestId, source: "cloud", anchor, presentation } as const;
+  const submit = async (decision: "accept" | "acceptForSession" | "decline") => {
+    const response = await answer({
+      environmentId,
+      input: { requestId: request.requestId, decision },
+    });
+    if (response._tag !== "Success") throw new Error("This approval is no longer pending.");
+  };
   return (
-    <aside aria-label="AmICited approval">
-      <WorkLogRow
-        icon={
-          marketer ? (
-            <SignalMark
-              size={20}
-              state="attention"
-              label="Needs your OK"
-              className="shrink-0 text-foreground"
-            />
-          ) : (
-            <Cloud className="size-3.5" />
-          )
+    <ToolApprovalCard
+      presentation={presentation}
+      disabled={!allowed}
+      supportsSession={!destructive}
+      always={
+        target && {
+          label:
+            target.key === "changes"
+              ? "Always allow changes"
+              : "Always allow checks that use credits",
+          subtitle: "AmICited, in all chats",
+          locked: preference.locked(target),
+          disabled: !preference.canUpdate(target),
         }
-        label={request.message}
-        wrapLabel
-      >
-        <div className="ms-7.5 flex flex-wrap items-center gap-2 text-xs">
-          {(
-            [
-              ["decline", "Don’t allow"],
-              ["accept", "Allow"],
-              ...(request.free || request.readOnly
-                ? ([
-                    [
-                      "acceptForSession",
-                      request.free
-                        ? "Allow these checks in this chat"
-                        : "Allow AmICited lookups in this chat",
-                    ],
-                  ] as const)
-                : []),
-            ] as const
-          ).map(([decision, label]) => (
-            <Button
-              key={decision}
-              size="xs"
-              variant="outline"
-              disabled={busy || !allowed}
-              onClick={async () => {
-                if (!environmentId) return;
-                setBusy(true);
-                setFailure(false);
-                try {
-                  const response = await answer({
-                    environmentId,
-                    input: { requestId: request.requestId, decision },
-                  });
-                  if (response._tag !== "Success") setFailure(true);
-                } catch {
-                  setFailure(true);
-                }
-                setBusy(false);
-              }}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
-        <div className="ms-7.5 text-xs">
-          <CloudDisclosure label="Inputs">
-            <pre>
-              {JSON.stringify(request.arguments, null, 2)
-                ?.replace(/"domain_id":/g, '"Website":')
-                .replace(/"prompt_id":/g, '"Prompt":')}
-            </pre>
-          </CloudDisclosure>
-        </div>
-        {failure && (
-          <p role="alert">Could not answer this approval. It may no longer be pending.</p>
-        )}
-      </WorkLogRow>
-    </aside>
+      }
+      onChoice={async (choice) => {
+        if (choice === "acceptAlways") {
+          if (!target) return;
+          const undo = await preference.allow(target, {
+            current: request.requestId,
+            pending: [],
+            accept: () => submit("accept"),
+          });
+          record({
+            ...resolution,
+            always: {
+              family: target.key === "changes" ? "Changes" : "Checks that use credits",
+              undo: async () => {
+                await undo();
+                record(resolution);
+              },
+            },
+          });
+          return;
+        }
+        await submit(choice);
+        if (choice !== "decline") record(resolution);
+      }}
+    />
   );
 }

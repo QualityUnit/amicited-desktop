@@ -1409,6 +1409,7 @@ export function deriveMessagesTimelineRows(input: {
   keepMarketingResults?: boolean;
   timelineEntries: ReadonlyArray<TimelineEntry>;
   pendingApprovalRequestIds?: ReadonlySet<RuntimeRequestId>;
+  resolvedApprovalRequestIds?: ReadonlySet<string>;
   latestRun?: TimelineLatestRun | null;
   runningRunId?: RunId | null;
   expandedRunIds?: ReadonlySet<RunId>;
@@ -1425,11 +1426,12 @@ export function deriveMessagesTimelineRows(input: {
   worktreeSetup?: WorktreeSetupSnapshot | null;
 }): MessagesTimelineRow[] {
   const timelineEntries = timelineRowEntries(input.timelineEntries);
-  const isPendingApproval = (entry: WorkLogEntry) => {
+  const isInlineApproval = (entry: WorkLogEntry) => {
     const item = entry.projectedItem?.item;
     return (
       item?.type === "approval_request" &&
-      input.pendingApprovalRequestIds?.has(item.requestId) === true
+      (input.pendingApprovalRequestIds?.has(item.requestId) === true ||
+        input.resolvedApprovalRequestIds?.has(item.requestId) === true)
     );
   };
   const turnDiffSummaryByAssistantMessageId = new Map<MessageId, TurnDiffSummary>();
@@ -1509,9 +1511,9 @@ export function deriveMessagesTimelineRows(input: {
       }
     }
   }
-  if (input.pendingApprovalRequestIds?.size) {
+  if (input.pendingApprovalRequestIds?.size || input.resolvedApprovalRequestIds?.size) {
     for (const entry of timelineEntries) {
-      if (entry.kind === "work" && isPendingApproval(entry.entry)) {
+      if (entry.kind === "work" && isInlineApproval(entry.entry)) {
         collapsedEntryIds.delete(entry.id);
         collapsedSupersededEntryIds.delete(entry.id);
       }
@@ -1540,7 +1542,7 @@ export function deriveMessagesTimelineRows(input: {
         entry.entry.itemType === "system_notice" ||
         entry.entry.itemType === "notification" ||
         entry.entry.questionAnswer !== undefined ||
-        isPendingApproval(entry.entry) ||
+        isInlineApproval(entry.entry) ||
         !runIdIsActiveResponse(entry.entry.runId) ||
         entry.entry.sourceActivityKind === "context-compaction" ||
         collapsedEntryIds.has(entry.id) ||
@@ -1823,7 +1825,7 @@ export function deriveMessagesTimelineRows(input: {
 
     if (timelineEntry.kind === "work") {
       if (
-        isPendingApproval(timelineEntry.entry) ||
+        isInlineApproval(timelineEntry.entry) ||
         (timelineEntry.entry.runId != null && itemizedRunIds.has(timelineEntry.entry.runId)) ||
         (timelineEntry.entry.itemType === "error" &&
           timelineEntry.entry.toolLifecycleStatus === "failed") ||
@@ -1857,7 +1859,7 @@ export function deriveMessagesTimelineRows(input: {
           nextEntry.entry.itemType === "system_notice" ||
           nextEntry.entry.itemType === "notification" ||
           nextEntry.entry.questionAnswer !== undefined ||
-          isPendingApproval(nextEntry.entry) ||
+          isInlineApproval(nextEntry.entry) ||
           activeWorkEntryIds.has(nextEntry.id) ||
           collapsedEntryIds.has(nextEntry.id) ||
           collapsedSupersededEntryIds.has(nextEntry.id) ||
@@ -2323,6 +2325,7 @@ function replaceStreamingMessageRows(
     expandedAttemptIds: previousExpandedAttempts,
     expandedWorkGroupIds: previousExpandedGroups,
     pendingApprovalRequestIds: previousPendingApprovalRequestIds,
+    resolvedApprovalRequestIds: previousResolvedApprovalRequestIds,
     availableRevertTurnCounts: previousAvailableRevertTurnCounts,
     ...previousContext
   } = previous.input;
@@ -2334,6 +2337,7 @@ function replaceStreamingMessageRows(
     expandedAttemptIds,
     expandedWorkGroupIds,
     pendingApprovalRequestIds,
+    resolvedApprovalRequestIds,
     availableRevertTurnCounts,
     ...context
   } = input;
@@ -2346,6 +2350,7 @@ function replaceStreamingMessageRows(
     !shallow(previousExpandedAttempts, expandedAttemptIds) ||
     !shallow(previousExpandedGroups, expandedWorkGroupIds) ||
     !shallow(previousPendingApprovalRequestIds, pendingApprovalRequestIds) ||
+    !shallow(previousResolvedApprovalRequestIds, resolvedApprovalRequestIds) ||
     !shallow(previousAvailableRevertTurnCounts, availableRevertTurnCounts) ||
     !sameCheckpointSummaries(previousCheckpoints, turnDiffSummaries)
   ) {

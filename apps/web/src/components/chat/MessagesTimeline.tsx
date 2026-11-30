@@ -1,3 +1,5 @@
+import { AllowedToolApprovalRow } from "../../amicited/ToolApprovalCard";
+import { useResolvedToolApprovals } from "../../amicited/useToolApprovalState";
 import { AgentDraftCard } from "../../amicited/AgentsPage";
 import { TrackingThreadCard, useThreadTrackingRun } from "../../amicited/amicitedTracking";
 import { ConnectionChatCards } from "../../amicited/amicitedConnections";
@@ -663,8 +665,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
       ? new Set(paintedExpandedAttemptIds).add(activeFindAttemptId)
       : paintedExpandedAttemptIds;
 
+  const resolvedToolApprovals = useResolvedToolApprovals(citationThreadRef);
+  const resolvedProviderApprovals = [...resolvedToolApprovals.values()].filter(
+    ({ source }) => source === "provider",
+  );
   const isVisiblePendingApproval = (approval: PendingApproval) =>
-    !heldApprovalRequestIds?.has(approval.requestId);
+    !heldApprovalRequestIds?.has(approval.requestId) &&
+    !resolvedToolApprovals.has(approval.requestId);
   const pendingApprovalRequestIds = new Set(
     pendingApprovals.filter(isVisiblePendingApproval).map((approval) => approval.requestId),
   );
@@ -672,6 +679,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const rawRows = useIncrementalTimelineRows(`${listIdentityKey}\0${workspaceRoot ?? ""}`, {
     timelineEntries,
     pendingApprovalRequestIds,
+    resolvedApprovalRequestIds: new Set(resolvedProviderApprovals.map(({ id }) => id)),
     keepMarketingResults: marketer,
     latestRun,
     runningRunId,
@@ -689,7 +697,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   });
   const rows = useStableRows(rawRows, listIdentityKey);
   const matchedApprovalRequestIds = new Set<string>();
-  for (const row of pendingApprovalRequestIds.size > 0 ? rows : []) {
+  for (const row of pendingApprovalRequestIds.size > 0 || resolvedProviderApprovals.length > 0
+    ? rows
+    : []) {
     const entries =
       row.kind === "work" ? row.groupedEntries : row.kind === "work-live" ? [row.entry] : [];
     for (const entry of entries) {
@@ -700,6 +710,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const unmatchedPendingApprovals = pendingApprovals.filter(
     (approval) =>
       isVisiblePendingApproval(approval) && !matchedApprovalRequestIds.has(approval.requestId),
+  );
+  const unmatchedAllowedApprovals = resolvedProviderApprovals.filter(
+    ({ id }) => !matchedApprovalRequestIds.has(id),
   );
   // Run status/timestamps change per stream event; keep them out of shared row context.
   const runs = useStableHandoffRuns(runsProp);
@@ -716,6 +729,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     !trackingRun &&
     rows.length === 0 &&
     unmatchedPendingApprovals.length === 0 &&
+    unmatchedAllowedApprovals.length === 0 &&
     !isWorking &&
     parentThreadLink === null &&
     historyControls === undefined &&
@@ -1017,6 +1031,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const sharedState: TimelineRowSharedState = {
     pendingApprovals: pendingApprovalsByRequestId,
+    resolvedToolApprovals,
     respondingRequestIds,
     canOperateThread,
     onRespondToApproval,
@@ -1263,11 +1278,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
           </div>
         </div>
       )}
-      {unmatchedPendingApprovals.length > 0 ? (
+      {unmatchedPendingApprovals.length > 0 || unmatchedAllowedApprovals.length > 0 ? (
         <TimelineRowCtx value={sharedState}>
           <div className="messages-timeline-row-frame">
             <div className="chat-content-lane overflow-x-clip" data-timeline-root="true">
               <WorkLogBlock>
+                {unmatchedAllowedApprovals.map((result) => (
+                  <AllowedToolApprovalRow key={result.id} result={result} />
+                ))}
                 {unmatchedPendingApprovals.map((approval) => (
                   <TimelinePendingApprovalRow key={approval.requestId} approval={approval} />
                 ))}

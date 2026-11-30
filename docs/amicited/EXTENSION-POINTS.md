@@ -235,6 +235,9 @@ FlowHunt `/v2/auth/me`, since OAuth userinfo has no picture. Connections stays i
 own page at `/marketing-settings`. Home shows the cloud summary when connected
 and a quiet connection link after a persisted first win otherwise.
 
+- `apps/web/src/amicited/MarketerSettings.tsx` and `apps/web/src/components/settings/ProviderSettingsPanel.tsx`: mount the shared Tool approvals section in AI assistant and Providers settings for the selected environment.
+- `apps/web/src/components/settings/settingsSearch.ts`: indexes Tool approvals under Providers as an environment setting.
+
 ## Issues and the daily audit
 
 Issues replace the Tools page. Each connected domain gets one upstream scheduled
@@ -242,7 +245,10 @@ task, the daily audit, that walks every AmICited report and keeps that domain's
 issues current through three MCP tools. Its first run, recognised by an empty
 issue list, also starts the free checks and up to five tracked prompts. Nobody
 watches the audit thread, so `CloudToolkit` runs every AmICited call it makes,
-deletes included, without approval. Claude pre-approves every local MCP tool, and Codex pre-approves the AmICited ones by name. An issue links to at most one thread;
+deletes included, without approval. The built-in MCP server defaults to Allow.
+Choosing Ask can pause unattended runs on Claude and on Codex threads that permit
+approval requests. Codex Full access skips the provider prompt. An issue links
+to at most one thread;
 In progress and Ready for review are read from that thread, so only open, done
 and dismissed are stored. AmICited tables run their own migration list
 (`amicited_migrations`) inside the existing database, because upstream refuses
@@ -628,8 +634,10 @@ Wave 39 site-file corrections:
 
 - `apps/web/src/components/chat/ComposerPermissionsSection.browser.test.tsx`: verifies the two labelled marketer access choices.
 - `apps/server/src/mcp/toolkits/marketing/handlers.test.ts`: covers both access modes and read-only clients.
-- `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts`: confirms app MCP tools are pre-allowed in both access modes.
-- `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts`: pre-approves the built-in marketing, cloud, issue and local tracking MCP tool names in Codex, with cloud confirmations owned by the app. Without the issue tools the unattended audit stops at Codex's own approval.
+- `packages/contracts/src/{amicitedMcpApprovals,index,server,settings}.ts`, `packages/shared/src/serverSettings{,.test}.ts`: define MCP approval settings and merge per-server updates and resets.
+- `apps/server/src/policy/managedSettings.ts` and `apps/server/src/serverSettings.test.ts`: allow managed locks on the approval record or on a server, including names with dots.
+- `apps/server/src/orchestration-v2/Adapters/{Claude,Codex}AdapterV2{,.test}.ts`: translate Inherit, Ask and Allow into provider rules at query or thread start. The built-in server defaults to Allow and AmICited owns its action confirmations.
+- `apps/server/src/provider/{Claude,Codex}Provider.ts`, `apps/server/src/provider/ProviderRegistry.test.ts`, and `packages/provider-core/src/server/snapshotProbe.ts`: publish configured server names for the providers that support the setting. Codex names come from its `config/read`; Claude's are read from its MCP config files by `Drivers/ClaudeMcpServers.ts` (`ClaudeSkills.ts` exports its config-dir resolver), because asking Claude would start every server on each health probe.
 
 - `apps/web/src/components/chat/useComposerSend.ts`: uses the shared effective composer mode before persisting thread settings and dispatching turns; developer policies remain unchanged.
 
@@ -637,6 +645,17 @@ Wave 39 site-file corrections:
 - `apps/web/src/components/chat/useComposerResume.ts`: persists next-turn settings before releasing a held queue, including queue-only resumes.
 - `apps/web/src/marketingChat.tsx`: normalizes and saves the access mode before retrying a sign-in failure.
 - `apps/server/scripts/dev-replay-agent.ts`: capture-only domain substitution keeps recorded tool rows consistent with the site-folder fixture.
+
+## Inline tool approvals
+
+- `packages/contracts/src/{amicitedMcpApprovals,settings}.ts`, `packages/shared/src/serverSettings{,.test}.ts`, and `apps/server/src/serverSettings.test.ts`: persist AmICited's checks and changes preferences with independent resets and managed policy locks. Deletes have no preference.
+- `apps/server/src/server.ts`: gives the cloud client access to the server's effective settings for its confirmation gate.
+- `apps/server/src/provider/CodexMcpElicitation{,.test}.ts` and `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts`: recognize Codex's generic tool-call approval form and honor the current effective server preference during active turns.
+- `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2{,.test}.ts`: describe native MCP permissions and apply an SDK session rule after explicit approval; Claude's ask and deny rules retain precedence.
+- `packages/contracts/src/orchestrationV2.ts` and `packages/client-runtime/src/state/threadRequests.ts`: carry structured MCP tool information through the approval turn item and pending request selector.
+- `apps/web/src/components/chat/{MessagesTimeline,TimelinePendingApprovalRow,TimelineWorkEntryRow,TimelineWorkGroupRows}.tsx`, `MessagesTimeline.logic.ts` and `timelineRowContext.ts`: mount the shared MCP approval card and keep resolved approval rows at their transcript position.
+- `apps/web/src/components/settings/settingsSearch.ts`: indexes the AmICited confirmation families and deletes under Tool approvals.
+- `apps/web/src/marketingChat.tsx`, `apps/web/src/rpc/amicitedApprovals.tsx`, and `apps/web/src/marketingApprovals.browser.test.tsx`: keep AmICited confirmations and their resolved rows attached to the corresponding marketer tool call when the call is visible.
 
 ## First-run setup
 

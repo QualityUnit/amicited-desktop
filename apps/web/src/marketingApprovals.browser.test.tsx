@@ -1,25 +1,22 @@
+import type { PendingCloudApproval } from "@amicited/cloud-client/rpc";
+import { page } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 import { render, act } from "../test/render";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 const state = vi.hoisted(() => ({
-  approvals: [] as {
-    requestId: string;
-    threadId: string;
-    tool: string;
-    free: boolean;
-    readOnly: boolean;
-    arguments: Record<string, unknown>;
-    message: string;
-  }[],
+  approvals: [] as PendingCloudApproval[],
   listeners: new Set<() => void>(),
 }));
 vi.mock("@effect/atom-react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@effect/atom-react")>();
   const { useSyncExternalStore } = await import("react");
-  const { AsyncResult } = await import("effect/reactivity");
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  const dummy = Atom.make(null);
   return {
     ...actual,
-    useAtomValue: (atom: { stream?: boolean }) => {
+    useAtomValue: (
+      atom: Parameters<typeof actual.useAtomValue>[0] & { stream?: boolean; testValue?: unknown },
+    ) => {
       const snapshot = useSyncExternalStore(
         (listener) => {
           state.listeners.add(listener);
@@ -29,13 +26,18 @@ vi.mock("@effect/atom-react", async (importOriginal) => {
         },
         () => (atom.stream ? state.approvals : true),
       );
-      return atom.stream ? AsyncResult.success(snapshot) : snapshot;
+      const value = actual.useAtomValue(atom.stream || atom.testValue !== undefined ? dummy : atom);
+      return atom.stream
+        ? AsyncResult.success(snapshot)
+        : atom.testValue !== undefined
+          ? atom.testValue
+          : value;
     },
   };
 });
 vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@t3tools/client-runtime/state/runtime")>()),
-  createEnvironmentRpcCommand: () => ({ permissionAtom: () => ({}) }),
+  createEnvironmentRpcCommand: () => ({ permissionAtom: () => ({ testValue: true }) }),
   createEnvironmentRpcSubscriptionAtomFamily: () => () => ({ stream: true }),
 }));
 vi.mock("./state/use-atom-command", () => ({
@@ -45,7 +47,12 @@ vi.mock("./state/use-atom-command", () => ({
     return { _tag: "Success", value: {} };
   },
 }));
-vi.mock("./state/environments", () => ({ usePrimaryEnvironmentId: () => "local" }));
+vi.mock("./state/server", () => ({
+  serverEnvironment: {
+    configValueAtom: () => ({ testValue: null }),
+    updateSettings: { permissionAtom: () => ({ testValue: true }) },
+  },
+}));
 vi.mock("./connection/runtime", () => ({ connectionAtomRuntime: {} }));
 vi.mock("./localApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./localApi")>()),
@@ -74,20 +81,24 @@ it("matches streamed approvals independent of key order and replaces the waiting
         free: true,
         readOnly: false,
         arguments: { request: { depth: 1, target: "example.com" } },
+        title: "Check site health for example.com",
+        consequence: "Uses a few workspace credits.",
+        family: "checks",
+        summaryArguments: { target: "example.com", depth: 1 },
         message: "Check site health for example.com",
       },
     ];
     state.listeners.forEach((listener) => listener());
   });
   await expect
-    .element(screen.getByRole("complementary", { name: "AmICited approval" }))
+    .element(screen.getByRole("region", { name: /Approval for Check site health/ }))
     .toBeVisible();
   await expect.element(screen.getByText("Running site health")).not.toBeInTheDocument();
-  await screen
-    .getByRole("button", { name: "Allow these checks in this chat", exact: true })
-    .click();
+  await screen.getByRole("button", { name: "More approval options" }).click();
+  await page.getByRole("menuitem", { name: "Allow in this chat" }).click();
+  await expect.element(screen.getByText("Allowed", { exact: true })).toBeVisible();
   await expect
-    .element(screen.getByRole("complementary", { name: "AmICited approval" }))
+    .element(screen.getByRole("region", { name: /Approval for Check site health/ }))
     .not.toBeInTheDocument();
   await expect.element(screen.getByText("Running site health")).toBeVisible();
 });

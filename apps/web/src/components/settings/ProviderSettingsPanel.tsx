@@ -39,6 +39,7 @@ import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
+import { McpApprovalSettings } from "../../amicited/McpApprovalSettings";
 import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
 import {
   useEnvironmentSettings,
@@ -311,6 +312,7 @@ export function ProviderSettingsPanel(target: ProviderSettingsTarget) {
         key={`${target.environmentId ?? ""}:${target.instanceId ?? ""}`}
         {...target}
       />
+      {target.scoped && <McpApprovalSettings />}
     </SettingsPageContainer>
   );
 }

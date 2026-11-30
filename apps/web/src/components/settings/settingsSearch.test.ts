@@ -71,6 +71,15 @@ describe("searchSettings", () => {
         scope: "environment-defaults",
       });
     }
+    for (const query of ["approval", "MCP", "tools"]) {
+      expect(searchSettings(query)).toContainEqual(
+        expect.objectContaining({
+          id: "tool-approvals",
+          to: "/settings/providers",
+          scope: "environment-defaults",
+        }),
+      );
+    }
   });
 
   it("hides the Secrets page from nav and search while the secrets feature is disabled", () => {
@@ -121,6 +130,7 @@ describe("searchSettings", () => {
       "follow-change-request-templates",
       "git-fetch-interval",
       "provider-health-check-interval",
+      "tool-approvals",
       "cursor-keychain-usage",
       "source-control-writer-model",
       "review-guide-model",

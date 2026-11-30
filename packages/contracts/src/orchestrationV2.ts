@@ -1,3 +1,4 @@
+import { McpToolApproval } from "./amicitedMcpApprovals.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import * as DateTime from "effect/DateTime";
@@ -1685,6 +1686,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
     type: Schema.Literal("approval_request"),
     requestId: RuntimeRequestId,
     requestKind: ProviderRequestKind,
+    mcpTool: Schema.optionalKey(McpToolApproval),
     prompt: Schema.optional(Schema.String),
     reason: Schema.optional(Schema.String),
     fullAccessOverride: Schema.optional(ProviderApprovalFullAccessOverride),
@@ -2520,6 +2522,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     type: Schema.Literal("approval_request"),
     requestId: RuntimeRequestId,
     requestKind: ProviderRequestKind,
+    mcpTool: Schema.optionalKey(McpToolApproval),
     prompt: Schema.optional(Schema.String),
     reason: Schema.optional(Schema.String),
     fullAccessOverride: Schema.optional(ProviderApprovalFullAccessOverride),

@@ -1,4 +1,4 @@
-import { CLIENT_NAME, PRODUCT_NAME } from "@amicited/identity";
+import { CLIENT_NAME, MCP_SERVER_KEY, PRODUCT_NAME } from "@amicited/identity";
 import { pipe } from "effect/Function";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -91,12 +91,26 @@ const CODEX_PRESENTATION = {
   reportsContextWindow: true,
 } as const;
 
+// The extra built-in registration keeps blocking tools callable outside Code Mode.
+export const CODEX_T3_DIRECT_MCP_SERVER = `${MCP_SERVER_KEY}-direct`;
+
+export function codexConfiguredMcpServerNames(servers: unknown): ReadonlyArray<string> {
+  if (typeof servers !== "object" || servers === null || Array.isArray(servers)) return [];
+  return Object.keys(servers)
+    .filter(
+      (name) =>
+        name.trim() !== "" && name !== MCP_SERVER_KEY && name !== CODEX_T3_DIRECT_MCP_SERVER,
+    )
+    .sort();
+}
+
 export interface CodexAppServerProviderSnapshot {
   readonly account: CodexSchema.V2GetAccountResponse;
   readonly rateLimits?: CodexRateLimitsProbe;
   readonly version: string | undefined;
   readonly models: ReadonlyArray<ServerProviderModel> | undefined;
   readonly serviceTier?: string | undefined;
+  readonly mcpServers?: ReadonlyArray<string>;
   readonly skills: ReadonlyArray<ServerProviderSkill>;
 }
 
@@ -555,7 +569,7 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
 
   // Optional discovery must finish before the outer timeout can discard the account result.
   const deadlineMs = spawnedAtMs + CODEX_AUTH_PROBE_TIMEOUT_MS - CODEX_DISCOVERY_MARGIN_MS;
-  const [skillsResponse, models, serviceTier, rateLimits] = yield* Effect.all(
+  const [skillsResponse, models, configuration, rateLimits] = yield* Effect.all(
     [
       withCodexDiscoveryDeadline(client.request("skills/list", { cwds: [input.cwd] }), deadlineMs),
       accountResponse.account?.type === "chatgpt"
@@ -572,7 +586,6 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
         deadlineMs,
         CODEX_CONFIG_PROBE_TIMEOUT_MS,
       ).pipe(
-        Effect.map((response) => response?.config.service_tier ?? undefined),
         Effect.catch(() => Effect.logDebug("Codex config read failed.").pipe(Effect.as(undefined))),
       ),
       // Usage is an enrichment: a failure or a slow answer degrades to "no
@@ -609,7 +622,8 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
     ...(rateLimits ? { rateLimits } : {}),
     version,
     models,
-    serviceTier,
+    serviceTier: configuration?.config.service_tier ?? undefined,
+    mcpServers: codexConfiguredMcpServerNames(configuration?.config.mcp_servers),
     skills: skillsResponse ? parseCodexSkillsListResponse(skillsResponse, input.cwd) : [],
   } satisfies CodexAppServerProviderSnapshot;
 });
@@ -872,6 +886,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
       (models) => applyConfiguredCodexServiceTier(models, snapshot.serviceTier),
     ),
     skills: snapshot.skills,
+    mcpServers: { servers: snapshot.mcpServers ?? [] },
     slashCommands: [
       COMPACT_SLASH_COMMAND,
       {

@@ -23,15 +23,20 @@ export class CloudApprovalExpired extends Schema.TaggedError<CloudApprovalExpire
   "CloudApprovalExpired",
   { message: Schema.String },
 ) {}
-const PendingApproval = Schema.Struct({
+export const PendingCloudApproval = Schema.Struct({
   requestId: Schema.String,
   threadId: Schema.String,
   tool: Schema.String,
+  title: Schema.String,
+  consequence: Schema.String,
+  family: Schema.Literals(["checks", "changes", "deletes"]),
+  summaryArguments: Schema.Record(Schema.String, Schema.Unknown),
   free: Schema.Boolean,
   readOnly: Schema.Boolean,
   arguments: Schema.Record(Schema.String, Schema.Unknown),
   message: Schema.String,
 });
+export type PendingCloudApproval = typeof PendingCloudApproval.Type;
 export class DomainFailure extends Schema.TaggedError<DomainFailure>()("DomainFailure", {
   message: Schema.String,
 }) {}
@@ -262,11 +267,11 @@ export const cloudRpcs = [
   }),
 
   Rpc.make("amicited.cloud.subscribeApprovals", {
-    success: Schema.Array(PendingApproval),
+    success: Schema.Array(PendingCloudApproval),
     stream: true,
   }),
   Rpc.make("amicited.cloud.pendingApprovals", {
-    success: Schema.Array(PendingApproval),
+    success: Schema.Array(PendingCloudApproval),
   }),
   Rpc.make("amicited.cloud.resetAccess", {
     payload: { projectId: Schema.optionalKey(Schema.String) },

@@ -1,3 +1,4 @@
+import { AllowedToolApprovalRow } from "../../amicited/ToolApprovalCard";
 import { useThreadVisibleTurnItems, useThreadShell } from "../../state/entities";
 import { MarketingTranscriptCard } from "../../marketingChat";
 import { SignalMark, useWorkspaceMode } from "@amicited/ui-marketing";
@@ -71,14 +72,20 @@ export const WorkGroupSection = memo(function WorkGroupSection({
   isExpandedToolGroup: boolean;
   displayLabel?: string | undefined;
 }) {
-  const { workspaceRoot, routeThreadKey, onToggleWorkEntry, pendingApprovals } =
-    use(TimelineRowCtx);
+  const {
+    workspaceRoot,
+    routeThreadKey,
+    onToggleWorkEntry,
+    pendingApprovals,
+    resolvedToolApprovals,
+  } = use(TimelineRowCtx);
   const onToggleStandaloneEntry = (collapsed: boolean) =>
     onToggleWorkEntry(disclosureAnchorKey, collapsed);
   const nonEmptyEntries = groupedEntries.filter((entry) => {
     const item = entry.projectedItem?.item;
     return (
-      (item?.type === "approval_request" && pendingApprovals.has(item.requestId)) ||
+      (item?.type === "approval_request" &&
+        (pendingApprovals.has(item.requestId) || resolvedToolApprovals.has(item.requestId))) ||
       workEntryIsVisibleInGroup(entry, isExpandedToolGroup)
     );
   });
@@ -529,6 +536,9 @@ export function LiveWorkEntryTimelineRow({
   const item = row.entry.projectedItem?.item;
   const pendingApproval =
     item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined;
+  const resolvedApproval =
+    item?.type === "approval_request" ? ctx.resolvedToolApprovals.get(item.requestId) : undefined;
+  if (resolvedApproval) return <AllowedToolApprovalRow result={resolvedApproval} />;
   if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;
   if (marketer && row.entry.itemType === "reasoning") return null;
 

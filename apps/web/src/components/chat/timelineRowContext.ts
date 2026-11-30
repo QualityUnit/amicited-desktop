@@ -1,3 +1,4 @@
+import type { AllowedToolApproval } from "../../amicited/ToolApprovalCard";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type {
   ProviderApprovalDecision,
@@ -44,6 +45,7 @@ export interface TurnItemSource {
 
 export interface TimelineRowSharedState {
   pendingApprovals: ReadonlyMap<RuntimeRequestId, PendingApproval>;
+  resolvedToolApprovals: ReadonlyMap<string, AllowedToolApproval>;
   respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
   canOperateThread: boolean;
   onRespondToApproval:

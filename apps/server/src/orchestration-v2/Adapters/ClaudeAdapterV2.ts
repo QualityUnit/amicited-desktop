@@ -1,6 +1,11 @@
 import { MCP_SERVER_KEY, PRODUCT_NAME } from "@amicited/identity";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
+  effectiveMcpServerApproval,
+  type McpServerApprovals,
+  type McpToolApproval,
+} from "@t3tools/contracts";
+import {
   compactDynamicToolOutput,
   mcpToolResultOutput,
   toolOutputImages,
@@ -2006,36 +2011,51 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 // T3 waits can block for an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 
-// allowedTools pre-approves calls; tools controls availability. Pre-approve T3 tools for headless modes,
-// limited to annotated read-only tools in read-only sandboxes.
-
 export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
+  readonly mcpServerApprovals?: McpServerApprovals;
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
+  readonly askRules?: ReadonlyArray<string>;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
 } {
-  const session = input.mcpSession;
-  if (session === undefined) {
-    return input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools };
+  const { mcpSession, mcpServerApprovals = {} } = input;
+  const builtInApproval = effectiveMcpServerApproval(mcpServerApprovals, MCP_SERVER_KEY);
+  const allowedTools = new Set(input.allowedTools);
+  const askRules = new Set<string>();
+  if (mcpSession !== undefined && builtInApproval === "allow") {
+    for (const tool of input.readOnlySandbox
+      ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
+      : [CLAUDE_T3_MCP_TOOL_WILDCARD]) {
+      allowedTools.add(tool);
+    }
   }
-  const mcpAllowedTools = input.readOnlySandbox
-    ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
-    : [CLAUDE_T3_MCP_TOOL_WILDCARD];
+  if (builtInApproval === "ask") askRules.add(claudeMcpToolPrefix(MCP_SERVER_KEY).slice(0, -2));
+  for (const [server, mode] of Object.entries(mcpServerApprovals)) {
+    if (server === MCP_SERVER_KEY) continue;
+    const rule = claudeMcpToolPrefix(server).slice(0, -2);
+    if (mode === "ask") askRules.add(rule);
+    if (mode === "allow" && !input.readOnlySandbox) allowedTools.add(rule);
+  }
   return {
-    allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
-    mcpServers: {
-      [MCP_SERVER_KEY]: {
-        type: "http",
-        url: session.endpoint,
-        headers: {
-          Authorization: session.authorizationHeader,
-        },
-        timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
-      },
-    },
+    ...(allowedTools.size === 0 && input.allowedTools === undefined
+      ? {}
+      : { allowedTools: [...allowedTools] }),
+    ...(askRules.size === 0 ? {} : { askRules: [...askRules].sort() }),
+    ...(mcpSession === undefined
+      ? {}
+      : {
+          mcpServers: {
+            [MCP_SERVER_KEY]: {
+              type: "http",
+              url: mcpSession.endpoint,
+              headers: { Authorization: mcpSession.authorizationHeader },
+              timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+            },
+          },
+        }),
   };
 }
 
@@ -3015,6 +3035,7 @@ export function claudeEffectiveQueryPolicyKey(
   queryPolicy: ClaudeRuntimeQueryPolicy,
   mcpOverrides: {
     readonly allowedTools?: ReadonlyArray<string>;
+    readonly askRules?: ReadonlyArray<string>;
     readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   },
 ): string {
@@ -3026,6 +3047,7 @@ export function claudeEffectiveQueryPolicyKey(
         : { allowedTools: mcpOverrides.allowedTools }),
     }),
     mcpServers: mcpOverrides.mcpServers,
+    askRules: mcpOverrides.askRules,
   });
 }
 
@@ -3734,30 +3756,49 @@ export function claudeApprovalPresentation(input: {
   };
 }
 
+function parseClaudeMcpTool(toolName: string, server?: string) {
+  if (server) {
+    const prefix = claudeMcpToolPrefix(server);
+    if (toolName.startsWith(prefix) && toolName.length > prefix.length)
+      return { server, tool: toolName.slice(prefix.length) };
+  }
+  const match = /^mcp__(.+?)__(.+)$/.exec(toolName);
+  return match?.[1] && match[2] ? { server: match[1], tool: match[2] } : undefined;
+}
+
 export function permissionResultFromDecision(input: {
   readonly toolName: string;
   readonly decision: ProviderApprovalDecision;
   readonly toolInput: Record<string, unknown>;
   readonly toolUseID: string;
+  readonly mcpServer?: string;
   readonly suggestions?: Parameters<CanUseTool>[2]["suggestions"];
   readonly feedback?: string;
   /** Under an administrator's ceiling, T3 Code's mode is the only one; Claude cannot switch it. */
   readonly managedCeiling?: boolean;
 }): PermissionResult {
-  if (input.decision === "accept" || input.decision === "acceptForSession") {
+  const mcpServer =
+    input.decision === "acceptAlways"
+      ? parseClaudeMcpTool(input.toolName, input.mcpServer)?.server
+      : undefined;
+  const sessionGrant = input.decision === "acceptForSession" || mcpServer !== undefined;
+  if (input.decision === "accept" || sessionGrant) {
     return {
       behavior: "allow",
       updatedInput: input.toolInput,
       toolUseID: input.toolUseID,
-      decisionClassification:
-        input.decision === "acceptForSession" ? "user_permanent" : "user_temporary",
-      ...(input.decision === "acceptForSession"
+      decisionClassification: sessionGrant ? "user_permanent" : "user_temporary",
+      ...(sessionGrant
         ? {
             updatedPermissions: toSessionPermissionUpdates(
-              input.toolName,
-              input.managedCeiling === true
-                ? input.suggestions?.filter((suggestion) => suggestion.type !== "setMode")
-                : input.suggestions,
+              mcpServer === undefined
+                ? input.toolName
+                : claudeMcpToolPrefix(mcpServer).slice(0, -2),
+              mcpServer !== undefined
+                ? undefined
+                : input.managedCeiling === true
+                  ? input.suggestions?.filter((suggestion) => suggestion.type !== "setMode")
+                  : input.suggestions,
             ),
           }
         : {}),
@@ -4316,6 +4357,7 @@ function formatClaudeUsageLimitWait(waitMs: number): string {
 }
 
 interface ActiveClaudeTurnContext {
+  readonly mcpAskRules: ReadonlyArray<string>;
   readonly queryPolicy: ClaudeRuntimeQueryPolicy;
   readonly input: ProviderAdapter.ProviderAdapterV2TurnInput;
   readonly nativeThreadId: string;
@@ -4414,6 +4456,7 @@ interface ActiveClaudeSubagent {
 }
 
 interface ClaudeLiveQueryContext {
+  readonly mcpAskRules: ReadonlyArray<string>;
   readonly queryPolicy: ClaudeRuntimeQueryPolicy;
   readonly nativeThreadId: string;
   readonly query: ClaudeAgentSdkQuerySession;
@@ -7636,6 +7679,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           readonly requestKind: OrchestrationV2RuntimeRequest["kind"];
           readonly prompt?: string;
           readonly appName?: string;
+          readonly mcpTool?: McpToolApproval;
           readonly options?: ReadonlyArray<ProviderApprovalOption>;
           readonly presentation?: ReturnType<typeof claudeApprovalPresentation>;
 
@@ -7729,6 +7773,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   requestKind: input.requestKind as ProviderRequestKind,
                   ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
                   ...(input.appName === undefined ? {} : { appName: input.appName }),
+                  ...(input.mcpTool === undefined ? {} : { mcpTool: input.mcpTool }),
                   ...(input.options === undefined ? {} : { options: input.options }),
                   ...input.presentation,
                 }
@@ -10374,7 +10419,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             } satisfies PermissionResult;
           }
 
-          if (!requiresClaudeApproval(context)) {
+          // The SDK may omit matchedAskRule for a server-level ask.
+          if (
+            !requiresClaudeApproval(context) &&
+            callbackOptions.matchedAskRule === undefined &&
+            !context.mcpAskRules.some((rule) => toolName.startsWith(`${rule}__`))
+          ) {
             return {
               behavior: "allow",
               updatedInput: toolInput,
@@ -10404,6 +10454,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
 
           const requestKind = providerRequestKindFromClaudeTool(toolName);
+          const mcpTool =
+            requestKind === "permission"
+              ? parseClaudeMcpTool(toolName, callbackOptions.mcpServer?.name)
+              : undefined;
           // The user approves the command itself; Claude's title and description only summarize it.
           const command = inputRecordValue(nativeToolInput, "command");
           const prompt =
@@ -10418,6 +10472,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             nativeRequestId,
             requestKind,
             prompt,
+            ...(mcpTool
+              ? {
+                  mcpTool: {
+                    ...mcpTool,
+                    arguments: toolInput,
+                    supportsSession: callbackOptions.suppressAlwaysAllowRule !== true,
+                    ...(callbackOptions.suppressAlwaysAllowRule ? { supportsAlways: false } : {}),
+                    ...(callbackOptions.defaultToNo ? { keyboardAccept: false } : {}),
+                  },
+                }
+              : {}),
             presentation: claudeApprovalPresentation({
               permissionMode: context.queryPolicy.permissionMode,
               prompt,
@@ -10472,8 +10537,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           return permissionResultFromDecision({
             toolName,
             ...resolvedDecision,
+            decision:
+              resolvedDecision.decision === "acceptAlways" &&
+              callbackOptions.suppressAlwaysAllowRule
+                ? "accept"
+                : resolvedDecision.decision,
             toolInput,
             toolUseID: callbackOptions.toolUseID,
+            ...(mcpTool ? { mcpServer: mcpTool.server } : {}),
             managedCeiling: context.input.runtimePolicy.maxRuntimeMode !== undefined,
             ...(callbackOptions.suggestions === undefined
               ? {}
@@ -10731,8 +10802,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         ) {
           const queryPolicy = yield* queryPolicyForTurn(turnInput);
           const mcpSession = yield* mcpSessions.read(turnInput.threadId);
+          const mcpServerApprovals = Option.isSome(serverSettings)
+            ? (yield* serverSettings.value.getSettings).mcpServerApprovals
+            : {};
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
+            mcpServerApprovals,
             readOnlySandbox:
               sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
             ...(queryPolicy.allowedTools === undefined
@@ -10856,6 +10931,25 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             turnInput.runtimePolicy.cwd,
             launchArgSettings,
           );
+          const existingSdkSettings =
+            launchArgSettings === undefined
+              ? undefined
+              : claudeSdkLaunchArgSettings(launchArgSettings);
+          const sdkSettings =
+            mcpOverrides.askRules === undefined
+              ? existingSdkSettings
+              : {
+                  ...existingSdkSettings,
+                  permissions: {
+                    ...existingSdkSettings?.permissions,
+                    ask: [
+                      ...new Set([
+                        ...(existingSdkSettings?.permissions?.ask ?? []),
+                        ...mcpOverrides.askRules,
+                      ]),
+                    ],
+                  },
+                };
           const queryOptions = makeClaudeQueryOptions({
             modelSelection: turnInput.modelSelection,
             modelCatalog,
@@ -10866,9 +10960,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             cwd: turnInput.runtimePolicy.cwd,
             attachmentsDir,
             settings: adapterOptions.settings,
-            ...(launchArgSettings === undefined
-              ? {}
-              : { sdkSettings: claudeSdkLaunchArgSettings(launchArgSettings) }),
+            ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
               adapterOptions.environment,
               turnInput.appThread,
@@ -10932,6 +11024,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           });
           const closed = yield* Deferred.make<void, never>();
           const context: ClaudeLiveQueryContext = {
+            mcpAskRules: mcpOverrides.askRules ?? [],
             queryPolicy,
             nativeThreadId,
             query: querySession,
@@ -11123,6 +11216,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const context: ActiveClaudeTurnContext = {
               input: turnInput,
               queryPolicy: querySession.queryPolicy,
+              mcpAskRules: querySession.mcpAskRules,
               nativeThreadId,
               nativeTurnId,
               nativeMessageCursor: null,

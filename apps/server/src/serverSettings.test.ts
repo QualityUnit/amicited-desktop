@@ -2339,6 +2339,73 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         assert.isTrue(stored.enableAgentDeviceAccess);
       }).pipe(Effect.provide(layerServerSettings(policy))),
     );
+    it.effect.each([
+      {
+        path: "mcpServerApprovals",
+        value: { "docs.local": "ask" },
+        expected: { "docs.local": "ask" },
+      },
+      {
+        path: "mcpServerApprovals.docs.local",
+        value: "ask",
+        expected: { "docs.local": "ask", github: "allow" },
+      },
+    ] as const)("enforces the managed $path lock", ({ path, value, expected }) =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const stored = { "docs.local": "inherit", github: "allow" };
+        yield* fs.writeFileString(
+          config.settingsPath,
+          JSON.stringify({ mcpServerApprovals: stored }),
+        );
+        assert.deepEqual((yield* service.getSettings).mcpServerApprovals, expected);
+
+        const rejected = yield* service
+          .updateSettings({ mcpServerApprovals: { "docs.local": null } })
+          .pipe(Effect.flip);
+        assert.equal(rejected.managedSetting, path);
+        yield* service.updateSettings({ defaultAutoPull: true });
+        assert.deepEqual(
+          JSON.parse(yield* fs.readFileString(config.settingsPath)).mcpServerApprovals,
+          stored,
+        );
+      }).pipe(
+        Effect.provide(
+          layerServerSettings({
+            schemaVersion: 1,
+            organization: "Example Corp",
+            settings: { [path]: { value, locked: true } },
+          }),
+        ),
+      ),
+    );
+
+    it.effect("enforces managed AmICited confirmation families", () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        assert.equal((yield* service.getSettings).amicitedConfirmations.changes, "ask");
+        const rejected = yield* service
+          .updateSettings({ amicitedConfirmations: { changes: "allow" } })
+          .pipe(Effect.flip);
+        assert.equal(rejected.managedSetting, "amicitedConfirmations.changes");
+        yield* service.updateSettings({ amicitedConfirmations: { checks: "allow" } });
+        assert.deepEqual((yield* service.getSettings).amicitedConfirmations, {
+          checks: "allow",
+          changes: "ask",
+        });
+      }).pipe(
+        Effect.provide(
+          layerServerSettings({
+            schemaVersion: 1,
+            organization: "Example Corp",
+            settings: { "amicitedConfirmations.changes": { value: "ask", locked: true } },
+          }),
+        ),
+      ),
+    );
+
     it.effect("accepts a project override that brings the locked value inside a new setting", () =>
       Effect.gen(function* () {
         const service = yield* ServerSettingsModule.ServerSettingsService;

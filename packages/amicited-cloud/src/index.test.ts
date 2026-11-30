@@ -810,6 +810,41 @@ it("builds an authorization request satisfying FlowHunt resource, registration a
   expect(await cloud.connectOAuth()).toMatchObject({ state: "error", code: "access_denied" });
 });
 
+it("reads current family settings for every call and keeps deletes gated", async () => {
+  await using fake = await fixture();
+  let allowChanges = false;
+  const cloud = fake.make(undefined, {
+    getConfirmations: async () => ({ checks: "allow", changes: allowChanges ? "allow" : "ask" }),
+  });
+  await cloud.connectApiKey("key");
+  cloud.toolPolicy = async (name) => ({
+    needsApproval: name !== "paid_read",
+    destructive: name === "delete_prompt",
+  });
+  const seen: string[] = [];
+  const stop = cloud.subscribeApprovals(() => {
+    for (const pending of cloud.pendingApprovals()) {
+      seen.push(`${pending.tool}:${pending.family}`);
+      void cloud.answerApproval(pending.requestId, "acceptForSession");
+    }
+  });
+  for (const tool of ["free_site_health_start", "paid_read", "paid_write", "paid_write"])
+    await cloud.requestCall("thread", tool, {});
+  await cloud.requestCall("other", "paid_write", {});
+  allowChanges = true;
+  await cloud.requestCall("third", "paid_write", {});
+  await cloud.requestCall("other", "delete_prompt", {});
+  await cloud.requestCall("other", "delete_prompt", {});
+  stop();
+  await cloud.disconnect();
+  expect(seen).toEqual([
+    "paid_write:changes",
+    "paid_write:changes",
+    "delete_prompt:deletes",
+    "delete_prompt:deletes",
+  ]);
+});
+
 it("runs free checks, paid reads and writes in full access but confirms every destructive call", async () => {
   await using fake = await fixture();
   const cloud = fake.make();

@@ -363,6 +363,7 @@ it.layer(
         const status = yield* checkCodexProviderStatus(defaultCodexSettings, () =>
           Effect.succeed(
             makeCodexProbeSnapshot({
+              mcpServers: ["github", "docs.local"],
               skills: [
                 {
                   name: "github:gh-fix-ci",
@@ -391,6 +392,7 @@ it.layer(
             capabilities: codexModelCapabilities,
           },
         ]);
+        assert.deepStrictEqual(status.mcpServers, { servers: ["github", "docs.local"] });
         assert.deepStrictEqual(status.skills, [
           {
             name: "github:gh-fix-ci",

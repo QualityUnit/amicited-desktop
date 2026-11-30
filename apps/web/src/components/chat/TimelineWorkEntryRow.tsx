@@ -1,3 +1,4 @@
+import { AllowedToolApprovalRow } from "../../amicited/ToolApprovalCard";
 import { marketingSignInError, useWorkspaceMode } from "@amicited/ui-marketing";
 import { MarketingSignInRecovery, MarketingTranscriptCard } from "../../marketingChat";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
@@ -209,6 +210,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     failureItem?.type === "approval_request"
       ? ctx.pendingApprovals.get(failureItem.requestId)
       : undefined;
+  const resolvedApproval =
+    failureItem?.type === "approval_request"
+      ? ctx.resolvedToolApprovals.get(failureItem.requestId)
+      : undefined;
+  if (resolvedApproval) return <AllowedToolApprovalRow result={resolvedApproval} />;
   if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;
   if (workspaceMode === "marketer" && workEntry.itemType === "reasoning") return null;
   if (failureItem?.type === "error" && failureItem.status === "failed") {

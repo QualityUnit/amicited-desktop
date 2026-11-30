@@ -62,6 +62,7 @@ import { effectiveMarketingAssistant } from "../marketingAssistant";
 import { DomainsSettings, NewDomainDialog } from "../marketingDomains";
 import { LocalProjectsSettings, NewProjectDialog } from "../marketingProjects";
 import { TrialOffersRow } from "../rpc/amicitedCloud";
+import { McpApprovalSettings } from "./McpApprovalSettings";
 import {
   AccountAvatar,
   AccountSettings,
@@ -217,7 +218,11 @@ export function MarketerSettingsDialog({ path }: { path: string }) {
               <section.Panel />
             ) : (
               // Marketer settings always apply to this computer, so no scope picker is shown.
-              <SettingsScopeProvider search={validateSettingsScopeSearch({})} onChange={() => {}}>
+              <SettingsScopeProvider
+                search={validateSettingsScopeSearch({})}
+                onChange={() => {}}
+                singleEnvironment={section.Panel === AssistantPanel}
+              >
                 <section.Panel />
               </SettingsScopeProvider>
             )}
@@ -540,6 +545,7 @@ function AssistantPanel() {
           }
         />
       </SettingsSection>
+      <McpApprovalSettings marketer />
     </MarketerPage>
   );
 }

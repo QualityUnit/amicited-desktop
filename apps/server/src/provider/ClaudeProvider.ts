@@ -41,6 +41,7 @@ import {
 } from "@t3tools/provider-core/server/snapshotProbe";
 import { resolveClaudeSdkExecutablePath } from "./Drivers/ClaudeExecutable.ts";
 import { hasClaudeManagedMcpConfig, makeClaudeEnvironment } from "./Drivers/ClaudeHome.ts";
+import { discoverClaudeMcpServerNames } from "./Drivers/ClaudeMcpServers.ts";
 import { discoverClaudeSkills, readClaudeSettingsEnv } from "./Drivers/ClaudeSkills.ts";
 import type { ProviderWorkspaceSnapshot } from "@t3tools/provider-core/server/driver";
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
@@ -637,6 +638,9 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     claudeSettings.customModels,
   );
   const skills = yield* discoverClaudeSkills(claudeSettings, cwd, resolvedEnvironment);
+  const mcpServers = {
+    servers: yield* discoverClaudeMcpServerNames(claudeSettings, cwd, resolvedEnvironment),
+  };
   const slashCommands = [COMPACT_SLASH_COMMAND, ...(capabilities?.slashCommands ?? [])];
   const dedupedSlashCommands = dedupeSlashCommands(slashCommands);
 
@@ -648,6 +652,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
       models,
       updateRequiredModels,
       slashCommands: dedupedSlashCommands,
+      mcpServers,
       skills,
       probe: {
         installed: true,
@@ -681,6 +686,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
       models,
       updateRequiredModels,
       slashCommands: dedupedSlashCommands,
+      mcpServers,
       skills,
       probe: {
         installed: true,
@@ -726,6 +732,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     models,
     updateRequiredModels,
     slashCommands: dedupedSlashCommands,
+    mcpServers,
     skills,
     probe: {
       installed: true,

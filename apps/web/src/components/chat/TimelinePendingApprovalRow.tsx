@@ -1,3 +1,4 @@
+import { McpToolApprovalCard } from "../../amicited/McpToolApprovalCard";
 import { domainForChatProject, useLocalProject } from "../../marketingDomainStore";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import { useDomains } from "../../marketingDomains";
@@ -42,8 +43,14 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
 }: {
   approval: PendingApproval;
 }) {
-  const { respondingRequestIds, canOperateThread, onRespondToApproval, threadRef, workspaceRoot } =
-    use(TimelineRowCtx);
+  const {
+    respondingRequestIds,
+    canOperateThread,
+    onRespondToApproval,
+    threadRef,
+    workspaceRoot,
+    pendingApprovals,
+  } = use(TimelineRowCtx);
   const marketer = useWorkspaceMode() === "marketer";
   const siteEdit = marketer && approval.requestKind === "file-change";
   const thread = useThreadShell(threadRef);
@@ -66,6 +73,19 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
   const marketingInput = useMarketingApproval(threadRef, approval.requestId);
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   const canRespond = approval.responseCapability === "live";
+  if (approval.mcpTool) {
+    return (
+      <McpToolApprovalCard
+        approval={{ ...approval, mcpTool: approval.mcpTool }}
+        pending={[...pendingApprovals.values()]}
+        disabled={
+          !canOperateThread || !canRespond || respondingRequestIds.includes(approval.requestId)
+        }
+        threadRef={threadRef}
+        respond={onRespondToApproval}
+      />
+    );
+  }
   if (marketingInput)
     return (
       <MarketingApprovalCard
