@@ -1411,6 +1411,7 @@ button.am-cms-tile:focus-visible {
 }
 .am-prompt-controls {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   margin: 12px 0;
@@ -1421,9 +1422,11 @@ button.am-cms-tile:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
 }
-.am-prompt-controls > label input {
-  width: 110px;
+.am-prompt-controls > label > [data-slot="input-control"],
+.am-prompt-controls > label input[type="time"] {
+  width: auto;
 }
 [data-am="am-setup-brand"] > button {
   font-size: 0.75rem;
