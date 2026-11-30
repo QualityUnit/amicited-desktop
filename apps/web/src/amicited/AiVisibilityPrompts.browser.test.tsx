@@ -11,13 +11,13 @@ type Result = { _tag: "Success"; value: unknown };
 const state = vi.hoisted(() => ({
   configs: [] as TrackingConfig[],
   runs: [] as { projectId: string }[],
+  plan: "Free",
   save: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
   detail: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
 }));
 vi.mock("./amicitedTracking", () => ({
   BudgetBar: () => null,
   countryName: () => "Czechia",
-  trialUrl: "https://example.com/trial",
   AnswerDialog: ({ answer }: { answer: TrackingAnswer | null }) =>
     answer ? <p data-testid="answer">{answer.excerpt}</p> : null,
   useTracking: () => ({
@@ -37,6 +37,17 @@ vi.mock("./amicitedTracking", () => ({
 vi.mock("./amicitedConnections", () => ({
   useConnections: () => ({ snapshot: { connections: [] } }),
 }));
+vi.mock("./amicitedAccount", () => ({
+  useAmicitedAccount: () => {
+    const current = { id: "current", access: "free", plan: "Free" };
+    const workspace = {
+      id: "workspace",
+      access: state.plan === "Enterprise" ? "full" : "free",
+      plan: state.plan,
+    };
+    return { account: { state: "signed_in", workspaces: [current, workspace] }, current };
+  },
+}));
 
 const environmentId = EnvironmentId.make("fixture");
 const domain = {
@@ -44,6 +55,7 @@ const domain = {
   hostname: "northwind.io",
   brand: "Northwind",
   connectionRef: "workspace",
+  workspaceId: "workspace",
 };
 const config: TrackingConfig = {
   projectId: "project",
@@ -87,9 +99,10 @@ const visibility = {
   ],
 } as unknown as DomainVisibility;
 
-function setup({ configs = [config], runs = [{ projectId: "project" }] } = {}) {
+function setup({ configs = [config], runs = [{ projectId: "project" }], plan = "Free" } = {}) {
   state.configs = configs;
   state.runs = runs;
+  state.plan = plan;
   const save = vi.fn(async () => ({
     _tag: "Success" as const,
     value: { status: "saved" } as unknown,
@@ -180,18 +193,34 @@ it("edits inline and deletes through the save path", async () => {
   expect(savedPrompts(save).map((p) => p.id)).toEqual(["p2", "p3"]);
 });
 
-it("resumes a paused prompt and shows the limit when it does not fit", async () => {
-  const { save } = setup();
+it.each([
+  {
+    plan: "Free",
+    link: "Start 7-day trial",
+    url: "https://app.flowhunt.io/amicited/subscription?ws=workspace",
+  },
+  {
+    plan: "Starter",
+    link: "Upgrade plan",
+    url: "https://app.flowhunt.io/amicited/subscription?ws=workspace",
+  },
+  { plan: "Enterprise", link: "Open AmICited", url: "https://app.flowhunt.io/amicited" },
+])("links to $link from the prompts tab and its limit notice", async ({ plan, link, url }) => {
+  const { save } = setup({ plan });
   save.mockResolvedValueOnce({
     _tag: "Success",
     value: { status: "limit_reached", usage: { used: 20, limit: 20, domains: [] } },
   });
   await using screen = await renderTab(() => {});
+  await expect.element(screen.getByRole("link", { name: link })).toHaveAttribute("href", url);
   await screen.getByRole("button", { name: "Paused, resume CRM with an API" }).click();
-  await expect.element(screen.getByRole("alert")).toMatchTextContent(/^No free prompts left today/);
-  await expect
-    .element(screen.getByRole("link", { name: "Start 7-day trial" }).first())
-    .toBeVisible();
+  const notice = screen.getByRole("alert");
+  await expect.element(notice).toMatchTextContent(/^No free prompts left today/);
+  await expect.element(notice.getByRole("link", { name: link })).toHaveAttribute("href", url);
+  if (plan !== "Free")
+    await expect
+      .element(screen.getByRole("link", { name: /Start 7-day trial/ }))
+      .not.toBeInTheDocument();
   expect(savedPrompts(save).find((p) => p.id === "p3")?.enabled).toBe(true);
 });
 

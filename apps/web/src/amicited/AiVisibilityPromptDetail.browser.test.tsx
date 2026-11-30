@@ -20,10 +20,12 @@ vi.mock("../state/use-atom-command", () => ({ useAtomCommand: () => state.read }
 vi.mock("../localApi", () => ({
   createLocalApi: () => ({ shell: { openExternal: state.openExternal } }),
 }));
+vi.mock("./amicitedAccount", () => ({
+  useAmicitedAccount: () => ({ account: null, current: undefined }),
+}));
 vi.mock("./amicitedTracking", () => ({
   BudgetBar: () => null,
   countryName: () => "Czechia",
-  trialUrl: "https://example.com/trial",
   AnswerDialog: ({ answer }: { answer: TrackingAnswer | null }) =>
     answer ? <p data-testid="answer">{answer.excerpt}</p> : null,
   useTracking: () => ({

@@ -621,6 +621,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
           {step === "apps" && (
             <ConnectAiAppsGrid
               excluded={excludedEngines}
+              workspaceId={domain?.workspaceId}
               onToggle={(engine) =>
                 setExcludedEngines((rows) =>
                   rows.includes(engine) ? rows.filter((row) => row !== engine) : [...rows, engine],

@@ -24,7 +24,6 @@ import {
   type TrackingSync,
   type TrackingAnswer,
 } from "@amicited/cloud-client/tracking";
-import { LockIcon } from "lucide-react";
 import type { Domain } from "@amicited/cloud-client/domains";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -98,15 +97,6 @@ export function useTracking(destination?: EnvironmentId) {
     detail,
   };
 }
-export const trialUrl = "https://app.flowhunt.io/amicited/subscription";
-export function LockPill() {
-  return (
-    <a href={trialUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1">
-      <LockIcon aria-hidden className="size-3.5" />
-      <span>AmICited</span> · Start 7-day trial
-    </a>
-  );
-}
 /** One collected answer: its excerpt or failure reason, and the links it cited. */
 export function AnswerDialog({
   answer,
@@ -150,7 +140,13 @@ export function AnswerDialog({
   );
 }
 /** Whether this domain's answers reached its AmICited workspace. */
-export function SyncStatus({ sync }: { sync: TrackingSync | undefined }) {
+export function SyncStatus({
+  sync,
+  upgradeUrl,
+}: {
+  sync: TrackingSync | undefined;
+  upgradeUrl: string;
+}) {
   if (!sync) return null;
   const overLimit = sync.overLimit ?? 0;
   const otherSkipped = overLimit ? 0 : sync.skipped;
@@ -166,7 +162,7 @@ export function SyncStatus({ sync }: { sync: TrackingSync | undefined }) {
         <p>
           {overLimit === 1 ? "1 prompt isn't" : `${overLimit} prompts aren't`} in your AmICited
           dashboard: your plan's prompt limit is reached. They still run here.{" "}
-          <a href="https://app.flowhunt.io/amicited/subscription" target="_blank" rel="noreferrer">
+          <a href={upgradeUrl} target="_blank" rel="noreferrer">
             Upgrade plan
           </a>
         </p>

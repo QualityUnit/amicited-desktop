@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import { FileUpIcon, SparklesIcon, TextIcon } from "lucide-react";
+import { ChevronDownIcon, FileUpIcon, SparklesIcon, TextIcon } from "lucide-react";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import {
@@ -27,7 +27,13 @@ import { Spinner } from "../components/ui/spinner";
 import { Textarea } from "../components/ui/textarea";
 import { aiAppIcons } from "./aiAppIcons";
 import { useConnections } from "./amicitedConnections";
-import { countryName, trialUrl, useTracking } from "./amicitedTracking";
+import { countryName, useTracking } from "./amicitedTracking";
+import {
+  AmicitedPlanLink,
+  CountryMenu,
+  useWorkspacePlan,
+  type WorkspacePlan,
+} from "./amicitedPlan";
 import { newPrompts, parseCsvPrompts, parsePastedPrompts } from "./promptInput";
 import { engineLabel } from "./trackingPresentation";
 
@@ -76,30 +82,36 @@ export function useWebsiteTracking(environmentId: EnvironmentId, domain: Domain)
   return { tracking, saved, config, save };
 }
 
-export function TrialButton() {
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      render={<a href={trialUrl} target="_blank" rel="noreferrer" />}
-    >
-      Start 7-day trial
-    </Button>
-  );
-}
-
 /** The free prompts left on this computer, shared by every workspace and website. */
-export function LimitNotice({ fit }: { fit: number }) {
+export function LimitNotice({
+  fit,
+  workspaceId,
+  environmentId,
+}: {
+  fit: number;
+  workspaceId: string | undefined;
+  environmentId: EnvironmentId;
+}) {
+  const plan = useWorkspacePlan(workspaceId, environmentId);
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
       <span>{fit > 0 ? `Only ${fit} more fit in 20 a day` : "No free prompts left today"}</span>
-      <TrialButton />
+      <AmicitedPlanLink plan={plan} asButton />
     </div>
   );
 }
 
 /** App logos, country and check time; every prompt is checked the same way. */
-function TrackingLine({ config }: { config: TrackingConfig }) {
+function TrackingLine({
+  config,
+  plan,
+  left,
+}: {
+  config: TrackingConfig;
+  plan: WorkspacePlan;
+  left: number;
+}) {
+  const name = countryName(config.country);
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
       <span className="flex items-center gap-1.5">
@@ -111,7 +123,16 @@ function TrackingLine({ config }: { config: TrackingConfig }) {
         })}
       </span>
       <span aria-hidden>·</span>
-      <span>{countryName(config.country)}</span>
+      <CountryMenu
+        country={config.country}
+        name={name}
+        plan={plan}
+        left={left}
+        trigger={<Button variant="ghost-muted" size="xs" aria-label={`Asked from ${name}`} />}
+      >
+        {name}
+        <ChevronDownIcon aria-hidden />
+      </CountryMenu>
       <span aria-hidden>·</span>
       <span>Checked daily at {config.time}</span>
     </div>
@@ -165,6 +186,7 @@ export function AddPromptsDialog({
   onClose(): void;
 }) {
   const { tracking, config, save } = useWebsiteTracking(environmentId, domain);
+  const plan = useWorkspacePlan(domain.workspaceId, environmentId);
   const tracked = config.prompts.map((p) => p.text);
   const firstPrompts = config.prompts.length === 0;
   const [mode, setMode] = useState<Mode>(firstPrompts ? "generate" : "paste");
@@ -269,6 +291,11 @@ export function AddPromptsDialog({
   };
 
   const list = mode === "csv" ? (csv?.prompts ?? []) : suggestions;
+  // A refused save knows today's usage before the tracking snapshot catches up.
+  const left =
+    failure?.status === "limit_reached"
+      ? Math.max(0, failure.usage.limit - failure.usage.used)
+      : fit;
   const loading = generation.status === "loading";
 
   return (
@@ -412,7 +439,7 @@ export function AddPromptsDialog({
               </div>
             )}
 
-          <TrackingLine config={config} />
+          <TrackingLine config={config} plan={plan} left={left} />
 
           {failure?.status === "failed" && (
             <p role="alert" className="text-sm text-destructive-foreground">
@@ -420,13 +447,21 @@ export function AddPromptsDialog({
             </p>
           )}
           {failure?.status === "limit_reached" && (
-            <LimitNotice fit={Math.max(0, failure.usage.limit - failure.usage.used)} />
+            <LimitNotice
+              fit={left}
+              workspaceId={domain.workspaceId}
+              environmentId={environmentId}
+            />
           )}
         </DialogPanel>
         <DialogFooter className="items-center">
           {tooMany && failure?.status !== "limit_reached" ? (
             <div className="sm:mr-auto">
-              <LimitNotice fit={fit} />
+              <LimitNotice
+                fit={fit}
+                workspaceId={domain.workspaceId}
+                environmentId={environmentId}
+              />
             </div>
           ) : (
             <span className="text-sm text-muted-foreground sm:mr-auto">
