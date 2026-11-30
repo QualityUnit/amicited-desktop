@@ -9,7 +9,6 @@ import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environ
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
-import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { MarketingIcon, marketingNavigate, marketingStarters } from "@amicited/ui-marketing";
 import {
@@ -52,6 +51,7 @@ import {
   MenuTrigger,
 } from "./components/ui/menu";
 import { SidebarMenuButton } from "./components/ui/sidebar";
+import { Spinner } from "./components/ui/spinner";
 import { Switch } from "./components/ui/switch";
 import { Textarea } from "./components/ui/textarea";
 import { toastManager } from "./components/ui/toast";
@@ -71,10 +71,9 @@ import {
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "./state/environments";
 import { useThreadShells } from "./state/entities";
 import { useAtomCommand } from "./state/use-atom-command";
-import { LocalSiteAudit } from "./amicited/LocalSiteAudit";
 
 import { domainByProject } from "@amicited/cloud-client/domainModel";
-import { localAuditCommand, useIssues } from "./amicited/siteAuditState";
+import { useIssues } from "./amicited/siteAuditState";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { hasReadyMarketingAssistant } from "./marketingContext";
 
@@ -132,31 +131,6 @@ function useIssueActions(environmentId: EnvironmentId | null) {
       .map((thread) => [thread.id as string, thread]),
   );
   const providers = useEnvironmentProviders();
-  const runLocalAudit = useAtomCommand(localAuditCommand);
-  const canRecheck = useAtomValue(localAuditCommand.permissionAtom(environmentId));
-  const [rechecking, setRechecking] = useState<string>();
-  const recheck = async (issue: Issue) => {
-    if (!environmentId || !canRecheck || rechecking) return;
-    setRechecking(issue.id);
-    const response = await runLocalAudit({
-      environmentId,
-      input: { projectId: issue.projectId, issueId: issue.id },
-    });
-    setRechecking(undefined);
-    if (response._tag !== "Success") {
-      toastManager.add({
-        type: "error",
-        title: "Could not recheck the website. The previous result is still saved.",
-      });
-      return;
-    }
-    const title = {
-      clear: "The public website passed this check.",
-      present: "The public website still shows this issue.",
-      unknown: "The audit could not verify this finding.",
-    }[response.value.verdict];
-    toastManager.add({ type: response.value.verdict === "clear" ? "success" : "info", title });
-  };
   const setStatus = async (issue: Issue, status: Issue["status"]) => {
     if (!environmentId) return;
     const result = await update({ environmentId, input: { id: issue.id, status } });
@@ -202,7 +176,7 @@ function useIssueActions(environmentId: EnvironmentId | null) {
       toastManager.add({ type: "error", title: "Could not link this chat to the issue." });
     if (!ready) toastManager.add({ type: "info", title: "Choose an assistant to start this fix." });
   };
-  return { start, setStatus, threads, recheck, rechecking, canRecheck };
+  return { start, setStatus, threads };
 }
 
 function priorityBadge(issue: Issue): ReactNode {
@@ -268,12 +242,7 @@ function issueProgress(issue: Issue, stage: IssueStage): string | null {
   if (stage === "failed") return "run did not finish";
   if (stage === "review") return "assistant finished · live status unverified";
   if (stage === "done") {
-    if (issue.resolution === "audit")
-      return issue.fingerprint.startsWith("local-audit:")
-        ? issue.lastRecheck?.verdict === "unknown"
-          ? "previously verified on the public website"
-          : "verified on the public website"
-        : "verified by the audit";
+    if (issue.resolution === "audit") return "verified by the audit";
     if (issue.resolution === "settled") return "chat settled · unverified";
     if (issue.resolution === "agent") return "assistant marked done · unverified";
     return "marked done · unverified";
@@ -319,27 +288,6 @@ function primaryLabel(issue: Issue, stage: IssueStage, long: boolean): string | 
 }
 
 type StagedIssue = { issue: Issue; stage: IssueStage };
-
-/** `embedded` sits under its own row, which already shows the title and the main action. */
-function RecheckButton({
-  issue,
-  actions,
-}: {
-  issue: Issue;
-  actions: ReturnType<typeof useIssueActions>;
-}) {
-  if (!issue.fingerprint.startsWith("local-audit:") || issue.status === "dismissed") return null;
-  return (
-    <Button
-      size="xs"
-      variant="outline"
-      disabled={!actions.canRecheck || actions.rechecking !== undefined}
-      onClick={() => void actions.recheck(issue)}
-    >
-      {actions.rechecking === issue.id ? "Rechecking…" : "Recheck"}
-    </Button>
-  );
-}
 
 function IssueDetail({
   issue,
@@ -391,22 +339,7 @@ function IssueDetail({
           </Button>
         </div>
       ) : null}
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span>{issueProgress(issue, stage)}</span>
-        <RecheckButton issue={issue} actions={actions} />
-      </div>
-      {issue.lastRecheck && (
-        <p className="text-xs text-muted-foreground">
-          {day(issue.lastRecheck.at)} ·{" "}
-          {
-            {
-              clear: "Public website passed",
-              present: "Still present on the public website",
-              unknown: "Could not verify this finding",
-            }[issue.lastRecheck.verdict]
-          }
-        </p>
-      )}
+      <p className="text-xs text-muted-foreground">{issueProgress(issue, stage)}</p>
       {issue.status === "open" ? (
         <div className="flex flex-wrap items-center gap-2 border-t pt-4">
           {!embedded && primary ? (
@@ -679,6 +612,7 @@ function AuditBar({
 }) {
   const navigate = useNavigate();
   const run = useAtomCommand(runAuditCommand);
+  const [starting, setStarting] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const threadId = audit.threadId;
   return (
@@ -686,11 +620,8 @@ function AuditBar({
       data-spotlight="audit"
       className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-muted py-1.5 pr-1.5 pl-3 text-sm"
     >
-      {running ? (
-        <span
-          aria-hidden="true"
-          className="size-2 shrink-0 rounded-full bg-info ring-3 ring-info/25"
-        />
+      {running || starting ? (
+        <Spinner size="sm" role="presentation" aria-hidden />
       ) : (
         <Clock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       )}
@@ -732,14 +663,17 @@ function AuditBar({
         <Button
           size="xs"
           variant="ghost"
-          onClick={() =>
+          disabled={starting}
+          onClick={() => {
+            setStarting(true);
             void run({ environmentId, input: { projectId: audit.projectId } }).then((result) => {
+              setStarting(false);
               if (result._tag !== "Success")
                 toastManager.add({ type: "error", title: "Could not start the audit." });
-            })
-          }
+            });
+          }}
         >
-          Run audit now
+          {starting ? "Starting audit…" : "Run audit now"}
         </Button>
       )}
       <Menu>
@@ -813,7 +747,7 @@ export function IssuesPage({
         <NewDomainDialog open={newDomainOpen} onOpenChange={setNewDomainOpen} />
         <h1 className="text-xl font-semibold">Issues</h1>
         <p className="text-sm text-muted-foreground">
-          Add a website to run a local audit and see what needs attention.
+          Add a website so an agent can audit it and list what needs attention.
         </p>
         <Button className="mt-3" onClick={() => setNewDomainOpen(true)}>
           New domain
@@ -961,14 +895,6 @@ export function IssuesPage({
           </ToggleGroup>
         ) : null}
       </div>
-      {shown.map((domain) => (
-        <LocalSiteAudit
-          key={domain.projectId + ":" + domain.hostname}
-          environmentId={environmentId}
-          projectId={domain.projectId}
-          hostname={domain.hostname}
-        />
-      ))}
       {audited.map(({ audit, hostname, running }) => (
         <AuditBar
           key={audit.projectId}
@@ -1090,7 +1016,6 @@ function BoardCard({
           {issueProgress(issue, stage)}
         </span>
         <div className="ml-auto flex items-center gap-1.5">
-          <RecheckButton issue={issue} actions={actions} />
           {stage === "review" ? (
             <Button
               size="xs"
@@ -1197,9 +1122,8 @@ export function MarketingLanding({
     .toSorted(compareIssues);
   const next = open.find((issue) => issue.kind === "fix");
   const blocker = open.find((issue) => issue.kind === "connect");
-  const latest = snapshot.localAudits?.find(
-    (audit) => audit.projectId === websiteId && audit.hostname === domain?.hostname,
-  );
+  const audit = snapshot.audits.find((row) => row.projectId === websiteId);
+  const auditing = audit !== undefined && auditRunning(audit, actions.threads);
   const approvals = [...actions.threads.values()].filter(
     (thread) =>
       thread.hasPendingApprovals &&
@@ -1247,13 +1171,19 @@ export function MarketingLanding({
             </div>
           )}
           <div className={landingRow}>
-            <p className="flex-1 text-xs text-muted-foreground">
-              {latest
-                ? `Last local check ${new Date(latest.checkedAt).toLocaleString()}`
-                : "No local website audit yet"}
+            <p
+              role={auditing ? "status" : undefined}
+              className="flex flex-1 items-center gap-2 text-xs text-muted-foreground"
+            >
+              {auditing ? <Spinner size="xs" role="presentation" aria-hidden /> : null}
+              {auditing
+                ? "Audit running"
+                : audit?.lastRunAt
+                  ? `Last audit ${new Date(audit.lastRunAt).toLocaleString()}`
+                  : "No website audit yet"}
             </p>
             <Button size="xs" variant="outline" onClick={openIssues}>
-              {latest ? "Open Issues" : "Run local audit"}
+              Open Issues
             </Button>
           </div>
           {environmentId && approvals.length > 0 && (
@@ -1411,7 +1341,6 @@ export function MarketingIssueStrip({ threadRef }: { threadRef: ScopedThreadRef 
         Issue: <span className="font-medium">{issue.title}</span>
       </span>
       <Badge variant="outline">{stageLabel[stage]}</Badge>
-      <RecheckButton issue={issue} actions={actions} />
       {issue.status === "open" ? (
         <>
           <Button size="xs" variant="outline" onClick={() => void actions.setStatus(issue, "done")}>

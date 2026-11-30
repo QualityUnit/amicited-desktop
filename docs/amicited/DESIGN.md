@@ -64,8 +64,7 @@ The composer context is a portal into ContextStrip outside the painted Host.
 Only the work row carries the check title, domain, score and status; expanded
 content carries coverage, findings and actions. Numbers
 use the interface font with tabular numerals. The inline AmICited offer keeps
-the existing first-win gate, session frequency, snooze and hiding preferences;
-the first free local audit is available after choosing a website in a signed-in workspace.
+the existing first-win gate, session frequency, snooze and hiding preferences.
 
 New domain and Edit domain use the native dialog laid out like T3's Settings
 window: a side navigation built from the same sidebar menu rows, a breadcrumb

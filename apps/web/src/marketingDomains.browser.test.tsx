@@ -184,48 +184,6 @@ vi.mock("./state/use-atom-command", () => ({
       if (command.label === "environment-data:source-control:project-clone-start")
         return { _tag: "Success", value: { cwd: input?.destinationPath } };
       if (command.label === "setup:read") return { _tag: "Success", value: { finished: false } };
-      if (command.label === "website-audit:run") {
-        const checkedAt = "2026-11-12T09:00:00Z";
-        return {
-          _tag: "Success",
-          value: {
-            audit: {
-              projectId: input?.projectId,
-              hostname: "flowhunt.io",
-              checkedAt,
-              result: {
-                id: "fixture-audit",
-                tool: "seo.site.audit",
-                input: { url: "https://flowhunt.io" },
-                status: "success",
-                startedAt: checkedAt,
-                durationMs: 0,
-                output: {
-                  status: "partial",
-                  score: 72,
-                  coverage: "1/6 checked",
-                  groups: [
-                    {
-                      name: "Search and social preview",
-                      result: {
-                        score: 72,
-                        findings: [
-                          {
-                            title: "Social previews",
-                            status: "warn",
-                            why: "Shared links need a preview.",
-                            fix: "Add Open Graph metadata.",
-                          },
-                        ],
-                      },
-                    },
-                  ],
-                },
-              },
-            },
-          },
-        };
-      }
       if (command.label === "setup:cloud-websites")
         return state.loadWebsites?.(input?.workspaceId ?? "") ?? { _tag: "Success", value: [] };
       if (command.label === "setup:cloud-prompts")
@@ -633,7 +591,7 @@ it("ignores a folder inspection that completes after a newer choice", async () =
 });
 
 it.each(["new", "existing"])(
-  "runs a free audit before setting up AI apps (website: %s)",
+  "goes from the website straight to AI apps (website: %s)",
   async (website) => {
     const { cache, publish } = await import("./marketingDomainStore");
     const { MarketingSetupHost } = await import("./marketingSetup");
@@ -664,9 +622,7 @@ it.each(["new", "existing"])(
         expect(screen.getByText(/Site files/).query()).toBeNull();
         await screen.getByRole("textbox", { name: "Brand name", exact: true }).fill("");
         await next.click();
-        await expect
-          .element(screen.getByRole("heading", { name: "Check your website" }))
-          .toBeVisible();
+        await expect.element(screen.getByRole("region", { name: "AI apps" })).toBeVisible();
         publish("local", [
           {
             projectId: "created-domain",
@@ -687,8 +643,6 @@ it.each(["new", "existing"])(
         ]);
         await screen.getByRole("button", { name: "flowhunt.io", exact: true }).click();
       }
-      await screen.getByRole("button", { name: "Run local audit" }).click();
-      await expect.element(screen.getByText("72/100", { exact: true })).toBeVisible();
       if (website === "new")
         expect(state.requests).toContainEqual({
           label: "domains:configure",
@@ -699,7 +653,6 @@ it.each(["new", "existing"])(
           cms: "unknown",
           siteFiles: null,
         });
-      await screen.getByRole("button", { name: "Set up tracking", exact: true }).click();
       await expect.element(screen.getByRole("region", { name: "AI apps" })).toBeVisible();
       await expect.element(screen.getByText("3 of 5 connected", { exact: true })).toBeVisible();
       await expect
@@ -754,8 +707,6 @@ it("finishes paid setup without creating a first-check thread", async () => {
   state.firstCheckCalls.length = 0;
   try {
     await using screen = await render(<MarketingSetupHost />);
-    await expect.element(screen.getByRole("heading", { name: "Check your website" })).toBeVisible();
-    await screen.getByRole("button", { name: "Set up tracking", exact: true }).click();
     await expect
       .element(screen.getByRole("heading", { name: "AI agents that grow your sales" }))
       .toBeVisible();
@@ -928,7 +879,7 @@ it("imports a website into its own workspace without switching and loads its pro
   await expect.element(screen.getByText("Webflow", { exact: true })).toBeVisible();
   state.detectedCms = "unknown";
   await screen.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect.element(screen.getByRole("heading", { name: "Check your website" })).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Connect your AI apps" })).toBeVisible();
   expect(
     state.requests.filter(({ label }) =>
       ["domains:configure", "setup:cloud-prompts"].includes(label),
@@ -946,7 +897,6 @@ it("imports a website into its own workspace without switching and loads its pro
     },
     { label: "setup:cloud-prompts", workspaceId: "side", domainId: "side-domain" },
   ]);
-  await screen.getByRole("button", { name: "Set up tracking", exact: true }).click();
   await screen.getByRole("button", { name: "Continue", exact: true }).click();
   await expect
     .element(screen.getByRole("list", { name: "Initial prompts" }))
@@ -982,7 +932,7 @@ it("offers to use an existing website in another workspace and keeps the add for
   await website.fill("northwind.example");
   await screen.getByRole("button", { name: "Use it", exact: true }).click();
   await screen.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect.element(screen.getByRole("heading", { name: "Check your website" })).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Connect your AI apps" })).toBeVisible();
 });
 
 it.each([true, false])(

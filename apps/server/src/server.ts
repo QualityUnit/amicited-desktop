@@ -8,7 +8,6 @@ import * as AmicitedAgents from "./amicited/Agents.ts";
 import * as AgentRuns from "./amicited/AgentRuns.ts";
 import * as AmicitedIssues from "./amicited/Issues.ts";
 import * as AmicitedRequestOriginGuard from "./amicited/RequestOriginGuard.ts";
-import * as LocalMarketingTools from "@amicited/tools/service";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as AssetSigner from "./assets/AssetSigner.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
@@ -760,7 +759,7 @@ const layerMakeServer = Layer.unwrap(
         AmicitedIssues.layerSettlementWorker.pipe(Layer.provide(RuntimeLayer.layerEventSink)),
       ),
       Layer.provideMerge(AmicitedAgents.layer.pipe(Layer.provide(RuntimeLayer.layerEventSink))),
-      Layer.provideMerge(AmicitedIssues.layer.pipe(Layer.provide(LocalMarketingTools.layer))),
+      Layer.provideMerge(AmicitedIssues.layer),
       Layer.provideMerge(layerConnectionsBrowser),
       Layer.provideMerge(AmicitedDomainFavicons.layer),
       Layer.provideMerge(layerRuntimeDependencies),

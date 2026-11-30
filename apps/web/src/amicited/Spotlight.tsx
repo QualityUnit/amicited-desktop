@@ -21,18 +21,14 @@ const steps: ReadonlyArray<Step> = [
     targets: ['[data-spotlight="issues"]'],
     title: "Start here: Issues",
     body: (site) =>
-      `Your to-do list for ${site}, most important first. Add a finding from your website audit, or open an existing issue to work on it in chat.`,
+      `Your to-do list for ${site}, most important first. Open an issue to work on it in chat.`,
   },
   {
-    targets: [
-      '[data-spotlight="local-audit"]',
-      '[data-spotlight="audit"]',
-      '[data-spotlight="issues-page"]',
-    ],
+    targets: ['[data-spotlight="audit"]', '[data-spotlight="issues-page"]'],
     path: "/issues",
     title: "Check your website",
     body: () =>
-      "Open the saved audit to see what was checked. Start a fix from its issue, then recheck it against the public website.",
+      "An agent audits your website every day and files what it finds as issues. Run it any time from here.",
   },
   {
     targets: ['[data-spotlight="visibility"]'],
