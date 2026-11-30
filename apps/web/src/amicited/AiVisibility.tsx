@@ -348,6 +348,7 @@ export function AiVisibilityPage() {
             )}
             <span aria-hidden>·</span>
             <CountryMenu
+              country={config?.country ?? tracking.snapshot.country}
               name={countryName(config?.country ?? tracking.snapshot.country)}
               plan={plan}
               trigger={<Button variant="ghost-muted" size="xs" />}

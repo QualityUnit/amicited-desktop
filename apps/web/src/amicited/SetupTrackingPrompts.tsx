@@ -145,6 +145,7 @@ function TrackingPromptsSetupForm({
       <BudgetBar used={usedElsewhere + prompts.filter((p) => p.enabled).length} />
       <div className="am-prompt-controls">
         <CountryMenu
+          country={state.snapshot.country}
           name={countryName(state.snapshot.country)}
           plan={plan}
           trigger={<Button variant="outline" size="sm" />}

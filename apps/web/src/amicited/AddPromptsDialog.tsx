@@ -124,6 +124,7 @@ function TrackingLine({
       </span>
       <span aria-hidden>·</span>
       <CountryMenu
+        country={config.country}
         name={name}
         plan={plan}
         left={left}

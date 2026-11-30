@@ -104,17 +104,38 @@ function OfferItem({ plan, label }: { plan: WorkspacePlan; label: string }) {
   );
 }
 
+/** Served by flagcdn.com so the app bundles no flag images; offline, the flag is left out. */
+function CountryFlag({ country }: { country: string }) {
+  if (!/^[A-Z]{2}$/.test(country) || country === "ZZ") return null;
+  const code = country.toLowerCase();
+  return (
+    <img
+      src={`https://flagcdn.com/16x12/${code}.png`}
+      srcSet={`https://flagcdn.com/32x24/${code}.png 2x, https://flagcdn.com/48x36/${code}.png 3x`}
+      width={16}
+      height={12}
+      alt=""
+      className="shrink-0 rounded-xs"
+      onError={(event) => {
+        event.currentTarget.hidden = true;
+      }}
+    />
+  );
+}
+
 /**
  * This computer's country is free; other countries, and more than 20 prompts a day, run in the
  * cloud. `left` is today's free prompts, when the menu sits where prompts are added.
  */
 export function CountryMenu({
+  country,
   name,
   plan,
   left,
   trigger,
   children,
 }: {
+  country: string;
   name: string;
   plan: WorkspacePlan;
   left?: number;
@@ -123,14 +144,20 @@ export function CountryMenu({
 }) {
   return (
     <Menu>
-      <MenuTrigger render={trigger}>{children}</MenuTrigger>
+      <MenuTrigger render={trigger}>
+        <CountryFlag country={country} />
+        {children}
+      </MenuTrigger>
       <MenuPopup align="start">
         <MenuGroup>
           <MenuGroupLabel>Asked from</MenuGroupLabel>
           <MenuItem>
             <CheckIcon aria-hidden />
             <span className="flex flex-col">
-              <span>{name} (this computer)</span>
+              <span className="flex items-center gap-1.5">
+                <CountryFlag country={country} />
+                {name} (this computer)
+              </span>
               <span className="text-xs text-muted-foreground">
                 {left === undefined
                   ? "Free · 20 prompts a day"
