@@ -1,4 +1,3 @@
-import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../components/ui/menu";
 import { LockIcon } from "lucide-react";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited owns the setup layout. */
 import { useState, useEffect, useEffectEvent } from "react";
@@ -13,7 +12,7 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Checkbox } from "../components/ui/checkbox";
 import { BudgetBar, useTracking } from "./amicitedTracking";
-import { AmicitedPlanLink, amicitedAppUrl, trialUrl, usePaidWorkspace } from "./amicitedPlan";
+import { AmicitedPlanLink, CountryMenu, useWorkspacePlan } from "./amicitedPlan";
 type SetupTrackingProps = {
   domain: Domain;
   destination: EnvironmentId;
@@ -39,7 +38,7 @@ function TrackingPromptsSetupForm({
   onComplete,
   state,
 }: SetupTrackingProps & { state: ReturnType<typeof useTracking> }) {
-  const paid = Boolean(usePaidWorkspace(domain.workspaceId, destination));
+  const plan = useWorkspacePlan(domain.workspaceId, destination);
   const saved = state.snapshot.configs.find((c) => c.projectId === domain.projectId);
   const [prompts, setPrompts] = useState<TrackingConfig["prompts"]>(
     () =>
@@ -145,22 +144,13 @@ function TrackingPromptsSetupForm({
       </p>
       <BudgetBar used={usedElsewhere + prompts.filter((p) => p.enabled).length} />
       <div className="am-prompt-controls">
-        <Menu>
-          <MenuTrigger render={<Button variant="outline" size="sm" />}>
-            Asked from {countryName(state.snapshot.country)} (this computer) ⌄
-          </MenuTrigger>
-          <MenuPopup>
-            <MenuItem>{countryName(state.snapshot.country)} (this computer)</MenuItem>
-            <MenuItem
-              onClick={() =>
-                window.open(paid ? amicitedAppUrl : trialUrl, "_blank", "noopener,noreferrer")
-              }
-            >
-              {!paid && <LockIcon aria-hidden />}
-              Other countries{!paid && " · AmICited"}
-            </MenuItem>
-          </MenuPopup>
-        </Menu>
+        <CountryMenu
+          name={countryName(state.snapshot.country)}
+          plan={plan}
+          trigger={<Button variant="outline" size="sm" />}
+        >
+          Asked from {countryName(state.snapshot.country)} (this computer) ⌄
+        </CountryMenu>
         <Label>
           Checked daily at
           <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
@@ -219,7 +209,7 @@ function TrackingPromptsSetupForm({
       <p>
         Other countries and more than 20 prompts a day run in the cloud.{" "}
         <AmicitedPlanLink
-          paid={paid}
+          plan={plan}
           className="inline-flex items-center gap-1"
           trialLabel={
             <>

@@ -12,7 +12,7 @@ type Result = { _tag: "Success"; value: unknown } | { _tag: "Failure"; cause: un
 const state = vi.hoisted(() => ({
   configs: [] as TrackingConfig[],
   used: 0,
-  paid: false,
+  plan: "Free",
   save: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
   suggest: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
 }));
@@ -51,8 +51,8 @@ vi.mock("./amicitedAccount", () => ({
   useAmicitedAccount: () => {
     const current = {
       id: "workspace",
-      access: state.paid ? "full" : "free",
-      plan: state.paid ? "Enterprise" : "Free",
+      access: state.plan === "Enterprise" ? "full" : "free",
+      plan: state.plan,
     };
     return { account: { state: "signed_in", workspaces: [current] }, current };
   },
@@ -79,10 +79,10 @@ const deferred = () => {
   return { promise, resolve };
 };
 
-function setup({ configs = [tracked], used = 1, paid = false } = {}) {
+function setup({ configs = [tracked], used = 1, plan = "Free" } = {}) {
   state.configs = configs;
   state.used = used;
-  state.paid = paid;
+  state.plan = plan;
   const save = vi.fn(async () => success({ status: "saved" }));
   const suggest = vi.fn(async () => success([]));
   state.save = save;
@@ -191,17 +191,26 @@ it("shows generation progress, appends more suggestions, and retries a failure",
 });
 
 it.each([
-  { paid: false, link: "Start 7-day trial", url: "https://app.flowhunt.io/amicited/subscription" },
-  { paid: true, link: "Open AmICited", url: "https://app.flowhunt.io/amicited" },
-])("shows $link at the daily prompt limit", async ({ paid, link, url }) => {
-  const { save } = setup({ used: 19, paid });
+  {
+    plan: "Free",
+    link: "Start 7-day trial",
+    url: "https://app.flowhunt.io/amicited/subscription?ws=workspace",
+  },
+  {
+    plan: "Starter",
+    link: "Upgrade plan",
+    url: "https://app.flowhunt.io/amicited/subscription?ws=workspace",
+  },
+  { plan: "Enterprise", link: "Open AmICited", url: "https://app.flowhunt.io/amicited" },
+])("shows $link at the daily prompt limit and for other countries", async ({ plan, link, url }) => {
+  const { save } = setup({ used: 19, plan });
   await using _ = await render(
     <AddPromptsDialog environmentId={environmentId} domain={domain} onClose={() => {}} />,
   );
   await page.getByLabelText("Prompts").fill("One\nTwo");
   await expect.element(page.getByRole("alert")).toMatchTextContent(/^Only 1 more fit in 20 a day/);
   await expect.element(page.getByRole("link", { name: link })).toHaveAttribute("href", url);
-  if (paid)
+  if (plan !== "Free")
     await expect
       .element(page.getByRole("link", { name: /Start 7-day trial/ }))
       .not.toBeInTheDocument();
@@ -214,6 +223,14 @@ it.each([
   await page.getByRole("button", { name: "Add 1 prompt" }).click();
   await expect.element(page.getByRole("alert")).toMatchTextContent(/^No free prompts left today/);
   await expect.element(page.getByRole("link", { name: link })).toHaveAttribute("href", url);
+
+  using open = vi.spyOn(window, "open").mockReturnValue(null);
+  await page.getByRole("button", { name: "Asked from Czechia" }).click();
+  await expect
+    .element(page.getByRole("menuitem", { name: /^Czechia \(this computer\)/ }))
+    .toMatchTextContent(/No free prompts left today/);
+  await page.getByRole("menuitem", { name: /^Other countries/ }).click();
+  expect(open).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
 });
 
 function Reopenable() {

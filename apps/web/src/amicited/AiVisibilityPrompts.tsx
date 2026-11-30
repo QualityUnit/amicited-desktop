@@ -29,7 +29,7 @@ import {
 } from "../components/ui/table";
 import { aiAppIcons } from "./aiAppIcons";
 import { AnswerDialog, BudgetBar, type useTracking } from "./amicitedTracking";
-import { AmicitedPlanLink, usePaidWorkspace } from "./amicitedPlan";
+import { AmicitedPlanLink, useWorkspacePlan } from "./amicitedPlan";
 import {
   AddPromptsDialog,
   LimitNotice,
@@ -183,7 +183,7 @@ export function AiVisibilityPrompts({
   evidenceRunId?: string | undefined;
   onCloseEvidence(): void;
 }) {
-  const paidWorkspace = usePaidWorkspace(domain.workspaceId, environmentId);
+  const plan = useWorkspacePlan(domain.workspaceId, environmentId);
   const { tracking, config, notice, setNotice, update, rename } = usePromptEdits(
     environmentId,
     domain,
@@ -390,13 +390,13 @@ export function AiVisibilityPrompts({
         </section>
       )}
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs text-muted-foreground">
-        {!paidWorkspace && <LockIcon aria-hidden className="size-3.5" />}
+        {plan.tier !== "paid" && <LockIcon aria-hidden className="size-3.5" />}
         <span>
           <strong className="text-foreground">AmICited</strong> · More than 20 prompts · Other
-          countries{paidWorkspace && ` · Included in your ${paidWorkspace.plan} plan`}
+          countries{plan.tier === "paid" && ` · Included in your ${plan.name} plan`}
         </span>
         <span className="ml-auto">
-          <AmicitedPlanLink paid={Boolean(paidWorkspace)} asButton />
+          <AmicitedPlanLink plan={plan} asButton />
         </span>
       </div>
       {adding && (

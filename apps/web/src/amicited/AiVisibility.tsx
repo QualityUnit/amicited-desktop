@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import { ChevronDown, Lock, ScanEye } from "lucide-react";
+import { ChevronDown, ScanEye } from "lucide-react";
 import { Tabs } from "@base-ui/react/tabs";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -30,7 +30,7 @@ import {
 import { SidebarMenuButton } from "../components/ui/sidebar";
 import { toastManager } from "../components/ui/toast";
 import { SyncStatus, useTracking } from "./amicitedTracking";
-import { amicitedAppUrl, trialUrl, usePaidWorkspace } from "./amicitedPlan";
+import { amicitedAppUrl, CountryMenu, useWorkspacePlan } from "./amicitedPlan";
 import { useConnections } from "./amicitedConnections";
 import { AiAppsWorkbench, aiAppsAttention, useAiAppsFinished } from "./AiAppsWorkbench";
 import { AiVisibilityDashboard } from "./AiVisibilityDashboard";
@@ -226,7 +226,7 @@ export function AiVisibilityPage() {
   const navigate = useNavigate();
   const search = parseVisibilitySearch(location.search as Record<string, unknown>);
   const domain = domains.rows.find((d) => d.projectId === search.site) ?? domains.rows[0];
-  const paidWorkspace = usePaidWorkspace(domain?.workspaceId, environmentId);
+  const plan = useWorkspacePlan(domain?.workspaceId, environmentId);
   const [days, setDays] = useState<Period>(30);
   const [newDomainOpen, setNewDomainOpen] = useState(false);
   const refreshKey = tracking.snapshot.runs
@@ -308,7 +308,7 @@ export function AiVisibilityPage() {
   const openPrompt = (prompt: string) => go({ tab: "prompts", prompt });
   // An unknown or deleted prompt falls back to the table.
   const detailPrompt = config?.prompts.find((p) => p.id === search.prompt);
-  const cloudTracked = Boolean(domain.domainId && domain.workspaceId && paidWorkspace);
+  const cloudTracked = Boolean(domain.domainId && domain.workspaceId && plan.tier === "paid");
   const runButton = ready ? (
     <RunCheckButton
       environmentId={environmentId}
@@ -348,9 +348,12 @@ export function AiVisibilityPage() {
             )}
             <span aria-hidden>·</span>
             <CountryMenu
-              country={config?.country ?? tracking.snapshot.country}
-              paid={Boolean(paidWorkspace)}
-            />
+              name={countryName(config?.country ?? tracking.snapshot.country)}
+              plan={plan}
+              trigger={<Button variant="ghost-muted" size="xs" />}
+            >
+              {countryName(config?.country ?? tracking.snapshot.country)}
+            </CountryMenu>
             <span aria-hidden>·</span>
             <CheckTime
               config={config}
@@ -484,7 +487,10 @@ export function AiVisibilityPage() {
         </Tabs.Panel>
       </Tabs.Root>
       {config && (
-        <SyncStatus sync={tracking.snapshot.sync?.find((s) => s.projectId === domain.projectId)} />
+        <SyncStatus
+          sync={tracking.snapshot.sync?.find((s) => s.projectId === domain.projectId)}
+          upgradeUrl={plan.subscriptionUrl}
+        />
       )}
     </div>
   );
@@ -498,27 +504,6 @@ function PageTab({ value, children }: { value: VisibilityTab; children: ReactNod
     >
       {children}
     </Tabs.Tab>
-  );
-}
-
-/** Checks ask from this computer's country; other countries run in the cloud. */
-function CountryMenu({ country, paid }: { country: string; paid: boolean }) {
-  const name = countryName(country);
-  return (
-    <Menu>
-      <MenuTrigger render={<Button variant="ghost-muted" size="xs" />}>{name}</MenuTrigger>
-      <MenuPopup align="start">
-        <MenuItem>{name} (this computer)</MenuItem>
-        <MenuItem
-          onClick={() =>
-            window.open(paid ? amicitedAppUrl : trialUrl, "_blank", "noopener,noreferrer")
-          }
-        >
-          {!paid && <Lock />}
-          Other countries
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
   );
 }
 

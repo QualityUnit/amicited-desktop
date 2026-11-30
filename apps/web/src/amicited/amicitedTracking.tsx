@@ -140,7 +140,13 @@ export function AnswerDialog({
   );
 }
 /** Whether this domain's answers reached its AmICited workspace. */
-export function SyncStatus({ sync }: { sync: TrackingSync | undefined }) {
+export function SyncStatus({
+  sync,
+  upgradeUrl,
+}: {
+  sync: TrackingSync | undefined;
+  upgradeUrl: string;
+}) {
   if (!sync) return null;
   const overLimit = sync.overLimit ?? 0;
   const otherSkipped = overLimit ? 0 : sync.skipped;
@@ -156,7 +162,7 @@ export function SyncStatus({ sync }: { sync: TrackingSync | undefined }) {
         <p>
           {overLimit === 1 ? "1 prompt isn't" : `${overLimit} prompts aren't`} in your AmICited
           dashboard: your plan's prompt limit is reached. They still run here.{" "}
-          <a href="https://app.flowhunt.io/amicited/subscription" target="_blank" rel="noreferrer">
+          <a href={upgradeUrl} target="_blank" rel="noreferrer">
             Upgrade plan
           </a>
         </p>

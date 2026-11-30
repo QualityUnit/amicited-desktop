@@ -40,7 +40,7 @@ import { ThreadId, type EnvironmentId } from "@t3tools/contracts";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../components/ui/collapsible";
 import { MarketingLink } from "@amicited/ui-marketing";
 import { BudgetBar } from "./amicitedTracking";
-import { AmicitedPlanLink, usePaidWorkspace } from "./amicitedPlan";
+import { AmicitedPlanLink, useWorkspacePlan } from "./amicitedPlan";
 import { engineLabel } from "./trackingPresentation";
 import { Checkbox } from "../components/ui/checkbox";
 import { useDomains } from "../marketingDomains";
@@ -191,7 +191,7 @@ export function ConnectAiAppsGrid({
   workspaceId?: string | undefined;
 }) {
   const state = useConnections();
-  const paidWorkspace = usePaidWorkspace(workspaceId, state.environmentId);
+  const plan = useWorkspacePlan(workspaceId, state.environmentId);
   return (
     <section>
       <h2 className="am-section-label">AI apps to track</h2>
@@ -246,8 +246,8 @@ export function ConnectAiAppsGrid({
         {["Meta Muse", "Grok", "DeepSeek"].map((label) => (
           <article className="am-engine-tile" key={label}>
             <strong>{label}</strong>
-            {paidWorkspace && <small>Included in your {paidWorkspace.plan} plan</small>}
-            <AmicitedPlanLink paid={Boolean(paidWorkspace)} trialLabel="🔒 AmICited" />
+            {plan.tier === "paid" && <small>Included in your {plan.name} plan</small>}
+            <AmicitedPlanLink plan={plan} trialLabel="🔒 AmICited" />
           </article>
         ))}
       </div>
@@ -262,7 +262,8 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
   const state = useConnections();
   const domains = useDomains();
   const { current } = useAmicitedAccount();
-  const paid = current?.access === "full";
+  const plan = useWorkspacePlan();
+  const paid = plan.tier === "paid";
   const providers =
     useAtomValue(
       state.environmentId ? serverEnvironment.providersValueAtom(state.environmentId) : noProviders,
@@ -367,10 +368,10 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
                   <strong>Meta Muse, Grok and DeepSeek</strong>
                   <p className="am-muted">
                     A personal sign-in can't reach these. AmICited checks them in the cloud.
-                    {paid && ` Included in your ${current.plan} plan.`}
+                    {paid && ` Included in your ${plan.name} plan.`}
                   </p>
                 </div>
-                <AmicitedPlanLink paid={paid} trialLabel="🔒 AmICited · Start 7-day trial" />
+                <AmicitedPlanLink plan={plan} trialLabel="🔒 AmICited · Start 7-day trial" />
               </div>
             </section>
           ) : (
@@ -410,12 +411,12 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
                           <p>{r?.usedBy.map((d) => d.label).join(" · ") || "Not used yet"}</p>
                           <p className="am-muted">{c.permissions}</p>
                           {c.availability === "locked" && paid && (
-                            <p className="am-muted">Included in your {current.plan} plan</p>
+                            <p className="am-muted">Included in your {plan.name} plan</p>
                           )}
                         </div>
                       </div>
                       {c.availability === "locked" ? (
-                        <AmicitedPlanLink paid={paid} trialLabel="AmICited · Start 7-day trial" />
+                        <AmicitedPlanLink plan={plan} trialLabel="AmICited · Start 7-day trial" />
                       ) : c.availability === "coming_soon" ? (
                         <span>Coming soon</span>
                       ) : (

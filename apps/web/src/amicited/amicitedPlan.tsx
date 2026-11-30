@@ -1,34 +1,77 @@
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
+import { CheckIcon, LockIcon } from "lucide-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Button } from "../components/ui/button";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "../components/ui/menu";
 import { useAmicitedAccount } from "./amicitedAccount";
 
 export const amicitedAppUrl = "https://app.flowhunt.io/amicited";
-export const trialUrl = "https://app.flowhunt.io/amicited/subscription";
 
-/** The workspace when its plan is paid; without an id, the current workspace. */
-export function usePaidWorkspace(workspaceId?: string, environmentId?: EnvironmentId | null) {
-  const { account, current } = useAmicitedAccount(environmentId);
-  if (account?.state === "signed_out") return undefined;
-  const workspace =
-    workspaceId === undefined ? current : account?.workspaces.find((w) => w.id === workspaceId);
-  return workspace?.access === "full" ? workspace : undefined;
+/** FlowHunt opens the subscription of the workspace named by `ws`. */
+function subscriptionUrl(workspaceId?: string) {
+  const url = new URL("https://app.flowhunt.io/amicited/subscription");
+  if (workspaceId) url.searchParams.set("ws", workspaceId);
+  return url.href;
 }
 
-/** A paid plan already includes the cloud, so it opens AmICited instead of offering a trial. */
+export type WorkspacePlan = {
+  /** paid includes the cloud; Starter and a cancelled plan upgrade; everyone else can start a trial. */
+  tier: "paid" | "upgrade" | "trial";
+  name: string | undefined;
+  subscriptionUrl: string;
+};
+
+/** The plan of a website's workspace; without an id, of the current workspace. */
+export function useWorkspacePlan(
+  workspaceId?: string,
+  environmentId?: EnvironmentId | null,
+): WorkspacePlan {
+  const { account, current } = useAmicitedAccount(environmentId);
+  const workspace =
+    account?.state === "signed_out"
+      ? undefined
+      : workspaceId === undefined
+        ? current
+        : account?.workspaces.find((w) => w.id === workspaceId);
+  const tier =
+    workspace?.access === "full"
+      ? "paid"
+      : workspace?.plan === "Starter" || workspace?.plan === "Cancelled"
+        ? "upgrade"
+        : "trial";
+  return {
+    tier,
+    name: workspace?.plan,
+    subscriptionUrl: subscriptionUrl(workspace?.id ?? workspaceId),
+  };
+}
+
+const planHref = (plan: WorkspacePlan) =>
+  plan.tier === "paid" ? amicitedAppUrl : plan.subscriptionUrl;
+
+/** A paid plan already includes the cloud, so it opens AmICited instead of selling a plan. */
 export function AmicitedPlanLink({
-  paid,
+  plan,
   trialLabel = "Start 7-day trial",
   asButton = false,
   className,
 }: {
-  paid: boolean;
+  plan: WorkspacePlan;
   trialLabel?: ReactNode;
   asButton?: boolean;
   className?: string;
 }) {
-  const props = { href: paid ? amicitedAppUrl : trialUrl, target: "_blank", rel: "noreferrer" };
-  const label = paid ? "Open AmICited" : trialLabel;
+  const props = { href: planHref(plan), target: "_blank", rel: "noreferrer" };
+  const label =
+    plan.tier === "paid" ? "Open AmICited" : plan.tier === "upgrade" ? "Upgrade plan" : trialLabel;
   return asButton ? (
     <Button variant="outline" size="sm" render={<a {...props} />}>
       {label}
@@ -37,5 +80,71 @@ export function AmicitedPlanLink({
     <a {...props} className={className}>
       {label}
     </a>
+  );
+}
+
+const offer = (plan: WorkspacePlan) =>
+  plan.tier === "paid"
+    ? `In your ${plan.name} plan · Open AmICited`
+    : plan.tier === "upgrade"
+      ? plan.name === "Starter"
+        ? "Upgrade from Starter"
+        : "Upgrade plan"
+      : "Start 7-day trial";
+
+function OfferItem({ plan, label }: { plan: WorkspacePlan; label: string }) {
+  return (
+    <MenuItem onClick={() => window.open(planHref(plan), "_blank", "noopener,noreferrer")}>
+      {plan.tier === "paid" ? <span aria-hidden className="size-4" /> : <LockIcon aria-hidden />}
+      <span className="flex flex-col">
+        <span>{label}</span>
+        <span className="text-xs text-muted-foreground">{offer(plan)}</span>
+      </span>
+    </MenuItem>
+  );
+}
+
+/**
+ * This computer's country is free; other countries, and more than 20 prompts a day, run in the
+ * cloud. `left` is today's free prompts, when the menu sits where prompts are added.
+ */
+export function CountryMenu({
+  name,
+  plan,
+  left,
+  trigger,
+  children,
+}: {
+  name: string;
+  plan: WorkspacePlan;
+  left?: number;
+  trigger: ReactElement;
+  children: ReactNode;
+}) {
+  return (
+    <Menu>
+      <MenuTrigger render={trigger}>{children}</MenuTrigger>
+      <MenuPopup align="start">
+        <MenuGroup>
+          <MenuGroupLabel>Asked from</MenuGroupLabel>
+          <MenuItem>
+            <CheckIcon aria-hidden />
+            <span className="flex flex-col">
+              <span>{name} (this computer)</span>
+              <span className="text-xs text-muted-foreground">
+                {left === undefined
+                  ? "Free · 20 prompts a day"
+                  : left > 0
+                    ? `Free · ${left} of 20 left today`
+                    : "No free prompts left today"}
+              </span>
+            </span>
+          </MenuItem>
+          {left === 0 && <OfferItem plan={plan} label="More than 20 prompts a day" />}
+        </MenuGroup>
+        <MenuSeparator />
+        <OfferItem plan={plan} label="Other countries" />
+      </MenuPopup>
+    </Menu>
   );
 }

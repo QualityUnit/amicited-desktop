@@ -11,7 +11,7 @@ type Result = { _tag: "Success"; value: unknown };
 const state = vi.hoisted(() => ({
   configs: [] as TrackingConfig[],
   runs: [] as { projectId: string }[],
-  paid: false,
+  plan: "Free",
   save: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
   detail: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
 }));
@@ -42,8 +42,8 @@ vi.mock("./amicitedAccount", () => ({
     const current = { id: "current", access: "free", plan: "Free" };
     const workspace = {
       id: "workspace",
-      access: state.paid ? "full" : "free",
-      plan: state.paid ? "Enterprise" : "Free",
+      access: state.plan === "Enterprise" ? "full" : "free",
+      plan: state.plan,
     };
     return { account: { state: "signed_in", workspaces: [current, workspace] }, current };
   },
@@ -99,10 +99,10 @@ const visibility = {
   ],
 } as unknown as DomainVisibility;
 
-function setup({ configs = [config], runs = [{ projectId: "project" }], paid = false } = {}) {
+function setup({ configs = [config], runs = [{ projectId: "project" }], plan = "Free" } = {}) {
   state.configs = configs;
   state.runs = runs;
-  state.paid = paid;
+  state.plan = plan;
   const save = vi.fn(async () => ({
     _tag: "Success" as const,
     value: { status: "saved" } as unknown,
@@ -194,10 +194,19 @@ it("edits inline and deletes through the save path", async () => {
 });
 
 it.each([
-  { paid: false, link: "Start 7-day trial", url: "https://app.flowhunt.io/amicited/subscription" },
-  { paid: true, link: "Open AmICited", url: "https://app.flowhunt.io/amicited" },
-])("links to $link from the prompts tab and its limit notice", async ({ paid, link, url }) => {
-  const { save } = setup({ paid });
+  {
+    plan: "Free",
+    link: "Start 7-day trial",
+    url: "https://app.flowhunt.io/amicited/subscription?ws=workspace",
+  },
+  {
+    plan: "Starter",
+    link: "Upgrade plan",
+    url: "https://app.flowhunt.io/amicited/subscription?ws=workspace",
+  },
+  { plan: "Enterprise", link: "Open AmICited", url: "https://app.flowhunt.io/amicited" },
+])("links to $link from the prompts tab and its limit notice", async ({ plan, link, url }) => {
+  const { save } = setup({ plan });
   save.mockResolvedValueOnce({
     _tag: "Success",
     value: { status: "limit_reached", usage: { used: 20, limit: 20, domains: [] } },
@@ -208,7 +217,7 @@ it.each([
   const notice = screen.getByRole("alert");
   await expect.element(notice).toMatchTextContent(/^No free prompts left today/);
   await expect.element(notice.getByRole("link", { name: link })).toHaveAttribute("href", url);
-  if (paid)
+  if (plan !== "Free")
     await expect
       .element(screen.getByRole("link", { name: /Start 7-day trial/ }))
       .not.toBeInTheDocument();
