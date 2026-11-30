@@ -1033,6 +1033,9 @@ importers:
 
   packages/amicited-cloud:
     dependencies:
+      '@amicited/identity':
+        specifier: workspace:*
+        version: link:../amicited-identity
       '@amicited/tools':
         specifier: workspace:*
         version: link:../amicited-tools
