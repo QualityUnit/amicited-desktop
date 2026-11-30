@@ -287,7 +287,7 @@ function NewDomainForm({
   const { lists, retry } = useWebsiteLists(
     environmentId,
     open && current && !cloudDomain && !editing?.domainId ? [current.id] : [],
-    { refreshOnShow: true },
+    { refreshPlanOnShow: true },
   );
   const catalog = current ? lists.get(current.id) : undefined;
   const cloudWebsites = catalog?.state === "loaded" ? catalog.websites : [];

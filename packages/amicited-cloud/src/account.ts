@@ -82,6 +82,7 @@ export class AccountConnections {
   private listeners = new Set<() => void>();
   private clients = new Map<string, CloudClient>();
   private catalogPlans = new Set<string>();
+  private planRefreshes = new Map<CloudClient, { generation: number; promise: Promise<void> }>();
   private pending: CloudClient | undefined;
   private signInUrl: string | undefined;
   private error: string | undefined;
@@ -380,11 +381,25 @@ export class AccountConnections {
     });
     if (selected) await this.refreshPlans(selected);
   }
-  private async refreshPlans(id: string) {
+  private refreshPlans(id: string) {
     const account = this.options.accountSignIn;
     if (!account) return;
     const generation = this.generation;
     const client = this.client(id);
+    const pending = this.planRefreshes.get(client);
+    if (pending?.generation === generation) return pending.promise;
+    const promise = this.readPlans(id, account, client, generation).finally(() => {
+      if (this.planRefreshes.get(client)?.promise === promise) this.planRefreshes.delete(client);
+    });
+    this.planRefreshes.set(client, { generation, promise });
+    return promise;
+  }
+  private async readPlans(
+    id: string,
+    account: NonNullable<AccountConnections["options"]["accountSignIn"]>,
+    client: CloudClient,
+    generation: number,
+  ) {
     const plans = new Map<
       string,
       Partial<Pick<Workspace, "access" | "plan" | "canCreateDomains">>
@@ -538,9 +553,15 @@ export class AccountConnections {
     const id = await this.websiteWorkspace(workspaceId);
     const account = this.options.accountSignIn;
     if (account) {
-      if (refreshPlan && id === this.currentId()) await this.refreshPlans(id);
-      const token = await this.client(this.currentId() ?? id).accountAccessToken();
-      return account.listDomains(token, id);
+      const current = this.currentId() ?? id;
+      const websites = this.client(current)
+        .accountAccessToken()
+        .then((token) => account.listDomains(token, id));
+      const [result] = await Promise.all([
+        websites,
+        refreshPlan ? this.refreshPlans(current) : undefined,
+      ]);
+      return result;
     }
     const result = await this.client(id).call("list_domains", {});
     if (result.isError) throw new Error("Could not read this workspace's websites.");

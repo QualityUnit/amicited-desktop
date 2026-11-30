@@ -33,16 +33,20 @@ type WebsiteResult =
 export function useWebsiteLists(
   environmentId: EnvironmentId | null,
   workspaceIds: readonly string[],
-  { refreshOnShow = false } = {},
+  { refreshPlanOnShow = false } = {},
 ) {
   const read = useAtomCommand(listCloud);
   const [lists, setLists] = useState<ReadonlyMap<string, WebsiteResult>>(() => new Map());
-  const requested = useRef(new Set<string>());
+  const requested = useRef(new Map<string, symbol>());
   const load = async (workspaceId: string, refreshPlan = false) => {
     if (!environmentId) return;
-    requested.current.add(workspaceId);
-    const update = (result: WebsiteResult) =>
-      setLists((previous) => new Map(previous).set(workspaceId, result));
+    const request = Symbol();
+    requested.current.set(workspaceId, request);
+    const update = (result: WebsiteResult) => {
+      if (requested.current.get(workspaceId) === request) {
+        setLists((previous) => new Map(previous).set(workspaceId, result));
+      }
+    };
     update({ state: "loading" });
     try {
       const result = await read({
@@ -60,7 +64,7 @@ export function useWebsiteLists(
   };
   const loadVisible = useEffectEvent(() => {
     for (const id of workspaceIds) {
-      if (refreshOnShow || !requested.current.has(id)) void load(id);
+      if (refreshPlanOnShow || !requested.current.has(id)) void load(id, refreshPlanOnShow);
     }
   });
   const visibleIds = JSON.stringify(workspaceIds);

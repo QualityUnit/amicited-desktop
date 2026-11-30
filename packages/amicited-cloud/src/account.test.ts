@@ -166,6 +166,8 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   ];
   const requests: unknown[] = [];
   let adminPlan = "E";
+  let secondWorkspaceRole = "guest";
+  const listWorkspaces = vi.fn();
   const stored = new Map<string, string>();
   const targets: Array<{ endpoint?: string; account?: boolean }> = [];
   const first = { ...workspace("one"), name: "Acme" };
@@ -204,13 +206,14 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
         },
         status: async () => ({ state: "connected" }),
         accountAccessToken: async () => JSON.parse((await secrets.read())!).tokens.access_token,
-        call: async () => {
+        call: async (tool: string) => {
           if (!(await secrets.read())) throw new Error("Authentication required");
+          if (tool === "list_workspaces") listWorkspaces(target.endpoint);
           return {
             structuredContent: {
               workspaces: [
                 { workspace_id: "one", plan: "trial", access: "full" },
-                { workspace_id: "two", plan: "starter", access: "free" },
+                { workspace_id: "two", plan: "starter", access: "free", role: secondWorkspaceRole },
                 { workspace_id: "three", plan: null, access: "free" },
                 { workspace_id: "five", plan: "pro", access: "full" },
               ],
@@ -284,6 +287,18 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   expect(await account.listCloudDomains("two")).toEqual([
     { workspaceId: "two", hostname: "cloud.example" },
   ]);
+  secondWorkspaceRole = "admin";
+  await account.listCloudDomains("two", true);
+  expect((await account.status()).workspaces.find((w) => w.id === "two")?.canCreateDomains).toBe(
+    true,
+  );
+  listWorkspaces.mockClear();
+  await Promise.all([
+    account.listCloudDomains("two", true),
+    account.listCloudDomains("one", true),
+    account.listCloudDomains("two", true),
+  ]);
+  expect(listWorkspaces.mock.calls).toEqual([["https://flowhunt.test/mcp/amicited/one"]]);
   expect((await account.status()).currentWorkspaceId).toBe("one");
   expect([...stored.keys()]).toEqual(["one", "account"]);
   // Only the current workspace gets a live MCP check; the others share its account token.
