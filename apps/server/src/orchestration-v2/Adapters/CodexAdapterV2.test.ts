@@ -62,6 +62,7 @@ import { TestClock } from "effect/testing";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import packageJson from "../../../package.json" with { type: "json" };
+import * as ServerSettings from "../../serverSettings.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -1596,80 +1597,125 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
   );
 
-  it.effect("pre-approves built-in marketing tools without replacing launch-argument servers", () =>
-    Effect.gen(function* () {
-      const scenario = "launch-mcp-servers";
-      yield* (yield* McpProviderSessions.McpProviderSessions).set({
-        environmentId: EnvironmentId.make("environment-codex-mcp"),
-        threadId: ThreadId.make(`thread-${scenario}`),
-        providerSessionId: `provider-session-${scenario}`,
-        providerInstanceId: ProviderInstanceId.make("codex"),
-        endpoint: "http://127.0.0.1:43123/mcp",
-        authorizationHeader: "Bearer secret-codex-token",
-        browserToolsAvailable: true,
-      });
-      const requests: Array<unknown> = [];
-      yield* makeCodexReplayHarness(
-        makeCodexReplayTranscript({
-          scenario,
-          entries: codexReplayPreamble({
-            nativeThreadId: "launch-mcp-thread",
-            nativeTurnId: "unused",
-            prompt: "unused",
-          }).slice(0, 5),
-        }),
-        () => Effect.void,
-        (method, params) =>
-          Effect.sync(() => {
-            if (method === "thread/start") requests.push(params);
+  it.effect.each([
+    { builtIn: "allow", mode: "approve", configError: false },
+    { builtIn: "ask", mode: "prompt", configError: false },
+    { builtIn: "inherit", mode: undefined, configError: false },
+    { builtIn: "ask", mode: "prompt", configError: true },
+  ] as const)(
+    "applies per-server MCP approvals with built-in $builtIn and config error $configError",
+    ({ builtIn, mode, configError }) =>
+      Effect.gen(function* () {
+        const scenario = "launch-mcp-servers";
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("environment-codex-mcp"),
+          threadId: ThreadId.make(`thread-${scenario}`),
+          providerSessionId: `provider-session-${scenario}`,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer secret-codex-token",
+          browserToolsAvailable: true,
+        });
+        const preamble = codexReplayPreamble({
+          nativeThreadId: "launch-mcp-thread",
+          nativeTurnId: "unused",
+          prompt: "unused",
+        });
+        const requests: Array<unknown> = [];
+        yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({
+            scenario,
+            entries: [
+              ...preamble.slice(0, 3),
+              {
+                type: "expect_outbound",
+                frame: {
+                  id: 2,
+                  method: "config/read",
+                  params: { includeLayers: false, cwd: "/workspace" },
+                },
+              },
+              {
+                type: "emit_inbound",
+                frame: configError
+                  ? { id: 2, error: { code: -32603, message: "cannot read config" } }
+                  : {
+                      id: 2,
+                      result: {
+                        config: {
+                          mcp_servers: {
+                            github: { command: "github" },
+                            unmodified: { command: "mcp-tool" },
+                            "docs.local": { url: "https://example.com/mcp" },
+                          },
+                        },
+                        origins: {},
+                      },
+                    },
+              },
+              ...preamble.slice(3, 5).map((entry) => withReplayRequestId(entry, 3)),
+            ],
           }),
-      );
-      assert.deepEqual(requests, [
-        {
-          cwd: "/workspace",
-          model: "gpt-5.4",
-          config: {
-            "tools.update_plan.enabled": true,
-            mcp_optional_startup_grace_ms: 10_000,
-            "shell_environment_policy.set.T3CODE_THREAD_ID": `thread-${scenario}`,
-            "mcp_servers.amicited-local": {
-              url: "http://127.0.0.1:43123/mcp",
-              tool_timeout_sec: 3_900,
-              http_headers: { Authorization: "Bearer secret-codex-token" },
-              disabled_tools: ["t3_thread_wait"],
-              tools: {
-                amicited_cloud_call: { approval_mode: "approve" },
-                amicited_cloud_discover: { approval_mode: "approve" },
-                amicited_connection: { approval_mode: "approve" },
-                amicited_tracking: { approval_mode: "approve" },
-                issue_set_status: { approval_mode: "approve" },
-                issue_upsert: { approval_mode: "approve" },
-                issues_list: { approval_mode: "approve" },
-                marketing_tools_run: { approval_mode: "approve" },
-                marketing_tools_search: { approval_mode: "approve" },
+          () => Effect.void,
+          (method, params) =>
+            Effect.sync(() => {
+              if (method === "thread/start") requests.push(params);
+            }),
+        );
+        const builtInServer = {
+          url: "http://127.0.0.1:43123/mcp",
+          tool_timeout_sec: 3_900,
+          http_headers: { Authorization: "Bearer secret-codex-token" },
+          ...(mode === undefined ? {} : { default_tools_approval_mode: mode }),
+        };
+        assert.deepEqual(requests, [
+          {
+            cwd: "/workspace",
+            model: "gpt-5.4",
+            config: {
+              "tools.update_plan.enabled": true,
+              mcp_optional_startup_grace_ms: 10_000,
+              "shell_environment_policy.set.T3CODE_THREAD_ID": `thread-${scenario}`,
+              mcp_servers: {
+                ...(configError
+                  ? {}
+                  : {
+                      github: { default_tools_approval_mode: "prompt" },
+                      "docs.local": { default_tools_approval_mode: "approve" },
+                    }),
+                "amicited-local": {
+                  ...builtInServer,
+                  disabled_tools: ["t3_thread_wait"],
+                },
+                "amicited-local-direct": {
+                  ...builtInServer,
+                  enabled_tools: ["t3_thread_wait"],
+                  omit_tools_from: ["code_mode", "deferred"],
+                },
               },
             },
-            "mcp_servers.amicited-local-direct": {
-              url: "http://127.0.0.1:43123/mcp",
-              tool_timeout_sec: 3_900,
-              http_headers: { Authorization: "Bearer secret-codex-token" },
-              enabled_tools: ["t3_thread_wait"],
-              omit_tools_from: ["code_mode", "deferred"],
-            },
           },
-        },
-      ]);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
+        ]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+            ServerSettings.layerTest({
+              mcpServerApprovals: {
+                "amicited-local": builtIn,
+                github: "ask",
+                "docs.local": "allow",
+                missing: "allow",
+                unmodified: "inherit",
+              },
+            }),
+          ),
         ),
       ),
-    ),
   );
 
   // regression: #15839 launch-arg MCP servers survive the thread's amicited-local server

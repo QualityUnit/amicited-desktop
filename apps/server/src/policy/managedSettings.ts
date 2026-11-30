@@ -245,7 +245,9 @@ export function makeManagedSettings(
   const defaults: Entry[] = [];
   const locks: Entry[] = [];
   for (const [path, setting] of Object.entries(settings)) {
-    const segments = path.split(".");
+    const segments = path.startsWith("mcpServerApprovals.")
+      ? ["mcpServerApprovals", path.slice("mcpServerApprovals.".length)]
+      : path.split(".");
     const [head] = segments;
     if (head === undefined || segments.some((segment) => segment.length === 0)) {
       return { _tag: "Invalid", reason: `"${path}" is not a settings path` };

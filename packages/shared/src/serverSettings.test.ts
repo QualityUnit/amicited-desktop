@@ -660,6 +660,17 @@ describe("serverSettings helpers", () => {
     expect(current.usagePriceOverrides["example-model"]?.cacheReadCostPerMillionTokens).toBe(0.5);
   });
 
+  it("updates individual MCP server approvals and restores a removed server's default", () => {
+    const current = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      mcpServerApprovals: { "amicited-local": "ask", github: "allow" },
+    });
+    const next = applyServerSettingsPatch(current, {
+      mcpServerApprovals: { "amicited-local": null, github: "inherit", "docs.local": "ask" },
+    });
+    expect(next.mcpServerApprovals).toEqual({ github: "inherit", "docs.local": "ask" });
+    expect(current.mcpServerApprovals).toEqual({ "amicited-local": "ask", github: "allow" });
+  });
+
   it("stores background activity profiles as a versioned object and syncs legacy aliases", () => {
     const next = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
       backgroundActivity: {

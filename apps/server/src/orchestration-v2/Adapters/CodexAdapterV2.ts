@@ -18,8 +18,11 @@ import {
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import type { CodexEffectiveRuntime } from "../../provider/CodexManagedRuntime.ts";
 import { classifyCodexManagedError } from "../../provider/CodexManagedErrors.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import {
   buildCodexInitializeParams,
+  CODEX_T3_DIRECT_MCP_SERVER,
+  codexConfiguredMcpServerNames,
   codexAppServerEnvironment,
   codexDefaultReasoningEffortOverride,
 } from "../../provider/CodexProvider.ts";
@@ -32,6 +35,8 @@ import {
 import {
   CodexSettings,
   defaultInstanceIdForDriver,
+  effectiveMcpServerApproval,
+  type McpServerApprovals,
   isOrchestrationV2WorkActive,
   type OrchestrationV2GoalCommand,
   OrchestrationV2ProviderGoal,
@@ -1391,9 +1396,6 @@ export const CODEX_THREAD_CONFIG = {
 
 // T3 waits can block for an hour; keep Codex's MCP timeout above that.
 const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
-// Holds T3 tools Codex must call directly, never from Code Mode. Calls arrive as
-// `amicited-local-direct.<tool>`; t3McpToolPresentation.ts must keep resolving that form.
-const CODEX_T3_DIRECT_MCP_SERVER = `${MCP_SERVER_KEY}-direct`;
 const CODEX_DIRECT_ONLY_T3_TOOL = "t3_thread_wait";
 
 function codexThreadRuntimeParams(input: {
@@ -1401,20 +1403,44 @@ function codexThreadRuntimeParams(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+  readonly approvals: McpServerApprovals;
+  readonly configuredServers: ReadonlyArray<string>;
 }): {
   readonly cwd?: string;
   readonly model?: string;
   readonly config: Readonly<Record<string, Schema.Json>>;
 } {
-  const { mcpSession } = input;
-  const t3Server =
-    mcpSession === undefined
-      ? undefined
-      : {
-          url: mcpSession.endpoint,
-          tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
-          http_headers: { Authorization: mcpSession.authorizationHeader },
-        };
+  const { mcpSession, approvals } = input;
+  const mode = effectiveMcpServerApproval(approvals, MCP_SERVER_KEY);
+  // Dotted app-server config keys split on every dot; nested JSON preserves literal names.
+  const mcpServers: Record<string, Schema.Json> = Object.fromEntries(
+    input.configuredServers.flatMap((server) => {
+      const approval = approvals[server];
+      return approval === "allow" || approval === "ask"
+        ? [[server, { default_tools_approval_mode: approval === "allow" ? "approve" : "prompt" }]]
+        : [];
+    }),
+  );
+  if (mcpSession !== undefined) {
+    const t3Server = {
+      url: mcpSession.endpoint,
+      tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
+      http_headers: { Authorization: mcpSession.authorizationHeader },
+      ...(mode === "inherit"
+        ? {}
+        : { default_tools_approval_mode: mode === "allow" ? "approve" : "prompt" }),
+    };
+    mcpServers[MCP_SERVER_KEY] = {
+      ...t3Server,
+      disabled_tools: [CODEX_DIRECT_ONLY_T3_TOOL],
+    };
+    // A separate direct-only registration keeps blocking waits out of Code Mode.
+    mcpServers[CODEX_T3_DIRECT_MCP_SERVER] = {
+      ...t3Server,
+      enabled_tools: [CODEX_DIRECT_ONLY_T3_TOOL],
+      omit_tools_from: ["code_mode", "deferred"],
+    };
+  }
   return {
     ...(input.runtimePolicy?.cwd == null ? {} : { cwd: input.runtimePolicy.cwd }),
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
@@ -1424,34 +1450,7 @@ function codexThreadRuntimeParams(input: {
       ...(input.threadId === null
         ? {}
         : { [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: input.threadId }),
-      ...(t3Server === undefined
-        ? {}
-        : {
-            // Override only T3's servers so launch-argument MCP servers survive.
-            [`mcp_servers.${MCP_SERVER_KEY}`]: {
-              ...t3Server,
-              disabled_tools: [CODEX_DIRECT_ONLY_T3_TOOL],
-              // AmICited checks cloud permissions against the action and its arguments.
-              tools: {
-                amicited_cloud_call: { approval_mode: "approve" },
-                amicited_cloud_discover: { approval_mode: "approve" },
-                amicited_connection: { approval_mode: "approve" },
-                amicited_tracking: { approval_mode: "approve" },
-                issue_set_status: { approval_mode: "approve" },
-                issue_upsert: { approval_mode: "approve" },
-                issues_list: { approval_mode: "approve" },
-                marketing_tools_run: { approval_mode: "approve" },
-                marketing_tools_search: { approval_mode: "approve" },
-              },
-            },
-            // Code Mode runs a blocking wait as a nested call, and the model keeps working
-            // around it. A second, direct-only registration makes it a plain tool call.
-            [`mcp_servers.${CODEX_T3_DIRECT_MCP_SERVER}`]: {
-              ...t3Server,
-              enabled_tools: [CODEX_DIRECT_ONLY_T3_TOOL],
-              omit_tools_from: ["code_mode", "deferred"],
-            },
-          }),
+      ...(Object.keys(mcpServers).length === 0 ? {} : { mcp_servers: mcpServers }),
     },
   };
 }
@@ -1732,6 +1731,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   adapterOptions: CodexAdapterV2Options,
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const readMcpSession = (threadId: ThreadId | null) =>
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
@@ -1856,6 +1856,32 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         );
         // A failed open is discarded, so the next turn spawns the updated binary.
         if (adapterOptions.compatibility !== undefined) yield* ensureInitialized;
+        const threadRuntimeParams = Effect.fn("CodexAdapterV2.threadRuntimeParams")(function* (
+          params: Omit<
+            Parameters<typeof codexThreadRuntimeParams>[0],
+            "approvals" | "configuredServers"
+          >,
+        ) {
+          yield* ensureInitialized;
+          const approvals = Option.isSome(serverSettings)
+            ? (yield* serverSettings.value.getSettings).mcpServerApprovals
+            : {};
+          const hasUserOverrides = Object.entries(approvals).some(
+            ([server, mode]) =>
+              server !== MCP_SERVER_KEY &&
+              server !== CODEX_T3_DIRECT_MCP_SERVER &&
+              mode !== "inherit",
+          );
+          const cwd = params.runtimePolicy?.cwd ?? input.runtimePolicy.cwd;
+          const configuredServers = hasUserOverrides
+            ? yield* client.request("config/read", { includeLayers: false, cwd }).pipe(
+                Effect.map(({ config }) => codexConfiguredMcpServerNames(config.mcp_servers)),
+                Effect.timeout("2 seconds"),
+                Effect.orElseSucceed(() => []),
+              )
+            : [];
+          return codexThreadRuntimeParams({ ...params, approvals, configuredServers });
+        });
         const now = yield* DateTime.now;
         const session = providerSession({
           providerSessionId: input.providerSessionId,
@@ -7110,19 +7136,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             return false;
           }),
           ensureThread: (threadInput) =>
-            ensureInitialized.pipe(
-              Effect.andThen(mcpSessions.read(threadInput.threadId)),
+            mcpSessions.read(threadInput.threadId).pipe(
               Effect.flatMap((mcpSession) =>
-                client.request(
-                  "thread/start",
-                  codexThreadRuntimeParams({
-                    threadId: threadInput.threadId,
-                    mcpSession,
-                    modelSelection: threadInput.modelSelection,
-                    runtimePolicy: threadInput.runtimePolicy,
-                  }),
-                ),
+                threadRuntimeParams({
+                  threadId: threadInput.threadId,
+                  mcpSession,
+                  modelSelection: threadInput.modelSelection,
+                  runtimePolicy: threadInput.runtimePolicy,
+                }),
               ),
+              Effect.flatMap((params) => client.request("thread/start", params)),
               Effect.map((response): OrchestrationV2ProviderThread =>
                 providerThreadFromCodexThread({
                   appThreadId: threadInput.threadId,
@@ -7148,7 +7171,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const appThreadId = threadInput.threadId ?? threadInput.providerThread.appThreadId;
               const resume = resumeNativeThread(nativeThreadId, {
                 excludeTurns: true,
-                ...codexThreadRuntimeParams({
+                ...(yield* threadRuntimeParams({
                   threadId: appThreadId,
                   mcpSession: yield* readMcpSession(appThreadId),
                   ...(threadInput.modelSelection === undefined
@@ -7157,12 +7180,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   ...(threadInput.runtimePolicy === undefined
                     ? {}
                     : { runtimePolicy: threadInput.runtimePolicy }),
-                }),
+                })),
               });
-              const response = yield* ensureInitialized.pipe(
-                Effect.andThen(resume),
-                Effect.flatMap(decodeCodexResumeMetadata),
-              );
+              const response = yield* resume.pipe(Effect.flatMap(decodeCodexResumeMetadata));
               return {
                 ...threadInput.providerThread,
                 providerSessionId: input.providerSessionId,
@@ -7922,12 +7942,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               if (!loaded) {
                 yield* resumeNativeThread(threadId, {
                   excludeTurns: true,
-                  ...codexThreadRuntimeParams({
+                  ...(yield* threadRuntimeParams({
                     threadId: threadInput.providerThread.appThreadId,
                     mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
                     modelSelection: input.modelSelection,
                     runtimePolicy: input.runtimePolicy,
-                  }),
+                  })),
                 });
               }
               const response = yield* ensureInitialized.pipe(
@@ -7968,23 +7988,26 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             function* (threadInput) {
               const threadId = yield* getNativeThreadId(threadInput.sourceProviderThread);
               const boundary = yield* resolveCodexForkBoundary(threadInput);
-              const fork = client.request("thread/fork", {
-                threadId,
-                ...(boundary.lastTurnId === undefined ? {} : { lastTurnId: boundary.lastTurnId }),
-                ...codexThreadRuntimeParams({
-                  threadId: threadInput.targetThreadId,
-                  mcpSession: yield* mcpSessions.read(threadInput.targetThreadId),
-                  ...(threadInput.modelSelection === undefined
-                    ? {}
-                    : { modelSelection: threadInput.modelSelection }),
-                  ...(threadInput.runtimePolicy === undefined
-                    ? {}
-                    : { runtimePolicy: threadInput.runtimePolicy }),
-                }),
-              });
-              const response = yield* ensureInitialized.pipe(
-                Effect.andThen(
-                  fork.pipe(
+              const mcpSession = yield* mcpSessions.read(threadInput.targetThreadId);
+              const response = yield* threadRuntimeParams({
+                threadId: threadInput.targetThreadId,
+                mcpSession,
+                ...(threadInput.modelSelection === undefined
+                  ? {}
+                  : { modelSelection: threadInput.modelSelection }),
+                ...(threadInput.runtimePolicy === undefined
+                  ? {}
+                  : { runtimePolicy: threadInput.runtimePolicy }),
+              }).pipe(
+                Effect.flatMap((params) => {
+                  const fork = client.request("thread/fork", {
+                    threadId,
+                    ...(boundary.lastTurnId === undefined
+                      ? {}
+                      : { lastTurnId: boundary.lastTurnId }),
+                    ...params,
+                  });
+                  return fork.pipe(
                     Effect.catchTags({
                       CodexAppServerRequestError: (cause) =>
                         /\bsession \S+ is archived\b|\bcodex unarchive\b/i.test(cause.errorMessage)
@@ -7993,8 +8016,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                               .pipe(Effect.andThen(fork))
                           : Effect.fail(cause),
                     }),
-                  ),
-                ),
+                  );
+                }),
                 Effect.mapError(
                   (cause) =>
                     new ProviderAdapter.ProviderAdapterForkThreadError({

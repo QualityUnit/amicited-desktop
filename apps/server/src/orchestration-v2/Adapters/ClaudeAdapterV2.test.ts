@@ -84,6 +84,7 @@ import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.
 import * as ServerConfig from "../../config.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH } from "@t3tools/provider-core/server/orchestrationInstructions";
+import * as ServerSettings from "../../serverSettings.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
@@ -599,6 +600,45 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     },
   );
 
+  it.each([
+    {
+      builtIn: "allow",
+      readOnlySandbox: false,
+      allowedTools: ["mcp__amicited-local__*", "mcp__docs_local"],
+      askRules: ["mcp__github"],
+    },
+    {
+      builtIn: "inherit",
+      readOnlySandbox: false,
+      allowedTools: ["mcp__docs_local"],
+      askRules: ["mcp__github"],
+    },
+    {
+      builtIn: "ask",
+      readOnlySandbox: false,
+      allowedTools: ["mcp__docs_local"],
+      askRules: ["mcp__amicited-local", "mcp__github"],
+    },
+    {
+      builtIn: "ask",
+      readOnlySandbox: true,
+      allowedTools: undefined,
+      askRules: ["mcp__amicited-local", "mcp__github"],
+    },
+  ] as const)(
+    "applies $builtIn MCP approval in a read-only sandbox ($readOnlySandbox)",
+    ({ builtIn, readOnlySandbox, allowedTools, askRules }) => {
+      const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
+        mcpSession: mcpSessionFor(ThreadId.make("mcp-approval")),
+        readOnlySandbox,
+        mcpServerApprovals: { "amicited-local": builtIn, "docs.local": "allow", github: "ask" },
+      });
+      assert.deepEqual(overrides.allowedTools, allowedTools);
+      assert.deepEqual(overrides.askRules, askRules);
+      assert.deepEqual(overrides.mcpServers, T3_MCP_SERVERS);
+    },
+  );
+
   it("invalidates live-query reuse when MCP credentials rotate", () => {
     const threadId = ThreadId.make("thread-claude-mcp-credential-rotation");
     const mcpSession = mcpSessionFor(threadId);
@@ -622,6 +662,15 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       }),
     );
     assert.notEqual(rotatedKey, initialKey);
+    const askKey = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
+      queryPolicy,
+      ClaudeAdapterV2.claudeMcpQueryOverrides({
+        mcpSession,
+        readOnlySandbox: false,
+        mcpServerApprovals: { github: "ask" },
+      }),
+    );
+    assert.notEqual(askKey, initialKey);
   });
 
   it("matches the read-only allowlist to the orchestrator toolkit annotations", () => {
@@ -1191,7 +1240,7 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
 
   // regression: #15073 the SDK replaced the --settings launch argument with T3's settings
   it.effect.each([
-    `--settings '{"skillOverrides":{"lint":"off"},"showThinkingSummaries":false}'`,
+    `--settings '{"skillOverrides":{"lint":"off"},"showThinkingSummaries":false,"permissions":{"ask":["Bash"],"deny":["Write"]}}'`,
     "--settings user-settings.json",
   ])("merges %s beneath T3's settings", (launchArgs) =>
     Effect.scoped(
@@ -1200,13 +1249,14 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
         const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-settings-" });
         yield* fileSystem.writeFileString(
           NodePath.join(cwd, "user-settings.json"),
-          '{"skillOverrides":{"lint":"off"},"showThinkingSummaries":false}',
+          '{"skillOverrides":{"lint":"off"},"showThinkingSummaries":false,"permissions":{"ask":["Bash"],"deny":["Write"]}}',
         );
         const { exit, opened } = yield* startTurnWithLaunchArgs(launchArgs, cwd);
         assert.isTrue(Exit.isSuccess(exit));
         assert.deepInclude(opened[0]!.settings, {
           skillOverrides: { lint: "off" },
           showThinkingSummaries: true,
+          permissions: { ask: ["Bash", "mcp__github"], deny: ["Write"] },
         });
         assert.isUndefined(opened[0]!.extraArgs?.["settings"]);
       }).pipe(
@@ -1216,6 +1266,7 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
             McpProviderSessions.layer,
             NodeServices.layer,
             NodeCrypto.layer,
+            ServerSettings.layerTest({ mcpServerApprovals: { github: "ask" } }),
           ),
         ),
       ),
@@ -4100,6 +4151,30 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
         yield* start("/restricted-worktree", "auto");
         assert.equal(harness.getOpenedOptions()?.permissionMode, "auto");
+        const mcpDecision = yield* Effect.promise(() =>
+          harness.getOpenedOptions()!.canUseTool!(
+            "mcp__github__list_issues",
+            {},
+            {
+              signal: new AbortController().signal,
+              toolUseID: "auto-mcp-ask",
+              requestId: "request-auto-mcp-ask",
+            },
+          ),
+        ).pipe(Effect.forkScoped);
+        const mcpFirst = yield* Effect.raceFirst(
+          Queue.take(harness.runtimeRequestReceipts).pipe(
+            Effect.map((event) => ({ type: "request", event }) as const),
+          ),
+          Fiber.join(mcpDecision).pipe(Effect.map(() => ({ type: "decision" }) as const)),
+        );
+        assert.equal(mcpFirst.type, "request");
+        if (mcpFirst.type !== "request") return;
+        yield* harness.runtime.respondToRuntimeRequest({
+          requestId: mcpFirst.event.runtimeRequest.id,
+          decision: "decline",
+        });
+        assert.equal((yield* Fiber.join(mcpDecision))?.behavior, "deny");
         yield* finish;
         assert.equal(notices().length, 0);
         assert.equal(resolveSettings.mock.calls.length, 0);
@@ -4321,6 +4396,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             McpProviderSessions.layer,
             NodeServices.layer,
             NodeCrypto.layer,
+            ServerSettings.layerTest({ mcpServerApprovals: { github: "ask" } }),
           ),
         ),
       ),

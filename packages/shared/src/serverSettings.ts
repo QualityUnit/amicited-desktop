@@ -388,6 +388,7 @@ export function applyServerSettingsPatch(
     sourceControlHosts: sourceControlHostsPatch,
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
+    mcpServerApprovals: mcpServerApprovalsPatch,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
@@ -606,6 +607,14 @@ export function applyServerSettingsPatch(
           usagePriceOverrides: mergeSettingsEntries(
             current.usagePriceOverrides,
             usagePriceOverridesPatch,
+          ),
+        }
+      : {}),
+    ...(mcpServerApprovalsPatch !== undefined
+      ? {
+          mcpServerApprovals: mergeSettingsEntries(
+            current.mcpServerApprovals,
+            mcpServerApprovalsPatch,
           ),
         }
       : {}),
