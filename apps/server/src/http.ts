@@ -29,6 +29,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "./config.ts";
+import { isCapabilityUrlPath } from "./amicited/RequestOriginGuard.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
@@ -256,18 +257,35 @@ export const layerBrowserApiCors = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const devOrigin = config.devUrl?.origin;
-    // Credentialed dev requests need explicit Vite/Electron origins; packaged desktop uses the default wildcard.
-    return HttpRouter.cors({
-      ...(devOrigin
-        ? {
-            allowedOrigins: [devOrigin, ...DESKTOP_RENDERER_ORIGINS, ...config.devAllowedOrigins],
-            credentials: true,
-          }
-        : {}),
+    const shared = {
       allowedMethods: browserApiCorsAllowedMethods,
       allowedHeaders: browserApiCorsAllowedHeaders,
       maxAge: 600,
+    };
+    // Credentialed dev requests need explicit Vite/Electron origins.
+    if (devOrigin) {
+      return HttpRouter.cors({
+        allowedOrigins: [devOrigin, ...DESKTOP_RENDERER_ORIGINS, ...config.devAllowedOrigins],
+        credentials: true,
+        ...shared,
+      });
+    }
+    // Packaged: only the desktop renderer is cross-origin; signed URLs stay open ("*").
+    const apiCors = HttpMiddleware.cors({
+      allowedOrigins: [...DESKTOP_RENDERER_ORIGINS, ...config.devAllowedOrigins],
+      ...shared,
     });
+    const capabilityUrlCors = HttpMiddleware.cors(shared);
+    return HttpRouter.middleware(
+      (httpEffect) => {
+        const api = apiCors(httpEffect);
+        const capabilityUrl = capabilityUrlCors(httpEffect);
+        return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+          isCapabilityUrlPath(request.url) ? capabilityUrl : api,
+        );
+      },
+      { global: true },
+    );
   }),
 );
 
