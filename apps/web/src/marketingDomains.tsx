@@ -47,6 +47,7 @@ import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import {
   CheckIcon,
+  ChevronDown,
   ChevronRight,
   FolderOpen,
   Globe,
@@ -62,7 +63,6 @@ import { Button } from "./components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./components/ui/collapsible";
 import {
   AlreadyElsewhereNotice,
-  ShowMoreButton,
   WorkspaceSelect,
   useWebsiteLists,
 } from "./amicited/SetupWebsitePicker";
@@ -770,15 +770,18 @@ function NewDomainForm({
             {cloudWebsites.length === 0 && (
               <p className="px-3 py-2 text-sm text-muted-foreground">No domains match.</p>
             )}
-            {catalog.nextOffset !== undefined && catalogId && (
-              <ShowMoreButton
-                onClick={() => void loadMore(catalogId)}
-                loading={catalog.loadingMore}
-              >
-                Show more domains
-              </ShowMoreButton>
-            )}
           </div>
+          {catalog.nextOffset !== undefined && catalogId && (
+            <button
+              type="button"
+              className="am-domain-new"
+              disabled={busy || catalog.loadingMore}
+              onClick={() => void loadMore(catalogId)}
+            >
+              <ChevronDown aria-hidden="true" />
+              {catalog.loadingMore ? "Loading…" : "Show more domains"}
+            </button>
+          )}
           <button
             type="button"
             className="am-domain-new"

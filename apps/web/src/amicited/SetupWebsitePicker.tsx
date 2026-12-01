@@ -168,7 +168,7 @@ export function useWebsiteLists(
   return { lists, retry, loadMore };
 }
 
-export function ShowMoreButton({
+function ShowMoreButton({
   onClick,
   loading,
   children,

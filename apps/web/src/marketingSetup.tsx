@@ -30,7 +30,7 @@ import { Input } from "./components/ui/input";
 import type { ModelSelection } from "@t3tools/contracts";
 import type { CloudWebsite } from "@amicited/cloud-client/rpc";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
-import { shouldShowSetup, setupAfterWebsite } from "@amicited/cloud-client/setup";
+import { DOMAIN_PAGE_SIZE, shouldShowSetup, setupAfterWebsite } from "@amicited/cloud-client/setup";
 import { connectionAtomRuntime } from "./connection/runtime";
 import { useAtomCommand } from "./state/use-atom-command";
 import {
@@ -214,7 +214,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     !!websiteQuery ||
     visibleWorkspaces.some((workspace) => {
       const result = lists.get(workspace.id);
-      return result?.state === "loaded" && result.total > result.websites.length;
+      return result?.state === "loaded" && result.total > DOMAIN_PAGE_SIZE;
     });
   const showAddWebsite = Boolean(
     selectedWebsite || addingWebsite || (allEmpty && olderCount === 0),
