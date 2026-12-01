@@ -60,7 +60,7 @@ export function pageCloudWebsites(
     ? websites.filter((w) => `${w.brand ?? ""} ${w.hostname}`.toLowerCase().includes(term))
     : websites;
   const start = Math.max(0, Math.floor(offset));
-  const end = start + Math.min(Math.max(1, Math.floor(limit)), 100);
+  const end = start + Math.max(1, Math.floor(limit));
   return {
     websites: matched.slice(start, end),
     total: websites.length,

@@ -49,6 +49,8 @@ type WebsiteResult =
       total: number;
       nextOffset?: number | undefined;
       loadingMore?: boolean;
+      /** The search these rows answer; paging continues only that search. */
+      term: string;
     };
 
 type LoadedWebsites = Extract<WebsiteResult, { state: "loaded" }>;
@@ -85,6 +87,7 @@ export function useWebsiteLists(
       });
     };
     update({ state: "loading" });
+    const requestTerm = term;
     // A background refresh rereads the rows already shown, so "Show more" pages stay.
     const limit = background
       ? Math.max(DOMAIN_PAGE_SIZE, shownCounts.current.get(workspaceId) ?? 0)
@@ -96,14 +99,16 @@ export function useWebsiteLists(
         input: {
           workspaceId,
           limit,
-          ...(term ? { query: term } : {}),
+          ...(requestTerm ? { query: requestTerm } : {}),
           ...(refreshPlan ? { refreshPlan } : {}),
         },
       });
       if (result._tag === "Success")
         shownCounts.current.set(workspaceId, result.value.websites.length);
       update(
-        result._tag === "Success" ? { state: "loaded", ...result.value } : { state: "failed" },
+        result._tag === "Success"
+          ? { state: "loaded", ...result.value, term: requestTerm }
+          : { state: "failed" },
       );
     } catch {
       update({ state: "failed" });
@@ -113,8 +118,8 @@ export function useWebsiteLists(
   const loadMore = async (workspaceId: string) => {
     const current = lists.get(workspaceId);
     if (!environmentId || current?.state !== "loaded" || current.nextOffset === undefined) return;
-    // Until the debounced search lands, the shown rows belong to the previous term.
-    if (current.loadingMore || searched.current !== term) return;
+    // Until the new search's first page lands, the shown rows belong to the previous term.
+    if (current.loadingMore || current.term !== term) return;
     const request = latestRequests.current.get(workspaceId) ?? 0;
     const settle = (next: (loaded: LoadedWebsites) => LoadedWebsites) =>
       setLists((previous) => {
@@ -132,7 +137,8 @@ export function useWebsiteLists(
       if (result?._tag !== "Success") return { ...loaded, loadingMore: false };
       const websites = [...loaded.websites, ...result.value.websites];
       shownCounts.current.set(workspaceId, websites.length);
-      return { state: "loaded", ...result.value, websites } satisfies LoadedWebsites;
+      const { total, nextOffset } = result.value;
+      return { ...loaded, websites, total, nextOffset, loadingMore: false };
     });
   };
   const refreshVisible = (onShow = false) => {
