@@ -399,7 +399,9 @@ function IssueDetail({
           {!embedded && primary ? (
             <Button onClick={() => void actions.start(issue)}>{primary}</Button>
           ) : null}
-          {stage === "todo" && issue.kind === "fix" ? (
+          {stage === "todo" &&
+          issue.kind === "fix" &&
+          !(issue.threadId && actions.threads.has(issue.threadId)) ? (
             <FixWithInstructions issue={issue} actions={actions} />
           ) : null}
           <Button variant="outline" onClick={() => void actions.setStatus(issue, "done")}>
