@@ -114,6 +114,12 @@ export const CloudWebsite = Schema.Struct({
   brand: Schema.optionalKey(Schema.String),
 });
 export type CloudWebsite = typeof CloudWebsite.Type;
+/** One page of a workspace's domains; `total` counts every domain, matched or not. */
+export const CloudWebsitePage = Schema.Struct({
+  websites: Schema.Array(CloudWebsite),
+  total: Schema.Number,
+  nextOffset: Schema.optionalKey(Schema.Number),
+});
 export const AccountWorkspace = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -142,14 +148,17 @@ export const cloudRpcs = [
   Rpc.make("amicited.account.status", { success: AccountStatus, error: DomainFailure }),
   Rpc.make("amicited.account.subscribe", { success: AccountStatus, stream: true }),
   Rpc.make("amicited.account.searchWorkspaces", {
-    payload: { query: Schema.String },
-    success: Schema.Array(
-      Schema.Struct({
-        id: Schema.String,
-        name: Schema.String,
-        canCreateDomains: Schema.optionalKey(Schema.Boolean),
-      }),
-    ),
+    payload: { query: Schema.String, cursor: Schema.optionalKey(Schema.String) },
+    success: Schema.Struct({
+      workspaces: Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          name: Schema.String,
+          canCreateDomains: Schema.optionalKey(Schema.Boolean),
+        }),
+      ),
+      nextCursor: Schema.optionalKey(Schema.String),
+    }),
     error: DomainFailure,
   }),
   ...(["addWorkspace", "cancelSignIn", "reopenSignIn", "signOut"] as const).map((method) =>
@@ -191,8 +200,11 @@ export const cloudRpcs = [
     payload: {
       workspaceId: Schema.optionalKey(Schema.String),
       refreshPlan: Schema.optionalKey(Schema.Boolean),
+      query: Schema.optionalKey(Schema.String),
+      offset: Schema.optionalKey(Schema.Number),
+      limit: Schema.optionalKey(Schema.Number),
     },
-    success: Schema.Array(CloudWebsite),
+    success: CloudWebsitePage,
     error: DomainFailure,
   }),
   Rpc.make("amicited.domains.listCloudPrompts", {

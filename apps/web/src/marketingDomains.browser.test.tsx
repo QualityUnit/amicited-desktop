@@ -33,6 +33,7 @@ import { EnvironmentId } from "@t3tools/contracts";
 import type { Connection } from "@amicited/cloud-client/model";
 import type { Cms } from "@amicited/cloud-client/domainModel";
 import type { CloudWebsite } from "@amicited/cloud-client/rpc";
+import { pageCloudWebsites } from "@amicited/cloud-client/setup";
 import { act, render } from "../test/render";
 import { LIVE_REFRESH_MIN_INTERVAL_MS } from "./hooks/useLiveRefresh";
 const state = vi.hoisted(() => ({
@@ -164,6 +165,9 @@ vi.mock("./state/use-atom-command", () => ({
         remoteUrl?: string;
         destinationPath?: string;
         path?: string;
+        query?: string;
+        offset?: number;
+        limit?: number;
       };
     }) => {
       state.requests.push({
@@ -184,8 +188,26 @@ vi.mock("./state/use-atom-command", () => ({
       if (command.label === "environment-data:source-control:project-clone-start")
         return { _tag: "Success", value: { cwd: input?.destinationPath } };
       if (command.label === "setup:read") return { _tag: "Success", value: { finished: false } };
-      if (command.label === "setup:cloud-websites")
-        return state.loadWebsites?.(input?.workspaceId ?? "") ?? { _tag: "Success", value: [] };
+      if (command.label === "setup:cloud-websites") {
+        const loaded = (await state.loadWebsites?.(input?.workspaceId ?? "")) ?? {
+          _tag: "Success",
+          value: [],
+        };
+        return loaded._tag === "Success"
+          ? { _tag: "Success", value: pageCloudWebsites(loaded.value, input) }
+          : loaded;
+      }
+      if (command.label === "account:searchWorkspaces") {
+        const term = input?.query?.trim().toLowerCase() ?? "";
+        return {
+          _tag: "Success",
+          value: {
+            workspaces: state.workspaces
+              .filter((w) => w.name.toLowerCase().includes(term))
+              .map(({ id, name }) => ({ id, name })),
+          },
+        };
+      }
       if (command.label === "setup:cloud-prompts")
         return { _tag: "Success", value: state.cloudPrompts };
       if (command.label === "domains:list" && state.importedWebsite)
@@ -844,9 +866,7 @@ it("searches six workspaces and loads websites only for the chosen workspace", a
   state.loadWebsites = async () => ({ _tag: "Success", value: [otherWebsite] });
   await using screen = await render(<MarketingSetupHost />);
   await expect.element(screen.getByRole("heading", { name: "Pick a workspace" })).toBeVisible();
-  await expect
-    .element(screen.getByText("You have 6 workspaces. Pick one to see its websites."))
-    .toBeVisible();
+  await expect.element(screen.getByText("Pick a workspace to see its websites.")).toBeVisible();
   const workspaces = screen.getByRole("list");
   await expect.element(workspaces.getByRole("button").first()).toHaveAccessibleName(/Acme Free/);
   expect(state.requests.filter((request) => request.label === "setup:cloud-websites")).toEqual([]);
@@ -1007,6 +1027,8 @@ it("adds a new domain to the workspace picked in the form", async () => {
   await using screen = await render(<NewDomainDialog open onOpenChange={() => {}} />);
   await expect.element(screen.getByText(/plan has no room/)).toBeVisible();
   await screen.getByRole("combobox", { name: "Workspace", exact: true }).click();
+  await page.getByRole("combobox", { name: "Search workspaces" }).fill("side");
+  await expect.element(page.getByRole("option", { name: /Acme/ })).not.toBeInTheDocument();
   await page.getByRole("option", { name: /Side project/ }).click();
   await expect.element(screen.getByText(/plan has no room/)).not.toBeInTheDocument();
   await screen.getByLabelText("Website", { exact: true }).fill("northwind.example");
@@ -1064,7 +1086,7 @@ it("picks an existing domain first and adds a new one only on request", async ()
   using _fixture = setupWebsitePicker();
   state.emptyDomains = false;
   state.workspaces[1] = { id: "test", name: "Acme", plan: "Agency" };
-  const names = ["a", "northwind", "c", "d", "e", "f", "g", "h"];
+  const names = ["a", "northwind", "c", "d", "e", "f", "g", "h", "i", "j", "k", "last"];
   state.loadWebsites = async () => ({
     _tag: "Success",
     value: names.map((name) => ({
@@ -1078,6 +1100,12 @@ it("picks an existing domain first and adds a new one only on request", async ()
   await expect.element(domains.getByText("Added", { exact: true })).toBeVisible();
   await expect
     .element(domains.getByRole("button", { name: /^a\.example/ }))
+    .not.toBeInTheDocument();
+  await expect.element(domains.getByText("last.example")).not.toBeInTheDocument();
+  await domains.getByRole("button", { name: "Show more domains" }).click();
+  await expect.element(domains.getByText("last.example")).toBeVisible();
+  await expect
+    .element(domains.getByRole("button", { name: "Show more domains" }))
     .not.toBeInTheDocument();
   await screen.getByRole("textbox", { name: "Search domains" }).fill("north");
   await expect.element(domains.getByRole("button", { name: /c\.example/ })).not.toBeInTheDocument();

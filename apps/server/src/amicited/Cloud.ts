@@ -196,7 +196,7 @@ export const layer = Layer.effect(
         ? {
             accountSignIn: {
               mcpUrl: `${restUrl}/mcp/amicited`,
-              workspaces: (token: string, filter?: { name?: string; workspaceId?: string }) =>
+              workspaces: (token: string, filter?: Parameters<typeof readAccountWorkspaces>[2]) =>
                 readAccountWorkspaces(token, restUrl, filter),
               createDomain: (token: string, workspaceId: string, hostname: string, brand: string) =>
                 createAccountDomain(token, restUrl, workspaceId, hostname, brand),

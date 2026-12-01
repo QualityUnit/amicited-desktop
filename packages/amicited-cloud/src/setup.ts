@@ -49,6 +49,26 @@ export function cloudSetupWebsites(data: unknown, workspaceId: string): CloudWeb
   });
 }
 
+export const DOMAIN_PAGE_SIZE = 10;
+/** FlowHunt has no domain paging, so the full list is read and only one page leaves the server. */
+export function pageCloudWebsites(
+  websites: readonly CloudWebsite[],
+  { query = "", offset = 0, limit = DOMAIN_PAGE_SIZE }: DomainPageRequest = {},
+) {
+  const term = query.trim().toLowerCase();
+  const matched = term
+    ? websites.filter((w) => `${w.brand ?? ""} ${w.hostname}`.toLowerCase().includes(term))
+    : websites;
+  const start = Math.max(0, Math.floor(offset));
+  const end = start + Math.max(1, Math.floor(limit));
+  return {
+    websites: matched.slice(start, end),
+    total: websites.length,
+    ...(end < matched.length ? { nextOffset: end } : {}),
+  };
+}
+export type DomainPageRequest = { query?: string; offset?: number; limit?: number };
+
 export function cloudSetupPrompts(data: unknown): string[] {
   const rows = Array.isArray(data) ? data : record(data).prompts;
   if (!Array.isArray(rows)) return [];
