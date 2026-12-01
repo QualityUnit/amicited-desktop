@@ -125,6 +125,12 @@ export function issuePrompt(issue: Pick<Issue, "title" | "body" | "report" | "ki
   ].join("\n");
 }
 
+/** Puts the user's own instructions last, so they outrank the issue's defaults. */
+export function withInstructions(prompt: string, instructions: string): string {
+  const text = instructions.trim();
+  return text ? `${prompt}\n\nMy instructions: ${text}` : prompt;
+}
+
 /** The first message of the Dashboard's "Analyze with agent" chat. */
 export function analyzeVisibilityPrompt(hostname: string): string {
   return [

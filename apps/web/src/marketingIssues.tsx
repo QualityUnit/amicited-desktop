@@ -1,6 +1,7 @@
 import {
   compareIssues,
   issuePrompt,
+  withInstructions,
   type Issue,
   type IssueAudit,
 } from "@amicited/cloud-client/issues";
@@ -50,6 +51,7 @@ import {
   MenuRadioItem,
   MenuTrigger,
 } from "./components/ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "./components/ui/popover";
 import { SidebarMenuButton } from "./components/ui/sidebar";
 import { Spinner } from "./components/ui/spinner";
 import { Switch } from "./components/ui/switch";
@@ -137,7 +139,7 @@ function useIssueActions(environmentId: EnvironmentId | null) {
     if (result._tag !== "Success")
       toastManager.add({ type: "error", title: "Could not update this issue. Please try again." });
   };
-  const start = async (issue: Issue) => {
+  const start = async (issue: Issue, instructions = "") => {
     if (!environmentId) return;
     if (issue.fingerprint.startsWith("tracking:connection:")) {
       await navigate({
@@ -156,12 +158,17 @@ function useIssueActions(environmentId: EnvironmentId | null) {
           .getDraftIdByRef(scopeThreadRef(environmentId, ThreadId.make(issue.threadId)))
       : null;
     if (existingDraftId) {
+      if (instructions.trim()) {
+        const drafts = useComposerDraftStore.getState();
+        const prompt = drafts.getComposerDraft(existingDraftId)?.prompt || issuePrompt(issue);
+        drafts.setPrompt(existingDraftId, withInstructions(prompt, instructions));
+      }
       await navigate({ to: "/draft/$draftId", params: { draftId: existingDraftId } });
       return;
     }
     const ready = hasReadyMarketingAssistant(providers.get(environmentId) ?? []);
     const draft = await newThread(scopeProjectRef(environmentId, ProjectId.make(issue.projectId)), {
-      prompt: issuePrompt(issue),
+      prompt: withInstructions(issuePrompt(issue), instructions),
       sendImmediately: ready,
     });
     if (!draft) {
@@ -289,6 +296,53 @@ function primaryLabel(issue: Issue, stage: IssueStage, long: boolean): string | 
 
 type StagedIssue = { issue: Issue; stage: IssueStage };
 
+function FixWithInstructions({
+  issue,
+  actions,
+}: {
+  issue: Issue;
+  actions: ReturnType<typeof useIssueActions>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [instructions, setInstructions] = useState("");
+  const submit = () => {
+    if (!instructions.trim()) return;
+    setOpen(false);
+    void actions.start(issue, instructions);
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={<Button variant="outline" />}>Fix with instructions</PopoverTrigger>
+      <PopoverPopup align="start" width="md" aria-label="Fix with instructions">
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          <Textarea
+            autoFocus
+            aria-label="Instructions for the assistant"
+            placeholder="Only change the product page"
+            value={instructions}
+            onChange={(event) => setInstructions(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                submit();
+              }
+            }}
+          />
+          <Button type="submit" size="sm" className="self-end" disabled={!instructions.trim()}>
+            Start fix
+          </Button>
+        </form>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
 function IssueDetail({
   issue,
   stage,
@@ -344,6 +398,9 @@ function IssueDetail({
         <div className="flex flex-wrap items-center gap-2 border-t pt-4">
           {!embedded && primary ? (
             <Button onClick={() => void actions.start(issue)}>{primary}</Button>
+          ) : null}
+          {stage === "todo" && issue.kind === "fix" ? (
+            <FixWithInstructions issue={issue} actions={actions} />
           ) : null}
           <Button variant="outline" onClick={() => void actions.setStatus(issue, "done")}>
             Mark as done
