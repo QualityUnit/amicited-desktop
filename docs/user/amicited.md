@@ -58,7 +58,9 @@ Use Run audit now to start one right away, and Watch the audit to follow it
 while it runs. Cloud checks can use workspace credits. Turn off the daily audit
 or change its time in the audit's Settings.
 
-Start fix opens a chat with the finding's evidence. Review changes shows what
+Start fix opens a chat with the finding's evidence. Fix with instructions does
+the same and adds your own direction at the end, such as which page to leave
+alone. Review changes shows what
 visitors would see, along with available preview and file changes. Marking an
 issue done or settling its chat records the decision. Use Dismiss to hide a
 finding and Restore to bring it back.
