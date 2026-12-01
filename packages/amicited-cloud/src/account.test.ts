@@ -90,6 +90,27 @@ it("reads each workspace's REST websites with the account Bearer token", async (
   await expect(list("one")).resolves.toEqual([]);
 });
 
+it("pages saved workspaces when each workspace signs in on its own", async () => {
+  const saved = Array.from({ length: 12 }, (_, i) => ({
+    ...workspace(`w${i}`),
+    name: `Client ${i}`,
+  }));
+  const account = new AccountConnections({
+    read: async () => ({ workspaces: saved, currentWorkspaceId: "w0" }),
+  } as unknown as ConstructorParameters<typeof AccountConnections>[0]);
+  const first = await account.searchWorkspaces("");
+  expect(first.workspaces.map((w) => w.id)).toEqual(saved.slice(0, 10).map((w) => w.id));
+  expect(await account.searchWorkspaces("", first.nextCursor)).toEqual({
+    workspaces: [
+      { id: "w10", name: "Client 10" },
+      { id: "w11", name: "Client 11" },
+    ],
+  });
+  expect(await account.searchWorkspaces(" client 1")).toMatchObject({
+    workspaces: [{ id: "w1" }, { id: "w10" }, { id: "w11" }],
+  });
+});
+
 it("reads scoped paid cloud evidence and rejects write tools and free domains", async () => {
   let paid = true;
   let destructive = false;
@@ -163,6 +184,11 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
     { workspace_id: "three", workspace_name: "Far client", role: "A" },
     { workspace_id: "four", workspace_name: "Far away", role: "A" },
     { workspace_id: "five", workspace_name: "Another member workspace", role: "M" },
+    ...Array.from({ length: 9 }, (_, i) => ({
+      workspace_id: `far-${i}`,
+      workspace_name: `Far team ${i}`,
+      role: "M",
+    })),
   ];
   const requests: unknown[] = [];
   let adminPlan = "E";
@@ -243,16 +269,26 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
           const body = JSON.parse(String(options?.body)) as {
             name?: string;
             workspace_id?: string;
+            limit: number;
+            pagination?: { sorting_key_value: string; scroll_id: string };
           };
           requests.push(body);
           // The first page stops at two here, so "three" and "four" need a lookup or search.
           if (!body.name && !body.workspace_id) return Response.json(catalog.slice(0, 2));
+          const key = (w: (typeof catalog)[number]) => `${w.workspace_name}\0${w.workspace_id}`;
+          const after = body.pagination
+            ? `${body.pagination.sorting_key_value}\0${body.pagination.scroll_id}`
+            : "";
           return Response.json(
-            catalog.filter(
-              (w) =>
-                (!body.name || w.workspace_name.includes(body.name)) &&
-                (!body.workspace_id || w.workspace_id === body.workspace_id),
-            ),
+            catalog
+              .filter(
+                (w) =>
+                  (!body.name || w.workspace_name.includes(body.name)) &&
+                  (!body.workspace_id || w.workspace_id === body.workspace_id) &&
+                  key(w) > after,
+              )
+              .toSorted((a, b) => key(a).localeCompare(key(b)))
+              .slice(0, body.limit),
           );
         }),
       listDomains: async (token, workspaceId) => {
@@ -313,10 +349,16 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
     { endpoint: "https://flowhunt.test/mcp/amicited", account: true },
     { endpoint: "https://flowhunt.test/mcp/amicited/one", account: true },
   ]);
-  expect(await account.searchWorkspaces(" Far ")).toEqual([
-    { id: "three", name: "Far client", canCreateDomains: true },
+  const farPage = await account.searchWorkspaces(" Far ");
+  expect(farPage.workspaces).toHaveLength(10);
+  expect(farPage.workspaces.slice(0, 3)).toEqual([
     { id: "four", name: "Far away", canCreateDomains: true },
+    { id: "three", name: "Far client", canCreateDomains: true },
+    { id: "far-0", name: "Far team 0", canCreateDomains: false },
   ]);
+  expect(await account.searchWorkspaces(" Far ", farPage.nextCursor)).toEqual({
+    workspaces: [{ id: "far-8", name: "Far team 8", canCreateDomains: false }],
+  });
   // A workspace found by search joins the account without changing the default one.
   expect(await account.listCloudDomains("four")).toEqual([
     { workspaceId: "four", hostname: "cloud.example" },
@@ -333,7 +375,12 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   expect(requests).toEqual([
     { limit: 10 },
     { limit: 10, workspace_id: "three" },
-    { limit: 10, name: "Far" },
+    { limit: 11, name: "Far" },
+    {
+      limit: 11,
+      name: "Far",
+      pagination: { sorting_key_value: "Far team 7", scroll_id: "far-7" },
+    },
     { limit: 10, workspace_id: "four" },
     { limit: 10, workspace_id: "missing" },
   ]);

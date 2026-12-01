@@ -60,20 +60,18 @@ import { ProjectFavicon } from "./components/ProjectFavicon";
 import { DomainLogo } from "./amicited/DomainLogo";
 import { Button } from "./components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./components/ui/collapsible";
-import { AlreadyElsewhereNotice, useWebsiteLists } from "./amicited/SetupWebsitePicker";
+import {
+  AlreadyElsewhereNotice,
+  ShowMoreButton,
+  WorkspaceSelect,
+  useWebsiteLists,
+} from "./amicited/SetupWebsitePicker";
 import { useAmicitedAccount } from "./amicited/amicitedAccount";
 import { domainCreationBlock, domainCreationMessage } from "@amicited/cloud-client/setup";
 import type { BrandProfile, CloudWebsite } from "@amicited/cloud-client/rpc";
 import { Textarea } from "./components/ui/textarea";
 import { Badge } from "./components/ui/badge";
 import { Skeleton } from "./components/ui/skeleton";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "./components/ui/select";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import {
@@ -231,13 +229,13 @@ type AccountWorkspace = NonNullable<ReturnType<typeof useAmicitedAccount>["curre
 
 export function NewDomainDialog(props: NewDomainFormProps) {
   const { account, current, environmentId } = useAmicitedAccount(props.destination);
-  const [picked, setPicked] = useState<string>();
+  const [picked, setPicked] = useState<{ id: string; name: string }>();
   const workspaces = account?.workspaces ?? [];
   // A domain stays in its own workspace; only a new one can go to any workspace.
   const fixed = props.editing?.workspaceId ?? props.cloudDomain?.workspaceId;
   const workspace =
-    workspaces.find((w) => w.id === (fixed ?? picked ?? props.workspaceId)) ??
-    (fixed ? undefined : current);
+    workspaces.find((w) => w.id === (fixed ?? picked?.id ?? props.workspaceId)) ??
+    (fixed || picked ? undefined : current);
   return (
     <NewDomainForm
       key={environmentId}
@@ -247,6 +245,8 @@ export function NewDomainDialog(props: NewDomainFormProps) {
         props.onOpenChange(value);
       }}
       workspace={workspace}
+      // A workspace found by search joins the account once its domains load.
+      pendingWorkspace={workspace ? undefined : picked}
       workspaces={fixed ? [] : workspaces}
       onWorkspaceChange={setPicked}
     />
@@ -265,12 +265,14 @@ function NewDomainForm({
   onBack,
   onReadyChange,
   workspace: current,
+  pendingWorkspace,
   workspaces,
   onWorkspaceChange,
 }: NewDomainFormProps & {
   workspace: AccountWorkspace | undefined;
+  pendingWorkspace: { id: string; name: string } | undefined;
   workspaces: readonly AccountWorkspace[];
-  onWorkspaceChange(workspaceId: string): void;
+  onWorkspaceChange(workspace: { id: string; name: string }): void;
 }) {
   const { environmentId, refresh, rows: registeredDomains, loaded } = useDomains(destination);
   const projects = useProjects();
@@ -288,18 +290,20 @@ function NewDomainForm({
   const [detected, setDetected] = useState<Readonly<Record<string, Cms>>>({});
   const [platformOpen, setPlatformOpen] = useState(false);
   const [siteFiles, setSiteFiles] = useState(editing?.siteFiles ?? "");
-  const { lists, retry } = useWebsiteLists(
+  const [query, setQuery] = useState("");
+  const catalogId = current?.id ?? pendingWorkspace?.id;
+  const { lists, retry, loadMore } = useWebsiteLists(
     environmentId,
-    open && current && !cloudDomain && !editing?.domainId ? [current.id] : [],
-    { refreshPlanOnShow: true },
+    open && catalogId && !cloudDomain && !editing?.domainId ? [catalogId] : [],
+    { refreshPlanOnShow: true, query },
   );
-  const catalog = current ? lists.get(current.id) : undefined;
+  const catalog = catalogId ? lists.get(catalogId) : undefined;
   const cloudWebsites = catalog?.state === "loaded" ? catalog.websites : [];
   const [cloudSelection, setCloudSelection] = useState<CloudWebsite | undefined>(cloudDomain);
   const selectedCloud = cloudSelection?.workspaceId === current?.id ? cloudSelection : undefined;
   const creationBlock =
     current && catalog?.state === "loaded"
-      ? domainCreationBlock(current, cloudWebsites.length)
+      ? domainCreationBlock(current, catalog.total)
       : undefined;
   const websiteId = useId();
   const brandId = useId();
@@ -311,7 +315,6 @@ function NewDomainForm({
   );
   const [section, setSection] = useState<"brand" | "chat" | null>(null);
   const [newOpen, setNewOpen] = useState(Boolean(initialWebsite));
-  const [query, setQuery] = useState("");
   const [gitUrl, setGitUrl] = useState("");
   const [cloneId, setCloneId] = useState<ProjectId | null>(null);
   const [website, setWebsite] = useState(
@@ -575,39 +578,26 @@ function NewDomainForm({
         domain.workspaceId === row.workspaceId &&
         (domain.domainId ? domain.domainId === row.domainId : domain.hostname === row.hostname),
     );
+  const shownWorkspace = current ?? pendingWorkspace;
   const workspaceField =
-    current && workspaces.length > 1 ? (
+    shownWorkspace && workspaces.length > 1 ? (
       <div className="grid gap-1.5">
         <Label id={`${websiteId}-workspace`}>Workspace</Label>
-        <Select
-          value={current.id}
-          items={workspaces.map((w) => ({ value: w.id, label: w.name }))}
+        <WorkspaceSelect
+          labelId={`${websiteId}-workspace`}
+          current={shownWorkspace}
+          workspaces={workspaces}
           disabled={busy}
-          onValueChange={(value) => {
-            if (!value) return;
+          onChange={(workspace) => {
             if (cloneId) invalidateSource();
             setCloudSelection(undefined);
             setNewOpen(false);
             setQuery("");
             setWebsite("");
             setError("");
-            onWorkspaceChange(value);
+            onWorkspaceChange(workspace);
           }}
-        >
-          <SelectTrigger aria-labelledby={`${websiteId}-workspace`}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            {workspaces.map((w) => (
-              <SelectItem key={w.id} value={w.id}>
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="truncate">{w.name}</span>
-                  <span className="text-xs text-muted-foreground">{w.plan}</span>
-                </span>
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
+        />
       </div>
     ) : (
       current && <LockedDomain workspace={current} />
@@ -626,12 +616,12 @@ function NewDomainForm({
             View plans
           </Button>
         )}
-        {(creationBlock === "limit" || creationBlock === "unknown") && current && (
+        {(creationBlock === "limit" || creationBlock === "unknown") && catalogId && (
           <Button
             type="button"
             size="xs"
             variant="ghost"
-            onClick={() => void retry(current.id, true)}
+            onClick={() => void retry(catalogId, true)}
           >
             {creationBlock === "limit" ? "Recheck allowance" : "Retry"}
           </Button>
@@ -693,11 +683,6 @@ function NewDomainForm({
       {websiteNotice}
     </>
   );
-  const shown = query
-    ? cloudWebsites.filter((row) =>
-        `${row.brand ?? ""} ${row.hostname}`.toLowerCase().includes(query.trim().toLowerCase()),
-      )
-    : cloudWebsites;
   const domainPicker =
     !catalog || catalog.state === "loading" ? (
       <div className="am-domain-list" role="status" aria-label="Loading your AmICited domains">
@@ -715,12 +700,12 @@ function NewDomainForm({
         <Button
           type="button"
           variant="link"
-          onClick={() => current && void retry(current.id, true)}
+          onClick={() => catalogId && void retry(catalogId, true)}
         >
           Retry
         </Button>
       </p>
-    ) : cloudWebsites.length === 0 ? (
+    ) : catalog.total === 0 ? (
       (blockNotice ?? newFields)
     ) : (
       <div className="grid gap-1.5">
@@ -728,19 +713,19 @@ function NewDomainForm({
           Domain
         </span>
         <div className="am-domain-list" role="group" aria-labelledby={`${websiteId}-domains`}>
-          {cloudWebsites.length > 7 && (
+          {catalog.total > 7 && (
             <label className="am-domain-search">
               <SearchIcon aria-hidden="true" />
               <input
                 aria-label="Search domains"
-                placeholder={`Search ${cloudWebsites.length} domains`}
+                placeholder={`Search ${catalog.total} domains`}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
           )}
           <div className="am-domain-rows">
-            {shown.map((row) => {
+            {cloudWebsites.map((row) => {
               const added = addedFor(row);
               const label = row.brand || row.hostname;
               const content = (
@@ -782,8 +767,16 @@ function NewDomainForm({
                 </button>
               );
             })}
-            {shown.length === 0 && (
+            {cloudWebsites.length === 0 && (
               <p className="px-3 py-2 text-sm text-muted-foreground">No domains match.</p>
+            )}
+            {catalog.nextOffset !== undefined && catalogId && (
+              <ShowMoreButton
+                onClick={() => void loadMore(catalogId)}
+                loading={catalog.loadingMore}
+              >
+                Show more domains
+              </ShowMoreButton>
             )}
           </div>
           <button

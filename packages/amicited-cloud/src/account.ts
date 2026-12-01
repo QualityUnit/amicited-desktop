@@ -8,6 +8,8 @@ import {
   cloudSetupWebsites,
   domainCreationBlock,
   domainCreationMessage,
+  pageCloudWebsites,
+  type DomainPageRequest,
 } from "./setup.ts";
 import type { AccountStatus, AccountWorkspace } from "./rpc.ts";
 
@@ -22,6 +24,18 @@ const ACCOUNT_SECRET = "account";
 /** Admins can see every workspace, so sign-in keeps one page and search finds the rest. */
 export const WORKSPACE_PAGE_SIZE = 10;
 type WorkspaceRow = Pick<Workspace, "id" | "name" | "canCreateDomains">;
+/** FlowHunt orders workspaces by name, then id, and resumes after the last one it returned. */
+type WorkspaceCursor = { name: string; id: string };
+type WorkspaceFilter = {
+  name?: string;
+  workspaceId?: string;
+  after?: WorkspaceCursor;
+  limit?: number;
+};
+const decodeWorkspaceCursor = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ name: Schema.String, id: Schema.String })),
+);
+
 export function accountSignInEnabled(value?: string) {
   return value !== "0";
 }
@@ -101,10 +115,7 @@ export class AccountConnections {
     /** One FlowHunt sign-in for every workspace, instead of one sign-in per workspace. */
     accountSignIn?: {
       mcpUrl: string;
-      workspaces(
-        token: string,
-        filter?: { name?: string; workspaceId?: string },
-      ): Promise<ReadonlyArray<WorkspaceRow>>;
+      workspaces(token: string, filter?: WorkspaceFilter): Promise<ReadonlyArray<WorkspaceRow>>;
       createDomain?(
         token: string,
         workspaceId: string,
@@ -496,15 +507,46 @@ export class AccountConnections {
     if (this.signInUrl) await this.options.openExternal(this.signInUrl);
     return this.status();
   }
-  async searchWorkspaces(query: string): Promise<WorkspaceRow[]> {
+  /** One page of the account's workspaces; `cursor` continues from a previous page. */
+  async searchWorkspaces(
+    query: string,
+    cursor?: string,
+  ): Promise<{ workspaces: WorkspaceRow[]; nextCursor?: string }> {
     await this.load();
     const account = this.options.accountSignIn;
     const current = this.saved.workspaces.find((w) => w.id === this.currentId());
-    if (!account || !current) return [];
-    const token = await this.client(current.id).accountAccessToken();
     const name = query.trim();
-    const rows = await account.workspaces(token, name ? { name } : {});
-    return rows.map((w) => ({ ...w, name: w.name || workspaceLabel(current.email) }));
+    // Without an account sign-in, the saved workspaces are every workspace there is.
+    if (!account) {
+      const all = this.saved.workspaces.map((w) => ({
+        id: w.id,
+        name: workspaceName(w, this.saved.workspaces),
+        ...(w.canCreateDomains === undefined ? {} : { canCreateDomains: w.canCreateDomains }),
+      }));
+      const matched = all.filter((w) => w.name.toLowerCase().includes(name.toLowerCase()));
+      const start = Number(cursor) || 0;
+      const end = start + WORKSPACE_PAGE_SIZE;
+      return {
+        workspaces: matched.slice(start, end),
+        ...(end < matched.length ? { nextCursor: String(end) } : {}),
+      };
+    }
+    if (!current) return { workspaces: [] };
+    const token = await this.client(current.id).accountAccessToken();
+    // One extra row tells whether another page follows.
+    const rows = await account.workspaces(token, {
+      ...(name ? { name } : {}),
+      ...(cursor ? { after: decodeWorkspaceCursor(cursor) } : {}),
+      limit: WORKSPACE_PAGE_SIZE + 1,
+    });
+    const page = rows.slice(0, WORKSPACE_PAGE_SIZE);
+    const last = page.at(-1);
+    return {
+      workspaces: page.map((w) => ({ ...w, name: w.name || workspaceLabel(current.email) })),
+      ...(rows.length > page.length && last
+        ? { nextCursor: JSON.stringify({ name: last.name, id: last.id }) }
+        : {}),
+    };
   }
   /** The ids of every signed-in workspace; their websites all show together. */
   workspaceIds() {
@@ -600,6 +642,12 @@ export class AccountConnections {
     const result = await this.client(id).call("list_domains", {});
     if (result.isError) throw new Error("Could not read this workspace's websites.");
     return cloudSetupWebsites(toolData(result), id);
+  }
+  async pageCloudDomains(
+    workspaceId: string | undefined,
+    { refreshPlan = false, ...page }: DomainPageRequest & { refreshPlan?: boolean } = {},
+  ) {
+    return pageCloudWebsites(await this.listCloudDomains(workspaceId, refreshPlan), page);
   }
   async resolveCloudDomain(
     workspaceId: string,
@@ -834,16 +882,19 @@ export async function readAccountWorkspacePlan(
 export async function readAccountWorkspaces(
   token: string,
   restUrl: string,
-  filter: { name?: string; workspaceId?: string } = {},
+  filter: WorkspaceFilter = {},
   fetchWorkspaces = fetch,
 ) {
   const response = await fetchWorkspaces(new URL("/v2/workspaces/me/my_workspaces", restUrl), {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      limit: WORKSPACE_PAGE_SIZE,
+      limit: filter.limit ?? WORKSPACE_PAGE_SIZE,
       ...(filter.name ? { name: filter.name } : {}),
       ...(filter.workspaceId ? { workspace_id: filter.workspaceId } : {}),
+      ...(filter.after
+        ? { pagination: { sorting_key_value: filter.after.name, scroll_id: filter.after.id } }
+        : {}),
     }),
     signal: AbortSignal.timeout(30_000),
   });

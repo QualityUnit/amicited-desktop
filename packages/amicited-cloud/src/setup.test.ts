@@ -1,5 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import {
+  pageCloudWebsites,
   shouldShowSetup,
   defaultDomain,
   setupAfterWebsite,
@@ -76,4 +77,31 @@ it("reads the picked website's prompt text and allows suggestions when none are 
     }),
   ).toEqual(["Brand recommendations", "Best tools?", "Compare tools"]);
   expect(cloudSetupPrompts(undefined)).toEqual([]);
+});
+
+it("pages and searches a workspace's domains on the server", () => {
+  const websites = Array.from({ length: 12 }, (_, i) => ({
+    workspaceId: "one",
+    hostname: `site${i}.example`,
+    ...(i === 11 ? { brand: "Acme" } : {}),
+  }));
+  const first = pageCloudWebsites(websites);
+  expect(first.websites.map((w) => w.hostname)).toEqual(
+    websites.slice(0, 10).map((w) => w.hostname),
+  );
+  expect(first).toMatchObject({ total: 12, nextOffset: 10 });
+  expect(pageCloudWebsites(websites, { offset: 10 })).toEqual({
+    websites: websites.slice(10),
+    total: 12,
+  });
+  expect(pageCloudWebsites(websites, { query: " acme " })).toEqual({
+    websites: [websites[11]],
+    total: 12,
+  });
+  expect(pageCloudWebsites(websites, { query: "site1" }).websites.map((w) => w.hostname)).toEqual([
+    "site1.example",
+    "site10.example",
+    "site11.example",
+  ]);
+  expect(pageCloudWebsites(websites, { limit: 1_000 }).websites).toHaveLength(12);
 });

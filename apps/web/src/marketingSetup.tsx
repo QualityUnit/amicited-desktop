@@ -26,6 +26,7 @@ import { useComposerDraftStore } from "./composerDraftStore";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { ChevronLeft } from "lucide-react";
+import { Input } from "./components/ui/input";
 import type { ModelSelection } from "@t3tools/contracts";
 import type { CloudWebsite } from "@amicited/cloud-client/rpc";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
@@ -110,6 +111,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
   const [domainReady, setDomainReady] = useState(false);
   const [addingWebsite, setAddingWebsite] = useState<{ workspaceId: string } | null>(null);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
+  const [websiteQuery, setWebsiteQuery] = useState("");
   const [olderCount, setOlderCount] = useState<number | null>(null);
   const [initialPrompts, setInitialPrompts] = useState<readonly string[]>([]);
   const [excludedEngines, setExcludedEngines] = useState<string[]>([]);
@@ -186,10 +188,10 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
   const grouped = workspaces.length <= 5;
   const selectedWorkspace = workspaces.find((workspace) => workspace.id === selectedWorkspaceId);
   const visibleWorkspaces = grouped ? workspaces : selectedWorkspace ? [selectedWorkspace] : [];
-  const { lists, retry } = useWebsiteLists(
+  const { lists, retry, loadMore } = useWebsiteLists(
     environmentId,
     step === "website" && !addingWebsite ? visibleWorkspaces.map((workspace) => workspace.id) : [],
-    { refreshPlanOnShow: true },
+    { refreshPlanOnShow: true, query: websiteQuery },
   );
   const matches = workspaces.flatMap((workspace) => {
     const result = lists.get(workspace.id);
@@ -206,7 +208,13 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     workspaces.length > 0 &&
     workspaces.every((workspace) => {
       const result = lists.get(workspace.id);
-      return result?.state === "loaded" && result.websites.length === 0;
+      return result?.state === "loaded" && result.total === 0;
+    });
+  const searchable =
+    !!websiteQuery ||
+    visibleWorkspaces.some((workspace) => {
+      const result = lists.get(workspace.id);
+      return result?.state === "loaded" && result.total > result.websites.length;
     });
   const showAddWebsite = Boolean(
     selectedWebsite || addingWebsite || (allEmpty && olderCount === 0),
@@ -218,6 +226,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
   const selectWorkspace = (workspaceId: string) => {
     setError("");
     setSelectedWorkspaceId(workspaceId);
+    setWebsiteQuery("");
     if (!workspaces.some((workspace) => workspace.id === workspaceId)) void retry(workspaceId);
   };
 
@@ -363,7 +372,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     prompts: "Choose prompts to track",
   };
   const websitePickerSubtitle = showWorkspacePicker
-    ? `You have ${workspaces.length} workspaces. Pick one to see its websites.`
+    ? "Pick a workspace to see its websites."
     : selectedWorkspace
       ? `${selectedWorkspace.name} · ${selectedWorkspace.plan}`
       : "These websites are already in your AmICited account.";
@@ -381,7 +390,14 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
         <SetupSteps step={step} paid={domainWorkspace?.access === "full"} />
         <header>
           {step === "website" && !showAddWebsite && selectedWorkspace && (
-            <Button type="button" variant="link" onClick={() => setSelectedWorkspaceId(null)}>
+            <Button
+              type="button"
+              variant="link"
+              onClick={() => {
+                setSelectedWorkspaceId(null);
+                setWebsiteQuery("");
+              }}
+            >
               <ChevronLeft aria-hidden="true" /> Workspaces
             </Button>
           )}
@@ -411,6 +427,14 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
               {openingFailed && (
                 <p role="alert">Could not open this workspace. Please try again.</p>
               )}
+              {!showAddWebsite && searchable && (
+                <Input
+                  aria-label="Search websites"
+                  placeholder="Search websites"
+                  value={websiteQuery}
+                  onChange={(event) => setWebsiteQuery(event.target.value)}
+                />
+              )}
               {!showAddWebsite &&
                 visibleWorkspaces.map((workspace) => (
                   <WebsiteGroup
@@ -421,6 +445,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
                     pickDisabled={!canRegister}
                     onPick={pickWebsite}
                     onRetry={() => void retry(workspace.id, true)}
+                    onLoadMore={() => void loadMore(workspace.id)}
                   />
                 ))}
               {grouped && (

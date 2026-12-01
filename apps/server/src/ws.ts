@@ -2027,9 +2027,9 @@ export const layerWsRpc = (
             try: () => cloud.account!.reopenSignIn(),
             catch: () => new DomainFailure({ message: "Could not open sign-in." }),
           }),
-        "amicited.account.searchWorkspaces": ({ query }) =>
+        "amicited.account.searchWorkspaces": ({ query, cursor }) =>
           Effect.tryPromise({
-            try: () => cloud.account!.searchWorkspaces(query),
+            try: () => cloud.account!.searchWorkspaces(query, cursor),
             catch: () => new DomainFailure({ message: "Could not search workspaces." }),
           }),
         "amicited.account.removeWorkspace": ({ workspaceId }) =>
@@ -2081,9 +2081,9 @@ export const layerWsRpc = (
             try: () => cloud.account?.cloudSummary(projectId) ?? Promise.resolve(null),
             catch: () => new DomainFailure({ message: "Could not read cloud summary." }),
           }),
-        "amicited.domains.listCloud": ({ workspaceId, refreshPlan }) =>
+        "amicited.domains.listCloud": ({ workspaceId, ...page }) =>
           Effect.tryPromise({
-            try: () => cloud.account!.listCloudDomains(workspaceId, refreshPlan),
+            try: () => cloud.account!.pageCloudDomains(workspaceId, page),
             catch: () =>
               new DomainFailure({
                 message: "Could not read cloud websites. Local websites are still available.",
