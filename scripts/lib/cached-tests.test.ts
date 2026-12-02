@@ -84,8 +84,11 @@ describe("cachedTestTasks", () => {
         child.once("close", resolve);
       });
     const summary = async () => {
+      const cache = NodePath.join(directory, "cache");
+      // The versioned cache directory changes with vite-plus releases.
+      const [version] = await NodeFSP.readdir(cache);
       const value: { tasks: Array<{ result: Record<string, unknown> }> } = JSON.parse(
-        await NodeFSP.readFile(NodePath.join(directory, "cache/v18/last-summary.json"), "utf8"),
+        await NodeFSP.readFile(NodePath.join(cache, version!, "last-summary.json"), "utf8"),
       );
       return value.tasks.filter((task) => "CacheHit" in task.result).length;
     };
