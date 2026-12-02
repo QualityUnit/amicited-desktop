@@ -1,4 +1,5 @@
-import { Lock } from "lucide-react";
+import { SignalMark } from "@amicited/ui-marketing";
+import { Coins, Github, Hand, Lock, MessageCircle, Pencil, Plug, Trash2, Zap } from "lucide-react";
 import { Fragment } from "react";
 import {
   McpServerApprovalMode,
@@ -14,34 +15,102 @@ import {
   useUpdateScopedSettings,
 } from "../components/settings/useScopedSettings";
 import { Button } from "../components/ui/button";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "../components/ui/select";
+import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useEnvironmentProviders } from "../state/environments";
 import { mcpApprovalRows, type McpApprovalProvider } from "./mcpApprovals.logic";
 import { approvalSettingLock, type ToolApprovalTarget } from "./toolApprovalActions";
 
-const MODE_LABELS = {
-  inherit: "Use chat's permission mode",
-  ask: "Ask every time",
-  allow: "Allow without asking",
-} satisfies Record<McpServerApprovalMode, string>;
+const MODES = {
+  inherit: {
+    label: "Chat mode",
+    description: "Use chat's permission mode",
+    Icon: MessageCircle,
+    selectedColor: "text-muted-foreground",
+  },
+  ask: { label: "Ask", description: "Ask every time", Icon: Hand, selectedColor: "text-primary" },
+  allow: {
+    label: "Allow",
+    description: "Allow without asking",
+    Icon: Zap,
+    selectedColor: "text-success-foreground",
+  },
+} satisfies Record<McpServerApprovalMode, object>;
+
+const CONFIRMATION_MODES = ["ask", "allow"] as const;
 
 const CONFIRMATION_FAMILIES = [
-  ["checks", "Checks that use credits"],
-  ["changes", "Changes to your workspace"],
+  ["checks", "Checks that use credits", Coins],
+  ["changes", "Changes to your workspace", Pencil],
+  ["platformConnections", "Platform connection changes", Plug],
 ] as const;
 
-const CONFIRMATION_LABELS = {
-  ask: MODE_LABELS.ask,
-  allow: MODE_LABELS.allow,
-};
-
 const providerList = new Intl.ListFormat("en");
+
+function ApprovalModes<Mode extends McpServerApprovalMode>({
+  label,
+  modes,
+  value,
+  onChange,
+}: {
+  label: string;
+  modes: readonly Mode[];
+  value: Mode;
+  onChange: (mode: Mode) => void;
+}) {
+  return (
+    <ToggleGroup
+      aria-label={label}
+      className="max-w-full flex-wrap"
+      value={[value]}
+      onValueChange={([nextValue]) => {
+        const next = modes.find((mode) => mode === nextValue);
+        if (next !== undefined && next !== value) onChange(next);
+      }}
+    >
+      {modes.map((mode) => {
+        const { label, description, Icon, selectedColor } = MODES[mode];
+        return (
+          <Toggle key={mode} value={mode} title={description}>
+            <Icon aria-hidden="true" className={value === mode ? selectedColor : undefined} />
+            {label}
+          </Toggle>
+        );
+      })}
+    </ToggleGroup>
+  );
+}
+
+function ServerIcon({
+  server,
+  label,
+  builtIn,
+}: {
+  server: string;
+  label: string;
+  builtIn: boolean;
+}) {
+  if (builtIn) return <SignalMark size={30} face={false} />;
+  return (
+    <span
+      aria-hidden="true"
+      className="grid size-[30px] shrink-0 place-items-center rounded-lg bg-primary/10 text-xs font-semibold text-primary"
+    >
+      {server === "github" ? (
+        <Github className="size-4" />
+      ) : server === "linear" ? (
+        <svg viewBox="0 0 24 24" fill="currentColor" className="size-4">
+          <path d="M2.886 4.18A11.982 11.982 0 0 1 11.82 0C18.544 0 24 5.37 24 12c0 3.4-1.435 6.47-3.74 8.65L2.886 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z" />
+        </svg>
+      ) : (
+        label
+          .split(/[\s.]+/, 2)
+          .map((word) => Array.from(word)[0])
+          .join("")
+          .toUpperCase()
+      )}
+    </span>
+  );
+}
 
 export function McpApprovalSettings({ marketer = false }: { marketer?: boolean }) {
   const { environment } = useSettingsScope();
@@ -70,94 +139,119 @@ export function McpApprovalSettings({ marketer = false }: { marketer?: boolean }
 
   return (
     <SettingsSection {...searchableSetting("tool-approvals")}>
-      <p className="px-3 py-3 text-xs leading-normal text-muted-foreground sm:px-4">
-        Connected apps can still ask you to confirm actions such as spending credits or deleting
-        workspace data. Administrator policies still apply. Connection preferences are applied to
-        future tool approvals and to the next message in existing Claude chats.
-      </p>
       {rows.map(
-        ({
-          server,
-          label,
-          builtIn,
-          mode,
-          isDefault,
-          unsupported,
-          unconfigured,
-          skipsAskInFullAccess,
-        }) => (
-          <Fragment key={server}>
-            <SettingsRow
-              title={<span className="wrap-anywhere">{label}</span>}
-              serverScoped
-              managed={managedReason({ kind: "mcp", key: server })}
-              description={builtIn ? "Built in" : undefined}
-              status={
-                <>
-                  {isDefault && <div>Default</div>}
-                  {unsupported.length > 0 && (
-                    <div>
-                      {listNames(unsupported)} can’t apply this setting and will use the chat’s
-                      permission mode.
-                    </div>
-                  )}
-                  {unconfigured.length > 0 && (
-                    <div>Not connected in {listNames(unconfigured)}.</div>
-                  )}
-                  {skipsAskInFullAccess.length > 0 && (
-                    <div>{listNames(skipsAskInFullAccess)} doesn’t ask in Full access chats.</div>
-                  )}
-                  {builtIn && mode === "ask" && <div>Scheduled checks wait for your OK.</div>}
-                </>
-              }
-              control={
-                <div className="flex w-full flex-col items-end gap-1.5">
-                  <Select<McpServerApprovalMode>
-                    value={mode}
-                    items={MODE_LABELS}
-                    onValueChange={(value) => {
-                      if (value !== null)
-                        updateSettings({ mcpServerApprovals: { [server]: value } });
-                    }}
-                  >
-                    <SelectTrigger size="sm" aria-label={`Tool approvals for ${label}`}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectPopup align="end" alignItemWithTrigger={false}>
-                      {McpServerApprovalMode.literals.map((value) => (
-                        <SelectItem key={value} value={value}>
-                          {MODE_LABELS[value]}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                  {!isDefault && (
-                    <Button
-                      size="xs"
-                      variant="ghost-muted"
-                      aria-label={`Restore default for ${label}`}
-                      onClick={() => updateSettings({ mcpServerApprovals: { [server]: null } })}
-                    >
-                      Restore default
-                    </Button>
-                  )}
-                </div>
-              }
-            />
-            {builtIn && (
-              <div className="px-3 sm:px-4">
-                <h3 className="pt-2.5 pb-0.5 text-xs font-medium text-muted-foreground">
-                  AmICited confirms
+        (
+          {
+            server,
+            label,
+            builtIn,
+            mode,
+            isDefault,
+            unsupported,
+            unconfigured,
+            skipsAskInFullAccess,
+          },
+          index,
+        ) => {
+          const managed = managedReason({ kind: "mcp", key: server });
+          return (
+            <Fragment key={server}>
+              {index === 1 && (
+                <h3 className="px-3 pt-3 pb-1 text-xs font-medium text-muted-foreground sm:px-4">
+                  Connected apps
                 </h3>
-                {CONFIRMATION_FAMILIES.map(([key, label]) => (
-                  <div key={key} className="border-border [&+&]:border-t">
+              )}
+              <SettingsRow
+                title={
+                  <span className="flex items-center gap-2.5">
+                    <ServerIcon server={server} label={label} builtIn={builtIn} />
+                    <span className="wrap-anywhere">{label}</span>
+                  </span>
+                }
+                serverScoped
+                managed={managed}
+                status={
+                  <>
+                    {builtIn && <div>Built in</div>}
+                    {managed && (
+                      <div className="flex items-center gap-1">
+                        <Lock aria-hidden="true" className="size-3" />
+                        {managed}
+                      </div>
+                    )}
+                    {unsupported.length > 0 && (
+                      <div>
+                        {listNames(unsupported)} can’t apply this setting and will use the chat’s
+                        permission mode.
+                      </div>
+                    )}
+                    {unconfigured.length > 0 && (
+                      <div>Not connected in {listNames(unconfigured)}.</div>
+                    )}
+                    {skipsAskInFullAccess.length > 0 && (
+                      <div>{listNames(skipsAskInFullAccess)} doesn’t ask in Full access chats.</div>
+                    )}
+                    {builtIn && mode === "ask" && <div>Scheduled checks wait for your OK.</div>}
+                  </>
+                }
+                control={
+                  <div className="flex min-w-0 flex-col items-start gap-1.5 @min-[32rem]/settings-row:items-end">
+                    <ApprovalModes
+                      label={`Tool approvals for ${label}`}
+                      modes={McpServerApprovalMode.literals}
+                      value={mode}
+                      onChange={(value) =>
+                        updateSettings({ mcpServerApprovals: { [server]: value } })
+                      }
+                    />
+                    {!isDefault && (
+                      <Button
+                        size="xs"
+                        variant="ghost-muted"
+                        aria-label={`Restore default for ${label}`}
+                        onClick={() => updateSettings({ mcpServerApprovals: { [server]: null } })}
+                      >
+                        Restore default
+                      </Button>
+                    )}
+                  </div>
+                }
+              />
+              {builtIn && (
+                <div className="mx-3 mb-2 rounded-lg bg-muted/50 sm:mx-4">
+                  <h4 className="px-3 pt-3 text-xs font-medium text-muted-foreground">
+                    AmICited also confirms
+                  </h4>
+                  {CONFIRMATION_FAMILIES.map(([key, label, Icon]) => (
                     <SettingsRow
-                      className="min-h-11 px-0 py-2 sm:px-0"
-                      title={label}
+                      key={key}
+                      className="px-3 py-2 sm:px-3"
+                      title={
+                        <span className="flex items-center gap-2">
+                          <Icon
+                            aria-hidden="true"
+                            className="size-4 shrink-0 text-muted-foreground"
+                          />
+                          {label}
+                        </span>
+                      }
+                      description={
+                        key === "platformConnections"
+                          ? "Switching to a different account or property can erase imported history."
+                          : undefined
+                      }
                       serverScoped
                       managed={managedReason({ kind: "amicited", key })}
                       control={
-                        <div className="flex w-max max-w-full flex-wrap items-center justify-end gap-1.5">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5 @min-[32rem]/settings-row:justify-end">
+                          <ApprovalModes<AmicitedConfirmationMode>
+                            label={label}
+                            modes={CONFIRMATION_MODES}
+                            value={confirmations[key] ?? "ask"}
+                            onChange={(value) =>
+                              updateSettings({ amicitedConfirmations: { [key]: value } })
+                            }
+                          />
                           {confirmations[key] !== undefined && (
                             <Button
                               size="xs"
@@ -170,41 +264,34 @@ export function McpApprovalSettings({ marketer = false }: { marketer?: boolean }
                               Restore default
                             </Button>
                           )}
-                          <div className="w-max shrink-0">
-                            <Select<AmicitedConfirmationMode>
-                              value={confirmations[key] ?? "ask"}
-                              items={CONFIRMATION_LABELS}
-                              onValueChange={(value) => {
-                                if (value !== null)
-                                  updateSettings({ amicitedConfirmations: { [key]: value } });
-                              }}
-                            >
-                              <SelectTrigger size="sm" aria-label={label}>
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectPopup align="end" alignItemWithTrigger={false}>
-                                <SelectItem value="ask">{CONFIRMATION_LABELS.ask}</SelectItem>
-                                <SelectItem value="allow">{CONFIRMATION_LABELS.allow}</SelectItem>
-                              </SelectPopup>
-                            </Select>
-                          </div>
                         </div>
                       }
                     />
+                  ))}
+                  <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                    <span className="flex items-center gap-2">
+                      <Trash2
+                        aria-hidden="true"
+                        className="size-4 shrink-0 text-muted-foreground"
+                      />
+                      Deletes
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-background px-2.5 py-1 text-xs text-muted-foreground">
+                      <Lock aria-hidden="true" className="size-3.5" />
+                      Always asks
+                    </span>
                   </div>
-                ))}
-                <div className="flex min-h-11 items-center justify-between gap-2 border-t border-border text-sm">
-                  <span>Deletes</span>
-                  <span className="flex items-center gap-1.5 text-body text-muted-foreground">
-                    <Lock aria-hidden className="size-[13px]" />
-                    Always asks
-                  </span>
                 </div>
-              </div>
-            )}
-          </Fragment>
-        ),
+              )}
+            </Fragment>
+          );
+        },
       )}
+      <p className="border-t px-3 py-3 text-xs leading-normal text-muted-foreground sm:px-4">
+        Chat mode follows the chat’s permission mode. Connected apps can still ask you to confirm
+        actions such as spending credits or deleting workspace data. Changes apply to future tool
+        approvals and to the next message in existing Claude chats.
+      </p>
     </SettingsSection>
   );
 }

@@ -676,9 +676,9 @@ describe("serverSettings helpers", () => {
       amicitedConfirmations: { checks: "ask", changes: "allow" },
     });
     const next = applyServerSettingsPatch(current, {
-      amicitedConfirmations: { checks: "allow", changes: null },
+      amicitedConfirmations: { checks: "allow", changes: null, platformConnections: "allow" },
     });
-    expect(next.amicitedConfirmations).toEqual({ checks: "allow" });
+    expect(next.amicitedConfirmations).toEqual({ checks: "allow", platformConnections: "allow" });
     expect(current.amicitedConfirmations).toEqual({ checks: "ask", changes: "allow" });
   });
 

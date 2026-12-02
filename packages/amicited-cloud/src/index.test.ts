@@ -128,6 +128,16 @@ async function fixture(clientSecret?: string) {
             inputSchema: { type: "object" },
             annotations: { readOnlyHint: true, destructiveHint: true },
           },
+          {
+            name: "platform_upsert_domain_connection",
+            inputSchema: { type: "object" },
+            annotations: { readOnlyHint: false, destructiveHint: true },
+          },
+          {
+            name: "platform_delete_domain_connection",
+            inputSchema: { type: "object" },
+            annotations: { readOnlyHint: false, destructiveHint: true },
+          },
         ],
         ...(stuckCursor ? { nextCursor: "page-2" } : {}),
       };
@@ -810,17 +820,23 @@ it("builds an authorization request satisfying FlowHunt resource, registration a
   expect(await cloud.connectOAuth()).toMatchObject({ state: "error", code: "access_denied" });
 });
 
-it("reads current family settings for every call and keeps deletes gated", async () => {
+it("reads current family settings independently and keeps connection deletes gated", async () => {
   await using fake = await fixture();
   let allowChanges = false;
+  let allowPlatformConnections = false;
   const cloud = fake.make(undefined, {
-    getConfirmations: async () => ({ checks: "allow", changes: allowChanges ? "allow" : "ask" }),
+    getConfirmations: async () => ({
+      checks: "allow",
+      changes: allowChanges ? "allow" : "ask",
+      platformConnections: allowPlatformConnections ? "allow" : "ask",
+    }),
   });
   await cloud.connectApiKey("key");
-  cloud.toolPolicy = async (name) => ({
-    needsApproval: name !== "paid_read",
-    destructive: name === "delete_prompt",
-  });
+  const toolPolicy = cloud.toolPolicy.bind(cloud);
+  cloud.toolPolicy = async (name) =>
+    name.startsWith("paid_")
+      ? { needsApproval: name === "paid_write", destructive: false }
+      : toolPolicy(name);
   const seen: string[] = [];
   const stop = cloud.subscribeApprovals(() => {
     for (const pending of cloud.pendingApprovals()) {
@@ -833,16 +849,29 @@ it("reads current family settings for every call and keeps deletes gated", async
   await cloud.requestCall("other", "paid_write", {});
   allowChanges = true;
   await cloud.requestCall("third", "paid_write", {});
-  await cloud.requestCall("other", "delete_prompt", {});
-  await cloud.requestCall("other", "delete_prompt", {});
+  const upsert = "platform_upsert_domain_connection";
+  const args = {
+    domain_id: "domain-1",
+    platform: "gsc",
+    external_property: "sc-domain:example.com",
+  };
+  await cloud.requestCall("third", upsert, args, undefined, "full-access");
+  await cloud.requestCall("third", upsert, args);
+  allowPlatformConnections = true;
+  await cloud.requestCall("fourth", upsert, args);
+  await cloud.requestCall("fourth", "platform_delete_domain_connection", args);
+  await cloud.requestCall("fourth", "platform_delete_domain_connection", args);
   stop();
   await cloud.disconnect();
   expect(seen).toEqual([
     "paid_write:changes",
     "paid_write:changes",
-    "delete_prompt:deletes",
-    "delete_prompt:deletes",
+    `${upsert}:platformConnections`,
+    `${upsert}:platformConnections`,
+    "platform_delete_domain_connection:deletes",
+    "platform_delete_domain_connection:deletes",
   ]);
+  expect(fake.calls.filter((name) => name === upsert)).toHaveLength(3);
 });
 
 it("runs free checks, paid reads and writes in full access but confirms every destructive call", async () => {
