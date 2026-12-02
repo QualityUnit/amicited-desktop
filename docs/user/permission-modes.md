@@ -53,7 +53,11 @@ directly to the agent that asked, including a subagent. Other pending requests s
 
 ### Tool approvals
 
-Use **Always allow** on a connected app’s approval card to save the choice across chats. **Allow in this chat** appears when the provider supports a session grant. In **Settings → AI assistant → Tool approvals**, you can restore defaults for a connected app or manage AmICited’s own checks and changes. AmICited still asks before deletes in interactive chats. **Undo** on an allowed approval restores the previous preference. The action you approved can still finish.
+Use **Always allow** on a connected app’s approval card to save the choice across chats. **Allow in this chat** appears when the provider supports a session grant. In **Settings → AI assistant → Tool approvals**, you can restore defaults for a connected app or manage AmICited’s approvals for checks, workspace changes, and platform connection changes.
+
+Platform connection changes ask by default, including in **Full access**. Use **Always allow platform connection changes** on the approval card to save your choice. Switching to a different account or property can erase imported history. Deletes always ask in interactive chats.
+
+**Undo** on an allowed approval restores the previous preference. The action you approved can still finish.
 
 Antigravity can still send native approval requests in **Full access**. It only offers remembered
 approvals for actions that support them.

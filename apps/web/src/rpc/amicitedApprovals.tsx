@@ -161,6 +161,16 @@ function matchesCloudApproval(request: PendingCloudApproval, tool: unknown, args
     JSON.stringify(normalize(request.arguments)) === JSON.stringify(normalize(args))
   );
 }
+
+const confirmationLabels = {
+  checks: { menu: "Always allow checks that use credits", allowed: "Checks that use credits" },
+  changes: { menu: "Always allow changes", allowed: "Changes" },
+  platformConnections: {
+    menu: "Always allow platform connection changes",
+    allowed: "Platform connection changes",
+  },
+};
+
 function CloudApproval({
   request,
   threadRef,
@@ -176,6 +186,7 @@ function CloudApproval({
   const preference = useToolApprovalPreference(environmentId);
   const record = useRecordToolApproval(threadRef);
   const destructive = request.family === "deletes";
+  const platformConnection = request.family === "platformConnections";
   const target =
     request.family === "deletes" ? undefined : ({ kind: "amicited", key: request.family } as const);
   const presentation: ToolApprovalPresentation = {
@@ -199,13 +210,11 @@ function CloudApproval({
     <ToolApprovalCard
       presentation={presentation}
       disabled={!allowed}
-      supportsSession={!destructive}
+      keyboardAccept={!platformConnection}
+      supportsSession={!destructive && !platformConnection}
       always={
         target && {
-          label:
-            target.key === "changes"
-              ? "Always allow changes"
-              : "Always allow checks that use credits",
+          label: confirmationLabels[target.key].menu,
           subtitle: "AmICited, in all chats",
           locked: preference.locked(target),
           disabled: !preference.canUpdate(target),
@@ -222,7 +231,7 @@ function CloudApproval({
           record({
             ...resolution,
             always: {
-              family: target.key === "changes" ? "Changes" : "Checks that use credits",
+              family: confirmationLabels[target.key].allowed,
               undo: async () => {
                 await undo();
                 record(resolution);

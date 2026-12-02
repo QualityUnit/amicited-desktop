@@ -57,6 +57,7 @@ export type AmicitedConfirmationMode = typeof AmicitedConfirmationMode.Type;
 export const AmicitedConfirmations = Schema.Struct({
   checks: Schema.optionalKey(AmicitedConfirmationMode),
   changes: Schema.optionalKey(AmicitedConfirmationMode),
+  platformConnections: Schema.optionalKey(AmicitedConfirmationMode),
 });
 export type AmicitedConfirmations = typeof AmicitedConfirmations.Type;
 export type AmicitedConfirmationFamily = keyof AmicitedConfirmations;
@@ -64,6 +65,7 @@ export type AmicitedConfirmationFamily = keyof AmicitedConfirmations;
 export const AmicitedConfirmationsPatch = Schema.Struct({
   checks: Schema.optionalKey(Schema.NullOr(AmicitedConfirmationMode)),
   changes: Schema.optionalKey(Schema.NullOr(AmicitedConfirmationMode)),
+  platformConnections: Schema.optionalKey(Schema.NullOr(AmicitedConfirmationMode)),
 });
 
 export const McpToolApproval = Schema.Struct({

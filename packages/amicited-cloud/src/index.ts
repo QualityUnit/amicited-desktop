@@ -250,13 +250,15 @@ export class CloudClient {
       const resources = this.resources.get(request.threadId);
       const title = cloudAction(request.tool, request.arguments, request.readOnly, resources);
       const consequence =
-        request.family === "deletes"
-          ? "Changes your workspace."
-          : request.free
-            ? "Uses a few workspace credits. No paid plan needed; welcome credits cover new accounts."
-            : request.readOnly
-              ? "Uses workspace credits."
-              : "Changes your workspace and uses workspace credits.";
+        request.family === "platformConnections"
+          ? "Adds or updates a platform connection. Switching to a different account or property can erase imported history."
+          : request.family === "deletes"
+            ? "Changes your workspace."
+            : request.free
+              ? "Uses a few workspace credits. No paid plan needed; welcome credits cover new accounts."
+              : request.readOnly
+                ? "Uses workspace credits."
+                : "Changes your workspace and uses workspace credits.";
       const summaryArguments = { ...record(request.arguments.request ?? request.arguments) };
       for (const key of ["domain_id", "prompt_id"]) {
         const id = summaryArguments[key];
@@ -327,12 +329,19 @@ export class CloudClient {
       /^free_(?:brand_visibility|query_fanout|llms_txt|site_health|watermark_detection|watermark_removal)_(?:start|get)$/.test(
         tool,
       );
-    const readOnly = !policy.needsApproval && !policy.destructive;
-    const family = policy.destructive ? "deletes" : readOnly || free ? "checks" : "changes";
+    const platformConnection = tool === "platform_upsert_domain_connection";
+    const readOnly = !platformConnection && !policy.needsApproval && !policy.destructive;
+    const family = platformConnection
+      ? "platformConnections"
+      : policy.destructive
+        ? "deletes"
+        : readOnly || free
+          ? "checks"
+          : "changes";
     if (signal?.aborted || generation !== this.generation) return this.approvalFailure("cancelled");
     if (
       runtimeMode === "pre-approved" ||
-      (runtimeMode === "full-access" && !policy.destructive) ||
+      (runtimeMode === "full-access" && !policy.destructive && !platformConnection) ||
       (family === "changes" && this.changeGrants.has(threadId)) ||
       (!free && readOnly && this.readGrants.has(threadId)) ||
       (free && !policy.needsApproval && !policy.destructive) ||

@@ -803,7 +803,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/providers",
     scope: "environment-defaults",
     searchTerms: [
-      "MCP server tools approval permissions ask allow AmICited confirms checks credits changes workspace deletes always allow",
+      "MCP server tools approval permissions ask allow AmICited confirms checks credits changes workspace platform connection deletes always allow",
     ],
     providerSettingsOnly: true,
   },

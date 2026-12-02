@@ -11,7 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
 import { SettingsScopeProvider } from "../components/settings/SettingsScopeContext";
@@ -104,15 +104,17 @@ function setup(lockedSettings: readonly string[] = []) {
 
 it("changes one server and restores a stale override in the selected environment", async () => {
   await using screen = await setup();
-  const mode = screen.getByRole("combobox", { name: "Tool approvals for AmICited" });
-  await expect.element(mode).toHaveTextContent("Allow without asking");
+  const mode = screen.getByRole("group", { name: "Tool approvals for AmICited" });
+  const allow = mode.getByRole("button", { name: "Allow", pressed: true });
+  await expect.element(allow).toBeVisible();
   await expect
     .element(screen.getByRole("heading", { name: "Other server" }))
     .not.toBeInTheDocument();
   await expect.element(screen.getByText(/Cursor can’t apply this setting/).first()).toBeVisible();
 
-  await userEvent.click(mode);
-  await userEvent.click(page.getByRole("option", { name: "Ask every time" }));
+  await userEvent.click(allow);
+  expect(state.update).not.toHaveBeenCalled();
+  await userEvent.click(mode.getByRole("button", { name: "Ask" }));
   await userEvent.click(
     screen.getByRole("button", { name: "Restore default for Removed", exact: true }),
   );
@@ -139,13 +141,13 @@ it("locks a single server without locking a server whose name shares its prefix"
   await vi.waitFor(() => {
     expect(
       screen
-        .getByRole("combobox", { name: "Tool approvals for Removed.details" })
+        .getByRole("group", { name: "Tool approvals for Removed.details" })
         .element()
         .closest("[inert]"),
     ).toBeNull();
     expect(
       screen
-        .getByRole("combobox", { name: "Tool approvals for Removed", exact: true })
+        .getByRole("group", { name: "Tool approvals for Removed", exact: true })
         .element()
         .closest("[inert]"),
     ).not.toBeNull();
@@ -162,7 +164,7 @@ it("locks every server when the policy manages all approvals", async () => {
   await using screen = await setup(["mcpServerApprovals"]);
 
   await vi.waitFor(() => {
-    const controls = screen.getByRole("combobox", { name: /Tool approvals for/ }).elements();
+    const controls = screen.getByRole("group", { name: /Tool approvals for/ }).elements();
     expect(controls).toHaveLength(3);
     expect(controls.every((control) => control.closest("[inert]") !== null)).toBe(true);
   });
@@ -172,16 +174,16 @@ it("writes an AmICited family preference and keeps the other managed family lock
   await using screen = await setup(["amicitedConfirmations.checks"]);
   await vi.waitFor(() => {
     expect(
-      screen
-        .getByRole("combobox", { name: "Checks that use credits" })
-        .element()
-        .closest("[inert]"),
+      screen.getByRole("group", { name: "Checks that use credits" }).element().closest("[inert]"),
     ).not.toBeNull();
   });
-  await userEvent.click(screen.getByRole("combobox", { name: "Changes to your workspace" }));
-  await userEvent.click(page.getByRole("option", { name: "Allow without asking" }));
+  await userEvent.click(
+    screen
+      .getByRole("group", { name: "Platform connection changes" })
+      .getByRole("button", { name: "Allow" }),
+  );
   expect(state.update).toHaveBeenCalledWith({
     environmentId: selectedEnvironment,
-    input: { patch: { amicitedConfirmations: { changes: "allow" } } },
+    input: { patch: { amicitedConfirmations: { platformConnections: "allow" } } },
   });
 });

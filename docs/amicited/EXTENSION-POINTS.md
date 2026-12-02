@@ -648,7 +648,7 @@ Wave 39 site-file corrections:
 
 ## Inline tool approvals
 
-- `packages/contracts/src/{amicitedMcpApprovals,settings}.ts`, `packages/shared/src/serverSettings{,.test}.ts`, and `apps/server/src/serverSettings.test.ts`: persist AmICited's checks and changes preferences with independent resets and managed policy locks. Deletes have no preference.
+- `packages/contracts/src/{amicitedMcpApprovals,settings}.ts`, `packages/shared/src/serverSettings{,.test}.ts`, and `apps/server/src/serverSettings.test.ts`: persist AmICited's checks, workspace changes, and platform connection changes preferences with independent resets and managed policy locks. Deletes have no preference.
 - `apps/server/src/server.ts`: gives the cloud client access to the server's effective settings for its confirmation gate.
 - `apps/server/src/provider/CodexMcpElicitation{,.test}.ts` and `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts`: recognize Codex's generic tool-call approval form and honor the current effective server preference during active turns.
 - `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2{,.test}.ts`: describe native MCP permissions and apply an SDK session rule after explicit approval; Claude's ask and deny rules retain precedence.

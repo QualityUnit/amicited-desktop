@@ -29,7 +29,7 @@ export const PendingCloudApproval = Schema.Struct({
   tool: Schema.String,
   title: Schema.String,
   consequence: Schema.String,
-  family: Schema.Literals(["checks", "changes", "deletes"]),
+  family: Schema.Literals(["checks", "changes", "platformConnections", "deletes"]),
   summaryArguments: Schema.Record(Schema.String, Schema.Unknown),
   free: Schema.Boolean,
   readOnly: Schema.Boolean,
