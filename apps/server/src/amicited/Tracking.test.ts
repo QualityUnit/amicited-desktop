@@ -882,7 +882,7 @@ it.effect(
 
 it.effect("generates website suggestions and persists assistant-written fixes", () => {
   const f = fixture(true, false, true);
-  return Effect.gen(function* () {
+  const check = Effect.gen(function* () {
     using _fetch = vi
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (url) =>
@@ -960,14 +960,23 @@ it.effect("generates website suggestions and persists assistant-written fixes", 
     assert.deepInclude(kept, { mentioned: true, position: 2, competitorsMentioned: ["Northwind"] });
     assert.notProperty(kept, "text");
     const sql = yield* SqlClient.SqlClient;
-    const [queued] = yield* sql<{ payload: string }>`SELECT payload FROM amicited_tracking_outbox`;
-    assert.deepInclude(JSON.parse(queued!.payload), {
+    const queued = yield* sql<{ payload: string }>`SELECT payload FROM amicited_tracking_outbox`;
+    assert.lengthOf(queued, 1);
+    assert.deepInclude(JSON.parse(queued[0]!.payload), {
+      country: "US",
       engine: "chatgpt",
       status: "answered",
       brand: { mentioned: true, position: 2 },
       competitors: [{ name: "Northwind", position: 1, domain: "northwind.example" }],
     });
-  }).pipe(Effect.provide(f.layer));
+  });
+  return Effect.gen(function* () {
+    const locale = new Intl.DateTimeFormat().resolvedOptions();
+    using _location = vi
+      .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+      .mockReturnValue({ ...locale, timeZone: "America/New_York" });
+    yield* check.pipe(Effect.provide(f.layer));
+  });
 });
 
 it.effect(

@@ -15,7 +15,7 @@ export const TrackingToolkit = Toolkit.make(
     failure: OrchestratorMcpFailure,
     failureMode: "return",
     description:
-      "Read how this computer's AI visibility checks for this domain went, or start today's check in the user's signed-in browser. Answer text, citations and brands are in AmICited: read them with amicited_cloud_call. Requires saved tracking prompts; sign-in failures need the user's action in Connections.",
+      "Read this domain's local AI visibility outcomes or start today's check in the user's signed-in browser. Requires saved prompts. For answers, brands and citations, use amicited_cloud_call. Resolve sign-in failures in Connections.",
     parameters: Schema.Struct({
       action: Schema.Literals(["results", "run"]),
       runId: Schema.optionalKey(Schema.String),
