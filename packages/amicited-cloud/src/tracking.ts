@@ -1,19 +1,10 @@
 import { timezoneCountries } from "./timezoneCountries.ts";
-import { answerSchema } from "@amicited/tools/visibility-schema";
 import { engines } from "@amicited/visibility/engines";
-import {
-  BrandMention,
-  DomainMention,
-  EngineId,
-  engineIds,
-  SearchResults,
-  Source,
-  type VisibilityResult,
-} from "@amicited/visibility/result";
+import { EngineId, engineIds, type VisibilityResult } from "@amicited/visibility/result";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import { VerificationStep } from "./connectionsRpc.ts";
-import { DomainVisibility, PromptDetail } from "./visibility.ts";
+import type { ExtractedBrand } from "./localResults.ts";
 export const TrackingEngine = EngineId;
 export type TrackingEngine = typeof TrackingEngine.Type;
 export function engineLabel(engine: TrackingEngine) {
@@ -62,6 +53,8 @@ export const TrackedPrompt = Schema.Struct({
   text: Schema.String,
   enabled: Schema.Boolean,
   created: Schema.String,
+  /** The prompt's id in the AmICited workspace, once an upload or the cloud's list named it. */
+  cloudId: Schema.optionalKey(Schema.String),
 });
 export const TrackingConfig = Schema.Struct({
   threadId: Schema.optionalKey(Schema.String),
@@ -72,26 +65,26 @@ export const TrackingConfig = Schema.Struct({
   prompts: Schema.Array(TrackedPrompt),
 });
 export type TrackingConfig = typeof TrackingConfig.Type;
+/**
+ * How one ask of a run ended. The answer itself goes to AmICited and is read there; this
+ * keeps only what the run's progress, its Issues and the next run need.
+ */
 export const TrackingAnswer = Schema.Struct({
-  ...answerSchema.fields,
   promptId: Schema.String,
+  prompt: Schema.String,
   engine: TrackingEngine,
   status: Schema.Literals(["answered", "needs_sign_in", "blocked", "failed", "budget_exhausted"]),
-  excerpt: Schema.String,
+  /** The tracked brand or its domain is named in the answer. */
   mentioned: Schema.Boolean,
+  /** The brand's rank among the brands the answer names, 1 = first. */
   position: Schema.NullOr(Schema.Number),
+  /** The tracked domain is among the answer's sources. */
+  cited: Schema.optionalKey(Schema.Boolean),
+  /** Other brands the answer offers, in its order. */
   competitorsMentioned: Schema.Array(Schema.String),
-  citations: Schema.Array(Schema.String),
-  // Added with the engine base; answers saved before it lack them.
-  text: Schema.optionalKey(Schema.String),
   reason: Schema.optionalKey(Schema.String),
   capturedAt: Schema.optionalKey(Schema.String),
   country: Schema.optionalKey(Schema.String),
-  sources: Schema.optionalKey(Schema.Array(Source)),
-  brand: Schema.optionalKey(BrandMention),
-  domain: Schema.optionalKey(DomainMention),
-  search: Schema.optionalKey(SearchResults),
-  webSearch: Schema.optionalKey(Schema.Boolean),
   /** Which browser captured the answer: the user's own, or the AmICited browser. */
   browser: Schema.optionalKey(Schema.String),
 });
@@ -198,26 +191,6 @@ export const trackingRpcs = [
     success: Schema.NullOr(TrackingRun),
     error: TrackingFailure,
   }),
-  Rpc.make("amicited.tracking.visibility", {
-    payload: {
-      projectId: Schema.optionalKey(Schema.String),
-      /** The period ending today, in local days; 30 by default. Runs keep about 30 days. */
-      days: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 }))),
-    },
-    success: Schema.Array(DomainVisibility),
-    error: TrackingFailure,
-  }),
-  Rpc.make("amicited.tracking.prompt", {
-    payload: {
-      projectId: Schema.String,
-      promptId: Schema.String,
-      /** The period ending today, in local days; 30 by default. Runs keep about 30 days. */
-      days: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 }))),
-    },
-    /** Null when the website is not one of this computer's. */
-    success: Schema.NullOr(PromptDetail),
-    error: TrackingFailure,
-  }),
   Rpc.make("amicited.tracking.save", {
     payload: { config: TrackingConfig, replacePromptId: Schema.optionalKey(Schema.String) },
     success: SaveTrackingResult,
@@ -275,31 +248,29 @@ const statuses = {
   blocked: "blocked",
   failed: "failed",
 } as const;
-/** Stores an engine result as a tracking answer; the legacy fields stay for older clients. */
+/**
+ * How an engine result ended, for the run. `brands` is the model's reading of the answer;
+ * without one the brand counts as named only where its name or domain appears.
+ */
 export function trackingAnswer(
   promptId: string,
   result: VisibilityResult,
   browser?: string,
+  brands?: readonly ExtractedBrand[] | null,
 ): TrackingAnswer {
+  const tracked = brands?.findIndex((b) => b.tracked) ?? -1;
   return {
     promptId,
     prompt: result.prompt,
     engine: result.engine,
     status: statuses[result.status],
-    excerpt: result.text.slice(0, 2000),
-    mentioned: result.brand.mentioned || result.domain.mentioned,
-    position: result.brand.listPosition,
-    competitorsMentioned: result.competitors,
-    citations: result.sources.map((s) => s.url),
-    text: result.text.slice(0, 20_000),
+    mentioned: tracked >= 0 || result.brand.mentioned || result.domain.mentioned,
+    position: tracked >= 0 ? tracked + 1 : brands ? null : result.brand.listPosition,
+    cited: result.domain.citedAt.length > 0,
+    competitorsMentioned: (brands ?? []).filter((b) => !b.tracked).map((b) => b.name),
     ...(result.reason ? { reason: result.reason } : {}),
     capturedAt: result.capturedAt,
     country: result.country,
-    sources: result.sources,
-    brand: result.brand,
-    domain: result.domain,
-    ...(result.search ? { search: result.search } : {}),
-    ...(result.webSearch === undefined ? {} : { webSearch: result.webSearch }),
     ...(browser ? { browser } : {}),
   };
 }

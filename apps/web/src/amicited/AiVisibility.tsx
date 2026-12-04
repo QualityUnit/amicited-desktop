@@ -1,20 +1,15 @@
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronDown, ScanEye } from "lucide-react";
 import { Tabs } from "@base-ui/react/tabs";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   engineConnection,
   supportedEngines,
   type TrackingConfig,
   type TrackingRun,
 } from "@amicited/cloud-client/tracking";
-import type { DomainVisibility } from "@amicited/cloud-client/visibility";
 import { cloudPageUrl } from "@amicited/cloud-client/model";
 import { SignalMark } from "@amicited/ui-marketing";
-import { connectionAtomRuntime } from "../connection/runtime";
-import { useAtomCommand } from "../state/use-atom-command";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { NewDomainDialog, useDomains } from "../marketingDomains";
 import { Badge } from "../components/ui/badge";
@@ -22,13 +17,6 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "../components/ui/select";
 import { SidebarMenuButton } from "../components/ui/sidebar";
 import { Spinner } from "../components/ui/spinner";
 import { toastManager } from "../components/ui/toast";
@@ -38,7 +26,6 @@ import { useConnections } from "./amicitedConnections";
 import { AiAppsWorkbench, aiAppsAttention, useAiAppsFinished } from "./AiAppsWorkbench";
 import { AiVisibilityDashboard } from "./AiVisibilityDashboard";
 import { AiVisibilityPrompts } from "./AiVisibilityPrompts";
-import { PromptDetailView } from "./AiVisibilityPromptDetail";
 import { RunCheckButton } from "./RunCheckDialog";
 import { CheckProgressCard } from "./CheckProgress";
 import { createLocalApi } from "../localApi";
@@ -47,11 +34,6 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { useThreadShell } from "../state/entities";
 import { lastDomains } from "../marketingDomainStore";
 import { engineLevel, sidebarWebsiteVisibility } from "./visibilitySummary";
-
-const visibilityCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  tag: "amicited.tracking.visibility",
-  label: "tracking:visibility",
-});
 
 const configured = (tracking: ReturnType<typeof useTracking>, projectId: string) =>
   tracking.snapshot.configs.some(
@@ -69,8 +51,6 @@ interface VisibilitySearch {
   add?: boolean | undefined;
   /** The check an Issue links to; kept so its link still names it. */
   run?: string | undefined;
-  /** The prompt whose detail the Prompts tab shows. */
-  prompt?: string | undefined;
 }
 /** Website, tab and dialog live in the URL so a reload or a link keeps them. */
 export function parseVisibilitySearch(search: Record<string, unknown>): VisibilitySearch {
@@ -79,21 +59,13 @@ export function parseVisibilitySearch(search: Record<string, unknown>): Visibili
   const tab = tabs.find((t) => t === search.tab);
   const site = text(search.site);
   const run = text(search.run);
-  const prompt = text(search.prompt);
   return {
     ...(site ? { site } : {}),
     ...(tab ? { tab } : {}),
     ...(search.add === true || text(search.add) === "1" ? { add: true } : {}),
     ...(run ? { run } : {}),
-    ...(prompt ? { prompt } : {}),
   };
 }
-
-const periods = [
-  { days: 7, label: "Last 7 days" },
-  { days: 30, label: "Last 30 days" },
-] as const;
-type Period = (typeof periods)[number]["days"];
 
 /** Sits under Issues; follows an AI app check, else says "Set up" until a website tracks prompts. */
 export function AiVisibilitySidebarRow({
@@ -191,44 +163,6 @@ export function AiVisibilitySidebarRow({
   );
 }
 
-function useVisibility(environmentId: EnvironmentId | null, refreshKey: string, days: Period) {
-  const read = useEffectEvent(useAtomCommand(visibilityCommand));
-  const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{
-    environmentId: EnvironmentId;
-    days: Period;
-    rows: readonly DomainVisibility[];
-    failed: boolean;
-  }>();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Rereads the server's computed shares whenever a tracking run changes.
-  useEffect(() => {
-    if (!environmentId) return;
-    let active = true;
-    void read({ environmentId, input: { days } }).then((r) => {
-      if (!active) return;
-      setResult((previous) => ({
-        environmentId,
-        days,
-        rows:
-          r._tag === "Success"
-            ? r.value
-            : previous?.environmentId === environmentId && previous.days === days
-              ? previous.rows
-              : [],
-        failed: r._tag === "Failure",
-      }));
-    });
-    return () => {
-      active = false;
-    };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A tracking run changing is what changes the shares, so it rereads them.
-  }, [environmentId, refreshKey, attempt, days]);
-  return {
-    result: result?.environmentId === environmentId && result.days === days ? result : undefined,
-    retry: () => setAttempt((value) => value + 1),
-  };
-}
-
 const countryName = (country: string) =>
   country === "ZZ"
     ? "Location unavailable"
@@ -246,17 +180,8 @@ export function AiVisibilityPage() {
   const search = parseVisibilitySearch(location.search as Record<string, unknown>);
   const domain = domains.rows.find((d) => d.projectId === search.site) ?? domains.rows[0];
   const plan = useWorkspacePlan(domain?.workspaceId, environmentId);
-  const [days, setDays] = useState<Period>(30);
   const [newDomainOpen, setNewDomainOpen] = useState(false);
   const [watchedProjectId, setWatchedProjectId] = useState<string | null>(null);
-  const refreshKey = tracking.snapshot.runs
-    .map((r) => `${r.id}:${r.status}:${r.answered ?? r.answers.length}`)
-    .join(";");
-  const visibility = useVisibility(
-    domains.loaded && domains.rows.length ? environmentId : null,
-    refreshKey,
-    days,
-  );
   const heading = <h1 className="text-xl font-semibold">AI Visibility</h1>;
   if (domains.readFailed || tracking.failed)
     return (
@@ -322,11 +247,7 @@ export function AiVisibilityPage() {
       rows.find((r) => r.id === engineConnection(id))?.verifications?.[id]?.status === "passed",
   ).length;
   const attention = aiAppsAttention(rows);
-  const current = visibility.result?.rows.find((v) => v.projectId === domain.projectId) ?? null;
   const toDashboard = () => go({ tab: "dashboard" });
-  const openPrompt = (prompt: string) => go({ tab: "prompts", prompt });
-  // An unknown or deleted prompt falls back to the table.
-  const detailPrompt = config?.prompts.find((p) => p.id === search.prompt);
   const cloudDashboard = domain.domainId ? cloudPageUrl("dashboard", domain) : null;
   const runButton = ready ? (
     <RunCheckButton
@@ -394,26 +315,7 @@ export function AiVisibilityPage() {
             />
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Select
-            value={days}
-            onValueChange={(value) => {
-              if (value === 7 || value === 30) setDays(value);
-            }}
-          >
-            <SelectTrigger size="sm" aria-label="Period">
-              <SelectValue>{periods.find((p) => p.days === days)!.label}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              {periods.map((p) => (
-                <SelectItem key={p.days} value={p.days}>
-                  {p.label}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-          {runButton}
-        </div>
+        <div className="flex items-center gap-2">{runButton}</div>
       </header>
       <Tabs.Root
         value={tab}
@@ -447,11 +349,11 @@ export function AiVisibilityPage() {
         <Tabs.Panel value="dashboard">
           <AiVisibilityDashboard
             environmentId={environmentId}
+            projectId={domain.projectId}
             hostname={domain.hostname}
-            visibility={current}
-            loading={!visibility.result}
-            failed={visibility.result?.failed ?? false}
-            onRetry={visibility.retry}
+            runs={tracking.snapshot.runs.filter(
+              (r) => r.projectId === domain.projectId && r.status !== "missed",
+            )}
             trackedPromptIds={config?.prompts.map((p) => p.id) ?? []}
             running={latest?.status === "running"}
             progress={
@@ -472,33 +374,20 @@ export function AiVisibilityPage() {
           />
         </Tabs.Panel>
         <Tabs.Panel value="prompts">
-          {detailPrompt ? (
-            <PromptDetailView
-              environmentId={environmentId}
-              domain={domain}
-              prompt={detailPrompt}
-              days={days}
-              refreshKey={refreshKey}
-              onBack={() => go({ tab: "prompts" })}
-            />
-          ) : (
-            <AiVisibilityPrompts
-              environmentId={environmentId}
-              domain={domain}
-              visibility={current}
-              adding={search.add ?? false}
-              onAddingChange={(open) =>
-                go({
-                  tab: "prompts",
-                  ...(open ? { add: true } : {}),
-                  ...(search.run ? { run: search.run } : {}),
-                })
-              }
-              onOpenPrompt={openPrompt}
-              evidenceRunId={search.run}
-              onCloseEvidence={() => go({ tab: "prompts" })}
-            />
-          )}
+          <AiVisibilityPrompts
+            environmentId={environmentId}
+            domain={domain}
+            adding={search.add ?? false}
+            onAddingChange={(open) =>
+              go({
+                tab: "prompts",
+                ...(open ? { add: true } : {}),
+                ...(search.run ? { run: search.run } : {}),
+              })
+            }
+            evidenceRunId={search.run}
+            onCloseEvidence={() => go({ tab: "prompts" })}
+          />
         </Tabs.Panel>
         <Tabs.Panel value="apps">
           <AiAppsWorkbench

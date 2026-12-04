@@ -91,29 +91,10 @@ vi.mock("./amicitedTracking", () => ({
   }),
 }));
 vi.mock("./AiVisibilityPrompts", () => ({
-  AiVisibilityPrompts: (props: {
-    domain: { hostname: string };
-    adding: boolean;
-    onOpenPrompt(id: string): void;
-  }) => (
-    <>
-      <p data-testid="prompts-tab">
-        {props.domain.hostname}
-        {props.adding ? " adding" : ""}
-      </p>
-      <button type="button" onClick={() => props.onOpenPrompt("a-1")}>
-        Open prompt
-      </button>
-    </>
-  ),
-}));
-vi.mock("./AiVisibilityPromptDetail", () => ({
-  PromptDetailView: (props: { prompt: { text: string }; days: number; onBack(): void }) => (
-    <p data-testid="prompt-detail">
-      {props.prompt.text} · {props.days}
-      <button type="button" onClick={props.onBack}>
-        All prompts
-      </button>
+  AiVisibilityPrompts: (props: { domain: { hostname: string }; adding: boolean }) => (
+    <p data-testid="prompts-tab">
+      {props.domain.hostname}
+      {props.adding ? " adding" : ""}
     </p>
   ),
 }));
@@ -184,31 +165,5 @@ it("labels the run button for the first check until the website has a run", asyn
       router: "/visibility?site=a&tab=prompts",
     });
     await expect.element(screen.getByRole("button", { name: c.label }).first()).toBeVisible();
-  }
-});
-
-it("opens a prompt's detail in the URL, back to the table, and the table for an unknown prompt", async () => {
-  setup(true, [config("a", 2)]);
-  {
-    await using screen = await render(<AiVisibilityPage />, {
-      router: "/visibility?site=a&tab=prompts",
-    });
-    await screen.getByRole("button", { name: "Open prompt" }).click();
-    await expect.element(screen.getByTestId("prompt-detail")).toMatchTextContent(/^prompt 1 · 30/);
-    expect(screen.router?.state.location.search).toMatchObject({
-      site: "a",
-      tab: "prompts",
-      prompt: "a-1",
-    });
-    await screen.getByRole("button", { name: "All prompts" }).click();
-    await expect.element(screen.getByTestId("prompts-tab")).toBeVisible();
-    expect(screen.router?.state.location.search).not.toHaveProperty("prompt");
-  }
-  {
-    await using screen = await render(<AiVisibilityPage />, {
-      router: "/visibility?site=a&tab=prompts&prompt=gone",
-    });
-    await expect.element(screen.getByTestId("prompts-tab")).toBeVisible();
-    await expect.element(screen.getByTestId("prompt-detail")).not.toBeInTheDocument();
   }
 });

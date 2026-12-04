@@ -1038,9 +1038,6 @@ importers:
       '@amicited/identity':
         specifier: workspace:*
         version: link:../amicited-identity
-      '@amicited/tools':
-        specifier: workspace:*
-        version: link:../amicited-tools
       '@amicited/tools-core':
         specifier: workspace:*
         version: link:../amicited-tools-core

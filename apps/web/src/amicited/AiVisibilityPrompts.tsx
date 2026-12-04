@@ -1,19 +1,25 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { LockIcon, PencilIcon, PlusIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  LockIcon,
+  PencilIcon,
+  PlusIcon,
+  SearchIcon,
+  Trash2Icon,
+  XIcon,
+} from "lucide-react";
 import type {
   TrackingAnswer,
   TrackingConfig,
   TrackingEngine,
   TrackingRun,
 } from "@amicited/cloud-client/tracking";
-import {
-  answerNamesBrand,
-  type DomainVisibility,
-  type PromptVisibility,
-} from "@amicited/cloud-client/visibility";
+import { answerNamesBrand, latestVisibilityRun } from "@amicited/cloud-client/visibility";
+import { cloudPageUrl } from "@amicited/cloud-client/model";
 import type { Domain } from "@amicited/cloud-client/domains";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { cn } from "../lib/utils";
+import { createLocalApi } from "../localApi";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle, EmptyContent } from "../components/ui/empty";
@@ -41,10 +47,10 @@ import { newPrompts } from "./promptInput";
 import { answerStatus, engineLabel } from "./trackingPresentation";
 import { dayLabel } from "./AiVisibilityDashboard";
 
-type Notice = Exclude<SaveOutcome, { status: "saved" }> | { status: "answer" };
+type Notice = Exclude<SaveOutcome, { status: "saved" }>;
 
 /** Edit, delete and resume through the website's one save path; `notice` says why a save failed. */
-export function usePromptEdits(environmentId: EnvironmentId, domain: Domain) {
+function usePromptEdits(environmentId: EnvironmentId, domain: Domain) {
   const { tracking, config, save } = useWebsiteTracking(environmentId, domain);
   const [notice, setNotice] = useState<Notice | null>(null);
   const update = async (
@@ -79,7 +85,7 @@ export function usePromptEdits(environmentId: EnvironmentId, domain: Domain) {
   return { tracking, config, notice, setNotice, update, rename };
 }
 
-export function PromptNotice({
+function PromptNotice({
   notice,
   workspaceId,
   environmentId,
@@ -96,26 +102,34 @@ export function PromptNotice({
     />
   ) : (
     <p role="alert" className="text-destructive-foreground">
-      {notice.status === "answer" ? "Could not open the answer." : notice.message}
+      {notice.message}
     </p>
   );
 }
 
+/** How the latest check's asks of one prompt went, one logo per AI app. */
 function AppLogos({
   engines,
-  row,
+  answers,
   onOpen,
 }: {
   engines: readonly TrackingEngine[];
-  row: PromptVisibility | undefined;
-  onOpen(runId: string, engine: TrackingEngine): void;
+  answers: readonly TrackingAnswer[];
+  onOpen(answer: TrackingAnswer): void;
 }) {
   return (
     <div className="flex items-center gap-0.5">
       {engines.map((engine) => {
         const Icon = aiAppIcons[engine];
-        const result = row?.engines.find((e) => e.engine === engine);
-        const state = !result ? "no answer yet" : result.named ? "named" : "not named";
+        const answer = answers.find((a) => a.engine === engine);
+        const named = answer ? answerNamesBrand(answer) : false;
+        const state = !answer
+          ? "no answer yet"
+          : answer.status !== "answered"
+            ? answerStatus(answer).toLowerCase()
+            : named
+              ? "named"
+              : "not named";
         return (
           <Button
             key={engine}
@@ -123,10 +137,10 @@ function AppLogos({
             size="icon-xs"
             aria-label={`${engineLabel(engine)}: ${state}`}
             title={`${engineLabel(engine)}: ${state}`}
-            disabled={!result}
-            onClick={() => result && onOpen(result.runId, engine)}
+            disabled={!answer}
+            onClick={() => answer && onOpen(answer)}
           >
-            <Icon aria-hidden className={cn("size-4", !result?.named && "opacity-30 grayscale")} />
+            <Icon aria-hidden className={cn("size-4", !named && "opacity-30 grayscale")} />
           </Button>
         );
       })}
@@ -134,32 +148,22 @@ function AppLogos({
   );
 }
 
-function Results({ row }: { row: PromptVisibility | undefined }) {
-  if (!row) return <span className="text-muted-foreground">–</span>;
-  const cited = row.citations > 0 || row.engines.some((e) => e.named);
+/** The latest check's result for one prompt; trends and answers are AmICited's. */
+function LatestResult({ answers }: { answers: readonly TrackingAnswer[] }) {
+  const answered = answers.filter((a) => a.status === "answered");
+  if (answered.length === 0) return <span className="text-muted-foreground">–</span>;
+  const named = answered.filter(answerNamesBrand);
+  const positions = named.flatMap((a) => (a.position === null ? [] : [a.position]));
   return (
     <div className="flex items-center gap-1.5">
-      <Badge variant="outline">
-        {row.citations} citation{row.citations === 1 ? "" : "s"}
-      </Badge>
-      {row.rank !== null && <Badge variant="info">#{row.rank}</Badge>}
-      {cited ? (
-        <Badge variant="success">Cited</Badge>
+      {named.length > 0 ? (
+        <Badge variant="success">
+          Named in {named.length} of {answered.length}
+        </Badge>
       ) : (
-        <span className="text-muted-foreground">Not cited</span>
+        <span className="text-muted-foreground">Not named</span>
       )}
-    </div>
-  );
-}
-
-function ShareOfVoice({ value }: { value: number | null | undefined }) {
-  if (value == null) return <span className="text-muted-foreground">–</span>;
-  return (
-    <div className="flex items-center gap-2">
-      <span aria-hidden className="h-1 w-14 overflow-hidden rounded-full bg-muted">
-        <span className="block h-full bg-primary" style={{ width: `${Math.min(100, value)}%` }} />
-      </span>
-      <span>{Math.round(value)}%</span>
+      {positions.length > 0 && <Badge variant="info">#{Math.min(...positions)}</Badge>}
     </div>
   );
 }
@@ -167,19 +171,15 @@ function ShareOfVoice({ value }: { value: number | null | undefined }) {
 export function AiVisibilityPrompts({
   environmentId,
   domain,
-  visibility,
   adding,
   onAddingChange,
-  onOpenPrompt,
   evidenceRunId,
   onCloseEvidence,
 }: {
   environmentId: EnvironmentId;
   domain: Domain;
-  visibility: DomainVisibility | null;
   adding: boolean;
   onAddingChange(open: boolean): void;
-  onOpenPrompt(promptId: string): void;
   /** A saved check to list, from an Issue's or the Dashboard's link. */
   evidenceRunId?: string | undefined;
   onCloseEvidence(): void;
@@ -199,15 +199,13 @@ export function AiVisibilityPrompts({
   const commitEdit = async () => {
     if (editing && (await rename(editing.id, editing.text))) setEditing(null);
   };
-  const openAnswer = async (runId: string, promptId: string, engine: TrackingEngine) => {
-    const result = await tracking.detail({ environmentId, input: { runId } });
-    const found =
-      result._tag === "Success"
-        ? result.value?.answers.find((a) => a.promptId === promptId && a.engine === engine)
-        : undefined;
-    if (found) setAnswer(found);
-    else setNotice({ status: "answer" });
-  };
+  const latest = latestVisibilityRun(tracking.snapshot.runs, domain.projectId);
+  const cloudUrl = (promptId: string | undefined) =>
+    domain.domainId ? cloudPageUrl("prompts", { ...domain, promptId }) : undefined;
+  const openCloud = (url: string) =>
+    void createLocalApi()
+      .shell.openExternal(url)
+      .catch(() => setNotice({ status: "failed", message: "Could not open AmICited." }));
 
   const query = search.trim().toLowerCase();
   const rows = config.prompts.filter((p) => !query || p.text.toLowerCase().includes(query));
@@ -279,8 +277,7 @@ export function AiVisibilityPrompts({
               <TableRow>
                 <TableHead>Prompt</TableHead>
                 <TableHead>AI apps</TableHead>
-                <TableHead>Results</TableHead>
-                <TableHead>Share of voice</TableHead>
+                <TableHead>Latest check</TableHead>
                 <TableHead>
                   <span className="sr-only">Actions</span>
                 </TableHead>
@@ -288,7 +285,8 @@ export function AiVisibilityPrompts({
             </TableHeader>
             <TableBody>
               {rows.map((prompt) => {
-                const row = visibility?.prompts.find((p) => p.promptId === prompt.id);
+                const answers = latest?.answers.filter((a) => a.promptId === prompt.id) ?? [];
+                const url = prompt.cloudId ? cloudUrl(prompt.cloudId) : undefined;
                 return (
                   <TableRow key={prompt.id}>
                     <TableCell className="w-full min-w-64 whitespace-normal">
@@ -313,16 +311,9 @@ export function AiVisibilityPrompts({
                         />
                       ) : (
                         <span className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            className={cn(
-                              "rounded-sm text-left underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                              !prompt.enabled && "text-muted-foreground",
-                            )}
-                            onClick={() => onOpenPrompt(prompt.id)}
-                          >
+                          <span className={cn(!prompt.enabled && "text-muted-foreground")}>
                             {prompt.text}
-                          </button>
+                          </span>
                           {!prompt.enabled && (
                             <Badge
                               variant="outline"
@@ -339,20 +330,24 @@ export function AiVisibilityPrompts({
                       )}
                     </TableCell>
                     <TableCell>
-                      <AppLogos
-                        engines={config.engines}
-                        row={row}
-                        onOpen={(runId, engine) => void openAnswer(runId, prompt.id, engine)}
-                      />
+                      <AppLogos engines={config.engines} answers={answers} onOpen={setAnswer} />
                     </TableCell>
                     <TableCell>
-                      <Results row={row} />
-                    </TableCell>
-                    <TableCell>
-                      <ShareOfVoice value={row?.shareOfVoice} />
+                      <LatestResult answers={answers} />
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-0.5">
+                        {url && (
+                          <Button
+                            variant="ghost-muted"
+                            size="icon-xs"
+                            aria-label={`Open ${prompt.text} in AmICited`}
+                            title="Answers and history in AmICited"
+                            onClick={() => openCloud(url)}
+                          >
+                            <ArrowUpRightIcon aria-hidden />
+                          </Button>
+                        )}
                         <Button
                           variant="ghost-muted"
                           size="icon-xs"
@@ -384,7 +379,7 @@ export function AiVisibilityPrompts({
               })}
               {rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={5}>
+                  <TableCell colSpan={4}>
                     <span className="text-muted-foreground">No prompts match</span>
                   </TableCell>
                 </TableRow>
@@ -422,7 +417,11 @@ export function AiVisibilityPrompts({
           onClose={() => onAddingChange(false)}
         />
       )}
-      <AnswerDialog answer={answer} onClose={() => setAnswer(null)} />
+      <AnswerDialog
+        answer={answer}
+        cloudUrl={cloudUrl(config.prompts.find((p) => p.id === answer?.promptId)?.cloudId)}
+        onClose={() => setAnswer(null)}
+      />
     </div>
   );
 }

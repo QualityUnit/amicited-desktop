@@ -1,6 +1,6 @@
 import { EngineStop, VisibilityEngine, defaultTiming, type EngineContext } from "../engine.ts";
 import { inspect, type EnginePage } from "../page.ts";
-import type { RawAnswer } from "../result.ts";
+import { uniqueQueries, type RawAnswer } from "../result.ts";
 import type { ProbeResult } from "../sites.ts";
 import {
   perplexityPrepare,
@@ -39,6 +39,25 @@ export function stripCitationMarkers(markdown: string) {
     .trim();
 }
 
+/** The web searches a thread entry's plan ran: every `queries` list in its blocks, as text. */
+export function threadSearchQueries(blocks: unknown): string[] {
+  const found: unknown[] = [];
+  const walk = (value: unknown, depth: number) => {
+    if (depth > 8 || !value || typeof value !== "object") return;
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, depth + 1);
+      return;
+    }
+    for (const [key, child] of Object.entries(value)) {
+      if (key === "queries" && Array.isArray(child))
+        for (const q of child) found.push(typeof q === "string" ? q : record(q).query);
+      else walk(child, depth + 1);
+    }
+  };
+  walk(blocks, 0);
+  return uniqueQueries(found);
+}
+
 function fromThread(thread: NonNullable<PerplexityPageAnswer["thread"]>) {
   const entry = thread.entries.at(-1);
   if (!entry) return null;
@@ -67,6 +86,7 @@ function fromThread(thread: NonNullable<PerplexityPageAnswer["thread"]>) {
   return {
     text: stripCitationMarkers(markdown.map((m) => m.answer).join("\n\n")),
     links,
+    searchQueries: threadSearchQueries(blocks),
     finished:
       ["COMPLETED", "FAILED"].includes(status) ||
       (markdown.length > 0 && markdown.every((m) => m.done) && status !== "IN_PROGRESS"),
@@ -82,6 +102,7 @@ export function perplexityAnswer(snapshot: PerplexityPageAnswer): PerplexityAnsw
     : {
         text: page.text.trim(),
         links: page.links,
+        searchQueries: thread?.searchQueries ?? [],
         finished: thread?.finished ?? (page.finished && !page.busy),
         via: "page" as const,
       };
@@ -170,6 +191,6 @@ export class PerplexityEngine extends VisibilityEngine {
   protected override async extract(page: EnginePage): Promise<RawAnswer> {
     const answer = await this.read(page);
     if (!answer.text) throw new Error("Perplexity's answer was empty.");
-    return { text: answer.text, links: answer.links };
+    return { text: answer.text, links: answer.links, searchQueries: answer.searchQueries ?? [] };
   }
 }

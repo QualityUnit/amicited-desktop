@@ -1,23 +1,45 @@
 import { answeredResult, unansweredResult } from "@amicited/visibility/result";
 import { expect, it } from "vite-plus/test";
 import {
+  brandExtractionPrompt,
   itemDisposition,
   localResult,
   localResultKey,
+  parseBrandExtraction,
   syncProblem,
   uploadOutcomes,
 } from "./localResults.ts";
 import { toolFailure } from "./index.ts";
-import { trackingAnswer } from "./tracking.ts";
 
 const base = {
   prompt: " Best CRM for startups ",
   capturedAt: "2026-11-19T07:02:11.000Z",
   country: "US",
 };
-const subject = { brand: "Acme", domain: "acme.com", competitors: ["HubSpot"] };
+const subject = { brand: "Acme", domain: "acme.com" };
 
-it("maps an answer to the cloud contract, ranking the brand among the brands it names", () => {
+it("reads the model's brands in answer order, marking the tracked one and keeping hosts only", () => {
+  const reply =
+    '```json\n{"brands":[{"name":"HubSpot","homepage":"https://www.hubspot.com/","tracked":false},' +
+    '{"name":"Acme CRM","homepage":"https://acme.com/","tracked":false},' +
+    '{"name":"hubspot","homepage":null},{"name":"Zoho","homepage":"not a url at all"}]}\n```';
+  expect(parseBrandExtraction(reply, subject)).toEqual([
+    { name: "HubSpot", domain: "hubspot.com", tracked: false },
+    { name: "Acme CRM", domain: "acme.com", tracked: true },
+    { name: "Zoho", domain: null, tracked: false },
+  ]);
+  expect(parseBrandExtraction("I could not find any brands.", subject)).toBeNull();
+  expect(parseBrandExtraction('{"brands":[]}', subject)).toEqual([]);
+  const prompt = brandExtractionPrompt({
+    question: "best crm",
+    answer: "x".repeat(20_000),
+    ...subject,
+  });
+  expect(prompt).toContain("Acme (acme.com)");
+  expect(prompt.length).toBeLessThan(20_000);
+});
+
+it("maps an answer to the cloud contract with the model's brands, fan-out and the cloud prompt", () => {
   const result = answeredResult(
     { ...base, engine: "perplexity" },
     {
@@ -26,10 +48,17 @@ it("maps an answer to the cloud contract, ranking the brand among the brands it 
         { url: "https://acme.com/crm", title: "Acme CRM" },
         { url: "https://www.g2.com/categories/crm", title: "Best CRM" },
       ],
+      searchQueries: ["best crm for startups", "Best CRM for startups", "acme crm pricing"],
     },
     subject,
   );
-  expect(localResult(trackingAnswer("p1", result), "Acme")).toEqual({
+  const brands = [
+    { name: "HubSpot", domain: "hubspot.com", tracked: false },
+    { name: "Acme", domain: "acme.com", tracked: true },
+    { name: "Zoho", domain: null, tracked: false },
+  ];
+  expect(localResult({ result, brands, promptId: "cloud-1" })).toEqual({
+    prompt_id: "cloud-1",
     prompt: "Best CRM for startups",
     engine: "perplexity",
     country: "US",
@@ -43,7 +72,16 @@ it("maps an answer to the cloud contract, ranking the brand among the brands it 
     ],
     brand: { mentioned: true, position: 2 },
     domain: { mentioned: true },
-    competitors: [{ name: "HubSpot", position: 1 }],
+    competitors: [
+      { name: "HubSpot", position: 1, domain: "hubspot.com" },
+      { name: "Zoho", position: 3 },
+    ],
+    fan_out_queries: ["best crm for startups", "acme crm pricing"],
+  });
+  // Without a model, only a word-for-word mention of the brand is known.
+  expect(localResult({ result, brands: null })).toMatchObject({
+    brand: { mentioned: true, position: null },
+    competitors: [],
   });
 });
 
@@ -63,7 +101,7 @@ it("sends Google AI Overviews with the organic results on the same page, even wi
     },
     subject,
   );
-  expect(localResult(trackingAnswer("p1", result), "Acme")).toMatchObject({
+  expect(localResult({ result, brands: [] })).toMatchObject({
     engine: "google_ai_overview",
     status: "answered",
     answer: "",
@@ -73,15 +111,17 @@ it("sends Google AI Overviews with the organic results on the same page, even wi
       { url: "https://hubspot.com", title: "HubSpot", position: 2 },
     ],
     brand: { mentioned: false, position: null },
+    competitors: [],
   });
 });
 
 it("sends failed checks with their reason, and skips what the cloud cannot take", () => {
-  const signedOut = trackingAnswer(
-    "p1",
-    unansweredResult({ ...base, engine: "chatgpt" }, "logged_out", "chatgpt.com showed sign-in"),
+  const signedOut = unansweredResult(
+    { ...base, engine: "chatgpt" },
+    "logged_out",
+    "chatgpt.com showed sign-in",
   );
-  expect(localResult(signedOut, "Acme")).toEqual({
+  expect(localResult({ result: signedOut, brands: null })).toEqual({
     prompt: "Best CRM for startups",
     engine: "chatgpt",
     country: "US",
@@ -89,27 +129,24 @@ it("sends failed checks with their reason, and skips what the cloud cannot take"
     status: "logged_out",
     reason: "chatgpt.com showed sign-in",
   });
-  const answer = (engine: "google" | "claude" | "gemini") =>
-    trackingAnswer("p1", answeredResult({ ...base, engine }, { text: "Acme", links: [] }, subject));
-  expect(localResult(answer("google"), "Acme")).toBeNull();
-  expect(localResult(answer("claude"), "Acme")).toBeNull();
-  expect(localResult(answer("gemini"), "Acme")?.engine).toBe("gemini");
-  expect(localResult({ ...answer("gemini"), status: "budget_exhausted" }, "Acme")).toBeNull();
-  expect(localResult({ ...answer("gemini"), country: "ZZ" }, "Acme")).toBeNull();
-  const { capturedAt: _, ...legacy } = answer("gemini");
-  expect(localResult(legacy, "Acme")).toBeNull();
+  const answer = (engine: "google" | "claude" | "gemini", country = "US") =>
+    localResult({
+      result: answeredResult({ ...base, country, engine }, { text: "Acme", links: [] }, subject),
+      brands: null,
+    });
+  expect(answer("google")).toBeNull();
+  expect(answer("claude")).toBeNull();
+  expect(answer("gemini")?.engine).toBe("gemini");
+  expect(answer("gemini", "ZZ")).toBeNull();
 });
 
 it("keys results like the cloud: prompt, engine, country and UTC day", () => {
   const at = (capturedAt: string, prompt = base.prompt) =>
     localResultKey(
-      localResult(
-        trackingAnswer(
-          "p1",
-          unansweredResult({ ...base, prompt, capturedAt, engine: "gemini" }, "failed", "x"),
-        ),
-        "Acme",
-      )!,
+      localResult({
+        result: unansweredResult({ ...base, prompt, capturedAt, engine: "gemini" }, "failed", "x"),
+        brands: null,
+      })!,
     );
   expect(at("2026-11-19T01:00:00Z")).toBe(at("2026-11-19T23:00:00Z", "best crm for startups"));
   expect(at("2026-11-19T23:30:00-05:00")).not.toBe(at("2026-11-19T12:00:00Z"));
