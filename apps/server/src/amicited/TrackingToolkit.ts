@@ -15,7 +15,7 @@ export const TrackingToolkit = Toolkit.make(
     failure: OrchestratorMcpFailure,
     failureMode: "return",
     description:
-      "Read local AI visibility answers for this domain, or start today's check in the user's signed-in browser. Progress is available by reading again. Requires saved tracking prompts; sign-in failures need the user's action in Connections.",
+      "Read how this computer's AI visibility checks for this domain went, or start today's check in the user's signed-in browser. Answer text, citations and brands are in AmICited: read them with amicited_cloud_call. Requires saved tracking prompts; sign-in failures need the user's action in Connections.",
     parameters: Schema.Struct({
       action: Schema.Literals(["results", "run"]),
       runId: Schema.optionalKey(Schema.String),
@@ -58,7 +58,6 @@ const call = Effect.fn("Tracking.mcp")(
       country: s.country,
       config: s.configs.find((c) => c.projectId === projectId),
       sync: s.sync?.find((c) => c.projectId === projectId) ?? null,
-      visibility: (yield* tracking.visibility(projectId))[0] ?? null,
       runs: selected.filter((r) => r?.projectId === projectId),
     };
   },

@@ -2,7 +2,8 @@ import { useState, type ReactNode } from "react";
 import { ChevronRightIcon, SparklesIcon } from "lucide-react";
 import { ProjectId, type EnvironmentId } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { DomainVisibility } from "@amicited/cloud-client/visibility";
+import type { TrackingRun } from "@amicited/cloud-client/tracking";
+import { answerNamesBrand, latestVisibilityRun } from "@amicited/cloud-client/visibility";
 import { analyzeVisibilityPrompt } from "@amicited/cloud-client/issues";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { Button } from "../components/ui/button";
@@ -14,13 +15,10 @@ export function AiVisibilityDashboard({
   ...local
 }: {
   environmentId: EnvironmentId;
+  projectId: string;
   hostname: string;
-  visibility: DomainVisibility | null;
-  /** No result has arrived for this website and period yet. */
-  loading: boolean;
-  failed: boolean;
-  onRetry(): void;
-  /** Answers of deleted prompts still count in the totals, but only tracked prompts are listed. */
+  /** This website's checks, newest first. */
+  runs: readonly TrackingRun[];
   trackedPromptIds: readonly string[];
   running: boolean;
   onAddPrompts(): void;
@@ -36,28 +34,28 @@ export function AiVisibilityDashboard({
         <CloudDashboard
           url={cloud.url}
           title={`See how ${local.hostname} shows up in AI answers`}
-          description="Share of voice over time, competitors, cited domains and every answer, including the ones this computer checked and synced."
+          description="Share of voice over time, competitors, cited domains and every answer, including the ones this computer checked and uploaded."
           action="Open dashboard"
         />
       )}
       {progress}
-      {(!local.running || !!local.visibility?.answers) && <LocalSummary {...local} />}
+      {(!local.running || local.runs.some((r) => r.status !== "running")) && (
+        <LocalSummary {...local} />
+      )}
     </div>
   );
 }
 
-/** What this computer checked; the numbers and charts are AmICited's dashboard. */
+/** How this computer's checks went; the answers, numbers and charts are AmICited's dashboard. */
 function LocalSummary({
   environmentId,
+  projectId,
   hostname,
-  visibility,
-  loading,
-  failed,
-  onRetry,
+  runs,
   trackedPromptIds,
   onAddPrompts,
   onOpenRun,
-}: Omit<Parameters<typeof AiVisibilityDashboard>[0], "cloud" | "progress">) {
+}: Omit<Parameters<typeof AiVisibilityDashboard>[0], "cloud" | "progress" | "running">) {
   if (trackedPromptIds.length === 0)
     return (
       <EmptyState>
@@ -67,82 +65,60 @@ function LocalSummary({
         </Button>
       </EmptyState>
     );
-  if (failed && !visibility)
-    return (
-      <EmptyState>
-        <span role="alert">Could not load results</span>
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          Retry
-        </Button>
-      </EmptyState>
-    );
-  if (loading)
-    return (
-      <EmptyState>
-        <span role="status">Loading results…</span>
-      </EmptyState>
-    );
-  if (!visibility || visibility.answers === 0)
+  const latest = latestVisibilityRun(runs, projectId);
+  if (!latest)
     return (
       <div className="flex flex-col gap-3">
         <EmptyState>
           <span>No answers yet</span>
-          {visibility?.lastCheckDay && <Coverage visibility={visibility} />}
         </EmptyState>
-        {visibility && <CheckHistory visibility={visibility} onOpenRun={onOpenRun} />}
+        <CheckHistory runs={runs} onOpenRun={onOpenRun} />
       </div>
     );
   return (
-    <DashboardResults
-      environmentId={environmentId}
-      hostname={hostname}
-      visibility={visibility}
-      failed={failed}
-      onRetry={onRetry}
-      onOpenRun={onOpenRun}
-    />
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <Coverage run={latest} />
+        <AnalyzeButton environmentId={environmentId} projectId={projectId} hostname={hostname} />
+      </div>
+      <CheckHistory runs={runs} onOpenRun={onOpenRun} />
+    </div>
   );
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-/** How many planned checks this computer ran and answered, so a gap is not read as "not named". */
-function Coverage({ visibility }: { visibility: DomainVisibility }) {
-  const { answers, namedAnswers, planned, checked, lastCheckDay } = visibility;
+/** The latest check this computer ran, so a gap is not read as "not named". */
+function Coverage({ run }: { run: TrackingRun }) {
+  const answered = run.answers.filter((a) => a.status === "answered");
   return (
     <span className="text-xs text-muted-foreground">
-      {namedAnswers !== undefined && answers > 0
-        ? `Brand named in ${namedAnswers} of ${answers} collected answers`
-        : `${answers} collected answers`}
-      {planned !== undefined && ` · ${answers} of ${planned} planned checks returned an answer`}
-      {checked !== undefined && planned !== undefined && checked < planned
-        ? ` · ${plural(planned - checked, "check")} missing`
-        : ""}
-      {lastCheckDay && ` · last check ${dayLabel(lastCheckDay)}`}
+      Brand named in {answered.filter(answerNamesBrand).length} of {answered.length} answers ·{" "}
+      {answered.length} of {run.total} checks returned an answer · last check {dayLabel(run.day)}
     </span>
   );
 }
 
-/** Each check in the period, opening its answers in the Prompts tab. */
+/** Each check this computer ran, opening how its asks ended in the Prompts tab. */
 function CheckHistory({
-  visibility,
+  runs,
   onOpenRun,
 }: {
-  visibility: DomainVisibility;
+  runs: readonly TrackingRun[];
   onOpenRun(runId: string): void;
 }) {
-  if (!visibility.history?.length) return null;
+  if (runs.length === 0) return null;
   return (
     <details className="group text-sm">
       <summary className="flex cursor-pointer items-center gap-1 text-muted-foreground hover:text-foreground">
         <ChevronRightIcon aria-hidden className="size-4 group-open:rotate-90" />
-        Answers by check
+        Checks on this computer
       </summary>
       <ul className="mt-2 flex max-h-52 flex-col gap-1 overflow-auto">
-        {visibility.history.map((run) => (
+        {runs.map((run) => (
           <li key={run.id}>
             <Button size="xs" variant="ghost" onClick={() => onOpenRun(run.id)}>
-              {dayLabel(run.day)} · {run.answers} of {run.total} answered
+              {dayLabel(run.day)} ·{" "}
+              {run.answered ?? run.answers.filter((a) => a.status === "answered").length} of{" "}
+              {run.total} answered
             </Button>
           </li>
         ))}
@@ -190,44 +166,6 @@ function AnalyzeButton({
         <SparklesIcon />
         {state === "starting" ? "Starting…" : "Analyze with agent"}
       </Button>
-    </div>
-  );
-}
-
-function DashboardResults({
-  environmentId,
-  hostname,
-  visibility,
-  failed,
-  onRetry,
-  onOpenRun,
-}: {
-  environmentId: EnvironmentId;
-  hostname: string;
-  visibility: DomainVisibility;
-  failed: boolean;
-  onRetry(): void;
-  onOpenRun(runId: string): void;
-}) {
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        <Coverage visibility={visibility} />
-        {failed && (
-          <>
-            <span role="alert">Could not refresh results</span>
-            <Button variant="outline" size="xs" onClick={onRetry}>
-              Retry
-            </Button>
-          </>
-        )}
-        <AnalyzeButton
-          environmentId={environmentId}
-          projectId={visibility.projectId}
-          hostname={hostname}
-        />
-      </div>
-      <CheckHistory visibility={visibility} onOpenRun={onOpenRun} />
     </div>
   );
 }

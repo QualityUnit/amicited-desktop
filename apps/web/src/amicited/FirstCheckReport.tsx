@@ -1,8 +1,8 @@
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited owns the report layout. */
 import type { Domain } from "@amicited/cloud-client/domains";
 import type { TrackingRun } from "@amicited/cloud-client/tracking";
+import { cloudPageUrl } from "@amicited/cloud-client/model";
 import { MarketingLink } from "@amicited/ui-marketing";
-import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../components/ui/collapsible";
 import { Button } from "../components/ui/button";
 import { engineLabel } from "./trackingPresentation";
 export function FirstCheckReport({
@@ -29,13 +29,7 @@ export function FirstCheckReport({
   const named = answers.filter((a) => a.mentioned).length;
   const visibility = run.visibility ?? (answers.length ? (named / answers.length) * 100 : null);
   const competitors = [...new Set(answers.flatMap((a) => a.competitorsMentioned))];
-  const citations = answers.flatMap((a) => a.citations);
-  const sources = [...new Set(citations)]
-    .sort(
-      (a, b) =>
-        citations.filter((url) => url === b).length - citations.filter((url) => url === a).length,
-    )
-    .slice(0, 5);
+  const cited = answers.filter((a) => a.cited).length;
   return (
     <section className="am-first-check" aria-label="First AI visibility check" aria-live="polite">
       <p>
@@ -107,18 +101,9 @@ export function FirstCheckReport({
             {visibility == null ? "unavailable" : `${Math.round(visibility)}%`} visibility).
           </p>
           <p>Competitors recommended instead: {competitors.join(", ") || "None identified"}</p>
-          <Collapsible>
-            <CollapsibleTrigger>Top cited sources</CollapsibleTrigger>
-            <CollapsiblePanel>
-              {sources.map((url) => (
-                <p key={url}>
-                  <a href={url} target="_blank" rel="noreferrer">
-                    {url}
-                  </a>
-                </p>
-              ))}
-            </CollapsiblePanel>
-          </Collapsible>
+          <p>
+            {domain.hostname} cited in {cited} of {answers.length} answers.
+          </p>
           <p>
             Possible next steps to discuss on {domain.hostname}. Ask your assistant to review the
             evidence before drafting anything that goes live.
@@ -136,7 +121,7 @@ export function FirstCheckReport({
                   size="sm"
                   onClick={() =>
                     onFix(
-                      `${fix}. Show a draft for approval before publishing. Read this check using amicited_tracking (run ${run.id}) and use its results as evidence.`,
+                      `${fix}. Show a draft for approval before publishing. Read the answers to ${domain.hostname}'s prompts in AmICited with amicited_cloud_discover and amicited_cloud_call, and use them as evidence.`,
                     )
                   }
                 >
@@ -154,8 +139,13 @@ export function FirstCheckReport({
           </Button>
         )}
       <MarketingLink href={`/prompts?site=${encodeURIComponent(domain.projectId)}`}>
-        All answers and prompts
+        All prompts
       </MarketingLink>
+      {domain.domainId && run.answers.some((a) => a.status === "answered") && (
+        <MarketingLink href={cloudPageUrl("prompts", domain)}>
+          Read the answers in AmICited
+        </MarketingLink>
+      )}
       {run.answers.some((a) => a.status === "needs_sign_in") && (
         <MarketingLink href="/marketing-settings">Sign in again in Connections</MarketingLink>
       )}

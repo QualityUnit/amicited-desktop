@@ -15,11 +15,13 @@ workspace and website. The AI Visibility page is the first example.
 - Do not add local charts, trend lines, KPI tiles, top-N lists or history tables
   for data the cloud has. AmICited computes them once; a second copy in the
   desktop drifts and shows different numbers. Link to the cloud page instead.
-- What this computer did may stay local: which checks ran, failures, and the
-  raw answers as evidence. Numbers and charts belong to the cloud.
-- Build every URL with `cloudPageUrl(page, { workspaceId, domainId })` from
-  `@amicited/cloud-client/model`. It sets the cloud's own query params, `ws` and
-  `domainId`. Add a page to its `CloudPage` union when you link a new one.
+- Only what this computer did stays local: the prompts and their settings,
+  which checks ran, and how each ask ended (named, position, failure reason).
+  Answer text, sources, brands and fan-out are uploaded and read in the cloud.
+- Build every URL with `cloudPageUrl(page, { workspaceId, domainId, promptId })`
+  from `@amicited/cloud-client/model`. It sets the cloud's own query params, `ws`,
+  `domainId` and, on the Prompts page, `prompt`. Add a page to its `CloudPage`
+  union when you link a new one.
 - Render the link with `CloudDashboard` (`apps/web/src/amicited/CloudDashboard.tsx`):
   a card with a title naming what the user gets, one line of description, an
   action button, and a drawn chart preview (use `compact` inside dense pages).
@@ -46,9 +48,10 @@ local clone, read `origin/main`, not the working tree:
 
 ## Example: AI Visibility
 
-- Dashboard tab: local totals, then `CloudDashboard` with
-  `cloudPageUrl("dashboard", domain)`.
-- Prompt page: local totals and latest answers, then `CloudDashboard` with
-  `cloudPageUrl("prompts", domain)`.
+- Dashboard tab: `CloudDashboard` with `cloudPageUrl("dashboard", domain)`,
+  then how this computer's latest check went.
+- Prompts tab: each prompt's latest check, and a link to its answers with
+  `cloudPageUrl("prompts", { ...domain, promptId: prompt.cloudId })`. The cloud
+  id is learned from uploads, so a prompt not yet uploaded has no link.
 - Sync line: "Synced to AmICited · 5m ago · View in AmICited" switches to the
   Dashboard tab.

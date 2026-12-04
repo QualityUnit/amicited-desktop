@@ -5,11 +5,17 @@ export type CloudPage = "dashboard" | "prompts" | "brand-book" | "subscription";
 /** A cloud AmICited page opened on one workspace and domain, with the params the cloud reads (`ws`, `domainId`). */
 export function cloudPageUrl(
   page: CloudPage,
-  scope: { workspaceId?: string | undefined; domainId?: string | undefined } = {},
+  scope: {
+    workspaceId?: string | undefined;
+    domainId?: string | undefined;
+    /** On the Prompts page, the cloud prompt whose answers open. */
+    promptId?: string | undefined;
+  } = {},
 ) {
   const url = new URL(`https://app.flowhunt.io/amicited/${page}`);
   if (scope.workspaceId) url.searchParams.set("ws", scope.workspaceId);
   if (scope.workspaceId && scope.domainId) url.searchParams.set("domainId", scope.domainId);
+  if (page === "prompts" && scope.promptId) url.searchParams.set("prompt", scope.promptId);
   return url.href;
 }
 export const DOCS_URL = "https://app.flowhunt.io/aistudio/settings?tab=apikeys&from=amicited";

@@ -3,7 +3,6 @@ import {
   SYNC_BATCH,
   SYNC_WINDOW_MS,
   itemDisposition,
-  localResult,
   localResultKey,
   syncBackoff,
   syncMessages,
@@ -12,7 +11,7 @@ import {
   type LocalResult,
   type SyncProblem,
 } from "@amicited/cloud-client/localResults";
-import type { TrackingRun, TrackingSync } from "@amicited/cloud-client/tracking";
+import type { TrackingSync } from "@amicited/cloud-client/tracking";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -39,13 +38,23 @@ interface OutboxRow {
   attempts: number;
 }
 
+/** A prompt's cloud id, learned from the cloud's prompt list or an upload's reply. */
+export interface CloudPromptId {
+  readonly prompt: string;
+  readonly promptId: string;
+}
+const promptKey = (prompt: string) => prompt.trim().replace(/\s+/g, " ").toLowerCase();
+
 /**
- * The persisted outbox that uploads local tracking answers to the domain's AmICited
- * workspace. One row per prompt × engine × country × UTC day, like the cloud's ledger:
- * an accepted row is never sent again, a refused one is dropped, and only conflicts,
- * partial writes and unreachable or refusing servers are retried, with backoff.
+ * Outbox to the AmICited workspace, the only place answers are kept. One row per prompt ×
+ * engine × country × UTC day, like the cloud's ledger; only conflicts, partial writes and
+ * unreachable servers retry. A settled row keeps its outcome but not the answer.
  */
-export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (cloud: CloudClient) {
+export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (
+  cloud: CloudClient,
+  onPromptIds: (projectId: string, ids: readonly CloudPromptId[]) => Effect.Effect<void> = () =>
+    Effect.void,
+) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`CREATE TABLE IF NOT EXISTS amicited_tracking_sync_migrations (migration_id INTEGER PRIMARY KEY)`;
   yield* sql.withTransaction(
@@ -57,6 +66,17 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (cloud:
       yield* sql`CREATE TABLE amicited_tracking_outbox (project_id TEXT NOT NULL, key TEXT NOT NULL, prompt TEXT NOT NULL, payload TEXT NOT NULL, answered INTEGER NOT NULL, state TEXT NOT NULL, outcome TEXT, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0, solo INTEGER NOT NULL DEFAULT 0, checked_at TEXT NOT NULL, PRIMARY KEY (project_id, key))`;
       yield* sql`CREATE TABLE amicited_tracking_sync (project_id TEXT PRIMARY KEY, problem TEXT, synced_at TEXT, attempts INTEGER NOT NULL DEFAULT 0, retry_at INTEGER NOT NULL DEFAULT 0)`;
       yield* sql`INSERT INTO amicited_tracking_sync_migrations VALUES (1)`;
+    }),
+  );
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      if (
+        (yield* sql`SELECT 1 FROM amicited_tracking_sync_migrations WHERE migration_id = 2`).length
+      )
+        return;
+      // Answers live in AmICited once it has them; settled rows keep only their outcome.
+      yield* sql`UPDATE amicited_tracking_outbox SET payload = '' WHERE state != 'pending'`;
+      yield* sql`INSERT INTO amicited_tracking_sync_migrations VALUES (2)`;
     }),
   );
   const lock = yield* Semaphore.make(1);
@@ -76,34 +96,33 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (cloud:
     return (before?.problem ?? null) !== problem;
   });
 
-  const record = Effect.fn("TrackingSync.record")(function* (run: TrackingRun) {
-    const domain = (yield* domains()).find((d) => d.projectId === run.projectId);
-    const brand = domain?.brand || domain?.hostname || "";
+  const enqueue = Effect.fn("TrackingSync.enqueue")(function* (
+    projectId: string,
+    items: readonly LocalResult[],
+  ) {
     let added = false;
-    for (const answer of run.answers) {
-      const item = localResult(answer, brand);
-      if (!item) continue;
+    for (const item of items) {
       const key = localResultKey(item);
       const answered = item.status === "answered" ? 1 : 0;
       const payload = yield* encodeResult(item);
       const [row] = yield* sql<{
         state: string;
         answered: number;
-      }>`SELECT state, answered FROM amicited_tracking_outbox WHERE project_id = ${run.projectId} AND key = ${key}`;
+      }>`SELECT state, answered FROM amicited_tracking_outbox WHERE project_id = ${projectId} AND key = ${key}`;
       if (!row) {
-        yield* sql`INSERT INTO amicited_tracking_outbox (project_id, key, prompt, payload, answered, state, checked_at) VALUES (${run.projectId}, ${key}, ${item.prompt.toLowerCase()}, ${payload}, ${answered}, 'pending', ${item.checked_at})`;
+        yield* sql`INSERT INTO amicited_tracking_outbox (project_id, key, prompt, payload, answered, state, checked_at) VALUES (${projectId}, ${key}, ${promptKey(item.prompt)}, ${payload}, ${answered}, 'pending', ${item.checked_at})`;
         added = true;
       } else if (row.state !== "dropped" && !row.answered && answered) {
         // The cloud stores an answer over an earlier failed check of the same day.
-        yield* sql`UPDATE amicited_tracking_outbox SET payload = ${payload}, answered = 1, state = 'pending', outcome = NULL, attempts = 0, next_at = 0, solo = 0, checked_at = ${item.checked_at} WHERE project_id = ${run.projectId} AND key = ${key}`;
+        yield* sql`UPDATE amicited_tracking_outbox SET payload = ${payload}, answered = 1, state = 'pending', outcome = NULL, attempts = 0, next_at = 0, solo = 0, checked_at = ${item.checked_at} WHERE project_id = ${projectId} AND key = ${key}`;
         added = true;
       } else if (row.state === "pending" && !row.answered) {
-        yield* sql`UPDATE amicited_tracking_outbox SET payload = ${payload} WHERE project_id = ${run.projectId} AND key = ${key}`;
+        yield* sql`UPDATE amicited_tracking_outbox SET payload = ${payload} WHERE project_id = ${projectId} AND key = ${key}`;
       }
     }
     // New answers retry a paused domain now: the plan or role may have changed since.
     if (added)
-      yield* sql`UPDATE amicited_tracking_sync SET retry_at = 0, attempts = 0 WHERE project_id = ${run.projectId}`;
+      yield* sql`UPDATE amicited_tracking_sync SET retry_at = 0, attempts = 0 WHERE project_id = ${projectId}`;
     return added;
   });
 
@@ -143,15 +162,56 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (cloud:
     return value;
   });
 
+  /**
+   * Finds the cloud prompts with the same text, so an answer joins the prompt the user
+   * already tracks (whatever its country) instead of creating a Desktop copy of it.
+   */
+  const cloudPromptIds = Effect.fn("TrackingSync.cloudPromptIds")(function* (
+    client: CloudClient,
+    domainId: string,
+    results: readonly LocalResult[],
+    ids: Map<string, string | null>,
+  ) {
+    const texts = [
+      ...new Set(
+        results.filter((r) => !r.prompt_id && !ids.has(promptKey(r.prompt))).map((r) => r.prompt),
+      ),
+    ];
+    for (const text of texts) {
+      const response = yield* call(client, "list_prompts", {
+        domain_id: domainId,
+        search: text,
+        limit: 50,
+      });
+      if (response.problem) break;
+      const rows = (toolData(response.result) as { prompts?: unknown } | undefined)?.prompts;
+      const matches = (Array.isArray(rows) ? rows : []).filter(
+        (row): row is { prompt_id: string; content: string; country?: string | null } =>
+          typeof row?.prompt_id === "string" &&
+          typeof row?.content === "string" &&
+          promptKey(row.content) === promptKey(text),
+      );
+      const country = results.find((r) => r.prompt === text)?.country;
+      const match = matches.find((m) => m.country === country) ?? matches[0];
+      ids.set(promptKey(text), match?.prompt_id ?? null);
+    }
+  });
+
   const upload = Effect.fn("TrackingSync.upload")(function* (
     projectId: string,
     client: CloudClient,
-    submission: Record<string, unknown>,
+    submission: { domain_id: string; day_pass?: string },
     tool: string,
     rows: readonly OutboxRow[],
+    known: Map<string, string | null>,
   ) {
-    const results: LocalResult[] = [];
-    for (const row of rows) results.push((yield* decodeResult(row.payload)) as LocalResult);
+    const decoded: LocalResult[] = [];
+    for (const row of rows) decoded.push((yield* decodeResult(row.payload)) as LocalResult);
+    yield* cloudPromptIds(client, submission.domain_id, decoded, known);
+    const results = decoded.map((r) => {
+      const id = r.prompt_id ?? known.get(promptKey(r.prompt));
+      return id ? { ...r, prompt_id: id } : r;
+    });
     const response = yield* call(client, tool, {
       submission: { ...submission, collector: "desktop", results },
     });
@@ -160,15 +220,27 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (cloud:
     if (!outcomes) return syncProblem("AmICited sent an unreadable reply.");
     const now = yield* Clock.currentTimeMillis;
     const stopped = new Set<string>();
+    const learned = new Map<string, string>(
+      results.flatMap((r) => (r.prompt_id ? [[promptKey(r.prompt), r.prompt_id] as const] : [])),
+    );
     for (const [index, row] of rows.entries()) {
       const outcome =
         outcomes.find((o) => (o as { index?: unknown } | null)?.index === index) ?? outcomes[index];
       const next = itemDisposition(outcome, now, row.attempts);
-      yield* sql`UPDATE amicited_tracking_outbox SET state = ${next.state}, outcome = ${next.outcome}, attempts = attempts + ${next.state === "pending" ? 1 : 0}, next_at = ${next.state === "pending" ? next.at : 0} WHERE project_id = ${projectId} AND key = ${row.key}`;
+      const promptId = (outcome as { prompt_id?: unknown } | null)?.prompt_id;
+      if (next.state === "done" && typeof promptId === "string")
+        learned.set(promptKey(results[index]!.prompt), promptId);
+      const payload = next.state === "pending" ? yield* encodeResult(results[index]) : "";
+      yield* sql`UPDATE amicited_tracking_outbox SET state = ${next.state}, outcome = ${next.outcome}, payload = ${payload}, attempts = attempts + ${next.state === "pending" ? 1 : 0}, next_at = ${next.state === "pending" ? next.at : 0} WHERE project_id = ${projectId} AND key = ${row.key}`;
       if (next.state === "dropped" && next.stopPrompt) stopped.add(row.prompt);
     }
     for (const prompt of stopped)
-      yield* sql`UPDATE amicited_tracking_outbox SET state = 'dropped', outcome = 'prompt_limit_reached' WHERE project_id = ${projectId} AND prompt = ${prompt} AND state = 'pending'`;
+      yield* sql`UPDATE amicited_tracking_outbox SET state = 'dropped', outcome = 'prompt_limit_reached', payload = '' WHERE project_id = ${projectId} AND prompt = ${prompt} AND state = 'pending'`;
+    if (learned.size)
+      yield* onPromptIds(
+        projectId,
+        [...learned].map(([prompt, id]) => ({ prompt, promptId: id })),
+      );
     return null;
   });
 
@@ -207,6 +279,7 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (cloud:
     }
     let changed = false;
     let renewed = false;
+    const known = new Map<string, string | null>();
     for (let batch = 0; batch < MAX_BATCHES; batch++) {
       const now = yield* Clock.currentTimeMillis;
       // Answers the cloud refused as a malformed batch go one at a time, after the rest.
@@ -216,7 +289,7 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (cloud:
       if (free.has(workspaceId)) {
         // A pass covers today or yesterday, so older answers can no longer reach a free workspace.
         const yesterday = iso(now - 24 * HOUR).slice(0, 10);
-        yield* sql`UPDATE amicited_tracking_outbox SET state = 'dropped', outcome = 'pass_expired' WHERE project_id = ${projectId} AND state = 'pending' AND substr(checked_at, 1, 10) < ${yesterday}`;
+        yield* sql`UPDATE amicited_tracking_outbox SET state = 'dropped', outcome = 'pass_expired', payload = '' WHERE project_id = ${projectId} AND state = 'pending' AND substr(checked_at, 1, 10) < ${yesterday}`;
         const [first] = [...(yield* due("%", 0)), ...(yield* due("%", 1))];
         if (!first) break;
         day = ((yield* decodeResult(first.payload)) as LocalResult).checked_at.slice(0, 10);
@@ -236,6 +309,7 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (cloud:
                 { domain_id: domainId, day_pass: pass.pass },
                 "submit_free_local_results",
                 rows,
+                known,
               );
         if (problem === "pass_invalid" && !renewed) {
           passes.delete(`${workspaceId}|${day}`);
@@ -249,6 +323,7 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (cloud:
           { domain_id: domainId },
           "submit_local_results",
           rows,
+          known,
         );
         if (problem === "no_plan" || problem === "no_credits") {
           free.add(workspaceId);
@@ -261,7 +336,7 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (cloud:
         for (const row of rows)
           yield* rows.length > 1
             ? sql`UPDATE amicited_tracking_outbox SET solo = 1 WHERE project_id = ${projectId} AND key = ${row.key}`
-            : sql`UPDATE amicited_tracking_outbox SET state = 'dropped', outcome = 'malformed' WHERE project_id = ${projectId} AND key = ${row.key}`;
+            : sql`UPDATE amicited_tracking_outbox SET state = 'dropped', outcome = 'malformed', payload = '' WHERE project_id = ${projectId} AND key = ${row.key}`;
         continue;
       }
       if (problem) return yield* pause(projectId, problem);
@@ -277,7 +352,7 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (cloud:
         const now = yield* Clock.currentTimeMillis;
         // An hour's margin keeps an answer from crossing the cloud's cutoff in flight.
         const expired = iso(now - SYNC_WINDOW_MS + HOUR);
-        yield* sql`UPDATE amicited_tracking_outbox SET state = 'dropped', outcome = 'too_old' WHERE state = 'pending' AND checked_at < ${expired}`;
+        yield* sql`UPDATE amicited_tracking_outbox SET state = 'dropped', outcome = 'too_old', payload = '' WHERE state = 'pending' AND checked_at < ${expired}`;
         yield* sql`DELETE FROM amicited_tracking_outbox WHERE state != 'pending' AND checked_at < ${iso(now - SYNC_WINDOW_MS - 7 * 24 * HOUR)}`;
         const projects = yield* sql<{
           project_id: string;
@@ -321,6 +396,6 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (cloud:
     });
   });
 
-  return { record, drain, status };
+  return { enqueue, drain, status };
 });
 export type TrackingSyncEngine = Effect.Success<ReturnType<typeof makeTrackingSync>>;

@@ -1,10 +1,11 @@
 import { EngineStop, VisibilityEngine, defaultTiming, type EngineContext } from "../engine.ts";
 import type { EnginePage } from "../page.ts";
-import type { RawAnswer } from "../result.ts";
+import { uniqueQueries, type RawAnswer } from "../result.ts";
 import {
   chatgptCitations,
   chatgptDismiss,
   chatgptRead,
+  chatgptSearchMetadata,
   chatgptStatus,
   type ChatGptCitation,
   type ChatGptRead,
@@ -57,6 +58,25 @@ export function chatgptAnswer(
     links: [...links.values()],
     webSearch: sawSearch || read.citations > 0 || read.sourcesButton,
   };
+}
+
+/**
+ * The searches a conversation ran, from its messages' `search_queries` (`[{ q }]`) and
+ * `search_model_queries` (`{ queries: [] }`) metadata.
+ */
+export function chatgptSearchQueries(metadata: readonly unknown[]) {
+  const record = (v: unknown): Record<string, unknown> =>
+    v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  return uniqueQueries(
+    metadata.flatMap((entry) => {
+      const items = Array.isArray(entry) ? entry : record(entry).queries;
+      return Array.isArray(items)
+        ? items.map((item) =>
+            typeof item === "string" ? item : (record(item).q ?? record(item).query),
+          )
+        : [];
+    }),
+  );
 }
 
 /**
@@ -179,7 +199,9 @@ export class ChatGptEngine extends VisibilityEngine {
     const answer = chatgptAnswer(read, citations, this.searched.has(page));
     this.searched.delete(page);
     if (!answer.text.trim()) throw new Error("ChatGPT's answer was empty.");
-    return answer;
+    if (!answer.webSearch) return answer;
+    const metadata = await page.run(chatgptSearchMetadata, {}).catch(() => []);
+    return { ...answer, searchQueries: chatgptSearchQueries(metadata) };
   }
 }
 

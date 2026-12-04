@@ -2,24 +2,26 @@ import "~/index.css";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { EnvironmentId } from "@t3tools/contracts";
-import type { TrackingAnswer, TrackingConfig } from "@amicited/cloud-client/tracking";
-import type { DomainVisibility } from "@amicited/cloud-client/visibility";
+import type { TrackingAnswer, TrackingConfig, TrackingRun } from "@amicited/cloud-client/tracking";
 import { render } from "../../test/render";
 import { AiVisibilityPrompts } from "./AiVisibilityPrompts";
 
 type Result = { _tag: "Success"; value: unknown };
 const state = vi.hoisted(() => ({
   configs: [] as TrackingConfig[],
-  runs: [] as { projectId: string }[],
+  runs: [] as TrackingRun[],
   plan: "Free",
   save: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
-  detail: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
 }));
 vi.mock("./amicitedTracking", () => ({
   BudgetBar: () => null,
   countryName: () => "Czechia",
-  AnswerDialog: ({ answer }: { answer: TrackingAnswer | null }) =>
-    answer ? <p data-testid="answer">{answer.excerpt}</p> : null,
+  AnswerDialog: ({ answer, cloudUrl }: { answer: TrackingAnswer | null; cloudUrl?: string }) =>
+    answer ? (
+      <p data-testid="answer">
+        {answer.engine} #{answer.position} {cloudUrl}
+      </p>
+    ) : null,
   useTracking: () => ({
     loaded: true,
     canSave: true,
@@ -30,7 +32,6 @@ vi.mock("./amicitedTracking", () => ({
       usage: { used: 3, limit: 20, domains: [] },
     },
     save: state.save,
-    detail: state.detail,
     suggest: async () => ({ _tag: "Success", value: [] }),
   }),
 }));
@@ -56,6 +57,7 @@ const domain = {
   brand: "Northwind",
   connectionRef: "workspace",
   workspaceId: "workspace",
+  domainId: "domain",
 };
 const config: TrackingConfig = {
   projectId: "project",
@@ -63,43 +65,36 @@ const config: TrackingConfig = {
   time: "09:00",
   engines: ["chatgpt", "perplexity"],
   prompts: [
-    { id: "p1", text: "Best CRM for startups", enabled: true, created: "2026-11-01" },
+    {
+      id: "p1",
+      text: "Best CRM for startups",
+      enabled: true,
+      created: "2026-11-01",
+      cloudId: "cloud-p1",
+    },
     { id: "p2", text: "CRM pricing", enabled: true, created: "2026-11-01" },
     { id: "p3", text: "CRM with an API", enabled: false, created: "2026-11-01" },
   ],
 };
-const visibility = {
-  prompts: [
-    {
-      promptId: "p1",
-      prompt: "Best CRM for startups",
-      engines: [
-        {
-          engine: "chatgpt",
-          runId: "run-1",
-          day: "2026-11-28",
-          named: true,
-          citations: 2,
-          position: 1,
-        },
-        {
-          engine: "perplexity",
-          runId: "run-1",
-          day: "2026-11-28",
-          named: false,
-          citations: 0,
-          position: null,
-        },
-      ],
-      citations: 2,
-      rank: 1,
-      shareOfVoice: 48,
-      competitors: [],
-    },
-  ],
-} as unknown as DomainVisibility;
+const asked = (engine: TrackingAnswer["engine"], named: boolean): TrackingAnswer => ({
+  promptId: "p1",
+  prompt: "Best CRM for startups",
+  engine,
+  status: "answered",
+  mentioned: named,
+  position: named ? 1 : null,
+  competitorsMentioned: [],
+});
+const checked: TrackingRun = {
+  id: "run-1",
+  projectId: "project",
+  day: "2026-11-28",
+  status: "complete",
+  total: 4,
+  answers: [asked("chatgpt", true), asked("perplexity", false)],
+};
 
-function setup({ configs = [config], runs = [{ projectId: "project" }], plan = "Free" } = {}) {
+function setup({ configs = [config], runs = [checked], plan = "Free" } = {}) {
   state.configs = configs;
   state.runs = runs;
   state.plan = plan;
@@ -107,29 +102,17 @@ function setup({ configs = [config], runs = [{ projectId: "project" }], plan = "
     _tag: "Success" as const,
     value: { status: "saved" } as unknown,
   }));
-  const detail = vi.fn(async () => ({
-    _tag: "Success" as const,
-    value: {
-      answers: [{ promptId: "p1", engine: "chatgpt", excerpt: "Northwind is the best CRM." }],
-    } as unknown,
-  }));
   state.save = save;
-  state.detail = detail;
-  return { save, detail, onAddingChange: vi.fn() };
+  return { save, onAddingChange: vi.fn() };
 }
 
-const renderTab = (
-  onAddingChange: (open: boolean) => void,
-  onOpenPrompt: (promptId: string) => void = () => {},
-) =>
+const renderTab = (onAddingChange: (open: boolean) => void) =>
   render(
     <AiVisibilityPrompts
       environmentId={environmentId}
       domain={domain}
-      visibility={visibility}
       adding={false}
       onAddingChange={onAddingChange}
-      onOpenPrompt={onOpenPrompt}
       onCloseEvidence={() => {}}
     />,
   );
@@ -138,28 +121,31 @@ const savedPrompts = (save: ReturnType<typeof setup>["save"]) =>
   (save.mock.lastCall as unknown as [{ input: { config: TrackingConfig } }])[0].input.config
     .prompts;
 
-it("joins results by prompt, shows a dash without results, and opens an app's latest answer", async () => {
-  const { detail } = setup();
-  const onOpenPrompt = vi.fn();
-  await using screen = await renderTab(() => {}, onOpenPrompt);
+it("shows each prompt's latest check, its asks, and links a synced prompt to AmICited", async () => {
+  setup();
+  using open = vi.spyOn(window, "open").mockReturnValue(null);
+  await using screen = await renderTab(() => {});
   const measured = screen.getByRole("row", { name: /Best CRM for startups/ });
-  await expect.element(measured).toMatchTextContent(/2 citations#1Cited48%$/);
+  await expect.element(measured).toMatchTextContent(/Named in 1 of 2#1$/);
   await expect
     .element(measured.getByRole("button", { name: "Perplexity: not named" }))
     .toBeEnabled();
   const unmeasured = screen.getByRole("row", { name: /CRM pricing/ });
-  await expect.element(unmeasured).toMatchTextContent(/CRM pricing––$/);
+  await expect.element(unmeasured).toMatchTextContent(/CRM pricing–$/);
   await expect
     .element(unmeasured.getByRole("button", { name: "ChatGPT: no answer yet" }))
     .toBeDisabled();
-
-  await measured.getByRole("button", { name: "ChatGPT: named" }).click();
+  // Only a prompt the cloud already knows has a page to open.
   await expect
-    .element(screen.getByTestId("answer"))
-    .toHaveTextContent("Northwind is the best CRM.");
-  expect(detail).toHaveBeenCalledWith({ environmentId, input: { runId: "run-1" } });
-  await measured.getByRole("button", { name: "Best CRM for startups" }).click();
-  expect(onOpenPrompt).toHaveBeenCalledWith("p1");
+    .element(unmeasured.getByRole("button", { name: "Open CRM pricing in AmICited" }))
+    .not.toBeInTheDocument();
+
+  const cloudUrl =
+    "https://app.flowhunt.io/amicited/prompts?ws=workspace&domainId=domain&prompt=cloud-p1";
+  await measured.getByRole("button", { name: "ChatGPT: named" }).click();
+  await expect.element(screen.getByTestId("answer")).toHaveTextContent(`chatgpt #1 ${cloudUrl}`);
+  await measured.getByRole("button", { name: "Open Best CRM for startups in AmICited" }).click();
+  expect(open).toHaveBeenCalledWith(cloudUrl, "_blank", "noopener,noreferrer");
 
   await screen.getByRole("textbox", { name: "Search prompts" }).fill("pricing");
   await expect.element(screen.getByRole("row", { name: /Best CRM/ })).not.toBeInTheDocument();

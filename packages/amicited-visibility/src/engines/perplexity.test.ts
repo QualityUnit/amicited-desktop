@@ -112,6 +112,10 @@ describe("Perplexity answers", () => {
       "https://www.pipedrive.com/en/pricing",
     ]);
     expect(answer.links[0]!.title).toBe("Best CRM Software: User Reviews from 2026");
+    expect(answer.searchQueries).toEqual([
+      "best CRM for small business 2026",
+      "HubSpot vs Zoho CRM pricing",
+    ]);
     expect(answer).toMatchObject({ finished: true, signInWall: false, via: "thread" });
   });
 

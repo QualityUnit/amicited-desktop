@@ -1979,10 +1979,6 @@ export const layerWsRpc = (
         "amicited.tracking.detail": ({ runId, threadId }) =>
           tracking.detail(runId ?? threadId ?? ""),
         "amicited.tracking.subscribe": () => tracking.subscribe(),
-        "amicited.tracking.visibility": ({ projectId, days }) =>
-          tracking.visibility(projectId, days),
-        "amicited.tracking.prompt": ({ projectId, promptId, days }) =>
-          tracking.prompt(projectId, promptId, days),
         "amicited.tracking.save": ({ config, replacePromptId }) =>
           tracking.save(config, replacePromptId),
         "amicited.tracking.suggest": (input) => tracking.suggest(input),

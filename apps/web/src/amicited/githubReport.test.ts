@@ -7,11 +7,9 @@ const answer = (extra: Partial<TrackingAnswer> = {}): TrackingAnswer => ({
   promptId: "p1",
   engine: "chatgpt",
   status: "answered",
-  excerpt: "",
   mentioned: true,
   position: null,
   competitorsMentioned: [],
-  citations: [],
   ...extra,
 });
 const run = (extra: Partial<TrackingRun> = {}): TrackingRun => ({
