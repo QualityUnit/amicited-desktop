@@ -295,9 +295,10 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
   ),
 );
 
-it.effect("records only failed calls of tools that hand off no work", () => {
-  // Recording runs detached from the tool response, so the first event is awaited.
-  const recorded = Deferred.makeUnsafe<{ event: string; properties: object }>();
+it.effect("records successful and failed calls of tools that hand off no work", () => {
+  // Recording runs detached from the tool responses, so both events are awaited.
+  const events: Array<{ event: string; properties: object }> = [];
+  const recorded = Deferred.makeUnsafe<typeof events>();
   return Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     const organize = (capabilities: McpInvocationContext.McpInvocationScope["capabilities"]) =>
@@ -312,11 +313,17 @@ it.effect("records only failed calls of tools that hand off no work", () => {
     expect(declaredFailure(yield* organize(new Set<never>()))).toMatchObject({
       code: "capability_denied",
     });
-    // The successful call ran first, so it would be the first event if it were recorded.
-    expect(yield* Deferred.await(recorded)).toMatchObject({
-      event: "mcp.tool.invoked",
-      properties: { tool: "t3_thread_organize", outcome: "error" },
-    });
+    // Product usage sums calls per day, so successes count too, not only failures.
+    const outcomes = (yield* Deferred.await(recorded)).map((recordedEvent) => ({
+      event: recordedEvent.event,
+      outcome: (recordedEvent.properties as { outcome?: string }).outcome,
+    }));
+    expect(outcomes.toSorted((a, b) => String(a.outcome).localeCompare(String(b.outcome)))).toEqual(
+      [
+        { event: "mcp.tool.invoked", outcome: "error" },
+        { event: "mcp.tool.invoked", outcome: "ok" },
+      ],
+    );
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
@@ -337,9 +344,12 @@ it.effect("records only failed calls of tools that hand off no work", () => {
             AnalyticsService.AnalyticsService,
             AnalyticsService.AnalyticsService.of({
               record: (event, properties) =>
-                Deferred.succeed(recorded, { event, properties: properties ?? {} }).pipe(
-                  Effect.asVoid,
-                ),
+                Effect.suspend(() => {
+                  events.push({ event, properties: properties ?? {} });
+                  return events.length === 2
+                    ? Deferred.succeed(recorded, events).pipe(Effect.asVoid)
+                    : Effect.void;
+                }),
               flush: Effect.void,
               recordOwners: () => Effect.void,
             }),

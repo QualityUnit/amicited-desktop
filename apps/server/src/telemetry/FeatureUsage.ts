@@ -1,5 +1,7 @@
 import { type OrchestrationV2Command, WS_METHODS } from "@t3tools/contracts";
 
+import { AMICITED_METHOD_FEATURES } from "../amicited/FeatureUsage.ts";
+
 export interface FeatureUsage {
   readonly feature: string;
   readonly variant?: string;
@@ -72,6 +74,12 @@ const METHOD_FEATURES: Readonly<Record<string, (payload: Payload) => FeatureUsag
   [WS_METHODS.sourceControlPublishRepository]: () => ({ feature: "repository.publish" }),
   [WS_METHODS.sourceControlSignInStart]: () => ({ feature: "source_control.sign_in" }),
   [WS_METHODS.serverUpsertKeybinding]: () => ({ feature: "keybinding.customize" }),
+  ...Object.fromEntries(
+    Object.entries(AMICITED_METHOD_FEATURES).map(([method, feature]) => [
+      method,
+      () => ({ feature }),
+    ]),
+  ),
 };
 
 /** The feature a dispatched command uses, or undefined when it is not a tracked feature. */
