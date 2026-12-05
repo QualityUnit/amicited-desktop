@@ -4,7 +4,7 @@ While you are signed in to an AmICited account, AmICited Desktop counts how ofte
 uses its features each day and sends those daily counts to FlowHunt. FlowHunt adds them to its
 Google Analytics 4 product usage property, next to your workspace's AmICited cloud usage, under
 your workspace ID. Counts cover agent requests and runs by provider (for example Codex or Claude),
-local tool calls, AI Visibility runs, and actions such as forking a thread or running an audit,
+local tool calls, AI Visibility, agent and audit runs, and actions such as forking a thread,
 with how many of each failed. Nothing is counted while you are signed out.
 
 Counts do not include prompts, responses, file contents, model names, token counts,

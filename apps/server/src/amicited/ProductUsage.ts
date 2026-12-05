@@ -133,6 +133,15 @@ export function usageCounts(event: string, properties: Properties = {}): readonl
           error: ["interrupted", "missed"].includes(text(properties, "outcome")),
         }),
       ];
+    case "amicited.agent.run":
+    case "amicited.audit.run":
+      return [
+        count(event === "amicited.agent.run" ? "amicited_agent" : "audit", "run", {
+          channel: text(properties, "trigger"),
+          active: text(properties, "trigger") === "manual",
+          error: text(properties, "outcome") === "failed",
+        }),
+      ];
     default:
       return [];
   }

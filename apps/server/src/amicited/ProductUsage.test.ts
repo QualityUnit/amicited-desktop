@@ -19,6 +19,8 @@ const EVENTS: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
   ["chatgpt.auth.completed", { outcome: "succeeded" }],
   ["chatgpt.transfer.completed", { outcome: "failed" }],
   ["amicited.visibility.run", { trigger: "schedule", outcome: "complete" }],
+  ["amicited.agent.run", { trigger: "manual", outcome: "done" }],
+  ["amicited.audit.run", { trigger: "scheduled", outcome: "failed" }],
   ["some.future.event", { feature: "x" }],
 ];
 
@@ -57,6 +59,8 @@ it("maps each recorded event to its GA4 feature, or to nothing", () => {
       ["setup/chatgpt_sign_in//succeeded"],
       ["setup/chatgpt_transfer//failed error"],
       ["ai_visibility/run//schedule"],
+      ["amicited_agent/run//manual active"],
+      ["audit/run//scheduled error"],
       [],
     ],
   );
