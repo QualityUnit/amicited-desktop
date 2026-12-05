@@ -3,6 +3,7 @@ import * as AmicitedConnections from "./amicited/Connections.ts";
 import * as AmicitedBrowserBridge from "./amicited/browser/BrowserBridge.ts";
 import * as AmicitedBrowserSessions from "./amicited/browser/BrowserSessions.ts";
 import * as AmicitedCloud from "./amicited/Cloud.ts";
+import * as AmicitedProductUsage from "./amicited/ProductUsage.ts";
 import * as AmicitedDomainFavicons from "./amicited/DomainFavicons.ts";
 import * as AmicitedAgents from "./amicited/Agents.ts";
 import * as AgentRuns from "./amicited/AgentRuns.ts";
@@ -608,14 +609,14 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(ServerSecretStore.layer),
 );
 
+// AmICited cloud shared by RPC, the authenticated agent proxy and product usage.
+const layerAmicitedCloud = AmicitedCloud.layer.pipe(
+  Layer.provide(Layer.merge(ExternalLauncher.layer, layerServerSettings)),
+);
+
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(AmicitedCloud.projectLifecycleLayer),
-  // AmICited cloud shared by RPC and the authenticated agent proxy.
-  Layer.provideMerge(
-    AmicitedCloud.layer.pipe(
-      Layer.provide(Layer.merge(ExternalLauncher.layer, layerServerSettings)),
-    ),
-  ),
+  Layer.provideMerge(layerAmicitedCloud),
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerBackground),
   Layer.provideMerge(layerResourceDiagnostics),
@@ -626,6 +627,7 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
     AnalyticsService.layer.pipe(
       Layer.provide(ManagedPolicy.layer),
       Layer.provide(layerServerSettings),
+      Layer.provide(AmicitedProductUsage.accountLayer.pipe(Layer.provide(layerAmicitedCloud))),
     ),
   ),
   Layer.provideMerge(ExternalLauncher.layer),

@@ -61,6 +61,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
 import * as ProviderRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as Settings from "../serverSettings.ts";
+import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as Projects from "../project/ProjectService.ts";
 import {
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
@@ -177,6 +178,7 @@ export const layer = Layer.effect(
     const issues = yield* AmicitedIssues;
     const scope = yield* Effect.scope;
     const random = yield* SecureRandom.SecureRandom;
+    const analytics = yield* Effect.serviceOption(AnalyticsService.AnalyticsService);
     const suggestionSettings = yield* Effect.serviceOption(Settings.ServerSettingsService);
     const suggestionRegistry = yield* Effect.serviceOption(
       ProviderRegistry.ProviderInstanceRegistry,
@@ -886,6 +888,16 @@ export const layer = Layer.effect(
               Effect.gen(function* () {
                 const latest = (yield* runs()).find((run) => run.id === r.id) ?? r;
                 yield* persistRun({ ...latest, status: "interrupted" });
+              }).pipe(Effect.ignoreCause()),
+            ),
+            Effect.ensuring(
+              Effect.gen(function* () {
+                if (Option.isNone(analytics)) return;
+                const latest = (yield* runs()).find((run) => run.id === r.id);
+                yield* analytics.value.record("amicited.visibility.run", {
+                  trigger: slot === undefined ? "on_demand" : "schedule",
+                  outcome: latest?.status ?? "interrupted",
+                });
               }).pipe(Effect.ignoreCause()),
             ),
             Effect.ensuring(

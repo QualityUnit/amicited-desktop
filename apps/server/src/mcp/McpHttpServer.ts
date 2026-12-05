@@ -46,6 +46,7 @@ import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecuto
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
+import { AMICITED_COUNTED_TOOLS } from "../amicited/FeatureUsage.ts";
 import {
   type AgentThread,
   agentToolProperties,
@@ -940,7 +941,7 @@ const withToolAnalytics =
           const outcome = toolOutcome(result);
           // Agents call status, read, and preview tools in tight loops, so an
           // event per successful call floods analytics. Only failures count there.
-          if (!handoff && outcome.outcome === "ok") return;
+          if (!handoff && outcome.outcome === "ok" && !AMICITED_COUNTED_TOOLS.has(tool)) return;
           // Client credentials (no calling thread) report an unknown caller.
           const invocation = Option.getOrUndefined(
             yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
