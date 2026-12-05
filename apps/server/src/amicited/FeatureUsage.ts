@@ -15,3 +15,20 @@ export const AMICITED_METHOD_FEATURES: Readonly<Record<string, string>> = {
   "amicited.agents.save": "agent.save",
   "amicited.agents.runNow": "agent.run_now",
 };
+
+/**
+ * AmICited's own agent tools, recorded on success too. Other successful tool calls are not:
+ * agents poll status and read tools in tight loops, and each record is one request to FlowHunt.
+ */
+export const AMICITED_COUNTED_TOOLS: ReadonlySet<string> = new Set([
+  "amicited_agent_draft",
+  "amicited_connection",
+  "amicited_tracking",
+  "issues_list",
+  "issue_upsert",
+  "issue_set_status",
+  "marketing_tools_run",
+  "marketing_tools_search",
+  "site_preview_start",
+  "site_preview_stop",
+]);

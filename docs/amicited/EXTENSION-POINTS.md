@@ -25,11 +25,11 @@ No patch files are required; this supersedes section 2 of the specification.
 - `scripts/release-smoke.ts`: copies the @amicited package manifests into the lockfile-free install fixture; add each new @amicited package there.
 - `pnpm-lock.yaml`: workspace importer entries for the new packages and their consumers only.
 - `.gitignore`: excludes local journey captures.
-- `apps/server/src/telemetry/AnalyticsService.ts`: keeps upstream's `record` interface and opt-out gates, and replaces T3's PostHog delivery with FlowHunt's GA4 product usage counts from `amicited/ProductUsage.ts`. `recordOwners` sends nothing. Nothing is counted while the `usageAnalyticsEnabled` server setting is off.
-- `apps/server/src/telemetry/AnalyticsService.test.ts`: replaced by tests of the opt-out, the field allowlist, restart-safe once-only delivery and the 71-hour drop.
+- `apps/server/src/telemetry/AnalyticsService.ts`: keeps upstream's `record` interface and opt-out gates, and replaces T3's PostHog delivery with one FlowHunt request per occurrence from `amicited/ProductUsage.ts`. `flush` and `recordOwners` do nothing. Nothing is sent while the `usageAnalyticsEnabled` server setting is off.
+- `apps/server/src/telemetry/AnalyticsService.test.ts`: replaced by tests of the opt-out, missing account consent, the event's exact fields, one request per occurrence, and retries that reuse the event id only for transient failures.
 - `apps/server/src/server.ts`: gives the analytics layer the shared server settings, and the same AmICited cloud layer RPC uses, for the signed-in workspace and its token.
 - `apps/server/src/telemetry/FeatureUsage.ts`: merges the person-started AmICited RPCs from `amicited/FeatureUsage.ts` into the feature allowlist.
-- `apps/server/src/mcp/McpHttpServer.ts` and `mcp/toolkits/core.test.ts`: record successful non-handoff tool calls too, since product usage sums them into one daily counter per tool.
+- `apps/server/src/mcp/McpHttpServer.ts`: also records successful calls of AmICited's own agent tools (`AMICITED_COUNTED_TOOLS` in `amicited/FeatureUsage.ts`), so product usage sees them.
 - `docs/internals/product-analytics.md`: describes the GA4 product usage pipeline instead of T3's PostHog one.
 - `apps/server/src/server.ts` and `apps/server/src/http.ts`: the local backend refuses foreign Host and Origin headers through `amicited/RequestOriginGuard.ts`, and packaged CORS names the desktop renderer instead of `*`, because no web client reaches it cross-origin since remote access was removed. Signed asset and webhook URLs stay open, since sandboxed previews and tunnels reach them.
 - `packages/contracts/src/settings.ts`: adds `usageAnalyticsEnabled` (default on) to server settings and their patch.

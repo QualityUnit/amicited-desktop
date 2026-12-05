@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 
-import { usageCounts } from "./ProductUsage.ts";
+import { usageEvent, usageFeatures } from "./ProductUsage.ts";
 
 // Every event the server records today. A new one counts nothing until it is mapped.
 const EVENTS: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
@@ -25,12 +25,12 @@ const EVENTS: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
 ];
 
 it("never counts what FlowHunt already counts for amicited_desktop", () => {
-  const counted = EVENTS.flatMap(([event, properties]) => usageCounts(event, properties));
+  const counted = EVENTS.flatMap(([event, properties]) => usageFeatures(event, properties));
   // FlowHunt counts cloud MCP calls as `cloud_sync` and sends `product_signup` itself.
   assert.isFalse(counted.some((c) => c.feature_group === "cloud_sync"));
   assert.isFalse(counted.some((c) => c.feature.startsWith("amicited_cloud_")));
   assert.deepEqual(
-    usageCounts("mcp.tool.invoked", { tool: "amicited_cloud_call", outcome: "ok" }),
+    usageFeatures("mcp.tool.invoked", { tool: "amicited_cloud_call", outcome: "ok" }),
     [],
   );
 });
@@ -38,7 +38,7 @@ it("never counts what FlowHunt already counts for amicited_desktop", () => {
 it("maps each recorded event to its GA4 feature, or to nothing", () => {
   assert.deepEqual(
     EVENTS.map(([event, properties]) =>
-      usageCounts(event, properties).map(
+      usageFeatures(event, properties).map(
         (c) =>
           `${c.feature_group}/${c.feature}/${c.client}/${c.channel}${c.active ? " active" : ""}${c.error ? " error" : ""}`,
       ),
@@ -67,10 +67,29 @@ it("maps each recorded event to its GA4 feature, or to nothing", () => {
 });
 
 it("cuts values to GA4's 100 characters", () => {
-  const [counted] = usageCounts("feature.used", {
+  const [counted] = usageFeatures("feature.used", {
     feature: "x".repeat(150),
     variant: "y".repeat(150),
   });
   assert.equal(counted?.feature.length, 100);
   assert.equal(counted?.channel.length, 100);
+});
+
+it("keeps only labels FlowHunt accepts: no whitespace, URLs or email addresses", () => {
+  const ids = { eventId: "e", workspaceId: "w", occurredAt: "t" };
+  const feature = {
+    feature_group: "feature",
+    feature: "thread.fork",
+    client: "desktop",
+    channel: "on",
+    active: true,
+    error: false,
+  };
+  assert.include(usageEvent(feature, ids), { feature: "thread.fork", client: "desktop" });
+  for (const bad of ["two words", "https://example.com", "a@b.cz", "tab\there", ""])
+    assert.isUndefined(usageEvent({ ...feature, feature: bad }, ids), bad);
+  assert.include(usageEvent({ ...feature, client: "me@example.com", channel: "x y" }, ids), {
+    client: "",
+    channel: "",
+  });
 });

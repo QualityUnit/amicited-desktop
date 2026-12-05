@@ -1,17 +1,17 @@
 # Product usage data
 
-While you are signed in to an AmICited account, AmICited Desktop counts how often your workspace
-uses its features each day and sends those daily counts to FlowHunt. FlowHunt adds them to its
-Google Analytics 4 product usage property, next to your workspace's AmICited cloud usage, under
-your workspace ID. Counts cover agent requests and runs by provider (for example Codex or Claude),
-local tool calls, AI Visibility, agent and audit runs, and actions such as forking a thread,
-with how many of each failed. Nothing is counted while you are signed out.
+While you are signed in to an AmICited account, AmICited Desktop tells FlowHunt each time your
+workspace uses one of its features. FlowHunt adds these events to its Google Analytics 4 product
+usage property, next to your workspace's AmICited cloud usage, under your workspace ID. Events
+cover agent requests and runs by provider (for example Codex or Claude), local tool calls, AI
+Visibility, agent and audit runs, and actions such as forking a thread, and whether each one
+failed. Nothing is sent while you are signed out.
 
-Counts do not include prompts, responses, file contents, model names, token counts,
+Events do not include prompts, responses, file contents, model names, token counts,
 authentication tokens, conversation IDs, or anything you type.
 
-Counts wait on your computer until they are sent, usually within 15 minutes while you are online.
-Counts that cannot be sent within about three days are discarded.
+Each event is sent as it happens. If FlowHunt cannot be reached, the app retries for about two
+minutes and then drops it; events are not stored on your computer.
 
 FlowHunt handles this data under its [privacy policy](https://www.flowhunt.io/privacy-policy/).
 
@@ -19,7 +19,7 @@ FlowHunt handles this data under its [privacy policy](https://www.flowhunt.io/pr
 
 Usage data is on by default. To turn it off, open **Settings → Maintenance → Privacy** and turn off
 **Usage analytics**. The switch applies to the selected environment's server. While it is off,
-nothing is counted or sent, and counts the server has not sent yet are discarded.
+nothing is sent, and retries of events not yet sent stop.
 
 You can also set `AMICITED_TELEMETRY_ENABLED=false` in the server's environment before starting
 it. The web app in a browser, including one the `amicited` CLI opens, does not read this variable.

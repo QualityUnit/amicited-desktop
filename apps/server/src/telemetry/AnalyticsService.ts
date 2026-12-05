@@ -1,10 +1,11 @@
-// Product usage goes to FlowHunt's GA4 product usage property through FlowHunt's backend; the
-// mapping, daily counters and sender live in `amicited/ProductUsage.ts`.
+// Product usage goes to FlowHunt's GA4 product usage property through FlowHunt's backend, one
+// request per occurrence; the mapping and sender live in `amicited/ProductUsage.ts`.
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
@@ -15,12 +16,7 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type { TelemetryOwner } from "./Identify.ts";
 
-// Counts wait at most this long before FlowHunt sees them, which keeps workspace_active same-day.
-const FLUSH_INTERVAL = "15 minutes";
-// Lets the account finish loading before the first send of a launch.
-const FIRST_FLUSH_DELAY = "30 seconds";
-// Quit and restart wait for this flush; anything it cannot send stays queued for the next launch.
-const SHUTDOWN_FLUSH_TIMEOUT = "2 seconds";
+const MAX_CONCURRENT_SENDS = 4;
 
 const TelemetryEnvConfig = Config.all({
   enabled: Config.Boolean("T3CODE_TELEMETRY_ENABLED").pipe(Config.withDefault(true)),
@@ -79,54 +75,43 @@ export const make = Effect.gen(function* () {
   const telemetryEnabled = Effect.flatMap(environmentAllows, (allowed) =>
     allowed ? settingAllows : Effect.succeed(false),
   );
-  const consentPending = Effect.sync(
-    () => awaitingShellConsent && hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === "1",
-  );
   const account = yield* ProductUsage.ProductUsageAccount;
   const sendContext = yield* Effect.context<
     ProductUsage.ProductUsageAccount | HttpClient.HttpClient
   >();
   const crypto = yield* SecureRandom.SecureRandom;
-  const newId = crypto.uuidV7().pipe(Effect.orDie);
-  const store = yield* ProductUsage.makeStore();
-  const flushLock = yield* Semaphore.make(1);
+  const scope = yield* Effect.scope;
+  // Bounds open requests when agents call tools in tight loops; each occurrence still gets its own.
+  const sending = yield* Semaphore.make(MAX_CONCURRENT_SENDS);
 
   const record: AnalyticsService["Service"]["record"] = Effect.fn("AnalyticsService.record")(
     function* (event, properties) {
-      const counts = ProductUsage.usageCounts(event, properties);
-      if (counts.length === 0 || !(yield* telemetryEnabled)) return;
+      const features = ProductUsage.usageFeatures(event, properties);
+      if (features.length === 0 || !(yield* telemetryEnabled)) return;
       const workspaceId = yield* account.workspace;
       if (workspaceId === undefined) return;
-      yield* store.add(workspaceId, counts);
+      const occurredAt = DateTime.formatIso(yield* DateTime.now);
+      for (const feature of features) {
+        const usage = ProductUsage.usageEvent(feature, {
+          eventId: yield* crypto.uuidV4(),
+          workspaceId,
+          occurredAt,
+        });
+        if (usage === undefined) continue;
+        yield* ProductUsage.sendEvent(usage, telemetryEnabled).pipe(
+          sending.withPermit,
+          Effect.provide(sendContext),
+          Effect.forkIn(scope),
+        );
+      }
     },
     Effect.ignoreCause({ log: true }),
   );
 
-  // Turning usage data off drops what is queued; a launch still waiting for shell consent keeps it.
-  const flush: AnalyticsService["Service"]["flush"] = Effect.gen(function* () {
-    if (yield* telemetryEnabled) {
-      yield* ProductUsage.flushReports(store, newId).pipe(Effect.provide(sendContext));
-    } else if (!(yield* consentPending)) {
-      yield* store.clear;
-    }
-  }).pipe(Effect.ignoreCause({ log: true }), flushLock.withPermit);
-
-  yield* Effect.sleep(FIRST_FLUSH_DELAY).pipe(
-    Effect.andThen(
-      Effect.forever(flush.pipe(Effect.andThen(Effect.sleep(FLUSH_INTERVAL))), {
-        disableYield: true,
-      }),
-    ),
-    Effect.forkScoped,
-  );
-
-  yield* Effect.addFinalizer(() =>
-    flush.pipe(Effect.timeout(SHUTDOWN_FLUSH_TIMEOUT), Effect.ignore),
-  );
-
   return AnalyticsService.of({
     record,
-    flush,
+    // Occurrences are sent as they happen; there is nothing to flush.
+    flush: Effect.void,
     recordOwners: Effect.fn("AnalyticsService.recordOwners")(() => Effect.void),
   });
 });

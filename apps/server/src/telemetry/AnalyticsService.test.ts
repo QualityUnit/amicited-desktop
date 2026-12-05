@@ -4,8 +4,8 @@ import { assert, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -14,40 +14,52 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { ManagedPolicyDocument } from "@t3tools/contracts";
 
 import * as ProductUsage from "../amicited/ProductUsage.ts";
-import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AnalyticsService from "./AnalyticsService.ts";
 
 const WORKSPACE = "6f1c8a62-0d4e-4c9b-9a51-3d2f7e8b1c00";
-const decodeReport = Schema.decodeUnknownSync(Schema.fromJsonString(ProductUsage.UsageReport));
+const decodeEvent = Schema.decodeUnknownSync(Schema.fromJsonString(ProductUsage.UsageEvent));
 
 interface Sent {
   readonly authorization: string | undefined;
   readonly raw: string;
-  readonly report: ProductUsage.UsageReport;
+  readonly event: ProductUsage.UsageEvent;
 }
 
-/** A FlowHunt endpoint that answers `status.current` and keeps every body it was sent. */
-const flowhunt = (initial: number) => {
-  const status = { current: initial };
-  const sent: Sent[] = [];
-  const client = HttpClient.make((request) => {
-    if (request.body._tag === "Uint8Array") {
-      const raw = new TextDecoder().decode(request.body.body);
-      sent.push({ authorization: request.headers.authorization, raw, report: decodeReport(raw) });
-    }
-    return Effect.succeed(
-      HttpClientResponse.fromWeb(request, new Response(null, { status: status.current })),
-    );
-  });
-  return { client, sent, status };
-};
+/**
+ * A FlowHunt endpoint that answers each request with the next of `answers` (the last one
+ * repeats) and hands every request to `sent` as it arrives.
+ */
+const flowhunt = Effect.fn(function* (answers: ReadonlyArray<number>, accepted = true) {
+  const sent = yield* Queue.unbounded<Sent>();
+  let index = 0;
+  const client = HttpClient.make((request) =>
+    Effect.gen(function* () {
+      if (request.body._tag === "Uint8Array") {
+        const raw = new TextDecoder().decode(request.body.body);
+        yield* Queue.offer(sent, {
+          authorization: request.headers.authorization,
+          raw,
+          event: decodeEvent(raw),
+        });
+      }
+      const status = answers[Math.min(index, answers.length - 1)] ?? 202;
+      index += 1;
+      return HttpClientResponse.fromWeb(
+        request,
+        new Response(JSON.stringify({ accepted }), { status }),
+      );
+    }),
+  );
+  return { client, sent };
+});
 
 const usageLayer = (
   client: HttpClient.HttpClient,
   options: {
     readonly workspace?: string | undefined;
+    readonly token?: string | undefined;
     readonly env?: Record<string, unknown>;
     readonly policy?: ManagedPolicyDocument;
   } = {},
@@ -66,7 +78,7 @@ const usageLayer = (
           ProductUsage.ProductUsageAccount,
           ProductUsage.ProductUsageAccount.of({
             workspace: Effect.succeed("workspace" in options ? options.workspace : WORKSPACE),
-            token: () => Effect.succeed("desktop-token"),
+            token: () => Effect.succeed("token" in options ? options.token : "desktop-token"),
             endpoint: "http://flowhunt.test/v2/amicited/desktop/usage",
           }),
         ),
@@ -79,197 +91,164 @@ const record = (event: string, properties?: Readonly<Record<string, unknown>>) =
   Effect.flatMap(AnalyticsService.AnalyticsService, (analytics) =>
     analytics.record(event, properties),
   );
-const flush = Effect.flatMap(AnalyticsService.AnalyticsService, (analytics) => analytics.flush);
-const queued = Effect.flatMap(SqlClient.SqlClient, (sql) =>
-  Effect.map(
-    Effect.all([
-      sql<{ n: number }>`SELECT COUNT(*) AS n FROM amicited_usage_counts`,
-      sql<{ n: number }>`SELECT COUNT(*) AS n FROM amicited_usage_reports`,
-    ]),
-    ([[counts], [reports]]) => (counts?.n ?? 0) + (reports?.n ?? 0),
-  ),
-);
-const total = (sent: readonly Sent[]) =>
-  sent.flatMap((s) => s.report.features).reduce((sum, feature) => sum + feature.count, 0);
+const turn = record("client.turn.requested", { surface: "desktop" });
+/** Runs every pending retry: the longest backoff is 64 s, so an hour covers them all. */
+const waitOutRetries = TestClock.adjust("1 hour");
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService", (it) => {
-  it.effect("sends nothing while usage data is off by setting, environment or policy", () =>
+  it.effect("sends nothing while usage data is off or account consent is missing", () =>
     Effect.gen(function* () {
       const policy = { schemaVersion: 1, organization: "Example Corp" } as const;
       for (const options of [
         { env: { T3CODE_TELEMETRY_ENABLED: false } },
         { policy: { ...policy, limits: { telemetry: false } } },
+        { workspace: undefined },
+        { token: undefined },
       ]) {
-        const endpoint = flowhunt(204);
+        const endpoint = yield* flowhunt([202]);
         yield* Effect.gen(function* () {
-          yield* record("client.turn.requested", { surface: "desktop" });
-          yield* flush;
+          yield* turn;
+          yield* waitOutRetries;
         }).pipe(Effect.provide(usageLayer(endpoint.client, options)));
-        assert.deepEqual(endpoint.sent, []);
-        assert.equal(yield* queued, 0);
+        assert.equal(yield* Queue.size(endpoint.sent), 0, JSON.stringify(options));
       }
 
-      // Turning the setting off drops what was queued, so turning it back on sends none of it.
-      const endpoint = flowhunt(503);
+      const endpoint = yield* flowhunt([202]);
       yield* Effect.gen(function* () {
         const settings = yield* ServerSettings.ServerSettingsService;
-        yield* record("client.turn.requested", { surface: "desktop" });
-        yield* flush;
         yield* settings.updateSettings({ usageAnalyticsEnabled: false }).pipe(Effect.orDie);
-        yield* record("client.turn.requested", { surface: "desktop" });
-        yield* flush;
-        assert.equal(yield* queued, 0);
-        endpoint.status.current = 204;
-        yield* settings.updateSettings({ usageAnalyticsEnabled: true }).pipe(Effect.orDie);
-        const before = endpoint.sent.length;
-        yield* flush;
-        assert.equal(endpoint.sent.length, before);
+        yield* turn;
+        yield* waitOutRetries;
       }).pipe(Effect.provide(usageLayer(endpoint.client)));
-    }).pipe(Effect.provide(Sqlite.layerMemory)),
+      assert.equal(yield* Queue.size(endpoint.sent), 0);
+    }),
   );
 
-  it.effect("waits for desktop shell consent before counting", () =>
+  it.effect("waits for desktop shell consent before sending", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" };
-      const endpoint = flowhunt(204);
+      const endpoint = yield* flowhunt([202]);
       yield* Effect.gen(function* () {
-        yield* record("client.turn.requested");
-        yield* flush;
+        yield* turn;
         env.T3CODE_TELEMETRY_ENABLED = "false";
         delete env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
-        yield* record("client.turn.requested");
-        yield* flush;
+        yield* turn;
         env.T3CODE_TELEMETRY_ENABLED = "true";
         yield* record("feature.used", { feature: "thread.fork" });
-        yield* flush;
+        const sent = yield* Queue.take(endpoint.sent);
+        assert.equal(sent.event.feature, "thread.fork");
+        yield* waitOutRetries;
       }).pipe(
         Effect.provide(usageLayer(endpoint.client)),
         Effect.provideService(HostProcess.Environment, env),
       );
-      assert.deepEqual(
-        endpoint.sent.flatMap((s) => s.report.features.map((f) => f.feature)),
-        ["thread.fork"],
-      );
-    }).pipe(Effect.provide(Sqlite.layerMemory)),
+      assert.equal(yield* Queue.size(endpoint.sent), 0);
+    }),
   );
 
-  it.effect("counts nothing without a signed-in workspace", () =>
+  it.effect("sends each occurrence as its own flat event with only the contract's fields", () =>
     Effect.gen(function* () {
-      const endpoint = flowhunt(204);
-      yield* Effect.gen(function* () {
-        yield* record("client.turn.requested");
-        yield* flush;
-      }).pipe(Effect.provide(usageLayer(endpoint.client, { workspace: undefined })));
-      assert.deepEqual(endpoint.sent, []);
-      assert.equal(yield* queued, 0);
-    }).pipe(Effect.provide(Sqlite.layerMemory)),
-  );
-
-  it.effect("sends only allowlisted fields, never prompts, paths, ids or tokens", () =>
-    Effect.gen(function* () {
-      const endpoint = flowhunt(204);
+      const endpoint = yield* flowhunt([202]);
       const secrets = {
         prompt: "SECRET-PROMPT write my launch post",
-        text: "SECRET-RESPONSE",
         threadId: "thread-SECRET-ID",
-        projectId: "project-SECRET-ID",
         cwd: "/home/someone/SECRET-PATH",
         accessToken: "SECRET-TOKEN",
         model: "SECRET-MODEL",
         inputTokens: 98765,
       };
-      yield* Effect.gen(function* () {
+      const [first, second, tool] = yield* Effect.gen(function* () {
         yield* record("client.turn.requested", { surface: "desktop", ...secrets });
-        yield* record("feature.used", { feature: "thread.fork", ...secrets });
-        yield* record("provider.request.completed", {
-          provider: "claudeAgent",
-          requestKind: "user",
-          terminalStatus: "completed",
-          ...secrets,
-        });
+        yield* record("client.turn.requested", { surface: "desktop", ...secrets });
         yield* record("mcp.tool.invoked", {
-          tool: "amicited_tracking",
+          tool: "issue_upsert",
           callerProvider: "codex",
-          outcome: "ok",
+          outcome: "error",
           ...secrets,
         });
-        yield* record("amicited.visibility.run", {
-          trigger: "on_demand",
-          outcome: "complete",
-          ...secrets,
-        });
-        yield* flush;
+        return [
+          yield* Queue.take(endpoint.sent),
+          yield* Queue.take(endpoint.sent),
+          yield* Queue.take(endpoint.sent),
+        ];
       }).pipe(Effect.provide(usageLayer(endpoint.client)));
 
-      assert.equal(endpoint.sent.length, 1);
-      const [sent] = endpoint.sent;
-      assert.equal(sent?.authorization, "Bearer desktop-token");
-      assert.notMatch(sent?.raw ?? "", /SECRET|98765/);
-      const body = JSON.parse(sent?.raw ?? "{}") as Record<string, unknown>;
-      assert.deepEqual(Object.keys(body).sort(), [
-        "active",
-        "app",
-        "day",
-        "features",
-        "report_id",
-        "workspace_id",
-      ]);
-      for (const feature of sent?.report.features ?? [])
-        assert.deepEqual(Object.keys(feature).sort(), [
+      assert.notEqual(first?.event.event_id, second?.event.event_id);
+      assert.deepEqual(
+        { ...first?.event, event_id: "", occurred_at: "" },
+        {
+          event_id: "",
+          workspace_id: WORKSPACE,
+          occurred_at: "",
+          feature_group: "agent",
+          feature: "turn_requested",
+          client: "desktop",
+          channel: "",
+          active: true,
+          error: false,
+        },
+      );
+      assert.match(first?.event.occurred_at ?? "", /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+      assert.include(tool?.event, {
+        feature_group: "local_tool",
+        feature: "issue_upsert",
+        error: true,
+      });
+      for (const sent of [first, second, tool]) {
+        assert.equal(sent?.authorization, "Bearer desktop-token");
+        assert.notMatch(sent?.raw ?? "", /SECRET|98765/);
+        // No aggregate fields: no app, day, report_id, features, count or error_count.
+        assert.deepEqual(Object.keys(JSON.parse(sent?.raw ?? "{}") as object).sort(), [
+          "active",
           "channel",
           "client",
-          "count",
-          "error_count",
+          "error",
+          "event_id",
           "feature",
           "feature_group",
+          "occurred_at",
+          "workspace_id",
         ]);
-      assert.equal(sent?.report.app, "amicited_desktop");
-      assert.equal(sent?.report.workspace_id, WORKSPACE);
-      assert.equal(sent?.report.day, "19700101");
-    }).pipe(Effect.provide(Sqlite.layerMemory)),
+      }
+    }),
   );
 
-  it.effect("sends a day's counts once, after a restart, with the same report id on retry", () =>
+  it.effect("retries a transient failure with the same event id and time, and nothing else", () =>
     Effect.gen(function* () {
-      const offline = flowhunt(503);
-      yield* Effect.gen(function* () {
-        for (let i = 0; i < 3; i += 1)
-          yield* record("client.turn.requested", { surface: "desktop" });
-      }).pipe(Effect.provide(usageLayer(offline.client)));
-      // The shutdown flush tried and failed; the counts stay queued for the next launch.
-      assert.equal(offline.sent.length, 1);
-
-      const online = flowhunt(204);
-      yield* Effect.gen(function* () {
-        yield* record("client.turn.requested", { surface: "desktop" });
-        yield* record("client.turn.requested", { surface: "desktop" });
-        yield* flush;
-        yield* flush;
-      }).pipe(Effect.provide(usageLayer(online.client)));
-
-      assert.equal(online.sent[0]?.report.report_id, offline.sent[0]?.report.report_id);
-      assert.equal(total(online.sent), 5);
-      assert.equal(online.sent.filter((s) => s.report.active !== undefined).length, 1);
-      assert.deepEqual(online.sent[0]?.report.active, {
-        at: "1970-01-01T00:00:00.000Z",
-        feature_group: "agent",
-        feature: "turn_requested",
-        client: "desktop",
-        channel: "",
-      });
-      assert.equal(yield* queued, 0);
-    }).pipe(Effect.provide(Sqlite.layerMemory)),
+      const endpoint = yield* flowhunt([503, 502, 202]);
+      const attempts = yield* Effect.gen(function* () {
+        yield* turn;
+        const attempts = [yield* Queue.take(endpoint.sent)];
+        yield* TestClock.adjust("2 seconds");
+        attempts.push(yield* Queue.take(endpoint.sent));
+        yield* TestClock.adjust("4 seconds");
+        attempts.push(yield* Queue.take(endpoint.sent));
+        // Accepted: no further retry, and no periodic flush sends anything later.
+        yield* waitOutRetries;
+        return attempts;
+      }).pipe(Effect.provide(usageLayer(endpoint.client)));
+      assert.equal(new Set(attempts.map((a) => a.raw)).size, 1);
+      assert.equal(yield* Queue.size(endpoint.sent), 0);
+    }),
   );
 
-  it.effect("drops counts GA4 would refuse, 71 hours after their day ends", () =>
+  it.effect("does not retry refusals or an endpoint with collection off", () =>
     Effect.gen(function* () {
-      const offline = flowhunt(503);
-      yield* record("client.turn.requested").pipe(Effect.provide(usageLayer(offline.client)));
-      yield* TestClock.adjust("4 days");
-      const online = flowhunt(204);
-      yield* flush.pipe(Effect.provide(usageLayer(online.client)));
-      assert.deepEqual(online.sent, []);
-      assert.equal(yield* queued, 0);
-    }).pipe(Effect.provide(Sqlite.layerMemory)),
+      for (const [status, accepted] of [
+        [400, true],
+        [401, true],
+        [403, true],
+        [422, true],
+        [202, false],
+      ] as const) {
+        const endpoint = yield* flowhunt([status], accepted);
+        yield* Effect.gen(function* () {
+          yield* turn;
+          yield* Queue.take(endpoint.sent);
+          yield* waitOutRetries;
+        }).pipe(Effect.provide(usageLayer(endpoint.client)));
+        assert.equal(yield* Queue.size(endpoint.sent), 0, `${status} ${accepted}`);
+      }
+    }),
   );
 });
