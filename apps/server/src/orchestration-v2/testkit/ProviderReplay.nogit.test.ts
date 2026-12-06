@@ -30,7 +30,7 @@ import { materializeReplayTranscriptRuntimeInstructions } from "./ReplayRuntimeI
 
 it.effect("finishes a replay turn and keeps workspace reads available without Git", () =>
   Effect.gen(function* () {
-    yield* hideGit("missing binary");
+    yield* hideGit();
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const workspace = yield* fs.makeTempDirectoryScoped({ prefix: "t3-nogit-replay-" });

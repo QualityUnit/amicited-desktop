@@ -21,11 +21,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
-import {
-  gitUnavailableModes,
-  hideGit,
-  layerGitReads,
-} from "../testUtils/gitUnavailable.testkit.ts";
+import { hideGit, layerGitReads } from "../testUtils/gitUnavailable.testkit.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ManagedProjectFolders from "./ManagedProjectFolders.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
@@ -61,7 +57,6 @@ const layerForProjects = (baseDir: string) =>
   );
 
 const withProjects = <A, E>(
-  mode: (typeof gitUnavailableModes)[number],
   body: Effect.Effect<
     A,
     E,
@@ -75,7 +70,7 @@ const withProjects = <A, E>(
   >,
 ) =>
   Effect.gen(function* () {
-    yield* hideGit(mode);
+    yield* hideGit();
     const fs = yield* FileSystem.FileSystem;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-nogit-projects-" });
     return yield* body.pipe(Effect.provide(layerForProjects(baseDir)));
@@ -130,10 +125,9 @@ const assertManagedProject = Effect.fn("test.assertManagedProject")(function* (
   return project.workspaceRoot;
 });
 
-describe.each(gitUnavailableModes)("Git unavailable (%s)", (mode) => {
+describe("Git unavailable", () => {
   it.effect("creates a named project with a README and no repository", () =>
     withProjects(
-      mode,
       Effect.gen(function* () {
         const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
         const project = yield* folders.createNamedProject({ name: "Campaign Plan" });
@@ -148,7 +142,6 @@ describe.each(gitUnavailableModes)("Git unavailable (%s)", (mode) => {
 
   it.effect("configures a domain without a site folder", () =>
     withProjects(
-      mode,
       Effect.gen(function* () {
         const domain = yield* configureDomain(
           { workspaceId, website: "https://example.com", brand: "Example", mode: "cloud" },
@@ -166,7 +159,6 @@ describe.each(gitUnavailableModes)("Git unavailable (%s)", (mode) => {
 
 it.effect("adds an AmICited project without choosing a folder", () =>
   withProjects(
-    "missing binary",
     Effect.gen(function* () {
       const record = yield* addProject(
         { workspaceId, name: "Campaign Research" },
@@ -181,21 +173,8 @@ it.effect("adds an AmICited project without choosing a folder", () =>
   ),
 );
 
-it.effect("reports a non-repository for status when the macOS Git stub is on PATH", () =>
-  withProjects(
-    "macOS stub",
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-nogit-status-" });
-      const workflow = yield* GitWorkflow.GitWorkflowService;
-      assert.isFalse((yield* workflow.localStatus({ cwd })).isRepo);
-    }),
-  ),
-);
-
 it.effect("explains that cloning needs Git instead of attempting a network request", () =>
   withProjects(
-    "missing binary",
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;

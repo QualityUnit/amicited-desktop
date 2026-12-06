@@ -1,7 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { isMissingExecutable } from "@t3tools/source-control-core/server/discovery";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -11,7 +10,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -44,31 +42,15 @@ const baseInput = {
 
 const captureProcessResult = (
   result: Effect.Effect<ProcessRunner.ProcessRunOutput, ProcessRunner.ProcessRunError>,
-  input: VcsProcess.VcsProcessInput = baseInput,
 ) =>
   VcsProcess.make.pipe(
     Effect.provideService(
       ProcessRunner.ProcessRunner,
       ProcessRunner.ProcessRunner.of({ run: () => result }),
     ),
-    Effect.flatMap((service) => service.run(input)),
+    Effect.flatMap((service) => service.run(baseInput)),
     Effect.flip,
   );
-
-const gitStubStderr =
-  "xcrun: error: invalid active developer path (/Library/Developer/CommandLineTools), missing xcrun";
-
-const processOutput = (code: number, stderr = "") =>
-  ({
-    stdout: "",
-    stderr,
-    code: ChildProcessSpawner.ExitCode(code),
-    timedOut: false,
-    stdoutTruncated: false,
-    stderrTruncated: false,
-    stdoutInvalidUtf8: false,
-    stderrInvalidUtf8: false,
-  }) satisfies ProcessRunner.ProcessRunOutput;
 
 describe("VcsProcess.run", () => {
   it.effect("explains a locked Git index and allows restore after the lock is released", () =>
@@ -143,104 +125,27 @@ describe("VcsProcess.run", () => {
       retryable: false,
     },
     { stderr: "fatal: index file corrupt", retryable: false },
-    { stderr: "fatal: Git requires the command line developer tools to build", retryable: false },
   ])(
     "classifies Git exit retryability and safe detail without retaining stderr: $stderr",
     ({ stderr, retryable, detail = "Process exited with a non-zero status." }) =>
       Effect.gen(function* () {
-        const error = yield* captureProcessResult(Effect.succeed(processOutput(128, stderr))).pipe(
-          Effect.provideService(HostProcess.Platform, "darwin"),
+        const error = yield* captureProcessResult(
+          Effect.succeed({
+            stdout: "",
+            stderr,
+            code: ChildProcessSpawner.ExitCode(128),
+            timedOut: false,
+            stdoutTruncated: false,
+            stderrTruncated: false,
+            stdoutInvalidUtf8: false,
+            stderrInvalidUtf8: false,
+          }),
         );
         assert.instanceOf(error, VcsProcessExitError);
         expect(error.retryable === true).toBe(retryable);
         expect(error.detail).toBe(detail);
         const encoded = yield* encodeExitError(error);
         expect(encoded).not.toContain("private");
-      }),
-  );
-
-  it.effect.each([
-    { stderr: gitStubStderr, allowNonZeroExit: false },
-    { stderr: gitStubStderr, allowNonZeroExit: true },
-    {
-      stderr: 'xcrun: error: unable to find utility "git", not a developer tool or in PATH',
-      allowNonZeroExit: true,
-    },
-    {
-      stderr: "xcode-select: note: No developer tools were found, requesting install.",
-      allowNonZeroExit: false,
-    },
-    {
-      stderr:
-        "git: error: xcodebuild failed\nxcode-select: Failed to locate 'git', requesting installation of command line developer tools.",
-      allowNonZeroExit: false,
-    },
-    {
-      stderr: 'The "git" command requires the command line developer tools.',
-      allowNonZeroExit: true,
-    },
-  ])("reports Apple Git shim failures as missing git: $stderr", ({ stderr, allowNonZeroExit }) =>
-    Effect.gen(function* () {
-      const error = yield* captureProcessResult(Effect.succeed(processOutput(72, stderr)), {
-        ...baseInput,
-        allowNonZeroExit,
-      }).pipe(Effect.provideService(HostProcess.Platform, "darwin"));
-      expect(isMissingExecutable(error)).toBe(true);
-    }),
-  );
-
-  it.effect.each(["missing executable", "Apple shim"] as const)(
-    "skips Git runs for 60 seconds after $0 but still runs forge CLIs",
-    (failure) =>
-      Effect.gen(function* () {
-        const commands: string[] = [];
-        let gitAvailable = false;
-        const make = VcsProcess.make.pipe(
-          Effect.provideService(HostProcess.Platform, "darwin"),
-          Effect.provideService(ProcessRunner.ProcessRunner, {
-            run: (input) =>
-              Effect.suspend(() => {
-                commands.push(input.command);
-                if (input.command !== "git")
-                  return Effect.succeed(processOutput(72, gitStubStderr));
-                if (gitAvailable) return Effect.succeed(processOutput(0));
-                return failure === "Apple shim"
-                  ? Effect.succeed(processOutput(72, gitStubStderr))
-                  : Effect.fail(
-                      new ProcessRunner.ProcessSpawnError({
-                        command: input.command,
-                        argumentCount: input.args.length,
-                        cause: PlatformError.systemError({
-                          _tag: "NotFound",
-                          module: "ChildProcess",
-                          method: "spawn",
-                        }),
-                      }),
-                    );
-              }),
-          }),
-        );
-        const service = yield* make;
-        const error = yield* Effect.flip(service.run(baseInput));
-        expect(isMissingExecutable(error)).toBe(true);
-
-        gitAvailable = true;
-        yield* TestClock.adjust("59999 millis");
-        const followUp = { ...baseInput, cwd: "/another-workspace", operation: "test.follow-up" };
-        const cached = yield* Effect.flip(service.run({ ...followUp, allowNonZeroExit: true }));
-        expect(isMissingExecutable(cached)).toBe(true);
-        expect(cached).toMatchObject({ cwd: followUp.cwd, operation: followUp.operation });
-        expect(commands).toEqual(["git"]);
-
-        const forge = yield* service.run({ ...baseInput, command: "gh", allowNonZeroExit: true });
-        expect(forge.exitCode).toBe(72);
-        const independent = yield* make;
-        expect((yield* independent.run(baseInput)).exitCode).toBe(0);
-        expect(commands).toEqual(["git", "gh", "git"]);
-
-        yield* TestClock.adjust("1 millis");
-        expect((yield* service.run(baseInput)).exitCode).toBe(0);
-        expect(commands).toEqual(["git", "gh", "git", "git"]);
       }),
   );
 

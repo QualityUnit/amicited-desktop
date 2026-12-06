@@ -44,6 +44,7 @@ function hasGitCommand(input: ESTree.Node | undefined) {
 export default defineRule({
   meta: {
     type: "problem",
+    // Catches literal "git" spawns only; it is a tripwire, not proof that every launch is routed.
     docs: { description: "Route Git subprocesses through VcsProcess, including optional Git." },
   },
   create(context) {

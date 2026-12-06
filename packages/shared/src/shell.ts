@@ -809,9 +809,11 @@ const resolveMacosGit = Effect.fnUntraced(function* (
   if (
     cached !== undefined &&
     cached.expiresAtNanos > nowNanos &&
-    (cached.resolvedPath === null ||
-      cached.resolvedPath === MACOS_GIT_UNAVAILABLE ||
-      resolveExecutable(cached.resolvedPath, "darwin", env) !== undefined)
+    // A git that disappears from PATH must not fall through to the shim.
+    (cached.resolvedPath === null
+      ? resolveExecutable("git", "darwin", env) !== MACOS_GIT_SHIM
+      : cached.resolvedPath === MACOS_GIT_UNAVAILABLE ||
+        resolveExecutable(cached.resolvedPath, "darwin", env) !== undefined)
   ) {
     return cached.resolvedPath ?? "git";
   }

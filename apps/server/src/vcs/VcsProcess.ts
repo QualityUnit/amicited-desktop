@@ -1,10 +1,8 @@
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
-import * as PlatformError from "effect/PlatformError";
 import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import { ChildProcessSpawner } from "effect/process";
@@ -22,12 +20,10 @@ import {
   VcsProcessTimeoutError,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { isMissingExecutable } from "@t3tools/source-control-core/server/discovery";
 import type { SourceControlProcessInput } from "@t3tools/source-control-core/server/SourceControlHost";
 
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { isGitStubOutput } from "./isGitUnavailable.ts";
 
 export interface VcsProcessInput {
   readonly operation: string;
@@ -67,7 +63,6 @@ export class VcsProcess extends Context.Service<
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 1_000_000;
-const GIT_UNAVAILABLE_TTL_NANOS = 60_000_000_000n;
 const OUTPUT_TRUNCATED_MARKER = "\n\n[truncated]";
 const VCS_PROCESS_CONCURRENCY = 8;
 // Forge CLIs can take seconds per call; cap them together so git, checkpoints included, keeps slots.
@@ -175,12 +170,6 @@ const isTransientGitExit = (stderr: string) =>
   /unable to create [^\n]*\.lock['"]?: file exists/i.test(stderr) ||
   /(?:unable to stat|lstat\(|error: open\()[^\n]+: no such file or directory/i.test(stderr);
 
-const missingGitError = (context: VcsProcessErrorContext) =>
-  new VcsProcessSpawnError({
-    ...context,
-    cause: PlatformError.systemError({ _tag: "NotFound", module: "ChildProcess", method: "spawn" }),
-  });
-
 // On macOS, Git's fsync uses F_FULLFSYNC; writeout-only still uses fsync(2).
 // Network mounts can reject F_FULLFSYNC. Ref writes omit errno, so retry their
 // bare write error too; explicit unrelated errors remain failures.
@@ -197,7 +186,6 @@ export const make = Effect.gen(function* () {
   const hostPlatform = yield* HostProcess.Platform;
   const vcsProcesses = yield* Semaphore.make(VCS_PROCESS_CONCURRENCY);
   const nonGitProcesses = yield* Semaphore.make(NON_GIT_PROCESS_CONCURRENCY);
-  let gitUnavailableUntil: bigint | undefined;
   const keyedProcesses = new Map<string, Semaphore.Semaphore>();
   const keyedPermit = (concurrency: NonNullable<VcsProcessInput["concurrency"]>) => {
     let semaphore = keyedProcesses.get(concurrency.key);
@@ -208,21 +196,10 @@ export const make = Effect.gen(function* () {
     return semaphore.withPermits(1);
   };
 
-  // Covered by the run and spawn spans, including the recheck after waiting for a permit.
-  const checkGitAvailability = Effect.fnUntraced(function* (context: VcsProcessErrorContext) {
-    if (context.command !== "git" || gitUnavailableUntil === undefined) return;
-    const now = yield* Clock.monotonicTimeNanos;
-    if (gitUnavailableUntil !== undefined && now < gitUnavailableUntil) {
-      return yield* missingGitError(context);
-    }
-    gitUnavailableUntil = undefined;
-  });
-
   const spawn = Effect.fn("VcsProcess.spawn")(function* (
     input: VcsProcessInput,
     baseError: VcsProcessErrorContext,
   ) {
-    yield* checkGitAvailability(baseError);
     let failedExit = false;
     const execution = processRunner
       .run({
@@ -243,6 +220,10 @@ export const make = Effect.gen(function* () {
         timeoutBehavior: "error",
       })
       .pipe(
+        Effect.tap((result) => {
+          failedExit = result.code === null || (!input.allowNonZeroExit && result.code !== 0);
+          return Effect.void;
+        }),
         Effect.mapError(
           Match.valueTags({
             ProcessSpawnError: (error) =>
@@ -270,29 +251,10 @@ export const make = Effect.gen(function* () {
               }),
           }),
         ),
-        Effect.tap((result) => {
-          if (
-            input.command === "git" &&
-            result.code !== null &&
-            result.code !== 0 &&
-            isGitStubOutput(result.stderr)
-          ) {
-            return Effect.fail(missingGitError(baseError));
-          }
-          failedExit = result.code === null || (!input.allowNonZeroExit && result.code !== 0);
-          return Effect.void;
-        }),
       );
 
     return yield* input.command === "git"
       ? execution.pipe(
-          Effect.tapError((error) =>
-            isMissingExecutable(error)
-              ? Effect.map(Clock.monotonicTimeNanos, (now) => {
-                  gitUnavailableUntil = now + GIT_UNAVAILABLE_TTL_NANOS;
-                })
-              : Effect.void,
-          ),
           withMetrics({
             counter: gitCommandsTotal,
             timer: gitCommandDuration,
@@ -307,10 +269,14 @@ export const make = Effect.gen(function* () {
       : execution;
   });
 
-  const runUnbounded = Effect.fn("VcsProcess.runUnbounded")(function* (
-    input: VcsProcessInput,
-    baseError: VcsProcessErrorContext,
-  ) {
+  const runUnbounded = Effect.fn("VcsProcess.runUnbounded")(function* (input: VcsProcessInput) {
+    const baseError = {
+      operation: input.operation,
+      command: input.command,
+      cwd: input.cwd,
+      argumentCount: input.args.length,
+    };
+
     let result = yield* spawn(input, baseError);
 
     if (
@@ -382,14 +348,7 @@ export const make = Effect.gen(function* () {
   });
 
   const run = Effect.fn("VcsProcess.run")(function* (input: VcsProcessInput) {
-    const baseError = {
-      operation: input.operation,
-      command: input.command,
-      cwd: input.cwd,
-      argumentCount: input.args.length,
-    };
-    yield* checkGitAvailability(baseError);
-    const bounded = vcsProcesses.withPermits(1)(runUnbounded(input, baseError));
+    const bounded = vcsProcesses.withPermits(1)(runUnbounded(input));
     if (
       input.command === "git" &&
       input.operation === CHECKPOINT_CAPTURE_OPERATION &&

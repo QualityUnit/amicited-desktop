@@ -1407,7 +1407,12 @@ export default function GitActionsControl({
         stackedThreadToast({
           type: "error",
           title: "Git initialization failed",
-          description: error instanceof Error ? error.message : "An error occurred.",
+          description:
+            error instanceof Error && "_tag" in error && error._tag === "VcsProcessSpawnError"
+              ? "Git is not installed on this computer. Install Git and try again."
+              : error instanceof Error
+                ? error.message
+                : "An error occurred.",
           ...(threadToastData !== undefined ? { data: threadToastData } : {}),
         }),
       );

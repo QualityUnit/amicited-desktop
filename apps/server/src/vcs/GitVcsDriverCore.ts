@@ -25,7 +25,6 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   GitCommandError,
   type GitCommandFailureReason,
-  VcsProcessSpawnError,
   T3_PROJECT_FILE_NAMES,
   type ReviewBranchCommitsInput,
   type ReviewDiffFileContentsInput,
@@ -44,7 +43,6 @@ import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import { removeEmptyDirectory, type RemoveEmptyDirectoryError } from "./removeEmptyDirectory.ts";
-import { isGitStubOutput } from "./isGitUnavailable.ts";
 import { explicitBareRepositoryEnv, gitConfigEnv } from "./VcsProcess.ts";
 import { removeLinkedWorktree } from "./worktreeRemoval.ts";
 import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
@@ -1012,10 +1010,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
                 new GitCommandError({
                   ...gitCommandContext(commandInput),
                   detail: "Failed to spawn Git process.",
-                  cause:
-                    cause.reason.module === "ChildProcess"
-                      ? new VcsProcessSpawnError({ ...gitCommandContext(commandInput), cause })
-                      : cause,
+                  cause,
                 }),
             ),
           );
@@ -1064,21 +1059,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           { concurrency: "unbounded" },
         ).pipe(Effect.map(([stdout, stderr, exitCode]) => [stdout, stderr, exitCode] as const));
         yield* trace2Monitor.flush;
-
-        if (exitCode !== 0 && isGitStubOutput(stderr.text)) {
-          return yield* new GitCommandError({
-            ...gitCommandContext(commandInput),
-            detail: "Git is not installed.",
-            cause: new VcsProcessSpawnError({
-              ...gitCommandContext(commandInput),
-              cause: PlatformError.systemError({
-                _tag: "NotFound",
-                module: "ChildProcess",
-                method: "spawn",
-              }),
-            }),
-          });
-        }
 
         if (!input.allowNonZeroExit && exitCode !== 0) {
           const reason = classifyGitFailure(stderr.text);
