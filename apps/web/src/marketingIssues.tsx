@@ -75,9 +75,11 @@ import { useThreadShells } from "./state/entities";
 import { useAtomCommand } from "./state/use-atom-command";
 
 import { domainByProject } from "@amicited/cloud-client/domainModel";
+import { cloudPageUrl } from "@amicited/cloud-client/model";
 import { useIssues } from "./amicited/siteAuditState";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { hasReadyMarketingAssistant } from "./marketingContext";
+import { createLocalApi } from "./localApi";
 
 const updateCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.issues.update",
@@ -115,6 +117,11 @@ function isLocalIssue(issue: Issue) {
   return issue.fingerprint.startsWith("local-audit:") || issue.fingerprint.startsWith("tracking:");
 }
 
+/** Signing in to an AI app is fixed locally; every other connect issue is a report set up in AmICited. */
+function isCloudConnect(issue: Issue) {
+  return issue.kind === "connect" && !issue.fingerprint.startsWith("tracking:connection:");
+}
+
 function openThreadRoute(environmentId: EnvironmentId, threadId: string) {
   return {
     to: "/$environmentId/$threadId" as const,
@@ -122,7 +129,10 @@ function openThreadRoute(environmentId: EnvironmentId, threadId: string) {
   };
 }
 
-function useIssueActions(environmentId: EnvironmentId | null) {
+function useIssueActions(
+  environmentId: EnvironmentId | null,
+  domains: ReturnType<typeof useDomains>["rows"] = [],
+) {
   const newThread = useNewThreadHandler();
   const navigate = useNavigate();
   const update = useAtomCommand(updateCommand);
@@ -150,6 +160,15 @@ function useIssueActions(environmentId: EnvironmentId | null) {
     }
     if (issue.threadId && threads.has(issue.threadId)) {
       await navigate(openThreadRoute(environmentId, issue.threadId));
+      return;
+    }
+    if (isCloudConnect(issue)) {
+      const domain = domainByProject(domains, issue.projectId);
+      await createLocalApi()
+        .shell.openExternal(cloudPageUrl("data-sources", domain))
+        .catch(() =>
+          toastManager.add({ type: "error", title: "Could not open AmICited in your browser." }),
+        );
       return;
     }
     const existingDraftId = issue.threadId
@@ -286,7 +305,10 @@ function IssueMeta({
 }
 
 function primaryLabel(issue: Issue, stage: IssueStage, long: boolean): string | null {
-  if (stage === "todo") return issue.kind === "connect" ? "Connect" : long ? "Start fix" : "Start";
+  if (stage === "todo") {
+    if (isCloudConnect(issue)) return long ? "Open domain settings" : "Domain settings";
+    return issue.kind === "connect" ? "Connect" : long ? "Start fix" : "Start";
+  }
   if (stage === "working" || stage === "input") return "Open chat";
   if (stage === "approval") return "Review approval";
   if (stage === "failed") return "Open run";
@@ -787,7 +809,7 @@ export function IssuesPage({
   const environmentId = destination ? EnvironmentId.make(destination) : primary;
   const domains = useDomains(environmentId);
   const snapshot = useIssues(environmentId);
-  const actions = useIssueActions(environmentId);
+  const actions = useIssueActions(environmentId, domains.rows);
   const links = useDomainLinks(
     environmentId,
     domains.rows.map((domain) => domain.projectId),
@@ -1164,9 +1186,9 @@ export function MarketingLanding({
   onStarter: (prompt: string) => void;
 }) {
   const snapshot = useIssues(environmentId);
-  const actions = useIssueActions(environmentId ?? null);
-  const navigate = useNavigate();
   const domains = useDomains(environmentId);
+  const actions = useIssueActions(environmentId ?? null, domains.rows);
+  const navigate = useNavigate();
   const domain = domainByProject(domains.rows, projectId ?? undefined);
   const websiteId = domain?.projectId;
   const links = useDomainLinks(environmentId, websiteId ? [websiteId] : []);
@@ -1279,7 +1301,7 @@ export function MarketingLanding({
             <div className={landingRow}>
               <span className="flex-1 text-sm">{blocker.title}</span>
               <Button size="xs" variant="outline" onClick={() => void actions.start(blocker)}>
-                Connect
+                {isCloudConnect(blocker) ? "Domain settings" : "Connect"}
               </Button>
             </div>
           )}
