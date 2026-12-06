@@ -462,6 +462,35 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  no-git:
+    name: No Git
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.test_server != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Remove Git
+        run: |
+          sudo apt-get purge -y git git-man
+          if command -v git; then
+            echo "Git is still available on PATH" >&2
+            exit 1
+          fi
+
+      - name: Test without Git
+        run: vp run --filter t3 test:nogit
+
   # Split out of Check and Test: both paid ~7-9s to install a Rust toolchain
   # for checks that take under 3s, on the critical path of every PR.
   rust:
@@ -530,7 +559,7 @@ jobs:
   check:
     name: Check
     if: ${{ always() }}
-    needs: [changes, lint, build, test, test_web, test_server, rust, release_smoke]
+    needs: [changes, lint, build, test, test_web, test_server, no-git, rust, release_smoke]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -542,7 +571,7 @@ jobs:
           # A job may skip only when `changes` said every gate it represents was
           # not needed. Gates are keyed by job name, except merged Build.
           echo "$RESULTS" | jq -e '.changes.outputs as $gates
-            | {build: ["build", "typecheck"]} as $renamed
+            | {build: ["build", "typecheck"], "no-git": ["test_server"]} as $renamed
             | all(to_entries[];
                 .value.result == "success"
                 or (.value.result == "skipped"

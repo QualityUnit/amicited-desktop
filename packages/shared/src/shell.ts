@@ -783,10 +783,12 @@ export const XcodeGitLocation = Context.Reference<XcodeGitLocator>(
 );
 
 const MACOS_GIT_SHIM = "/usr/bin/git";
+// An absent SIP-protected path gives existing spawners ENOENT without launching the shim.
+const MACOS_GIT_UNAVAILABLE = "/usr/bin/.t3-git-unavailable";
 
 /**
  * Skip the xcrun shim's per-spawn lookup only when git resolves to /usr/bin/git.
- * User-selected git on PATH still wins, children keep PATH, and lookup failures use `git`.
+ * User-selected git on PATH still wins, and an unavailable shim must not prompt to install tools.
  */
 const resolveMacosGit = Effect.fnUntraced(function* (
   env: NodeJS.ProcessEnv,
@@ -803,23 +805,33 @@ const resolveMacosGit = Effect.fnUntraced(function* (
   ].join(COMMAND_RESOLUTION_CACHE_KEY_SEPARATOR);
   const nowNanos = yield* Clock.currentTimeNanos;
   const cached = cache.get(cacheKey);
+  const pathGitIsShim = resolveExecutable("git", "darwin", env) === MACOS_GIT_SHIM;
+  // Reuse only while PATH still points where it did: a git installed or removed meanwhile wins.
   // An Xcode update or removal deletes the binary; look again instead of failing the spawn.
   if (
     cached !== undefined &&
     cached.expiresAtNanos > nowNanos &&
-    (cached.resolvedPath === null ||
-      resolveExecutable(cached.resolvedPath, "darwin", env) !== undefined)
+    (cached.resolvedPath === null
+      ? !pathGitIsShim
+      : pathGitIsShim &&
+        (cached.resolvedPath === MACOS_GIT_UNAVAILABLE ||
+          resolveExecutable(cached.resolvedPath, "darwin", env) !== undefined))
   ) {
     return cached.resolvedPath ?? "git";
   }
-  const located =
-    resolveExecutable("git", "darwin", env) === MACOS_GIT_SHIM ? locateXcodeGit(env) : undefined;
-  const realGit =
-    located !== undefined && resolveExecutable(located, "darwin", env) !== undefined
+  if (!pathGitIsShim) {
+    cacheCommandResolution(cache, cacheKey, null, nowNanos);
+    return "git";
+  }
+  const located = locateXcodeGit(env);
+  const resolvedPath =
+    located !== undefined &&
+    located !== MACOS_GIT_SHIM &&
+    resolveExecutable(located, "darwin", env) !== undefined
       ? located
-      : null;
-  cacheCommandResolution(cache, cacheKey, realGit, nowNanos);
-  return realGit ?? "git";
+      : MACOS_GIT_UNAVAILABLE;
+  cacheCommandResolution(cache, cacheKey, resolvedPath, nowNanos);
+  return resolvedPath;
 });
 
 export interface SpawnCommandOptions extends CommandAvailabilityOptions {

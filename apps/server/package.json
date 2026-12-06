@@ -22,6 +22,7 @@
     "start": "node dist/bin.mjs",
     "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run",
+    "test:nogit": "vp test run .nogit.test.ts",
     "record:codex-replay": "bun scripts/record-codex-app-server-replay-fixture.ts",
     "record:claude-replay": "bun scripts/record-claude-agent-sdk-replay-fixture.ts",
     "record:cursor-replay": "node --env-file-if-exists=../../.env --experimental-strip-types scripts/record-cursor-agent-sdk-replay-fixture.ts",

@@ -1407,7 +1407,16 @@ export default function GitActionsControl({
         stackedThreadToast({
           type: "error",
           title: "Git initialization failed",
-          description: error instanceof Error ? error.message : "An error occurred.",
+          description:
+            error instanceof Error &&
+            "_tag" in error &&
+            error._tag === "VcsUnsupportedOperationError" &&
+            "detail" in error &&
+            typeof error.detail === "string"
+              ? error.detail
+              : error instanceof Error
+                ? error.message
+                : "An error occurred.",
           ...(threadToastData !== undefined ? { data: threadToastData } : {}),
         }),
       );

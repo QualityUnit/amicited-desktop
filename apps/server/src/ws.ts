@@ -2107,14 +2107,19 @@ export const layerWsRpc = (
               new DomainFailure({ message: "Could not read your domains. Please try again." }),
           }).pipe(Effect.tap((domains) => Effect.forkDetach(domainFavicons.sync(domains)))),
         "amicited.domains.inspect": ({ path }) =>
-          Effect.tryPromise({
-            try: () => inspectSiteFiles(path),
-            catch: () =>
-              new DomainFailure({
-                message:
-                  "Could not read this folder. Check that it exists on this computer and try again.",
+          gitWorkflow.isRepository(path).pipe(
+            Effect.orElseSucceed(() => false),
+            Effect.flatMap((git) =>
+              Effect.tryPromise({
+                try: () => inspectSiteFiles(path, git),
+                catch: () =>
+                  new DomainFailure({
+                    message:
+                      "Could not read this folder. Check that it exists on this computer and try again.",
+                  }),
               }),
-          }),
+            ),
+          ),
         "amicited.domains.detectPlatform": ({ website }) =>
           Effect.promise(() => detectSitePlatform(website)),
         "amicited.domains.save": ({ projectId, website, brand, ...metadata }) =>

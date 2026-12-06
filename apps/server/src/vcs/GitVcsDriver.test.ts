@@ -1211,6 +1211,9 @@ it.effect("GitVcsDriver treats a missing git executable as outside any repositor
 
     assert.strictEqual(yield* driver.isInsideWorkTree(cwd), false);
     assert.strictEqual(yield* driver.detectRepository(cwd), null);
+    const initError = yield* driver.initRepository({ cwd }).pipe(Effect.flip);
+    assert.strictEqual(initError._tag, "VcsUnsupportedOperationError");
+    assert.include(initError.message, "Git is not installed");
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
@@ -1247,6 +1250,8 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
       assert.strictEqual(error._tag, "VcsProcessSpawnError");
       const detectionError = yield* driver.detectRepository(process.cwd()).pipe(Effect.flip);
       assert.strictEqual(detectionError._tag, "VcsProcessSpawnError");
+      const initError = yield* driver.initRepository({ cwd: process.cwd() }).pipe(Effect.flip);
+      assert.strictEqual(initError._tag, "VcsProcessSpawnError");
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 

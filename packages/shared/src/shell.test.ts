@@ -853,12 +853,12 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
       readonly xcrunGit: string | undefined;
     }) => {
       const files = new Set([options.gitOnPath, ...(options.xcrunGit ? [options.xcrunGit] : [])]);
-      const host = { xcrunGit: options.xcrunGit, xcrunCalls: 0 };
+      const host = { gitOnPath: options.gitOnPath, xcrunGit: options.xcrunGit, xcrunCalls: 0 };
       const resolve = resolveSpawnCommand("git", ["status"], { env: { PATH: "/fake/bin" } }).pipe(
         Effect.map((resolved) => resolved.command),
         Effect.provideService(HostProcess.Platform, options.platform ?? "darwin"),
         Effect.provideService(SpawnExecutableResolution, (command) =>
-          command === "git" ? options.gitOnPath : files.has(command) ? command : undefined,
+          command === "git" ? host.gitOnPath : files.has(command) ? command : undefined,
         ),
         Effect.provideService(XcodeGitLocation, () => {
           host.xcrunCalls += 1;
@@ -884,20 +884,42 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
         const homebrew = setup({ gitOnPath: "/opt/homebrew/bin/git", xcrunGit: XCODE_GIT });
         expect(yield* homebrew.resolve).toBe("git");
         expect(homebrew.host.xcrunCalls).toBe(0);
+        // Homebrew git removed while PATH stays the same: the cached answer must not reach the shim.
+        homebrew.host.gitOnPath = "/usr/bin/git";
+        homebrew.host.xcrunGit = undefined;
+        expect(yield* homebrew.resolve).toBe("/usr/bin/.t3-git-unavailable");
 
         const linux = setup({ platform: "linux", gitOnPath: "/usr/bin/git", xcrunGit: XCODE_GIT });
         expect(yield* linux.resolve).toBe("git");
       }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
     );
 
-    it.effect("keeps git when xcrun fails or names a missing file", () =>
-      Effect.gen(function* () {
-        const failed = setup({ gitOnPath: "/usr/bin/git", xcrunGit: undefined });
-        expect(yield* failed.resolve).toBe("git");
+    it.effect.each([undefined, XCODE_GIT, "/usr/bin/git"])(
+      "never launches the shim without a real git, and probes again after the TTL: %s",
+      (xcrunGit) =>
+        Effect.gen(function* () {
+          const { files, host, resolve } = setup({ gitOnPath: "/usr/bin/git", xcrunGit });
+          files.delete(XCODE_GIT);
+          const missing = yield* resolve;
+          expect(missing).toBe("/usr/bin/.t3-git-unavailable");
 
-        const missing = setup({ gitOnPath: "/usr/bin/git", xcrunGit: XCODE_GIT });
-        missing.files.delete(XCODE_GIT);
-        expect(yield* missing.resolve).toBe("git");
+          files.add(XCODE_GIT);
+          host.xcrunGit = XCODE_GIT;
+          expect(yield* resolve).toBe(missing);
+          expect(host.xcrunCalls).toBe(1);
+
+          yield* TestClock.adjust("30 seconds");
+          expect(yield* resolve).toBe(XCODE_GIT);
+          expect(host.xcrunCalls).toBe(2);
+        }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
+    );
+
+    it.effect("lets a git installed on PATH win over a cached shim miss at once", () =>
+      Effect.gen(function* () {
+        const { host, resolve } = setup({ gitOnPath: "/usr/bin/git", xcrunGit: undefined });
+        expect(yield* resolve).toBe("/usr/bin/.t3-git-unavailable");
+        host.gitOnPath = "/opt/homebrew/bin/git";
+        expect(yield* resolve).toBe("git");
       }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
     );
 

@@ -7,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import * as ProcessRunner from "../processRunner.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 
 const normalizePathSeparators = (value: string) => value.replaceAll("\\", "/");
@@ -190,10 +191,10 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
         yield* git(gitDir, ["init"]);
 
-        const runner = yield* ProcessRunner.ProcessRunner;
+        const runner = yield* VcsProcess.VcsProcess;
         const runs: Array<ReadonlyArray<string>> = [];
         const resolver = yield* RepositoryIdentityResolver.make().pipe(
-          Effect.provideService(ProcessRunner.ProcessRunner, {
+          Effect.provideService(VcsProcess.VcsProcess, {
             run: (input) =>
               Effect.suspend(() => {
                 runs.push(input.args);
@@ -211,7 +212,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         expect(bareProbes()).toEqual([]);
 
         expect(yield* resolver.resolve(gitDir)).toBeNull();
-      }).pipe(Effect.provide(ProcessRunner.layer)),
+      }).pipe(Effect.provide(VcsProcess.layer)),
   );
 
   it.effect("ignores local-path remotes such as GitButler's gb-local", () =>
