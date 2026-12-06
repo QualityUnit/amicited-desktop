@@ -4,11 +4,13 @@ import { userEvent } from "vite-plus/test/browser";
 import { EnvironmentId } from "@t3tools/contracts";
 import type { Issue } from "@amicited/cloud-client/issues";
 import { render } from "../test/render";
+import { DraftId, useComposerDraftStore } from "./composerDraftStore";
 import { IssuesPage } from "./marketingIssues";
 
 const state = vi.hoisted(() => ({
   openExternal: vi.fn(async (_url: string) => {}),
   newThread: vi.fn(async () => null),
+  threadId: null as string | null,
 }));
 vi.mock("./localApi", () => ({
   createLocalApi: () => ({ shell: { openExternal: state.openExternal } }),
@@ -41,7 +43,7 @@ vi.mock("./marketingDomains", () => ({
   }),
 }));
 vi.mock("./amicited/siteAuditState", () => ({
-  useIssues: () => ({ issues: [searchConsole], audits: [] }),
+  useIssues: () => ({ issues: [{ ...searchConsole, threadId: state.threadId }], audits: [] }),
 }));
 
 const searchConsole: Issue = {
@@ -63,11 +65,29 @@ const searchConsole: Issue = {
   updatedAt: "2026-12-01T00:00:00.000Z",
 };
 
-it("opens the website's AmICited domain settings for a cloud connect issue", async () => {
-  await using screen = await render(<IssuesPage />);
-  await userEvent.click(screen.getByRole("button", { name: "Domain settings" }));
-  expect(state.openExternal).toHaveBeenCalledWith(
-    "https://app.flowhunt.io/amicited/data-sources?ws=workspace&domainId=domain",
-  );
+function setup(hasDraft: boolean) {
+  state.openExternal.mockClear();
+  state.newThread.mockClear();
+  state.threadId = hasDraft ? "thread" : null;
+  return vi
+    .spyOn(useComposerDraftStore.getState(), "getDraftIdByRef")
+    .mockReturnValue(hasDraft ? DraftId.make("existing-draft") : null);
+}
+
+it.each([
+  { hasDraft: false, action: "Domain settings" },
+  { hasDraft: true, action: "Open chat" },
+])("routes a cloud connect issue via $action", async ({ hasDraft, action }) => {
+  using _draft = setup(hasDraft);
+  await using screen = await render(<IssuesPage />, { router: "/issues" });
+  await userEvent.click(screen.getByRole("button", { name: action }));
+  if (hasDraft) {
+    expect(screen.router?.state.location.pathname).toBe("/draft/existing-draft");
+    expect(state.openExternal).not.toHaveBeenCalled();
+  } else {
+    expect(state.openExternal).toHaveBeenCalledWith(
+      "https://app.flowhunt.io/amicited/data-sources?ws=workspace&domainId=domain",
+    );
+  }
   expect(state.newThread).not.toHaveBeenCalled();
 });

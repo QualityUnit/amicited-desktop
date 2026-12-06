@@ -143,6 +143,26 @@ function useIssueActions(
       .map((thread) => [thread.id as string, thread]),
   );
   const providers = useEnvironmentProviders();
+  const draftFor = (issue: Issue) =>
+    environmentId && issue.threadId
+      ? useComposerDraftStore
+          .getState()
+          .getDraftIdByRef(scopeThreadRef(environmentId, ThreadId.make(issue.threadId)))
+      : null;
+  const label = (issue: Issue, stage: IssueStage, long: boolean): string | null => {
+    if (stage === "todo") {
+      if (isCloudConnect(issue)) {
+        if ((issue.threadId && threads.has(issue.threadId)) || draftFor(issue)) return "Open chat";
+        return long ? "Open domain settings" : "Domain settings";
+      }
+      return issue.kind === "connect" ? "Connect" : long ? "Start fix" : "Start";
+    }
+    if (stage === "working" || stage === "input") return "Open chat";
+    if (stage === "approval") return "Review approval";
+    if (stage === "failed") return "Open run";
+    if (stage === "review") return long ? "Review changes" : "Review";
+    return null;
+  };
   const setStatus = async (issue: Issue, status: Issue["status"]) => {
     if (!environmentId) return;
     const result = await update({ environmentId, input: { id: issue.id, status } });
@@ -162,20 +182,7 @@ function useIssueActions(
       await navigate(openThreadRoute(environmentId, issue.threadId));
       return;
     }
-    if (isCloudConnect(issue)) {
-      const domain = domainByProject(domains, issue.projectId);
-      await createLocalApi()
-        .shell.openExternal(cloudPageUrl("data-sources", domain))
-        .catch(() =>
-          toastManager.add({ type: "error", title: "Could not open AmICited in your browser." }),
-        );
-      return;
-    }
-    const existingDraftId = issue.threadId
-      ? useComposerDraftStore
-          .getState()
-          .getDraftIdByRef(scopeThreadRef(environmentId, ThreadId.make(issue.threadId)))
-      : null;
+    const existingDraftId = draftFor(issue);
     if (existingDraftId) {
       if (instructions.trim()) {
         const drafts = useComposerDraftStore.getState();
@@ -183,6 +190,15 @@ function useIssueActions(
         drafts.setPrompt(existingDraftId, withInstructions(prompt, instructions));
       }
       await navigate({ to: "/draft/$draftId", params: { draftId: existingDraftId } });
+      return;
+    }
+    if (isCloudConnect(issue)) {
+      const domain = domainByProject(domains, issue.projectId);
+      await createLocalApi()
+        .shell.openExternal(cloudPageUrl("data-sources", domain))
+        .catch(() =>
+          toastManager.add({ type: "error", title: "Could not open AmICited in your browser." }),
+        );
       return;
     }
     const ready = hasReadyMarketingAssistant(providers.get(environmentId) ?? []);
@@ -202,7 +218,7 @@ function useIssueActions(
       toastManager.add({ type: "error", title: "Could not link this chat to the issue." });
     if (!ready) toastManager.add({ type: "info", title: "Choose an assistant to start this fix." });
   };
-  return { start, setStatus, threads };
+  return { start, setStatus, label, threads };
 }
 
 function priorityBadge(issue: Issue): ReactNode {
@@ -304,18 +320,6 @@ function IssueMeta({
   );
 }
 
-function primaryLabel(issue: Issue, stage: IssueStage, long: boolean): string | null {
-  if (stage === "todo") {
-    if (isCloudConnect(issue)) return long ? "Open domain settings" : "Domain settings";
-    return issue.kind === "connect" ? "Connect" : long ? "Start fix" : "Start";
-  }
-  if (stage === "working" || stage === "input") return "Open chat";
-  if (stage === "approval") return "Review approval";
-  if (stage === "failed") return "Open run";
-  if (stage === "review") return long ? "Review changes" : "Review";
-  return null;
-}
-
 type StagedIssue = { issue: Issue; stage: IssueStage };
 
 function FixWithInstructions({
@@ -378,7 +382,7 @@ function IssueDetail({
 }) {
   const day = (value: string) =>
     new Date(value).toLocaleDateString(undefined, { dateStyle: "medium" });
-  const primary = primaryLabel(issue, stage, true);
+  const primary = actions.label(issue, stage, true);
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {embedded ? null : (
@@ -463,7 +467,7 @@ function IssueRow({
   onSelect: () => void;
   actions: ReturnType<typeof useIssueActions>;
 }) {
-  const primary = primaryLabel(issue, stage, false);
+  const primary = actions.label(issue, stage, false);
   return (
     <li className={cn("border-b last:border-b-0", split && selected && "bg-accent")}>
       <div className="flex items-center gap-3 px-3 py-2.5">
@@ -1082,7 +1086,7 @@ function BoardCard({
   hostname?: string | undefined;
   actions: ReturnType<typeof useIssueActions>;
 }) {
-  const primary = primaryLabel(issue, stage, false);
+  const primary = actions.label(issue, stage, false);
   return (
     <li
       className={cn(
@@ -1247,7 +1251,7 @@ export function MarketingLanding({
                 </p>
               </div>
               <Button size="xs" onClick={() => void actions.start(next)}>
-                {primaryLabel(next, nextStage, true)}
+                {actions.label(next, nextStage, true)}
               </Button>
             </div>
           )}
@@ -1301,7 +1305,7 @@ export function MarketingLanding({
             <div className={landingRow}>
               <span className="flex-1 text-sm">{blocker.title}</span>
               <Button size="xs" variant="outline" onClick={() => void actions.start(blocker)}>
-                {isCloudConnect(blocker) ? "Domain settings" : "Connect"}
+                {actions.label(blocker, "todo", false)}
               </Button>
             </div>
           )}
