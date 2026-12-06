@@ -914,6 +914,15 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
         }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
     );
 
+    it.effect("lets a git installed on PATH win over a cached shim miss at once", () =>
+      Effect.gen(function* () {
+        const { host, resolve } = setup({ gitOnPath: "/usr/bin/git", xcrunGit: undefined });
+        expect(yield* resolve).toBe("/usr/bin/.t3-git-unavailable");
+        host.gitOnPath = "/opt/homebrew/bin/git";
+        expect(yield* resolve).toBe("git");
+      }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
+    );
+
     it.effect("looks again when the resolved git disappears", () =>
       Effect.gen(function* () {
         const betaGit = "/Applications/Xcode-beta.app/Contents/Developer/usr/bin/git";

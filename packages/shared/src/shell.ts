@@ -805,19 +805,21 @@ const resolveMacosGit = Effect.fnUntraced(function* (
   ].join(COMMAND_RESOLUTION_CACHE_KEY_SEPARATOR);
   const nowNanos = yield* Clock.currentTimeNanos;
   const cached = cache.get(cacheKey);
+  const pathGitIsShim = resolveExecutable("git", "darwin", env) === MACOS_GIT_SHIM;
+  // Reuse only while PATH still points where it did: a git installed or removed meanwhile wins.
   // An Xcode update or removal deletes the binary; look again instead of failing the spawn.
   if (
     cached !== undefined &&
     cached.expiresAtNanos > nowNanos &&
-    // A git that disappears from PATH must not fall through to the shim.
     (cached.resolvedPath === null
-      ? resolveExecutable("git", "darwin", env) !== MACOS_GIT_SHIM
-      : cached.resolvedPath === MACOS_GIT_UNAVAILABLE ||
-        resolveExecutable(cached.resolvedPath, "darwin", env) !== undefined)
+      ? !pathGitIsShim
+      : pathGitIsShim &&
+        (cached.resolvedPath === MACOS_GIT_UNAVAILABLE ||
+          resolveExecutable(cached.resolvedPath, "darwin", env) !== undefined))
   ) {
     return cached.resolvedPath ?? "git";
   }
-  if (resolveExecutable("git", "darwin", env) !== MACOS_GIT_SHIM) {
+  if (!pathGitIsShim) {
     cacheCommandResolution(cache, cacheKey, null, nowNanos);
     return "git";
   }
