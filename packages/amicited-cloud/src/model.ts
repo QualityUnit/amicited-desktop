@@ -1,7 +1,7 @@
 export const MCP_URL = "https://api.flowhunt.io/mcp/amicited";
 export const SUBSCRIPTION_URL = "https://app.flowhunt.io/amicited/subscription";
 /** Cloud pages the desktop links to instead of drawing the same data itself. */
-export type CloudPage = "dashboard" | "prompts" | "brand-book" | "subscription";
+export type CloudPage = "dashboard" | "prompts" | "brand-book" | "subscription" | "data-sources";
 /** A cloud AmICited page opened on one workspace and domain, with the params the cloud reads (`ws`, `domainId`). */
 export function cloudPageUrl(
   page: CloudPage,

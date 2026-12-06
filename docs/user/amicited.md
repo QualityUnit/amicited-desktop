@@ -60,7 +60,9 @@ or change its time in the audit's Settings.
 
 Start fix opens a chat with the finding's evidence. Fix with instructions does
 the same and adds your own direction at the end, such as which page to leave
-alone. Review changes shows what
+alone. A report that is not connected yet shows Open domain settings instead,
+which opens that website's Domain settings in AmICited in your browser, where
+you connect it. Review changes shows what
 visitors would see, along with available preview and file changes. Marking an
 issue done or settling its chat records the decision. Use Dismiss to hide a
 finding and Restore to bring it back.

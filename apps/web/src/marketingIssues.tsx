@@ -75,9 +75,11 @@ import { useThreadShells } from "./state/entities";
 import { useAtomCommand } from "./state/use-atom-command";
 
 import { domainByProject } from "@amicited/cloud-client/domainModel";
+import { cloudPageUrl } from "@amicited/cloud-client/model";
 import { useIssues } from "./amicited/siteAuditState";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { hasReadyMarketingAssistant } from "./marketingContext";
+import { createLocalApi } from "./localApi";
 
 const updateCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.issues.update",
@@ -115,6 +117,11 @@ function isLocalIssue(issue: Issue) {
   return issue.fingerprint.startsWith("local-audit:") || issue.fingerprint.startsWith("tracking:");
 }
 
+/** Signing in to an AI app is fixed locally; every other connect issue is a report set up in AmICited. */
+function isCloudConnect(issue: Issue) {
+  return issue.kind === "connect" && !issue.fingerprint.startsWith("tracking:connection:");
+}
+
 function openThreadRoute(environmentId: EnvironmentId, threadId: string) {
   return {
     to: "/$environmentId/$threadId" as const,
@@ -122,7 +129,10 @@ function openThreadRoute(environmentId: EnvironmentId, threadId: string) {
   };
 }
 
-function useIssueActions(environmentId: EnvironmentId | null) {
+function useIssueActions(
+  environmentId: EnvironmentId | null,
+  domains: ReturnType<typeof useDomains>["rows"] = [],
+) {
   const newThread = useNewThreadHandler();
   const navigate = useNavigate();
   const update = useAtomCommand(updateCommand);
@@ -133,6 +143,26 @@ function useIssueActions(environmentId: EnvironmentId | null) {
       .map((thread) => [thread.id as string, thread]),
   );
   const providers = useEnvironmentProviders();
+  const draftFor = (issue: Issue) =>
+    environmentId && issue.threadId
+      ? useComposerDraftStore
+          .getState()
+          .getDraftIdByRef(scopeThreadRef(environmentId, ThreadId.make(issue.threadId)))
+      : null;
+  const label = (issue: Issue, stage: IssueStage, long: boolean): string | null => {
+    if (stage === "todo") {
+      if (isCloudConnect(issue)) {
+        if ((issue.threadId && threads.has(issue.threadId)) || draftFor(issue)) return "Open chat";
+        return long ? "Open domain settings" : "Domain settings";
+      }
+      return issue.kind === "connect" ? "Connect" : long ? "Start fix" : "Start";
+    }
+    if (stage === "working" || stage === "input") return "Open chat";
+    if (stage === "approval") return "Review approval";
+    if (stage === "failed") return "Open run";
+    if (stage === "review") return long ? "Review changes" : "Review";
+    return null;
+  };
   const setStatus = async (issue: Issue, status: Issue["status"]) => {
     if (!environmentId) return;
     const result = await update({ environmentId, input: { id: issue.id, status } });
@@ -152,11 +182,7 @@ function useIssueActions(environmentId: EnvironmentId | null) {
       await navigate(openThreadRoute(environmentId, issue.threadId));
       return;
     }
-    const existingDraftId = issue.threadId
-      ? useComposerDraftStore
-          .getState()
-          .getDraftIdByRef(scopeThreadRef(environmentId, ThreadId.make(issue.threadId)))
-      : null;
+    const existingDraftId = draftFor(issue);
     if (existingDraftId) {
       if (instructions.trim()) {
         const drafts = useComposerDraftStore.getState();
@@ -164,6 +190,15 @@ function useIssueActions(environmentId: EnvironmentId | null) {
         drafts.setPrompt(existingDraftId, withInstructions(prompt, instructions));
       }
       await navigate({ to: "/draft/$draftId", params: { draftId: existingDraftId } });
+      return;
+    }
+    if (isCloudConnect(issue)) {
+      const domain = domainByProject(domains, issue.projectId);
+      await createLocalApi()
+        .shell.openExternal(cloudPageUrl("data-sources", domain))
+        .catch(() =>
+          toastManager.add({ type: "error", title: "Could not open AmICited in your browser." }),
+        );
       return;
     }
     const ready = hasReadyMarketingAssistant(providers.get(environmentId) ?? []);
@@ -183,7 +218,7 @@ function useIssueActions(environmentId: EnvironmentId | null) {
       toastManager.add({ type: "error", title: "Could not link this chat to the issue." });
     if (!ready) toastManager.add({ type: "info", title: "Choose an assistant to start this fix." });
   };
-  return { start, setStatus, threads };
+  return { start, setStatus, label, threads };
 }
 
 function priorityBadge(issue: Issue): ReactNode {
@@ -285,15 +320,6 @@ function IssueMeta({
   );
 }
 
-function primaryLabel(issue: Issue, stage: IssueStage, long: boolean): string | null {
-  if (stage === "todo") return issue.kind === "connect" ? "Connect" : long ? "Start fix" : "Start";
-  if (stage === "working" || stage === "input") return "Open chat";
-  if (stage === "approval") return "Review approval";
-  if (stage === "failed") return "Open run";
-  if (stage === "review") return long ? "Review changes" : "Review";
-  return null;
-}
-
 type StagedIssue = { issue: Issue; stage: IssueStage };
 
 function FixWithInstructions({
@@ -356,7 +382,7 @@ function IssueDetail({
 }) {
   const day = (value: string) =>
     new Date(value).toLocaleDateString(undefined, { dateStyle: "medium" });
-  const primary = primaryLabel(issue, stage, true);
+  const primary = actions.label(issue, stage, true);
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {embedded ? null : (
@@ -441,7 +467,7 @@ function IssueRow({
   onSelect: () => void;
   actions: ReturnType<typeof useIssueActions>;
 }) {
-  const primary = primaryLabel(issue, stage, false);
+  const primary = actions.label(issue, stage, false);
   return (
     <li className={cn("border-b last:border-b-0", split && selected && "bg-accent")}>
       <div className="flex items-center gap-3 px-3 py-2.5">
@@ -787,7 +813,7 @@ export function IssuesPage({
   const environmentId = destination ? EnvironmentId.make(destination) : primary;
   const domains = useDomains(environmentId);
   const snapshot = useIssues(environmentId);
-  const actions = useIssueActions(environmentId);
+  const actions = useIssueActions(environmentId, domains.rows);
   const links = useDomainLinks(
     environmentId,
     domains.rows.map((domain) => domain.projectId),
@@ -1060,7 +1086,7 @@ function BoardCard({
   hostname?: string | undefined;
   actions: ReturnType<typeof useIssueActions>;
 }) {
-  const primary = primaryLabel(issue, stage, false);
+  const primary = actions.label(issue, stage, false);
   return (
     <li
       className={cn(
@@ -1164,9 +1190,9 @@ export function MarketingLanding({
   onStarter: (prompt: string) => void;
 }) {
   const snapshot = useIssues(environmentId);
-  const actions = useIssueActions(environmentId ?? null);
-  const navigate = useNavigate();
   const domains = useDomains(environmentId);
+  const actions = useIssueActions(environmentId ?? null, domains.rows);
+  const navigate = useNavigate();
   const domain = domainByProject(domains.rows, projectId ?? undefined);
   const websiteId = domain?.projectId;
   const links = useDomainLinks(environmentId, websiteId ? [websiteId] : []);
@@ -1225,7 +1251,7 @@ export function MarketingLanding({
                 </p>
               </div>
               <Button size="xs" onClick={() => void actions.start(next)}>
-                {primaryLabel(next, nextStage, true)}
+                {actions.label(next, nextStage, true)}
               </Button>
             </div>
           )}
@@ -1279,7 +1305,7 @@ export function MarketingLanding({
             <div className={landingRow}>
               <span className="flex-1 text-sm">{blocker.title}</span>
               <Button size="xs" variant="outline" onClick={() => void actions.start(blocker)}>
-                Connect
+                {actions.label(blocker, "todo", false)}
               </Button>
             </div>
           )}
