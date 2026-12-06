@@ -890,15 +890,24 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
       }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
     );
 
-    it.effect("keeps git when xcrun fails or names a missing file", () =>
-      Effect.gen(function* () {
-        const failed = setup({ gitOnPath: "/usr/bin/git", xcrunGit: undefined });
-        expect(yield* failed.resolve).toBe("git");
+    it.effect.each([undefined, XCODE_GIT, "/usr/bin/git"])(
+      "never launches the shim without a real git, and probes again after the TTL: %s",
+      (xcrunGit) =>
+        Effect.gen(function* () {
+          const { files, host, resolve } = setup({ gitOnPath: "/usr/bin/git", xcrunGit });
+          files.delete(XCODE_GIT);
+          const missing = yield* resolve;
+          expect(missing).toBe("/usr/bin/.t3-git-unavailable");
 
-        const missing = setup({ gitOnPath: "/usr/bin/git", xcrunGit: XCODE_GIT });
-        missing.files.delete(XCODE_GIT);
-        expect(yield* missing.resolve).toBe("git");
-      }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
+          files.add(XCODE_GIT);
+          host.xcrunGit = XCODE_GIT;
+          expect(yield* resolve).toBe(missing);
+          expect(host.xcrunCalls).toBe(1);
+
+          yield* TestClock.adjust("30 seconds");
+          expect(yield* resolve).toBe(XCODE_GIT);
+          expect(host.xcrunCalls).toBe(2);
+        }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
     );
 
     it.effect("looks again when the resolved git disappears", () =>

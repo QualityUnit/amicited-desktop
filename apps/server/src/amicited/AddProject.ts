@@ -8,6 +8,7 @@ import type { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts"
 import type { ProjectService } from "../project/ProjectService.ts";
 import { WorkspacePaths } from "../workspace/WorkspacePaths.ts";
 import type { AmicitedCloud } from "./Cloud.ts";
+import { logSetupFailure, SetupRequestError } from "./logSetupFailure.ts";
 
 /** Adds a marketer project with no website, in a chosen folder or a new managed one. */
 export const addProject = Effect.fn("AmicitedCloud.addProject")(function* (
@@ -24,32 +25,28 @@ export const addProject = Effect.fn("AmicitedCloud.addProject")(function* (
     return yield* new DomainFailure({
       message: "This workspace is no longer available. Reopen the project form.",
     });
-  const failure = (message: string) => () => new DomainFailure({ message });
+  const failure = (message: string) => (error: unknown) =>
+    logSetupFailure(message, error).pipe(Effect.andThen(new DomainFailure({ message })));
   if (!input.folder) {
     const created = yield* managedFolders
       .createNamedProject({ name })
-      .pipe(Effect.mapError(failure("Could not create this project. Please try again.")));
+      .pipe(Effect.catch(failure("Could not create this project. Please try again.")));
     return yield* Effect.tryPromise({
       try: () => registry.register(created.projectId, null, input.workspaceId),
-      catch: failure("Could not save this project. Please try again."),
-    });
+      catch: (cause) => new SetupRequestError({ cause }),
+    }).pipe(Effect.catch(failure("Could not save this project. Please try again.")));
   }
   const workspacePaths = yield* WorkspacePaths;
-  const folder = yield* workspacePaths.normalizeWorkspaceRoot(input.folder).pipe(
-    Effect.mapError(
-      () =>
-        new DomainFailure({
-          message: "Could not read this folder. Check the path and try again.",
-        }),
-    ),
-  );
+  const folder = yield* workspacePaths
+    .normalizeWorkspaceRoot(input.folder)
+    .pipe(Effect.catch(failure("Could not read this folder. Check the path and try again.")));
   const existing = yield* projects
     .getByWorkspaceRoot(folder)
-    .pipe(Effect.mapError(failure("Could not read this folder. Please try again.")));
+    .pipe(Effect.catch(failure("Could not read this folder. Please try again.")));
   const domains = yield* Effect.tryPromise({
     try: () => cloud.domains?.metadata() ?? Promise.resolve([]),
-    catch: failure("Could not read your domains. Please try again."),
-  });
+    catch: (cause) => new SetupRequestError({ cause }),
+  }).pipe(Effect.catch(failure("Could not read your domains. Please try again.")));
   if (
     domains.some(
       (domain) =>
@@ -63,11 +60,7 @@ export const addProject = Effect.fn("AmicitedCloud.addProject")(function* (
   if (Option.isSome(existing)) projectId = existing.value.id;
   else {
     const random = yield* SecureRandom.SecureRandom;
-    const id = ProjectId.make(
-      yield* random
-        .uuidV4()
-        .pipe(Effect.mapError(failure("Could not create this project. Please try again."))),
-    );
+    const id = ProjectId.make(yield* random.uuidV4());
     const project = yield* projects
       .create({
         projectId: id,
@@ -75,17 +68,21 @@ export const addProject = Effect.fn("AmicitedCloud.addProject")(function* (
         title: name,
         workspaceRoot: folder,
       })
-      .pipe(Effect.mapError(failure("Could not create this project. Please try again.")));
+      .pipe(Effect.catch(failure("Could not create this project. Please try again.")));
     projectId = project.id;
   }
   return yield* Effect.tryPromise({
     try: () => registry.register(projectId, folder, input.workspaceId),
-    catch: (error) =>
-      new DomainFailure({
-        message:
-          error instanceof Error && /another workspace/.test(error.message)
-            ? "This folder is already a project in another workspace."
-            : "Could not save this project. Please try again.",
-      }),
-  });
+    catch: (cause) => new SetupRequestError({ cause }),
+  }).pipe(
+    Effect.catch(({ cause }) =>
+      cause instanceof Error && /another workspace/.test(cause.message)
+        ? Effect.fail(
+            new DomainFailure({
+              message: "This folder is already a project in another workspace.",
+            }),
+          )
+        : failure("Could not save this project. Please try again.")(cause),
+    ),
+  );
 });
