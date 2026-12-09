@@ -50,7 +50,7 @@ directories and history. **Settings → Domains** shows the folder for new chats
 Issues lists what to fix on your websites, most important first. Open it from
 the top of the sidebar or with Open issues in the command palette.
 
-After setup, a short tour shows Issues, AI Visibility and your chats.
+After setup, a short tour shows Issues and your chats.
 
 Daily AmICited audits are available through cloud setup and in Issues. An
 agent audits your website, reads the connected reports and adds what it finds.
@@ -69,8 +69,8 @@ finding and Restore to bring it back.
 
 ## AI Visibility
 
-AI Visibility tracks how AI apps answer your prompts about a website. It shows
-one website at a time; with several, pick one from the menu under the title.
+AI Visibility tracks how AI apps answer your prompts about a website. Open it
+with Open AI visibility in the command palette. It shows one website at a time; with several, pick one from the menu under the title.
 Every prompt is asked in each connected AI app, from this computer's country,
 once a day. Choose the time under the title to change it.
 

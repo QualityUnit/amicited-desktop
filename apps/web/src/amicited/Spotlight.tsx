@@ -5,6 +5,7 @@ import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle } from "../components/ui/popover";
 import { observeResize } from "../lib/observeResize";
 import { useDomains } from "../marketingDomains";
+import { AI_VISIBILITY_IN_SIDEBAR } from "./AiVisibility";
 
 const SEEN_KEY = "amicited:spotlight-seen";
 
@@ -30,12 +31,16 @@ const steps: ReadonlyArray<Step> = [
     body: () =>
       "An agent audits your website every day and files what it finds as issues. Run it any time from here.",
   },
-  {
-    targets: ['[data-spotlight="visibility"]'],
-    title: "AI Visibility",
-    body: (site) =>
-      `See how often AI assistants like ChatGPT mention ${site} for the prompts you track, and which competitors they name instead.`,
-  },
+  ...(AI_VISIBILITY_IN_SIDEBAR
+    ? [
+        {
+          targets: ['[data-spotlight="visibility"]'],
+          title: "AI Visibility",
+          body: (site: string) =>
+            `See how often AI assistants like ChatGPT mention ${site} for the prompts you track, and which competitors they name instead.`,
+        },
+      ]
+    : []),
   {
     targets: ['[data-sidebar-row^="folder:"]'],
     title: "Chats",
