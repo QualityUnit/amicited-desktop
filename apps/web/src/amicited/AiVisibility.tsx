@@ -67,6 +67,9 @@ export function parseVisibilitySearch(search: Record<string, unknown>): Visibili
   };
 }
 
+/** AI Visibility is hidden from the sidebar and the tour until it is ready to show again. */
+export const AI_VISIBILITY_IN_SIDEBAR = false;
+
 /** Sits under Issues; follows an AI app check, else says "Set up" until a website tracks prompts. */
 export function AiVisibilitySidebarRow({
   active,

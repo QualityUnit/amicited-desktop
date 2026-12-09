@@ -56,8 +56,6 @@ it("tours Issues first once after setup", async () => {
   await expect.element(tour.getByText("Check your website")).toBeVisible();
   expect(router.state.location.pathname).toBe("/issues");
   await tour.getByRole("button", { name: "Next" }).click();
-  await expect.element(tour.getByText("AI Visibility")).toBeVisible();
-  await tour.getByRole("button", { name: "Next" }).click();
   await expect.element(tour.getByText("Chats")).toBeVisible();
   await tour.getByRole("button", { name: "Done" }).click();
   await expect.element(tour.getByText("Chats")).not.toBeInTheDocument();

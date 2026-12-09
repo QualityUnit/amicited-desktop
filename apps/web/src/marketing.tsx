@@ -110,7 +110,11 @@ import { IssuesSidebarRow } from "./marketingIssues";
 import { Spotlight } from "./amicited/Spotlight";
 import { AgentsSidebarRow } from "./amicited/AgentsPage";
 import { MarketerSettingsDialog } from "./amicited/MarketerSettings";
-import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
+import {
+  AI_VISIBILITY_IN_SIDEBAR,
+  AiVisibilityPage,
+  AiVisibilitySidebarRow,
+} from "./amicited/AiVisibility";
 
 const KitButton = ({
   variant = "outline",
@@ -335,13 +339,15 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   void navigate({ to: "/issues" });
                 }}
               />
-              <AiVisibilitySidebarRow
-                active={path.startsWith("/visibility") || path.startsWith("/prompts")}
-                onOpen={() => {
-                  setArchived(false);
-                  void navigate({ to: "/visibility" });
-                }}
-              />
+              {AI_VISIBILITY_IN_SIDEBAR && (
+                <AiVisibilitySidebarRow
+                  active={path.startsWith("/visibility") || path.startsWith("/prompts")}
+                  onOpen={() => {
+                    setArchived(false);
+                    void navigate({ to: "/visibility" });
+                  }}
+                />
+              )}
               <AgentsSidebarRow
                 active={path === "/agents" || path.startsWith("/agents/")}
                 onOpen={() => {
