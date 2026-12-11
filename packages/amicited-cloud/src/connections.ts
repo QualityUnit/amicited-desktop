@@ -98,6 +98,8 @@ function outcome(
     message: result.reason ?? "The answer could not be read.",
   };
 }
+/** The synthetic thread whose browser shows sign-in tabs; no agent runs in it. */
+const signInThreadId = "amicited-connections";
 export interface ConnectionBrowser {
   /** Opens a page for a site; a visible thread asks for a tab the user can sign in through. */
   open(
@@ -395,13 +397,18 @@ export class BrowserConnections {
       return this.snapshot();
     });
   }
-  connect(id: ConnectionId, threadId: string) {
+  connect(id: ConnectionId) {
     return this.serial(id, async () => {
       const key = this.adapter(id);
       if (!this.pending.has(id)) {
-        const tab = await this.browser.open(key, threadId);
+        // Never an agent's chat: its preview tools could drive the signed-in profile there.
+        const tab = await this.browser.open(key, signInThreadId);
         this.pending.set(id, tab);
-        this.update(id, { signingIn: true, threadId, ...(tab.tabId ? { tabId: tab.tabId } : {}) });
+        this.update(id, {
+          signingIn: true,
+          threadId: signInThreadId,
+          ...(tab.tabId ? { tabId: tab.tabId } : {}),
+        });
       }
       return this.snapshot();
     });

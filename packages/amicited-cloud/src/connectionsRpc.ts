@@ -114,7 +114,7 @@ export const connectionRpcs = [
     error: ConnectionFailure,
   }),
   Rpc.make("amicited.connections.connect", {
-    payload: { connectionId: ConnectionId, threadId: Schema.String },
+    payload: { connectionId: ConnectionId },
     success: ConnectionsSnapshot,
     error: ConnectionFailure,
   }),
