@@ -844,6 +844,9 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
             "C:\\dir with space\\",
             'slash\\"quote',
             "x|y<z>^(!)",
+            // cmd.exe expands %VAR:...% before it removes carets.
+            "%T3_BATCH_TEST:~0%",
+            "%T3_BATCH_TEST:x=y%",
           ];
 
           const resolved = yield* resolveSpawnCommand(batch, args).pipe(
@@ -852,6 +855,7 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
           const result = NodeChildProcess.spawnSync(resolved.command, resolved.args, {
             shell: resolved.shell,
             encoding: "utf8",
+            env: { ...process.env, T3_BATCH_TEST: `& echo injected> "${marker}" &` },
           });
 
           expect(resolved.shell).toBe(true);
