@@ -263,7 +263,7 @@ export function AccountSettings() {
           description={
             full
               ? "Cloud tracking, plus 20 prompts a day on this computer."
-              : "Local audits and 20 prompts a day on this computer. Cloud tracking needs a plan."
+              : "20 prompts a day on this computer. Cloud tracking needs a plan."
           }
           control={
             offer && !full ? (
