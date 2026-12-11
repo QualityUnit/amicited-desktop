@@ -1,5 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Recorded fixtures are read synchronously by these portable tool tests.
 import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { siteTools, parseRobots, inspectMeta, inspectSchema } from "./seo/site.ts";
 import { serpTools, parseSerp } from "./serp/tools.ts";
@@ -7,6 +9,17 @@ import { contentTools, readability, type Generation } from "./content/tools.ts";
 import { visibilityTool } from "./ai-visibility/check.ts";
 import { createMarketingTools } from "./index.ts";
 import { sslCheck } from "./seo/ssl.ts";
+import type * as PublicAddress from "./publicAddress.ts";
+// Stands in for a public website; DNS cannot resolve this name, so a request reaches it only through the checked address.
+vi.mock("./publicAddress.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof PublicAddress>();
+  return {
+    publicAddresses: (host: string) =>
+      host === "public.test"
+        ? Promise.resolve([{ address: "127.0.0.1", family: 4 }])
+        : actual.publicAddresses(host),
+  };
+});
 const fixture = (name: string) =>
   NodeFS.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 const ctx = () => ({ signal: new AbortController().signal });
@@ -302,5 +315,37 @@ describe("content and visibility", () => {
     expect(
       await registry.run("content.write", { brief: "Draft", channel: "email", tone: "warm" }),
     ).toMatchObject({ status: "success", output: { status: "needs_provider" } });
+  });
+});
+describe("public websites only", () => {
+  const secret = `${"This private intranet sentence keeps going ".repeat(4)}until it is long.`;
+  const localSite = async () => {
+    const server = NodeHttp.createServer((request, response) => {
+      if (request.url === "/hop") {
+        response.writeHead(302, { Location: `http://localhost:${port}/secret` }).end();
+      } else response.end(`<p>${secret}</p>`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as NodeNet.AddressInfo).port;
+    return { port, [Symbol.asyncDispose]: () => new Promise<void>((r) => server.close(() => r())) };
+  };
+  const readable = (url: string) => createMarketingTools().run("content.readability", { url });
+  it("reads public pages through the checked address", async () => {
+    await using site = await localSite();
+    expect(await readable(`http://public.test:${site.port}/secret`)).toMatchObject({
+      status: "success",
+      output: { longSentences: [secret] },
+    });
+  });
+  it("does not read loopback pages, directly or through a redirect", async () => {
+    await using site = await localSite();
+    for (const url of [
+      `http://127.0.0.1:${site.port}/secret`,
+      `http://public.test:${site.port}/hop`,
+    ]) {
+      const result = await readable(url);
+      expect(result.status).toBe("error");
+      expect(JSON.stringify(result)).not.toContain("intranet");
+    }
   });
 });

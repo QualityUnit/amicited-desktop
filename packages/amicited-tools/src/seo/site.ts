@@ -231,7 +231,7 @@ export function inspectSchema(html: string) {
     note: "Basic property checks, not a full rich-result validator.",
   });
 }
-export function siteTools(fetcher: Fetcher = fetch, ssl = sslCheck) {
+export function siteTools(fetcher?: Fetcher, ssl = sslCheck) {
   const robots = define(
     "seo.robots.check",
     "AI crawler access",

@@ -1,6 +1,7 @@
 import * as NodeTls from "node:tls";
 import * as Schema from "effect/Schema";
 import type { ToolDefinition } from "@amicited/tools-core";
+import { checkedAddresses, pinnedLookup } from "../publicFetch.ts";
 
 export const sslInput = Schema.Struct({
   domain: Schema.String.check(
@@ -53,13 +54,15 @@ export const sslCheck: ToolDefinition<typeof sslInput.Type, typeof sslOutput.Typ
   timeoutMs: 20_000,
   schedulable: true,
   sideEffects: "none",
-  run: ({ domain }, { signal }) =>
-    new Promise((resolve, reject) => {
+  run: async ({ domain }, { signal }) => {
+    const lookup = pinnedLookup(await checkedAddresses(domain));
+    return new Promise((resolve, reject) => {
       const socket = NodeTls.connect({
         host: domain,
         servername: domain,
         port: 443,
         rejectUnauthorized: false,
+        lookup,
       });
       const abort = () => socket.destroy(new Error("Aborted"));
       signal.addEventListener("abort", abort, { once: true });
@@ -75,5 +78,6 @@ export const sslCheck: ToolDefinition<typeof sslInput.Type, typeof sslOutput.Typ
           socket.end();
         }
       });
-    }),
+    });
+  },
 };
