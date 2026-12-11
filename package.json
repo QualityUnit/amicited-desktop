@@ -51,10 +51,10 @@
   },
   "devDependencies": {
     "@coderabbitai/config": "1.2.0",
-    "@effect/tsgo": "0.67.1",
-    "@shadcn/lint": "0.1.5",
+    "@effect/tsgo": "0.74.4",
+    "@shadcn/lint": "0.2.5",
     "@types/node": "catalog:",
-    "knip": "6.34.0",
+    "knip": "6.51.1",
     "vite-plus": "catalog:"
   },
   "engines": {
