@@ -979,6 +979,26 @@ it.layer(NodeServices.layer)("effect-acp protocol", (it) => {
     }),
   );
 
+  it.effect("terminates when the agent sends too much without a newline", () =>
+    Effect.gen(function* () {
+      const { stdio, input } = yield* makeInMemoryStdio();
+      const terminated = yield* Deferred.make<AcpError.AcpError>();
+      yield* AcpProtocol.makeAcpPatchedProtocol({
+        stdio,
+        serverRequestMethods: new Set(),
+        onTermination: (error) => Deferred.succeed(terminated, error).pipe(Effect.asVoid),
+      });
+
+      const chunk = encoder.encode("x".repeat(1024 * 1024));
+      for (let index = 0; index <= 64; index++) {
+        yield* Queue.offer(input, chunk);
+      }
+
+      const error = yield* Deferred.await(terminated);
+      assert.instanceOf(error, AcpError.AcpProtocolParseError);
+    }),
+  );
+
   it.effect("does not emit a second process-exit error after a decode failure", () =>
     Effect.gen(function* () {
       const handle = yield* makeHandle({

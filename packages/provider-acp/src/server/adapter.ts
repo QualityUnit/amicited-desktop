@@ -1307,16 +1307,6 @@ function selectPermissionOptionId(
   return optionIdOfKind(decision === "accept" ? "allow_once" : "reject_once");
 }
 
-// Prefer allow-once; allow-always can persist beyond the session.
-function selectAutoApprovedPermissionOption(
-  request: EffectAcpSchema.RequestPermissionRequest,
-): string | undefined {
-  return (
-    selectPermissionOptionId(request, "accept") ??
-    selectPermissionOptionId(request, "acceptForSession")
-  );
-}
-
 function elicitationContent(
   answers: ProviderUserInputAnswers,
   allowedKeys: ReadonlySet<string>,
@@ -6475,7 +6465,17 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               const dispositionFor = (
                 policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
                 request: EffectAcpSchema.RequestPermissionRequest = params,
-              ) => (flavor.permissionDisposition ?? acpPermissionDisposition)(policy, request);
+              ) => {
+                const disposition = (flavor.permissionDisposition ?? acpPermissionDisposition)(
+                  policy,
+                  request,
+                );
+                // A policy approval answers allow_once only: an agent's allow_always can outlive the thread.
+                return disposition === "allow" &&
+                  selectPermissionOptionId(request, "accept") === undefined
+                  ? "ask"
+                  : disposition;
+              };
               if (followsAgentWorkState && dispositionFor(latestRuntimePolicy) === "ask") {
                 if (!(yield* awaitRequestTurn(handlerGeneration)))
                   return { outcome: { outcome: "cancelled" } } as const;
@@ -6498,7 +6498,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       : params,
                   );
                   if (disposition === "allow") {
-                    const optionId = selectAutoApprovedPermissionOption(params);
+                    const optionId = selectPermissionOptionId(params, "accept");
                     return {
                       _tag: "Immediate" as const,
                       response:
@@ -6579,16 +6579,6 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 !offeredOptions.some((option) => option.decision === "acceptForSession")
                   ? "accept"
                   : answered;
-              if (
-                parsedPermission.kind !== "unknown" &&
-                (decision === "accept" || decision === "acceptForSession")
-              ) {
-                clientPolicyGrants.recordApproval({
-                  kind: providerRequestKind(parsedPermission.kind),
-                  scope: decision === "acceptForSession" ? "session" : "turn",
-                  turnKey: String(context.providerTurnId),
-                });
-              }
               const response = (() => {
                 if (decision === "cancel") {
                   return { outcome: { outcome: "cancelled" } } as const;
@@ -6598,6 +6588,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   ? ({ outcome: { outcome: "cancelled" } } as const)
                   : ({ outcome: { outcome: "selected", optionId } } as const);
               })();
+              if (
+                (decision === "accept" || decision === "acceptForSession") &&
+                response.outcome.outcome === "selected"
+              ) {
+                clientPolicyGrants.recordApproval({
+                  kind: parsedPermission.kind,
+                  scope: decision === "acceptForSession" ? "session" : "turn",
+                  turnKey: String(context.providerTurnId),
+                });
+              }
               const checked = yield* runRuntimeCallbackAtGeneration(
                 handlerGeneration,
                 Effect.succeed(response),

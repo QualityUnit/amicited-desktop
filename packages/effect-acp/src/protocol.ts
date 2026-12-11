@@ -161,12 +161,21 @@ const decodeElicitationComplete = Schema.decodeUnknownEffect(
   AcpSchema.CompleteElicitationNotification,
 );
 const parserFactory = RpcSerialization.ndJsonRpc();
+// An agent that never ends its line would otherwise grow the buffer without bound.
+const MAX_UNTERMINATED_LINE_LENGTH = 64 * 1024 * 1024;
 // ndJsonRpc skips lines that are not JSON. A malformed agent line has to end the
 // session, so frames are split here and each one goes through the strict codec.
 const makeStrictNdJsonRpcParser = () => {
   const codec = RpcSerialization.jsonRpc().makeUnsafe();
   const decoder = new TextDecoder();
   let buffer = "";
+  const assertLineLength = () => {
+    if (buffer.length <= MAX_UNTERMINATED_LINE_LENGTH) return;
+    buffer = "";
+    throw new Error(
+      `ACP agent sent more than ${MAX_UNTERMINATED_LINE_LENGTH} characters without a newline.`,
+    );
+  };
   return {
     decode: (bytes: Uint8Array | string): ReadonlyArray<unknown> => {
       const chunk = typeof bytes === "string" ? bytes : decoder.decode(bytes, { stream: true });
@@ -174,10 +183,12 @@ const makeStrictNdJsonRpcParser = () => {
       // Splitting the whole buffer per chunk is quadratic for multi-megabyte lines.
       if (lastNewline === -1) {
         buffer += chunk;
+        assertLineLength();
         return [];
       }
       const lines = (buffer + chunk.slice(0, lastNewline)).split("\n");
       buffer = chunk.slice(lastNewline + 1);
+      assertLineLength();
       return lines.flatMap((line) => codec.decode(line));
     },
     // A truncated final line is left to the exit status, which explains a crash better.

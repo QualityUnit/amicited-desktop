@@ -4676,18 +4676,156 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
 
+  it.effect("asks the user when a policy approval could only answer allow_always", () =>
+    Effect.gen(function* () {
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const path = yield* Path.Path;
+      const selfInvocation = yield* resolveSelfInvocation();
+      const mockAgentPath = yield* path.fromFileUrl(
+        new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+      );
+      type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+      let requestPermission: Parameters<RuntimeService["handleRequestPermission"]>[0] | undefined;
+      let runtimeInput: AcpAdapterV2RuntimeInput | undefined;
+      const makeRuntime = makeMockRuntime({
+        childProcessSpawner,
+        mockAgentPath,
+        environment: { T3_ACP_HANG_PROMPT_FOREVER: "1" },
+        wrapRuntime: (runtime) => ({
+          ...runtime,
+          handleRequestPermission: (handler) =>
+            Effect.sync(() => {
+              requestPermission = handler;
+            }).pipe(Effect.andThen(runtime.handleRequestPermission(handler))),
+        }),
+      });
+      const instanceId = ProviderInstanceId.make("acp-test-policy-allow-always");
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          interruptPromptOnCancel: true,
+          makeRuntime: (input) =>
+            Effect.sync(() => {
+              runtimeInput = input;
+            }).pipe(Effect.andThen(makeRuntime(input))),
+        },
+        selfInvocation,
+      });
+      const threadId = ThreadId.make("thread-acp-policy-allow-always");
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: process.cwd(),
+      });
+      const modelSelection = { instanceId, model: "default" } as const;
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-acp-policy-allow-always"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const turnFiber = yield* runtime
+        .startTurn(
+          makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            runtimePolicy,
+            now: yield* DateTime.now,
+          }),
+        )
+        .pipe(Effect.forkScoped);
+      if (requestPermission === undefined) {
+        return yield* Effect.die("ACP runtime must register a permission handler");
+      }
+
+      const permissionFiber = yield* requestPermission(
+        {
+          sessionId: "mock-session-1",
+          toolCall: { toolCallId: "allow-always-tool", title: "git status", kind: "execute" },
+          options: [
+            { optionId: "allow-always", name: "Always allow", kind: "allow_always" },
+            { optionId: "reject-once", name: "Reject", kind: "reject_once" },
+          ],
+        },
+        { requestId: "allow-always-request", method: "session/request_permission" },
+      ).pipe(Effect.forkScoped);
+      const first = yield* Effect.raceFirst(
+        Fiber.join(permissionFiber).pipe(Effect.map((response) => ({ response }))),
+        runtime.events.pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "runtime_request.updated" && event.runtimeRequest.status === "pending",
+          ),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+          Effect.map((pending) => ({ pending })),
+        ),
+      );
+      if (!("pending" in first) || first.pending.type !== "runtime_request.updated") {
+        return assert.fail(`Expected a user approval, got ${JSON.stringify(first)}`);
+      }
+      const providerTurnId = first.pending.runtimeRequest.providerTurnId;
+      if (providerTurnId === null) return yield* Effect.die("Expected a turn-scoped approval");
+
+      const responseFiber = yield* runtime
+        .respondToRuntimeRequest({
+          requestId: first.pending.runtimeRequest.id,
+          decision: "acceptForSession",
+        })
+        .pipe(Effect.forkScoped);
+      assert.deepEqual((yield* Fiber.join(permissionFiber)).outcome, {
+        outcome: "selected",
+        optionId: "allow-always",
+      });
+      if (runtimeInput?.onOutgoingResponse === undefined) {
+        return yield* Effect.die("ACP runtime must expose native response acknowledgements");
+      }
+      yield* runtimeInput.onOutgoingResponse("allow-always-request");
+      yield* Fiber.join(responseFiber);
+
+      yield* runtime.interruptTurn({ providerThread, providerTurnId });
+      yield* Fiber.join(turnFiber);
+    }).pipe(Effect.provide(layerTest), Effect.scoped),
+  );
+
   it.effect.each([
     {
       label: "grants an ID-only execute approval its tracked command",
       kind: "execute",
+      requestKind: undefined,
+      optionKind: "allow_once",
       granted: true,
     },
     {
       label: "does not grant execution to an ID-only approval of another tool",
       kind: "other",
+      requestKind: undefined,
+      optionKind: "allow_once",
       granted: false,
     },
-  ] as const)("$label", ({ kind, granted }) =>
+    {
+      label: "does not grant execution to an approved request of another tool kind",
+      kind: "other",
+      requestKind: "other",
+      optionKind: "allow_once",
+      granted: false,
+    },
+    {
+      label: "does not grant execution to an execute approval answered as cancelled",
+      kind: "execute",
+      requestKind: undefined,
+      optionKind: "allow_always",
+      granted: false,
+    },
+  ] as const)("$label", ({ kind, requestKind, optionKind, granted }) =>
     Effect.gen(function* () {
       const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const path = yield* Path.Path;
@@ -4774,8 +4912,11 @@ describe("AcpAdapterV2", () => {
       const permissionFiber = yield* requestPermission(
         {
           sessionId: "mock-session-1",
-          toolCall: { toolCallId: "tracked-tool-call" },
-          options: [{ optionId: "allow-once", name: "Allow once", kind: "allow_once" }],
+          toolCall: {
+            toolCallId: "tracked-tool-call",
+            ...(requestKind === undefined ? {} : { kind: requestKind }),
+          },
+          options: [{ optionId: optionKind, name: "Allow", kind: optionKind }],
         },
         { requestId: "id-only-permission-request", method: "session/request_permission" },
       ).pipe(Effect.forkScoped);
@@ -4800,7 +4941,7 @@ describe("AcpAdapterV2", () => {
       const responseFiber = yield* runtime
         .respondToRuntimeRequest({ requestId: approval.requestId, decision: "accept" })
         .pipe(Effect.forkScoped);
-      assert.equal((yield* Fiber.join(permissionFiber)).outcome.outcome, "selected");
+      const outcome = (yield* Fiber.join(permissionFiber)).outcome.outcome;
       if (runtimeInput?.onOutgoingResponse === undefined) {
         return yield* Effect.die("ACP runtime must expose native response acknowledgements");
       }
@@ -4816,8 +4957,12 @@ describe("AcpAdapterV2", () => {
         { requestId: "id-only-permission-terminal", method: "terminal/create" },
       ).pipe(Effect.exit);
       assert.deepEqual(
-        { prompt: approval.prompt, terminalCreated: Exit.isSuccess(terminalExit) },
-        { prompt: "git status", terminalCreated: granted },
+        { prompt: approval.prompt, outcome, terminalCreated: Exit.isSuccess(terminalExit) },
+        {
+          prompt: "git status",
+          outcome: optionKind === "allow_once" ? "selected" : "cancelled",
+          terminalCreated: granted,
+        },
       );
 
       yield* runtime.interruptTurn({ providerThread, providerTurnId });
