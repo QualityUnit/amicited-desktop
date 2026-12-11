@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import { PROTOCOL_SCHEME, PROTOCOL_SCHEME_DEV } from "@amicited/identity";
 
 export interface DesktopIpcInvokeEvent {
   readonly sender: { readonly id: number };
@@ -12,12 +13,31 @@ export interface DesktopIpcSyncEvent {
   returnValue: unknown;
 }
 
+export interface DesktopIpcSenderEvent {
+  readonly sender: { readonly id: number; getType(): string };
+  readonly senderFrame: { readonly url: string; readonly parent: unknown } | null;
+}
+
 export type DesktopIpcHandleListener = (
-  event: DesktopIpcInvokeEvent,
+  event: DesktopIpcInvokeEvent & DesktopIpcSenderEvent,
   raw: unknown,
 ) => unknown | Promise<unknown>;
 
-export type DesktopIpcSyncListener = (event: DesktopIpcSyncEvent) => void;
+export type DesktopIpcSyncListener = (event: DesktopIpcSyncEvent & DesktopIpcSenderEvent) => void;
+
+const DESKTOP_APP_PROTOCOLS = new Set([`${PROTOCOL_SCHEME}:`, `${PROTOCOL_SCHEME_DEV}:`]);
+
+// Preview guests share their page's JS world with the preload, so any page can reach ipcRenderer.
+const isDesktopAppSender = (event: DesktopIpcSenderEvent): boolean => {
+  const frame = event.senderFrame;
+  if (frame === null || frame.parent !== null || event.sender.getType() !== "window") return false;
+  try {
+    const url = new URL(frame.url);
+    return DESKTOP_APP_PROTOCOLS.has(url.protocol) && url.host === "app";
+  } catch {
+    return false;
+  }
+};
 
 export interface DesktopIpcMain {
   removeHandler(channel: string): void;
@@ -94,14 +114,17 @@ export const make = (ipcMain: DesktopIpcMain): DesktopIpc["Service"] =>
         Effect.try({
           try: () => {
             ipcMain.removeHandler(channel);
-            ipcMain.handle(channel, (event, raw) =>
-              runPromise(
+            ipcMain.handle(channel, (event, raw) => {
+              if (!isDesktopAppSender(event)) {
+                throw new Error(`Desktop IPC channel ${channel} refused an untrusted sender.`);
+              }
+              return runPromise(
                 Effect.gen(function* () {
                   yield* Effect.annotateCurrentSpan({ channel });
                   return yield* handler(raw, event);
                 }).pipe(Effect.annotateLogs({ channel }), Effect.withSpan("desktop.ipc.invoke")),
-              ),
-            );
+              );
+            });
           },
           catch: (cause) =>
             new DesktopIpcRegistrationError({ handlerKind: "invoke", channel, cause }),
@@ -128,6 +151,10 @@ export const make = (ipcMain: DesktopIpcMain): DesktopIpc["Service"] =>
           try: () => {
             ipcMain.removeAllListeners(channel);
             ipcMain.on(channel, (event) => {
+              if (!isDesktopAppSender(event)) {
+                event.returnValue = null;
+                return;
+              }
               event.returnValue = runSync(
                 Effect.gen(function* () {
                   yield* Effect.annotateCurrentSpan({ channel });
