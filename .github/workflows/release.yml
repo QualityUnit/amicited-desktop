@@ -670,7 +670,6 @@ jobs:
           name: release-checksums
           path: release-assets/SHA256SUMS
           if-no-files-found: error
-          retention-days: 1
 
       # The desktop build omits the publish config for preview versions, so
       # electron-builder emits no updater manifests for them. Refuse to publish
