@@ -8,6 +8,13 @@
 // npm for us yet; if it is taken, publish under a scope and update this constant.
 export const NPM_PACKAGE_NAME = "amicited";
 
+/**
+ * Whether we own and publish {@link NPM_PACKAGE_NAME}. While false, anyone can publish it, so
+ * nothing may tell users or agents to run it through npm, or trust the registry's metadata for it
+ * (https://github.com/QualityUnit/amicited-desktop/issues/192). Set it with the first publish.
+ */
+export const NPM_PACKAGE_PUBLISHED: boolean = false;
+
 /** Overrides the GitHub releases download base, for a mirror. Replaces T3CODE_RELEASE_BASE_URL. */
 export const RELEASE_BASE_URL_ENV_VAR = "AMICITED_RELEASE_BASE_URL";
 

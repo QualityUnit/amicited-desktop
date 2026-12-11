@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const branding = vi.hoisted(() => ({ APP_VERSION: "0.0.34" }));
 vi.mock("./branding", () => branding);
+const cli = vi.hoisted(() => ({ NPM_PACKAGE_NAME: "amicited", NPM_PACKAGE_PUBLISHED: true }));
+vi.mock("@amicited/identity/cli", () => cli);
 
 import { APP_VERSION } from "./branding";
 import {
@@ -28,8 +30,17 @@ describe("versionSkew", () => {
       manualServerUpdateCommand("0.0.45", { kind: "npm-global", prefix: "/opt/maria's node" }),
     ).toBe("npm install --global --prefix '/opt/maria'\\''s node' amicited@0.0.45");
   });
+  it("suggests no npm command while the package is unpublished", () => {
+    cli.NPM_PACKAGE_PUBLISHED = false;
+    expect(manualServerUpdateCommand("0.0.45")).toBeNull();
+    expect(manualServerUpdateCommand("0.0.45", { kind: "npx" })).toBeNull();
+    expect(
+      manualServerUpdateCommand("0.0.45", { kind: "npm-global", prefix: "/opt/node" }),
+    ).toBeNull();
+  });
   beforeEach(() => {
     branding.APP_VERSION = "0.0.34";
+    cli.NPM_PACKAGE_PUBLISHED = true;
   });
 
   it("dismisses only the current failed attempt without clearing its retry state", () => {
