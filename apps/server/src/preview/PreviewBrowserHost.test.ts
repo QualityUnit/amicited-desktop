@@ -1,7 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -23,6 +25,23 @@ const LDD_IN_BARE_DEBIAN = `\tlinux-vdso.so.1 (0x00007ffd2d1f8000)
 const LOADER_ERROR =
   "chrome-headless-shell: error while loading shared libraries: libglib-2.0.so.0: cannot open shared object file: No such file or directory";
 
+const ownedBy = (uid: number, mode = 0o755): FileSystem.File.Info => ({
+  type: "File",
+  mtime: Option.none(),
+  atime: Option.none(),
+  birthtime: Option.none(),
+  dev: 1n,
+  ino: Option.none(),
+  mode,
+  nlink: Option.none(),
+  uid: Option.some(uid),
+  gid: Option.some(uid),
+  rdev: Option.none(),
+  size: ByteSize.bytes(1),
+  blksize: Option.none(),
+  blocks: Option.none(),
+});
+
 const hostReporting = (output: { readonly version: string; readonly ldd: string }) => {
   const commands: Array<string> = [];
   const spawner = ChildProcessSpawner.make((command) =>
@@ -41,7 +60,9 @@ const hostReporting = (output: { readonly version: string; readonly ldd: string 
         stdin: Sink.drain,
         stdout: Stream.empty,
         stderr: Stream.empty,
-        all: Stream.make(new TextEncoder().encode(name === "ldd" ? output.ldd : output.version)),
+        all: Stream.make(
+          new TextEncoder().encode([name, ...args].includes("ldd") ? output.ldd : output.version),
+        ),
         getInputFd: () => Sink.drain,
         getOutputFd: () => Stream.empty,
       });
@@ -56,6 +77,7 @@ const diagnose = (input: {
   ldd: string;
   version?: string;
   uid?: number;
+  stat?: (path: string) => FileSystem.File.Info;
 }) => {
   const { spawner, commands } = hostReporting({
     ldd: input.ldd,
@@ -66,6 +88,14 @@ const diagnose = (input: {
     output: input.output,
     setupCommand: "sudo t3 browser setup",
   }).pipe(
+    Effect.provide(
+      FileSystem.layerNoop({
+        realPath: (path) => Effect.succeed(path),
+        // A root-owned file under a home its account owns: the account can still swap it.
+        stat: (path) =>
+          Effect.succeed(input.stat?.(path) ?? ownedBy(path === "/home/me" ? 1000 : 0)),
+      }),
+    ),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     Effect.provideService(HostProcess.Platform, input.platform),
     Effect.provideService(HostProcess.UserId, input.uid ?? 1000),
@@ -116,6 +146,51 @@ describe("diagnoseLaunchFailure", () => {
         libraries: ["libglib-2.0.so.0", "libnss3.so", "libX11.so.6"],
       });
       expect(error?.message).toContain("Run `sudo t3 browser setup` on the host");
+
+      // `browser setup` probes as root a browser the server's own account installed and could swap.
+      const asRoot = yield* diagnose({
+        platform: "linux",
+        uid: 0,
+        output: "error while loading shared libraries: libglib-2.0.so.0",
+        ldd: LDD_IN_BARE_DEBIAN,
+      });
+      expect(asRoot.error).toMatchObject({
+        libraries: ["libglib-2.0.so.0", "libnss3.so", "libX11.so.6"],
+      });
+      expect(asRoot.commands.map((command) => command.split(" -- ")[0])).toEqual([
+        "setpriv --reuid=1000 --regid=1000 --clear-groups",
+        "setpriv --reuid=1000 --regid=1000 --clear-groups",
+      ]);
+
+      // Root owns every directory, but anyone can add to a sticky one and swap their own entry.
+      const groupWritable = yield* diagnose({
+        platform: "linux",
+        uid: 0,
+        output: "error while loading shared libraries: libglib-2.0.so.0",
+        ldd: LDD_IN_BARE_DEBIAN,
+        stat: (path) => ownedBy(0, path === "/home" ? 0o1777 : 0o755),
+      });
+      expect(groupWritable.commands).toEqual([]);
+
+      // Another account above the owner's home could swap that home for its own.
+      const otherAbove = yield* diagnose({
+        platform: "linux",
+        uid: 0,
+        output: "error while loading shared libraries: libglib-2.0.so.0",
+        ldd: LDD_IN_BARE_DEBIAN,
+        stat: (path) => ownedBy(path === "/home/me" ? 1000 : path === "/home" ? 2000 : 0),
+      });
+      expect(otherAbove.commands).toEqual([]);
+
+      // Others can swap entries in a home its owner left group-writable.
+      const openHome = yield* diagnose({
+        platform: "linux",
+        uid: 0,
+        output: "error while loading shared libraries: libglib-2.0.so.0",
+        ldd: LDD_IN_BARE_DEBIAN,
+        stat: (path) => (path === "/home/me" ? ownedBy(1000, 0o775) : ownedBy(0)),
+      });
+      expect(openHome.commands).toEqual([]);
     }),
   );
 

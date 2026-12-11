@@ -73,6 +73,7 @@ export class PinnedRuntimeInstallError extends Schema.TaggedError<PinnedRuntimeI
     exitCode: Schema.optional(Schema.Number),
     stdoutLength: Schema.optional(Schema.Number),
     stderrLength: Schema.optional(Schema.Number),
+    status: Schema.optional(Schema.Number),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -118,6 +119,12 @@ interface PinnedRuntimeInstallInput {
   readonly requirePublishedRelease?: boolean;
   readonly onProgress?: (progress: PinnedRuntimeProgress) => void;
 }
+
+/** A mirror's query can hold its access token in any form, so such requests get no HTTP span. */
+export const untracedReleaseQuery = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(effect, HttpClient.TracerDisabledWhen, (request) =>
+    request.url.includes("?"),
+  );
 
 const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(function* (
   httpClient: HttpClient.HttpClient,
@@ -166,13 +173,13 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
         return bytes;
       }),
     ),
-    Effect.mapError(
-      (cause) =>
-        new PinnedRuntimeInstallError({
-          step: cause._tag === "TimeoutError" ? `${step} (timed out)` : step,
-          cause,
-        }),
+    Effect.mapError((cause) =>
+      // The request's URL can carry a mirror's access token, so the error keeps only its status.
+      HttpClientError.isHttpClientError(cause)
+        ? new PinnedRuntimeInstallError({ step, status: cause.response?.status })
+        : new PinnedRuntimeInstallError({ step: `${step} (timed out)`, cause }),
     ),
+    untracedReleaseQuery,
   );
 });
 
@@ -272,9 +279,7 @@ const isPinnedRuntimeInstallError = Schema.is(PinnedRuntimeInstallError);
 export const isUnpublishedRelease = (error: unknown): error is PinnedRuntimeInstallError =>
   isPinnedRuntimeInstallError(error) &&
   (error.step.startsWith("finding ") ||
-    (error.step.startsWith("downloading the amicited release") &&
-      HttpClientError.isHttpClientError(error.cause) &&
-      error.cause.response?.status === 404));
+    (error.step.startsWith("downloading the amicited release") && error.status === 404));
 
 const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(function* (
   input: PinnedRuntimeInstallInput,

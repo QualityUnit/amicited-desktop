@@ -3,6 +3,7 @@ import { CLI_NAME, PRODUCT_NAME } from "@amicited/identity";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -142,16 +143,46 @@ export const missingLibraries = Effect.fn("PreviewBrowserHost.missingLibraries")
   executable: string,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const run = (command: string, args: ReadonlyArray<string>) =>
-    spawner
-      .string(ChildProcess.make(command, args, { stdin: "ignore" }), { includeStderr: true })
+  // As root, run the file as the one account that owns it or a directory above it, since that
+  // account could swap it between check and exec; ldd runs the file's loader too. The real path
+  // leaves no symlink to swap. Any other way to swap a component skips the probe.
+  let target = executable;
+  let runAs: ReadonlyArray<string> = [];
+  if ((yield* HostProcess.UserId) === 0) {
+    const fs = yield* FileSystem.FileSystem;
+    const real = yield* fs.realPath(executable).pipe(Effect.option);
+    if (Option.isNone(real)) return [];
+    target = real.value;
+    let owner: number | undefined;
+    for (let at = target; ; at = at.slice(0, at.lastIndexOf("/")) || "/") {
+      const info = yield* fs.stat(at).pipe(Effect.option);
+      if (Option.isNone(info)) return [];
+      const { uid, gid, mode } = info.value;
+      if (Option.isNone(uid) || Option.isNone(gid)) return [];
+      // Group or other write, even sticky, lets another account swap an entry (as browser setup's
+      // home check rules: group write is also the ACL mask).
+      if ((mode & 0o022) !== 0) return [];
+      if (uid.value !== 0 && owner === undefined) {
+        owner = uid.value;
+        runAs = ["setpriv", `--reuid=${uid.value}`, `--regid=${gid.value}`, "--clear-groups", "--"];
+      } else if (uid.value !== 0 && uid.value !== owner) {
+        return [];
+      }
+      if (at === "/") break;
+    }
+  }
+  const run = (command: string, args: ReadonlyArray<string>) => {
+    const [name = command, ...argv] = [...runAs, command, ...args];
+    return spawner
+      .string(ChildProcess.make(name, argv, { stdin: "ignore" }), { includeStderr: true })
       .pipe(
         Effect.timeout("5 seconds"),
         Effect.orElseSucceed(() => ""),
       );
-  const loaderError = LOADER_ERROR.exec(yield* run(executable, ["--version"]))?.[1];
+  };
+  const loaderError = LOADER_ERROR.exec(yield* run(target, ["--version"]))?.[1];
   if (loaderError === undefined) return [];
-  const listed = [...(yield* run("ldd", [executable])).matchAll(MISSING_LIBRARY)].map(
+  const listed = [...(yield* run("ldd", [target])).matchAll(MISSING_LIBRARY)].map(
     (match) => match[1]!,
   );
   return listed.length > 0 ? listed : [loaderError];
