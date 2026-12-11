@@ -89,7 +89,7 @@ export const checkHomeTrusted = Effect.fn("browserSetup.checkHomeTrusted")(funct
       (info.mode & 0o022) !== 0
     ) {
       return yield* refuse(
-        `${dir} can be changed by users other than ${home}'s owner and root, who could then use the profile. Fix its owner, or remove write access for its group and others (chmod go-w ${dir}), then run this again.`,
+        `${dir} can be changed by users other than ${home}'s owner and root, who could then use the profile. Fix its owner, or remove write access for its group and others with chmod go-w, then run this again.`,
       );
     }
     if (dir === path.dirname(dir)) return home;

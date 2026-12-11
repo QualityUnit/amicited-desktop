@@ -105,7 +105,7 @@ describe("checkHomeTrusted", () => {
         [
           "/home/me/.amicited",
           { "/home/me": [1000, 0o750], "/home/me/.amicited": [1000, 0o775] },
-          "chmod go-w /home/me/.amicited",
+          "/home/me/.amicited can be changed",
         ],
       ];
       for (const [home, dirs, detail] of refusals) {
