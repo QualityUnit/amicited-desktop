@@ -393,6 +393,11 @@ it.effect.skipIf(windowsHost)(
       yield* fileSystem.symlink(bundle, bundleLink);
       const backslashFolder = path.join(folder, "a\\b");
       yield* fileSystem.makeDirectory(backslashFolder);
+      // stat resolves jump/.. to elsewhere, where setup.command is a directory.
+      const jump = path.join(folder, "jump");
+      yield* fileSystem.makeDirectory(path.join(root, "elsewhere", "deep"), { recursive: true });
+      yield* fileSystem.makeDirectory(path.join(root, "elsewhere", "setup.command"));
+      yield* fileSystem.symlink(path.join(root, "elsewhere", "deep"), jump);
 
       const launch = (platform: NodeJS.Platform, cwd: string, env: Record<string, string> = {}) =>
         Effect.gen(function* () {
@@ -423,12 +428,13 @@ it.effect.skipIf(windowsHost)(
       assert.deepEqual(yield* launch("darwin", bundleLink), ["open", "-R", bundleLink]);
       assert.deepEqual(yield* launch("linux", folder), ["xdg-open", folder]);
       assert.deepEqual(yield* launch("linux", script), ["xdg-open", folder]);
+      assert.deepEqual(yield* launch("linux", `${jump}/../setup.command`), ["xdg-open", folder]);
       // Reveal would open the parent, which here is the script itself.
       assert.equal(yield* launch("linux", path.join(script, "x")), undefined);
       assert.equal(yield* launch("linux", path.join(script, "a", "x")), undefined);
       assert.equal(yield* launch("linux", backslashFolder, { ...wsl, DISPLAY: "" }), undefined);
       assert.deepEqual(yield* launch("linux", backslashFolder, wsl), ["xdg-open", backslashFolder]);
-      for (const cwd of [`${bundle}/..`, `${folder}.`, `${folder} `]) {
+      for (const cwd of [`${folder}.`, `${folder} `]) {
         assert.equal(yield* launch("linux", cwd, { ...wsl, DISPLAY: "" }), undefined);
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

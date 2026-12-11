@@ -669,9 +669,11 @@ const statType = (target: string) =>
 // open, explorer and xdg-open run a file (or a macOS bundle) with its default handler,
 // and reveal can fall back to opening the parent, so only directories reach them.
 const resolveFileManagerInput = Effect.fn("externalLauncher.resolveFileManagerInput")(function* (
-  input: LaunchEditorInput,
+  requested: LaunchEditorInput,
 ) {
   const path = yield* Path.Path;
+  // Openers such as GIO collapse ".." lexically while stat follows symlinks first.
+  const input = { ...requested, cwd: path.normalize(requested.cwd) };
   if (input.reveal !== true && (yield* statType(input.cwd)) === "Directory") {
     // macOS treats a directory with an extension, such as Setup.app, as a package it may launch.
     if ((yield* HostProcess.Platform) !== "darwin") return input;
