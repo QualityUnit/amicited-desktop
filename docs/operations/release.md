@@ -103,8 +103,9 @@ repository secrets: any writer can push a workflow that reads repository secrets
 
 - `release`: deployment branches and tags limited to `main` and `v*.*.*` tags. Nightly, stable,
   `main` previews, and PR macOS previews (which run from `main`) use it without waiting.
-- `release-preview`: same secrets, any branch, required reviewers with self-review prevented. Only
-  `channel=preview` dispatches from other branches use it, so they wait for a second maintainer.
+- `release-preview`: same secrets, any branch, required reviewers with self-review prevented and
+  administrator bypass off. Only `channel=preview` dispatches from other branches use it, so they
+  wait for a second maintainer.
 
 `release-desktop.yml`'s build job picks between them by ref; `publish-aur.yml` uses `release` only.
 That choice is a convenience: the protection is the environments' own rules, so `main` and `v*`
