@@ -49,7 +49,10 @@ it.effect("validates IPC and clears on native focus, quit, and disposal", () =>
       Effect.gen(function* () {
         yield* installNotificationBadge();
         const handler = handlers.get("desktop:set-notification-badge")!;
-        const event = { sender: { id: 1 } };
+        const event = {
+          sender: { id: 1, getType: () => "window" },
+          senderFrame: { url: "amicited://app/", parent: null },
+        };
         for (const invalid of [
           { ...badge, count: -1 },
           { ...badge, count: 0.5 },
