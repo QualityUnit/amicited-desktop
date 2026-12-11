@@ -241,6 +241,17 @@ describe("acpMcpToolApprovalElicitationDisposition", () => {
     assert.equal(acpMcpToolApprovalElicitationDisposition(approvalRequired, tagged), "ask");
     assert.equal(
       acpMcpToolApprovalElicitationDisposition(
+        { runtimeMode: "auto-accept-edits", cwd: process.cwd() },
+        tagged,
+      ),
+      "ask",
+    );
+    assert.equal(
+      acpMcpToolApprovalElicitationDisposition({ runtimeMode: "auto", cwd: process.cwd() }, tagged),
+      "allow",
+    );
+    assert.equal(
+      acpMcpToolApprovalElicitationDisposition(
         { ...fullAccess, approvalPolicy: "on-request" },
         tagged,
       ),
