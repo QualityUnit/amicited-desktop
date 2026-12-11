@@ -978,7 +978,112 @@ interface StagePackageJson {
   };
 }
 
-export const STAGE_INSTALL_ARGS = ["install", "--prod"] as const;
+export const STAGE_RESOLVE_ARGS = ["install", "--lockfile-only"] as const;
+export const STAGE_INSTALL_ARGS = ["install", "--prod", "--frozen-lockfile"] as const;
+
+export class StageDependenciesNotLockedError extends Schema.TaggedError<StageDependenciesNotLockedError>()(
+  "StageDependenciesNotLockedError",
+  { stageDir: Schema.String, packages: Schema.Array(Schema.String) },
+) {
+  override get message(): string {
+    return `The staged install in ${this.stageDir} resolved packages that pnpm-lock.yaml does not pin: ${this.packages.join(", ")}. The workspace must lock them first.`;
+  }
+}
+
+const LockfileDocument = Schema.Record(Schema.String, Schema.Unknown);
+const decodeLockfileDocument = Schema.decodeEffect(fromYaml(LockfileDocument));
+const encodeLockfileDocument = Schema.encodeEffect(fromYaml(LockfileDocument));
+const decodeLockfilePackages = Schema.decodeEffect(
+  fromYaml(
+    Schema.Struct({
+      packages: Schema.optional(
+        Schema.Record(
+          Schema.String,
+          Schema.Struct({ resolution: Schema.Record(Schema.String, Schema.Unknown) }),
+        ),
+      ),
+    }),
+  ),
+);
+
+// pnpm 11+ writes the package manager's own lockfile as a first YAML document.
+const lockfileDocuments = (lockfile: string) =>
+  lockfile.split(/^---$/m).filter((document) => document.trim());
+
+// pnpm links an optional peer whenever the seed locks a version of it, so seeding these would ship them.
+const STAGE_UNSEEDED_PACKAGES = Object.values(STAGE_PACKAGE_EXTENSIONS).flatMap((extension) =>
+  Object.keys(extension.peerDependenciesMeta),
+);
+
+const omitUnseededPackages = (entries: unknown) =>
+  typeof entries === "object" && entries !== null
+    ? Object.fromEntries(
+        Object.entries(entries).filter(
+          ([key]) => !STAGE_UNSEEDED_PACKAGES.some((name) => key.startsWith(`${name}@`)),
+        ),
+      )
+    : entries;
+
+const seedStageLockfile = Effect.fn("seedStageLockfile")(function* (workspaceLockfile: string) {
+  const documents = lockfileDocuments(workspaceLockfile);
+  const seeded: Array<string> = [];
+  for (const [index, document] of documents.entries()) {
+    const { importers, packages, snapshots, ...lockfile } = yield* decodeLockfileDocument(document);
+    const seed = {
+      ...lockfile,
+      // The workspace importers pin peer variants for workspace projects; the stage resolves its own.
+      ...(index < documents.length - 1 && importers !== undefined ? { importers } : {}),
+      ...(packages !== undefined ? { packages: omitUnseededPackages(packages) } : {}),
+      ...(snapshots !== undefined ? { snapshots: omitUnseededPackages(snapshots) } : {}),
+    };
+    seeded.push(`---\n${yield* encodeLockfileDocument(seed)}`);
+  }
+  return seeded.join("\n");
+});
+
+// Every locked package as [name@version, resolution], one per entry in any document.
+const readLockedPackages = Effect.fn("readLockedPackages")(function* (lockfile: string) {
+  const entries: Array<{ readonly key: string; readonly entry: string }> = [];
+  for (const document of lockfileDocuments(lockfile)) {
+    const { packages = {} } = yield* decodeLockfilePackages(document);
+    for (const [key, { resolution }] of Object.entries(packages)) {
+      const fields = Object.entries(resolution).toSorted(([a], [b]) => a.localeCompare(b));
+      entries.push({ key, entry: yield* encodeJsonString([key, fields]) });
+    }
+  }
+  return entries;
+});
+
+/**
+ * Staged installs resolve with the workspace lockfile as their starting point, then install
+ * only if every resolved package is one it pins, so a release never fetches an unreviewed version.
+ */
+export const installStageDependencies = Effect.fn("installStageDependencies")(function* <
+  E,
+  R,
+>(input: {
+  readonly repoRoot: string;
+  readonly stageDir: string;
+  readonly runVp: (args: ReadonlyArray<string>) => Effect.Effect<void, E, R>;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const stageLockfilePath = path.join(input.stageDir, "pnpm-lock.yaml");
+  const workspaceLockfile = yield* fs.readFileString(path.join(input.repoRoot, "pnpm-lock.yaml"));
+  yield* fs.writeFileString(stageLockfilePath, yield* seedStageLockfile(workspaceLockfile));
+  yield* input.runVp(STAGE_RESOLVE_ARGS);
+
+  const locked = new Set((yield* readLockedPackages(workspaceLockfile)).map(({ entry }) => entry));
+  const resolved = yield* readLockedPackages(yield* fs.readFileString(stageLockfilePath));
+  const unlocked = resolved.filter(({ entry }) => !locked.has(entry)).map(({ key }) => key);
+  if (unlocked.length > 0) {
+    return yield* new StageDependenciesNotLockedError({
+      stageDir: input.stageDir,
+      packages: unlocked,
+    });
+  }
+  yield* input.runVp(STAGE_INSTALL_ARGS);
+});
 export const DESKTOP_ELECTRON_LANGUAGES = ["en-US"] as const;
 export const DESKTOP_FILE_EXCLUSIONS = [
   // Cursor walks from argv[1] to platform assets; helpers and native addons need real paths outside ASAR.
@@ -1595,6 +1700,15 @@ const runCommand = Effect.fn("runCommand")(function* (
     });
   }
 });
+
+const runStageVp = (cwd: string, stage: string, verbose: boolean) =>
+  Effect.fn("runStageVp")(function* (args: ReadonlyArray<string>) {
+    const command = yield* resolveSpawnCommand("vp", [...args]);
+    yield* runCommand(
+      ChildProcess.make(command.command, command.args, { cwd, shell: command.shell }),
+      { label: `vp ${args.join(" ")} (${stage})`, verbose },
+    );
+  });
 
 export class DesktopBuildAlreadyRunningError extends Schema.TaggedError<DesktopBuildAlreadyRunningError>()(
   "DesktopBuildAlreadyRunningError",
@@ -2960,14 +3074,11 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
   }
 
   yield* Effect.log("[desktop-artifact] Installing server sidecar runtime externals...");
-  const installCommand = yield* resolveSpawnCommand("vp", [...STAGE_INSTALL_ARGS]);
-  yield* runCommand(
-    ChildProcess.make(installCommand.command, installCommand.args, {
-      cwd: serverStageDir,
-      shell: installCommand.shell,
-    }),
-    { label: "vp install --prod (server sidecar)", verbose: input.verbose },
-  );
+  yield* installStageDependencies({
+    repoRoot: input.repoRoot,
+    stageDir: serverStageDir,
+    runVp: runStageVp(serverStageDir, "server sidecar", input.verbose),
+  });
 
   yield* Effect.log("[desktop-artifact] Packing server.asar...");
   yield* fs.makeDirectory(path.dirname(input.asarPath), { recursive: true });
@@ -3738,14 +3849,11 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   }
 
   yield* Effect.log("[desktop-artifact] Installing staged production dependencies...");
-  const installCommand = yield* resolveSpawnCommand("vp", [...STAGE_INSTALL_ARGS]);
-  yield* runCommand(
-    ChildProcess.make(installCommand.command, installCommand.args, {
-      cwd: stageAppDir,
-      shell: installCommand.shell,
-    }),
-    { label: "vp install --prod", verbose: options.verbose },
-  );
+  yield* installStageDependencies({
+    repoRoot,
+    stageDir: stageAppDir,
+    runVp: runStageVp(stageAppDir, "app", options.verbose),
+  });
   yield* stageKeyringNativeBinaries(stageAppDir, options.platform, options.arch);
 
   if (options.platform === "win" && windowsServerAsarPath) {

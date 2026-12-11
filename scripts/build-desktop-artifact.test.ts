@@ -40,6 +40,8 @@ import {
   resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
+  installStageDependencies,
+  StageDependenciesNotLockedError,
   resolveBuildOptions,
   stageWslRuntimeArchive,
   ancestorNodeModulesPaths,
@@ -662,6 +664,96 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           yield* fs.exists(path.join(repoRoot, tarball)),
           `allowBuilds names a missing tarball: ${key}`,
         );
+      }
+    }),
+  );
+
+  it.effect("installs staged dependencies only at versions the workspace lockfile pins", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repoRoot = yield* fs.makeTempDirectoryScoped({ prefix: "stage-lockfile-" });
+      const stageDir = path.join(repoRoot, "stage");
+      yield* fs.makeDirectory(stageDir);
+      const pnpm = "\n  '@pnpm/exe@12.14.0':\n    resolution: {integrity: sha512-pnpm}\n";
+      const lockfile = (input: {
+        readonly importers: string;
+        readonly packages: string;
+        readonly snapshots?: string;
+        readonly pnpmPackages?: string;
+      }) =>
+        `---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    packageManagerDependencies:\n      pnpm:\n        specifier: 12.14.0\n        version: 12.14.0\n\npackages:\n${input.pnpmPackages ?? pnpm}\n---\nlockfileVersion: '9.0'\n\nimporters:\n${input.importers}\npackages:\n${input.packages}${input.snapshots === undefined ? "" : `\nsnapshots:\n${input.snapshots}`}`;
+      const zod = "\n  zod@4.6.7:\n    resolution: {integrity: sha512-zod}\n";
+      yield* fs.writeFileString(
+        path.join(repoRoot, "pnpm-lock.yaml"),
+        lockfile({
+          importers:
+            "\n  apps/server:\n    dependencies:\n      zod:\n        specifier: ^4.6.7\n        version: 4.6.7\n",
+          packages: `${zod}\n  typescript@6.0.3:\n    resolution: {integrity: sha512-typescript}\n`,
+          snapshots: "\n  typescript@6.0.3: {}\n\n  zod@4.6.7: {}\n",
+        }),
+      );
+
+      const install = (resolved: { readonly packages: string; readonly pnpmPackages?: string }) =>
+        Effect.gen(function* () {
+          const commands: Array<ReadonlyArray<string>> = [];
+          const exit = yield* installStageDependencies({
+            repoRoot,
+            stageDir,
+            runVp: (args) =>
+              Effect.gen(function* () {
+                commands.push(args);
+                if (!args.includes("--lockfile-only")) return;
+                // The seed keeps pnpm's own lock and the locked versions, but not the
+                // workspace importers or an optional peer the stage would then ship.
+                const seed = yield* fs.readFileString(path.join(stageDir, "pnpm-lock.yaml"));
+                assert.include(seed, "packageManagerDependencies");
+                assert.match(seed, /^snapshots:\n\s+zod@4\.6\.7: \{\}$/m);
+                assert.notInclude(seed, "apps/server");
+                assert.notInclude(seed, "typescript");
+                yield* fs.writeFileString(
+                  path.join(stageDir, "pnpm-lock.yaml"),
+                  lockfile({
+                    importers:
+                      "\n  .:\n    dependencies:\n      zod:\n        specifier: ^4.6.7\n        version: 4.6.7\n",
+                    ...resolved,
+                  }),
+                );
+              }),
+          }).pipe(Effect.exit);
+          return { commands, exit };
+        });
+
+      const pinned = yield* install({ packages: zod });
+      assert.isTrue(Exit.isSuccess(pinned.exit));
+      assert.deepStrictEqual(pinned.commands, [
+        ["install", "--lockfile-only"],
+        ["install", "--prod", "--frozen-lockfile"],
+      ]);
+
+      for (const [resolved, unlocked] of [
+        [
+          { packages: `${zod}\n  zod@4.6.8:\n    resolution: {integrity: sha512-newer}\n` },
+          "zod@4.6.8",
+        ],
+        [
+          { packages: "\n  zod@4.6.7:\n    resolution: {integrity: sha512-tampered}\n" },
+          "zod@4.6.7",
+        ],
+        // A correct entry in one document must not cover a different one in the other.
+        [
+          {
+            packages: `${zod}${pnpm}`,
+            pnpmPackages: pnpm.replace("sha512-pnpm", "sha512-tampered"),
+          },
+          "@pnpm/exe@12.14.0",
+        ],
+      ] as const) {
+        const unpinned = yield* install(resolved);
+        assert.deepStrictEqual(unpinned.commands, [["install", "--lockfile-only"]]);
+        const error = Option.getOrUndefined(Exit.findErrorOption(unpinned.exit));
+        assert.instanceOf(error, StageDependenciesNotLockedError);
+        assert.deepStrictEqual(error.packages, [unlocked]);
       }
     }),
   );
