@@ -203,8 +203,8 @@ function useIssueActions(
     }
     const ready = hasReadyMarketingAssistant(providers.get(environmentId) ?? []);
     const draft = await newThread(scopeProjectRef(environmentId, ProjectId.make(issue.projectId)), {
+      // Not sent for the user: agents write issue text from site content, so the user reviews it first.
       prompt: withInstructions(issuePrompt(issue), instructions),
-      sendImmediately: ready,
     });
     if (!draft) {
       toastManager.add({ type: "error", title: "Could not open a thread for this issue." });
