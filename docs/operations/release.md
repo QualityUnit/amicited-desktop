@@ -84,13 +84,20 @@ when the label is removed by hand before a build consumed it, and never checks o
 
 ## Required release credentials
 
-Stable releases require these GitHub Actions secrets in addition to the platform and deployment
-credentials documented below:
+Stable releases require these secrets in the protected `release` environment, in addition to the
+platform and deployment credentials documented below:
 
 - `RELEASE_APP_ID`
 - `RELEASE_APP_PRIVATE_KEY`
 
-The finalize job uses them to commit and push aligned package versions to `main` as the Release App.
+The finalize job uses them to commit and push aligned package versions to `main` as the Release App,
+which must be the only bypass actor (mode **Always**) on the `main` ruleset. Keep the key out of
+repository secrets: any branch's workflow can read those and would inherit the bypass. Restrict the
+environment's deployments to `main` (and `v*` tags only once a tag ruleset limits who creates and moves them)
+before adding the secrets, and add `RELEASE_APP_ID` last, since it switches finalize to the App.
+Without these secrets finalize pushes with the workflow token, which fails once `main` is protected.
+The release job creates nightly and `channel=stable` tags with the workflow token, so a tag ruleset
+that restricts creation of those tags breaks both paths.
 GitHub Release publication uses the repository-scoped workflow token so it has a rate-limit quota
 independent from the shared Release App installation.
 
