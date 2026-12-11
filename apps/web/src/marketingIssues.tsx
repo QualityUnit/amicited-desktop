@@ -5,6 +5,7 @@ import {
   type Issue,
   type IssueAudit,
 } from "@amicited/cloud-client/issues";
+import { sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
 import { ProjectId, ThreadId, EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -122,6 +123,16 @@ function isCloudConnect(issue: Issue) {
   return issue.kind === "connect" && !issue.fingerprint.startsWith("tracking:connection:");
 }
 
+const visible = (text: string) => sanitizeLinkedPrompt(text).text;
+/** Agents write issue text from site content, so drop characters the user cannot see. */
+const fixPrompt = (issue: Issue) =>
+  issuePrompt({
+    kind: issue.kind,
+    title: visible(issue.title),
+    report: visible(issue.report),
+    body: visible(issue.body),
+  });
+
 function openThreadRoute(environmentId: EnvironmentId, threadId: string) {
   return {
     to: "/$environmentId/$threadId" as const,
@@ -186,7 +197,7 @@ function useIssueActions(
     if (existingDraftId) {
       if (instructions.trim()) {
         const drafts = useComposerDraftStore.getState();
-        const prompt = drafts.getComposerDraft(existingDraftId)?.prompt || issuePrompt(issue);
+        const prompt = drafts.getComposerDraft(existingDraftId)?.prompt || fixPrompt(issue);
         drafts.setPrompt(existingDraftId, withInstructions(prompt, instructions));
       }
       await navigate({ to: "/draft/$draftId", params: { draftId: existingDraftId } });
@@ -204,7 +215,7 @@ function useIssueActions(
     const ready = hasReadyMarketingAssistant(providers.get(environmentId) ?? []);
     const draft = await newThread(scopeProjectRef(environmentId, ProjectId.make(issue.projectId)), {
       // Not sent for the user: agents write issue text from site content, so the user reviews it first.
-      prompt: withInstructions(issuePrompt(issue), instructions),
+      prompt: withInstructions(fixPrompt(issue), instructions),
     });
     if (!draft) {
       toastManager.add({ type: "error", title: "Could not open a thread for this issue." });

@@ -34,7 +34,6 @@
     "@amicited/tools-core": "workspace:*",
     "@amicited/visibility": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.0",
-    "@t3tools/shared": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
