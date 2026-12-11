@@ -57,6 +57,8 @@ Use **Always allow** on a connected app’s approval card to save the choice acr
 
 Platform connection changes ask by default, including in **Full access**. Use **Always allow platform connection changes** on the approval card to save your choice. Switching to a different account or property can erase imported history. Deletes always ask in interactive chats.
 
+In **Supervised** and **Auto-accept edits**, agents can't open, navigate, or run scripts in the browser preview, and AmICited's marketing checks only reach the chat's own website. Switch to **Full access** or **Auto** to check other sites.
+
 **Undo** on an allowed approval restores the previous preference. The action you approved can still finish.
 
 Antigravity can still send native approval requests in **Full access**. It only offers remembered
