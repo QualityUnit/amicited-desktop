@@ -1,7 +1,6 @@
 // Product usage for FlowHunt's GA4 "product usage" property. Each occurrence is one request to
 // FlowHunt, which derives the app and actor from the sign-in and forwards it to GA4; the app never
 // holds a GA4 secret.
-import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -10,7 +9,7 @@ import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
-import { AmicitedCloud } from "./Cloud.ts";
+import { AmicitedCloud, flowhuntOverride } from "./Cloud.ts";
 
 const MAX_LABEL_LENGTH = 100;
 // A failed send of one occurrence is tried this many more times, 2 s apart and doubling (about
@@ -194,9 +193,7 @@ export const accountLayer = Layer.effect(
   ProductUsageAccount,
   Effect.gen(function* () {
     const cloud = yield* AmicitedCloud;
-    const flowhunt = (yield* Config.String("AMICITED_FLOWHUNT_URL").pipe(Config.withDefault("")))
-      .trim()
-      .replace(/\/+$/, "");
+    const flowhunt = yield* flowhuntOverride();
     return ProductUsageAccount.of({
       workspace: Effect.promise(async () => cloud.account?.usageWorkspace().catch(() => undefined)),
       token: Effect.fn("ProductUsageAccount.token")((workspaceId: string) =>

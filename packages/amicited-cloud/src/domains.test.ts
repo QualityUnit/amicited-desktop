@@ -47,7 +47,14 @@ it("normalizes website paths, ports, case and www to one hostname", () => {
     brand: "",
   });
   expect(normalizeDomain("acme.com", " ACME ")).toEqual({ hostname: "acme.com", brand: "ACME" });
-  for (const value of ["file://acme.com", "localhost", "https://user:pass@acme.com"])
+  for (const value of [
+    "file://acme.com",
+    "localhost",
+    "https://user:pass@acme.com",
+    "192.168.1.1",
+    "http://127.1",
+    "0x7f.0.0.1",
+  ])
     expect(() => normalizeDomain(value)).toThrow();
 });
 it("isolates credentials and client sessions by project", async () => {
