@@ -147,9 +147,10 @@ jobs:
         env:
           pnpm_config_cache_dir: ${{ runner.temp }}/pnpm-metadata
 
-      # The CLI archive and the staged app install without a lockfile, so they
-      # ask the registry about every package and fetch platform packages the
-      # workspace store lacks. They share this registry metadata and store.
+      # The CLI archive and the staged app resolve against pnpm-lock.yaml and
+      # fail on any package it does not pin. Resolving still asks the registry
+      # about every package, and installs fetch platform packages the workspace
+      # store lacks. They share this registry metadata and store.
       - name: Resolve staged install store
         id: stage_pnpm
         shell: bash
