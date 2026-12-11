@@ -14,7 +14,8 @@ the version.
 - Workflow: `.github/workflows/release.yml`
 - Triggers:
   - manual `workflow_dispatch` with `channel=stable`, the normal way to ship stable. Stable
-    and nightly dispatches must select `main`; preview may select any branch. The channel defaults
+    and nightly dispatches must select `main`; preview may select any branch, and a branch other
+    than `main` waits for a maintainer to approve the `release-preview` environment. The channel defaults
     to preview so an omitted selection cannot publish a stable release.
   - push tag matching `v*.*.*` for a stable release of an explicit commit
   - scheduled nightly check every 30 minutes
@@ -53,7 +54,8 @@ the version.
   - nightly releases publish npm dist-tag `nightly`
   - preview releases publish npm dist-tag `preview`, which nothing resolves unless asked for by name
   - one-time setup: package `t3` needs a trusted publisher registered for this workflow file (see below).
-- Signing is optional and auto-detected per platform from secrets.
+- Signing is optional and auto-detected per platform from secrets. The secrets are environment
+  secrets; see [Signing environments](#signing-environments).
 
 ## Pull request macOS previews
 
@@ -100,6 +102,21 @@ The release job creates nightly and `channel=stable` tags with the workflow toke
 that restricts creation of those tags breaks both paths.
 GitHub Release publication uses the repository-scoped workflow token so it has a rate-limit quota
 independent from the shared Release App installation.
+
+## Signing environments
+
+Signing and publishing credentials (Apple, Azure, AUR) are secrets of two GitHub environments, never
+repository secrets: any writer can push a workflow that reads repository secrets from any branch.
+
+- `release`: deployment branches and tags limited to `main` and `v*.*.*` tags. Nightly, stable,
+  `main` previews, and PR macOS previews (which run from `main`) use it without waiting.
+- `release-preview`: same secrets, any branch, required reviewers with self-review prevented and
+  administrator bypass off. Only `channel=preview` dispatches from other branches use it, so they
+  wait for a second maintainer.
+
+`release-desktop.yml`'s build job picks between them by ref; `publish-aur.yml` uses `release` only.
+That choice is a convenience: the protection is the environments' own rules, so `main` and `v*`
+tags must also be protected against direct pushes by writers.
 
 ## Marketing site deployment
 
@@ -270,7 +287,7 @@ platform artifacts unsigned; it does not prevent publication.
 
 ## 2) Apple signing + notarization setup (macOS)
 
-Required secrets used by the workflow:
+Required secrets used by the workflow, in both [signing environments](#signing-environments):
 
 - `CSC_LINK`
 - `CSC_KEY_PASSWORD`
@@ -321,7 +338,7 @@ Notes:
 
 ## 3) Azure Trusted Signing setup (Windows)
 
-Required secrets used by the workflow:
+Required secrets used by the workflow, in both [signing environments](#signing-environments):
 
 - `AZURE_TENANT_ID`
 - `AZURE_CLIENT_ID`
@@ -342,7 +359,7 @@ Checklist:
 3. Create/choose an Entra app registration (service principal).
 4. Grant service principal permissions required by Trusted Signing.
 5. Create a client secret for the service principal.
-6. Add Azure secrets listed above in GitHub Actions secrets.
+6. Add the Azure secrets listed above to both signing environments.
 7. Re-run a tag release and confirm Windows installer is signed.
 
 ## 4) Ongoing release checklist

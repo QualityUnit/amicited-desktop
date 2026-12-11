@@ -42,6 +42,8 @@ jobs:
     if: github.repository == 'QualityUnit/amicited-desktop' && vars.AMICITED_RELEASES_ENABLED == 'true' && vars.AMICITED_AUR_ENABLED == 'true'
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 30
+    # AUR_SSH_PRIVATE_KEY is a `release` environment secret, so only main and v* tags can publish.
+    environment: release
     container:
       image: archlinux:base-devel
 
