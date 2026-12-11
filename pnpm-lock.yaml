@@ -171,11 +171,11 @@ catalogs:
       specifier: 2.0.0-beta.88
       version: 2.0.0-beta.88
     '@effect/graphql-generator':
-      specifier: 4.1.7
-      version: 4.1.7
+      specifier: 4.2.0
+      version: 4.2.0
     '@effect/openapi-generator':
-      specifier: 4.1.7
-      version: 4.1.7
+      specifier: 4.2.0
+      version: 4.2.0
     '@noble/hashes':
       specifier: 2.5.0
       version: 2.5.0
@@ -264,9 +264,9 @@ overrides:
   '@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-linux-x64-musl': '-'
   '@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-win32-arm64': '-'
   '@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-win32-x64': '-'
-  '@effect/atom-react': 4.1.7
-  '@effect/platform-node': 4.1.7
-  '@effect/platform-node-shared': 4.1.7
+  '@effect/atom-react': 4.2.0
+  '@effect/platform-node': 4.2.0
+  '@effect/platform-node-shared': 4.2.0
   '@effect/vitest': 4.1.7
   '@effect/vitest>vitest': '-'
   '@pierre/trees>@pierre/theming': 1.0.2
@@ -276,9 +276,9 @@ overrides:
   '@tailwindcss/oxide': 4.3.5
   '@tailwindcss/vite': 4.3.5
   '@types/node': 24.19.5
-  effect: 4.1.7
-  '@opencode/protocol>effect': 4.1.7
-  '@opencode/schema>effect': 4.1.7
+  effect: 4.2.0
+  '@opencode/protocol>effect': 4.2.0
+  '@opencode/schema>effect': 4.2.0
   node-abi: 4.33.0
   electron-webauthn>@electron-webauthn/macos: 1.4.0
   '@electron-webauthn/macos>objc-js': 1.6.0
@@ -328,8 +328,8 @@ importers:
         specifier: 0.76.2
         version: 0.76.2
       '@shadcn/lint':
-        specifier: 0.1.5
-        version: 0.1.5
+        specifier: 0.2.5
+        version: 0.2.5
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
@@ -362,8 +362,8 @@ importers:
         specifier: 0.16.3
         version: 0.16.3
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@napi-rs/keyring':
         specifier: ^1.3.0
         version: 1.3.0
@@ -380,8 +380,8 @@ importers:
         specifier: 0.10.2
         version: 0.10.2(patch_hash=cfff57561b0ee59b5addb3b2e6c6f20906e967507a530ab67e8db8108e520ba4)
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
       electron:
         specifier: 44.12.2
         version: 44.12.2(supports-color@7.2.0)
@@ -406,7 +406,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
@@ -472,14 +472,14 @@ importers:
         specifier: ^0.3.341
         version: 0.3.341(@anthropic-ai/sdk@0.137.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.6.7))(zod@4.6.7)
       '@cursor/sdk':
-        specifier: 1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: 1.5.4
+        version: 1.5.4(zod@4.6.7)
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/platform-node-shared':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)
       '@ff-labs/fff-node':
         specifier: 0.11.0
         version: 0.11.0(patch_hash=cc71fcec015f4d39bc96ae2e2bf6b0ca678124c722c66a7841efce9d34b5983c)
@@ -550,8 +550,8 @@ importers:
         specifier: 9.0.0
         version: 9.0.0
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
       ffi-rs:
         specifier: 1.3.7
         version: 1.3.7
@@ -588,10 +588,10 @@ importers:
     devDependencies:
       '@effect/graphql-generator':
         specifier: 'catalog:'
-        version: 4.1.7(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.1.7)
+        version: 4.2.0(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.0)
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@opencode-ai/sdk':
         specifier: ^1.19.6
         version: 1.19.6
@@ -662,17 +662,17 @@ importers:
         specifier: ^1.9.0
         version: 1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@betteroffice/docx':
-        specifier: 0.4.3
-        version: 0.4.3(@betteroffice/fonts@0.4.2)
+        specifier: 0.6.1
+        version: 0.6.1
       '@betteroffice/fonts':
-        specifier: 0.4.2
-        version: 0.4.2
+        specifier: 0.5.0
+        version: 0.5.0
       '@betteroffice/pptx':
-        specifier: 0.2.0
-        version: 0.2.0
+        specifier: 0.6.1
+        version: 0.6.1
       '@betteroffice/xlsx':
-        specifier: 0.3.0
-        version: 0.3.0
+        specifier: 0.6.1
+        version: 0.6.1
       '@daypicker/react':
         specifier: ^10.0.2
         version: 10.0.2(@types/react@19.3.3)(react@19.3.1)
@@ -689,8 +689,8 @@ importers:
         specifier: ^3.2.2
         version: 3.2.2(react@19.3.1)
       '@effect/atom-react':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(react@19.3.1)(scheduler@0.28.0)
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(react@19.3.1)(scheduler@0.28.0)
       '@fontsource-variable/inter':
         specifier: ^5.3.1
         version: 5.3.1
@@ -728,8 +728,8 @@ importers:
         specifier: ^0.24.1
         version: 0.24.1(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-router':
-        specifier: 1.170.18
-        version: 1.170.18(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 1.170.46
+        version: 1.170.46(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tiptap/core':
         specifier: ^3.35.2
         version: 3.35.2(@tiptap/pm@3.35.2)
@@ -785,8 +785,8 @@ importers:
         specifier: ^3.5.1
         version: 3.5.1
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
       entities:
         specifier: 9.0.0
         version: 9.0.0
@@ -885,17 +885,17 @@ importers:
         version: 5.1.0(@types/react@19.3.3)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@tailwindcss/vite':
         specifier: 4.3.5
         version: 4.3.5(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1))
       '@tanstack/router-plugin':
-        specifier: 1.168.23
-        version: 1.168.23(@tanstack/react-router@1.170.18(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2)(rolldown@1.4.0)(supports-color@7.2.0)
+        specifier: 1.170.0
+        version: 1.170.0(@tanstack/react-router@1.170.46(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2)(rolldown@1.4.0)(supports-color@7.2.0)
       '@types/compression':
         specifier: ^1.8.1
         version: 1.8.1
@@ -957,8 +957,8 @@ importers:
         specifier: workspace:*
         version: link:../packages/amicited-identity
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@t3tools/contracts':
         specifier: workspace:*
         version: link:../packages/contracts
@@ -969,12 +969,12 @@ importers:
         specifier: workspace:*
         version: link:../packages/shared
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
@@ -986,16 +986,16 @@ importers:
     dependencies:
       '@alchemy.run/axiom':
         specifier: 'catalog:'
-        version: 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.1.7)
+        version: 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.2.0)
       '@alchemy.run/cloudflare':
         specifier: 'catalog:'
-        version: 2.0.0-beta.88(@cloudflare/workers-types@5.20261208.1)(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(alchemy@2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)
+        version: 2.0.0-beta.88(@cloudflare/workers-types@5.20261208.1)(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)
       alchemy:
         specifier: 2.0.0-beta.88
-        version: 2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2)
+        version: 2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2)
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
       jose:
         specifier: 'catalog:'
         version: 6.3.1
@@ -1004,11 +1004,11 @@ importers:
         specifier: ^5.20261208.1
         version: 5.20261208.1
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
@@ -1022,15 +1022,15 @@ importers:
         specifier: ^1.97.0
         version: 1.97.0
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       vite-plus:
         specifier: 1.10.0
         version: 1.10.0(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
@@ -1050,8 +1050,8 @@ importers:
         specifier: 1.32.2
         version: 1.32.2(supports-color@7.2.0)(zod@4.6.7)
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@types/node':
         specifier: 24.19.5
@@ -1075,8 +1075,8 @@ importers:
         specifier: workspace:*
         version: link:../amicited-tools-core
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@types/node':
         specifier: 24.19.5
@@ -1088,8 +1088,8 @@ importers:
   packages/amicited-tools-core:
     dependencies:
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@types/node':
         specifier: 24.19.5
@@ -1154,8 +1154,8 @@ importers:
   packages/amicited-visibility:
     dependencies:
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@types/node':
         specifier: 24.19.5
@@ -1215,8 +1215,8 @@ importers:
         specifier: workspace:*
         version: link:../source-control-definitions
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
       jszip:
         specifier: 3.10.2
         version: 3.10.2
@@ -1226,7 +1226,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@types/three':
         specifier: 0.187.0
         version: 0.187.0
@@ -1246,12 +1246,12 @@ importers:
         specifier: workspace:*
         version: link:../amicited-tools-core
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       vite-plus:
         specifier: 1.10.0
         version: 1.10.0(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
@@ -1262,18 +1262,18 @@ importers:
         specifier: workspace:*
         version: link:../amicited-identity
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/openapi-generator':
         specifier: 'catalog:'
-        version: 4.1.7(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.1.7)
+        version: 4.2.0(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.0)
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
@@ -1284,18 +1284,18 @@ importers:
   packages/effect-codex-app-server:
     dependencies:
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/openapi-generator':
         specifier: 'catalog:'
-        version: 4.1.7(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.1.7)
+        version: 4.2.0(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.0)
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
@@ -1321,15 +1321,15 @@ importers:
         specifier: 9.0.0
         version: 9.0.0
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
@@ -1361,15 +1361,15 @@ importers:
         specifier: workspace:*
         version: link:../shared
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@t3tools/provider-testing':
         specifier: workspace:*
         version: link:../provider-testing
@@ -1395,15 +1395,15 @@ importers:
         specifier: workspace:*
         version: link:../shared
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
@@ -1417,8 +1417,8 @@ importers:
         specifier: workspace:*
         version: link:../amicited-identity
       '@cursor/sdk':
-        specifier: 1.2.0
-        version: 1.2.0(zod@4.6.7)
+        specifier: 1.5.4
+        version: 1.5.4(zod@4.6.7)
       '@napi-rs/keyring':
         specifier: ^1.3.0
         version: 1.3.0
@@ -1432,18 +1432,18 @@ importers:
         specifier: workspace:*
         version: link:../shared
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@t3tools/provider-testing':
         specifier: workspace:*
         version: link:../provider-testing
@@ -1472,15 +1472,15 @@ importers:
         specifier: workspace:*
         version: link:../shared
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
@@ -1509,15 +1509,15 @@ importers:
         specifier: workspace:*
         version: link:../shared
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@t3tools/provider-testing':
         specifier: workspace:*
         version: link:../provider-testing
@@ -1549,12 +1549,12 @@ importers:
         specifier: workspace:*
         version: link:../shared
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
@@ -1583,15 +1583,15 @@ importers:
         specifier: workspace:*
         version: link:../shared
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@t3tools/provider-testing':
         specifier: workspace:*
         version: link:../provider-testing
@@ -1611,14 +1611,14 @@ importers:
         specifier: ^1.19.6
         version: 1.19.6
       '@opencode/client':
-        specifier: 2.0.28
-        version: 2.0.28(effect@4.1.7)
+        specifier: 2.4.4
+        version: 2.4.4(effect@4.2.0)
       '@opencode/protocol':
-        specifier: 2.0.28
-        version: 2.0.28
+        specifier: 2.4.4
+        version: 2.4.4
       '@opencode/schema':
-        specifier: 2.0.28
-        version: 2.0.28
+        specifier: 2.4.4
+        version: 2.4.4
       '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -1629,15 +1629,15 @@ importers:
         specifier: workspace:*
         version: link:../shared
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@t3tools/provider-testing':
         specifier: workspace:*
         version: link:../provider-testing
@@ -1663,15 +1663,15 @@ importers:
         specifier: workspace:*
         version: link:../shared
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@t3tools/provider-testing':
         specifier: workspace:*
         version: link:../provider-testing
@@ -1685,8 +1685,8 @@ importers:
   packages/provider-testing:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -1697,8 +1697,8 @@ importers:
         specifier: workspace:*
         version: link:../shared
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@types/node':
         specifier: 24.19.5
@@ -1710,15 +1710,15 @@ importers:
         specifier: workspace:*
         version: link:../contracts
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
@@ -1750,15 +1750,15 @@ importers:
         specifier: workspace:*
         version: link:../shared
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
@@ -1778,8 +1778,8 @@ importers:
         specifier: workspace:*
         version: link:../contracts
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
       ffi-rs:
         specifier: 1.3.7
         version: 1.3.7
@@ -1827,11 +1827,11 @@ importers:
         version: 2.9.1
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@types/mdast':
         specifier: ^4.0.4
         version: 4.0.4
@@ -1860,15 +1860,15 @@ importers:
         specifier: 9.0.0
         version: 9.0.0
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@t3tools/source-control-testing':
         specifier: workspace:*
         version: link:../source-control-testing
@@ -1897,15 +1897,15 @@ importers:
         specifier: workspace:*
         version: link:../source-control-core
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@t3tools/source-control-testing':
         specifier: workspace:*
         version: link:../source-control-testing
@@ -1925,12 +1925,12 @@ importers:
         specifier: workspace:*
         version: link:../shared
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
@@ -1980,15 +1980,15 @@ importers:
         specifier: workspace:*
         version: link:../source-control-core
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@t3tools/source-control-testing':
         specifier: workspace:*
         version: link:../source-control-testing
@@ -2017,12 +2017,12 @@ importers:
         specifier: workspace:*
         version: link:../source-control-core
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@t3tools/source-control-testing':
         specifier: workspace:*
         version: link:../source-control-testing
@@ -2051,18 +2051,18 @@ importers:
         specifier: workspace:*
         version: link:../source-control-core
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/graphql-generator':
         specifier: 'catalog:'
-        version: 4.1.7(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.1.7)
+        version: 4.2.0(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.0)
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@t3tools/source-control-testing':
         specifier: workspace:*
         version: link:../source-control-testing
@@ -2085,12 +2085,12 @@ importers:
         specifier: workspace:*
         version: link:../source-control-core
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       '@t3tools/source-control-testing':
         specifier: workspace:*
         version: link:../source-control-testing
@@ -2104,8 +2104,8 @@ importers:
   packages/source-control-testing:
     dependencies:
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -2116,8 +2116,8 @@ importers:
         specifier: workspace:*
         version: link:../source-control-core
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
     devDependencies:
       '@types/node':
         specifier: 24.19.5
@@ -2129,8 +2129,8 @@ importers:
         specifier: workspace:*
         version: link:../packages/amicited-identity
       '@effect/platform-node':
-        specifier: 4.1.7
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       '@electron/asar':
         specifier: ^4.3.4
         version: 4.3.4
@@ -2141,8 +2141,8 @@ importers:
         specifier: workspace:*
         version: link:../packages/shared
       effect:
-        specifier: 4.1.7
-        version: 4.1.7
+        specifier: 4.2.0
+        version: 4.2.0
       playwright-core:
         specifier: 1.65.2
         version: 1.65.2
@@ -2155,7 +2155,7 @@ importers:
     devDependencies:
       '@effect/vitest':
         specifier: 4.1.7
-        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
+        version: 4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -2175,21 +2175,21 @@ packages:
     resolution: {integrity: sha512-NqGNJkHllcqmzM0+V8blNavAqOpmaYzO85dGZWXHVeRACSt7BcdtAisTArexTOhtGNWtq8WaWmpBP36SxNNUCA==}
     peerDependencies:
       alchemy: 2.0.0-beta.88
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@alchemy.run/axiom@2.0.0-beta.88':
     resolution: {integrity: sha512-6U7FJdr869eqbaL59KbKgUidENHKVGGvdatLCcoPDCjsVu7fraERt+7JMCHW65RA38gIMuNhZG9UGswwPZYz5Q==}
     peerDependencies:
       alchemy: 2.0.0-beta.88
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@alchemy.run/cloudflare-runtime@2.0.0-beta.88':
     resolution: {integrity: sha512-R4Zffz20oIogCdOZoXFzW+svafhNSPnfV/LbfqK53Sp8QeRSGa+Mpxjp//nyv18fAQjrH1uM3FdMXxezBI/Prw==}
     peerDependencies:
       '@distilled.cloud/cloudflare': 1.0.0-rc.23
       '@effect/platform-bun': ~4.2.0
-      '@effect/platform-node': 4.1.7
-      effect: 4.1.7
+      '@effect/platform-node': 4.2.0
+      effect: 4.2.0
       rolldown: 1.2.16
     peerDependenciesMeta:
       '@effect/platform-bun':
@@ -2205,9 +2205,9 @@ packages:
       '@alchemy.run/frontend-frameworks': 2.0.0-beta.88
       '@cloudflare/workers-types': ^5.0.0
       '@effect/platform-bun': ~4.2.0
-      '@effect/platform-node': 4.1.7
+      '@effect/platform-node': 4.2.0
       alchemy: 2.0.0-beta.88
-      effect: 4.1.7
+      effect: 4.2.0
     peerDependenciesMeta:
       '@alchemy.run/frontend-frameworks':
         optional: true
@@ -2221,7 +2221,7 @@ packages:
     peerDependencies:
       '@effect/platform-bun': ~4.2.0
       alchemy: 2.0.0-beta.88
-      effect: 4.1.7
+      effect: 4.2.0
     peerDependenciesMeta:
       '@effect/platform-bun':
         optional: true
@@ -2229,7 +2229,7 @@ packages:
   '@alchemy.run/node-utils@2.0.0-beta.88':
     resolution: {integrity: sha512-0E47MUF4WMUVf7QFlTyGRXLnKcc6+dwQCmi11pyWnTX6nGwp+utWsoFJtzlrHWoiaqpsQZ9DaBsI3YyA1fvqwg==}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@alchemy.run/sigil@0.1.0-alpha.5':
     resolution: {integrity: sha512-cd8fLeGVMfSK+8aptKcfRJ8Wop30FotAMU5EYi2wED5j5r3Paqni1DiJxivenSDRbhw+O4XIn5QAlA0Eyi1roQ==}
@@ -2251,7 +2251,7 @@ packages:
       '@effect/sql-pg': ~4.2.0
       '@types/pg': ^8.20.0
       alchemy: 2.0.0-beta.88
-      effect: 4.1.7
+      effect: 4.2.0
       mysql2: ^3.24.2
       pg: ^8.22.0
     peerDependenciesMeta:
@@ -2453,6 +2453,11 @@ packages:
     resolution: {integrity: sha512-Q7LRJjIiFAiOtfkVBzXe4op1tQ8dXYsRsdojKzLfERndnXcmyyn9RZIBlSJzFo0O3CouXV3Tvb8AGolaDr1M7A==}
     engines: {node: '>=6.9.0'}
 
+  '@babel/parser@7.29.17':
+    resolution: {integrity: sha512-I+0olVqWMm9bimQJc/5B3jn1nivNDXtnMtDVs07XdHzZLcWa2N/mlCTPmAsQg95QcKoXSuFD2Yz4fwdtoyk7DQ==}
+    engines: {node: '>=6.0.0'}
+    hasBin: true
+
   '@babel/parser@7.29.18':
     resolution: {integrity: sha512-4FReFlhYgNWMP0TtJaRKdaaARKakI6Gy6j47eOX5fEqVDO3UyftaxM9vHWvGLgWcX88sYJ8w+3ofHuBTrrpXDA==}
     engines: {node: '>=6.0.0'}
@@ -2469,8 +2474,12 @@ packages:
     resolution: {integrity: sha512-D4nOLKOzIBwn7/Z78h3UPEwzFObmPVTukBJ9+63BijgMVeLj6mQ77FJb6YCZ4QBo6VjAk/yj4QnpKusTcBy6vA==}
     engines: {node: '>=6.9.0'}
 
-  '@babel/traverse@7.29.18':
-    resolution: {integrity: sha512-4d9bEGBJqWmJAih7+fkSQQIzcnmzhXhk4Y7s3iBNj+EMBN/IkmX//3wa0HG0hH4vzf0oJfbqg0FWCmVn7rTFAQ==}
+  '@babel/traverse@7.29.17':
+    resolution: {integrity: sha512-q+CnfQcmNfDdOUARkt9FWtdR0HPOCcyQBj1Z7l2SOpFIfUB/XI3dXS0B5UOlZWwQCun80xVhgcv4ip6w128u9g==}
+    engines: {node: '>=6.9.0'}
+
+  '@babel/types@7.29.17':
+    resolution: {integrity: sha512-kzo3lZUbI0gARA4QvhmOTH/aws2SrZ880ECQRIjPPSrdfBM0bZCkj1U7UN2fB0GNeXayqCiLVXa2+1jAhn377Q==}
     engines: {node: '>=6.9.0'}
 
   '@babel/types@7.29.18':
@@ -2504,27 +2513,28 @@ packages:
       '@types/react':
         optional: true
 
-  '@betteroffice/docx@0.4.3':
-    resolution: {integrity: sha512-CEErXJH3iCsi2a61gTNkAofLCzSTcktLmp710gGhMwbBfOqwQ2yI7dRFBV3ElGa9JxkS03IfejvLX0sAvlTrUQ==}
-    peerDependencies:
-      '@betteroffice/fonts': ^0
-    peerDependenciesMeta:
-      '@betteroffice/fonts':
-        optional: true
+  '@betteroffice/docx@0.6.1':
+    resolution: {integrity: sha512-CXOiqGF20cloKkw+ej3qktFB8Hl+vsBOZIEGrkdMF3aLcURtBhslhcNBiC32vvwFWsX2DQm/F9PxL000ite6qA==}
 
-  '@betteroffice/fonts@0.4.2':
-    resolution: {integrity: sha512-OBumyWSLgyJjbElgHrE+lIcAoqNnXJ08ycOvH0vIs9JVzCDY5L0AirbpSUHn2A1NMTrHt0j8E0PmMFA3vhJkFw==}
+  '@betteroffice/fonts-latin@0.5.0':
+    resolution: {integrity: sha512-5UJ1dXI16BP6CpyX+JDJgLb4zrKLIkjts6GUj+mGiSTHMJ2yv4EYn/Ln3zRkOVrJD/I9365+5ORJtwwqi/3U2Q==}
+
+  '@betteroffice/fonts@0.5.0':
+    resolution: {integrity: sha512-Oa4J36vIht33HG9FMZ+JYpxeE7mqUc9osCCdQSBBoYe1+LuD0K6loT5FZ0AF+i/YamA1D8M/6sXnzcZOBzGUaQ==}
     peerDependencies:
       '@betteroffice/fonts-cjk': ^0
+      '@betteroffice/fonts-intl': ^0
     peerDependenciesMeta:
       '@betteroffice/fonts-cjk':
         optional: true
+      '@betteroffice/fonts-intl':
+        optional: true
 
-  '@betteroffice/pptx@0.2.0':
-    resolution: {integrity: sha512-pNPQ58tlA+pVibERbLdQNskvP7a0GIMf4jhkCU/gPp8043Ichf6gB3PSb4ra9sfqoIaWqOaZKCWyptovA2+Q0A==}
+  '@betteroffice/pptx@0.6.1':
+    resolution: {integrity: sha512-bq8Js9wCIezSRKXf95/yBlT2Wn7oOiZLqIVFXLPfv7S6uVVwwGXYI2ELNMbCreHmagYfJXHduL7wp7zDfH9nbw==}
 
-  '@betteroffice/xlsx@0.3.0':
-    resolution: {integrity: sha512-K2bHtdk/epAxsmvxJlIWBRndjP3ltQU0Oh3p4gcZd2n5/YgXglo3SmMYX4nQe8WEm/yvz91p+aIasKyXXQP9Wg==}
+  '@betteroffice/xlsx@0.6.1':
+    resolution: {integrity: sha512-KxN1EA/QuBd8pQgxyNUS7ASqicUOREp/MV5lkLOYzzFD8RsxsPymI5RAJ+xnFFNlbLYUzjYqzy+tUQPJxafpJQ==}
 
   '@blazediff/core@1.10.0':
     resolution: {integrity: sha512-AOQff0zgR7cGsZL+4E7hVkmujoPUpm0J9xzWGWZj5wCjd3gmxESXAPfKyuzs93VdpQNFhHlBhfOjrcZ+XTERtQ==}
@@ -2588,9 +2598,6 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@bufbuild/protobuf@1.10.0':
-    resolution: {integrity: sha512-QDdVFLoN93Zjg36NoQPZfsVH9tZew7wKDKyV5qRdj8ntT4wQCOradQjRaTdwMhWUYsgKsvCINKKm87FdEk96Ag==}
-
   '@capsizecss/unpack@4.0.1':
     resolution: {integrity: sha512-CuNiSqg7+e1cO/GjffyMOm5Tt2jUF9CWHHnvQ/UkqvtkGfHdgwEC0wpmq7fkN3gxwpRnrAN0WzO3vREKmNolMQ==}
     engines: {node: '>=18'}
@@ -2648,17 +2655,6 @@ packages:
   '@coderabbitai/config@5.6.0':
     resolution: {integrity: sha512-QeBT44uwSJL7fG4U5kU5UYIGg+BLperAz2uEdVwC2MevpaJcsWixAa2JwK8YaZC0HwkGsdeRUC1SMgPRkMbxNw==}
 
-  '@connectrpc/connect-web@1.7.0':
-    resolution: {integrity: sha512-qyP0YOnUPRWwCc/VfsoydMJvkb7EyUPr2q9sHgBuJzbADjiqck1gKH5V5ZPzPhTLBvmz5UvG+wiZ5sMRQHU1MQ==}
-    peerDependencies:
-      '@bufbuild/protobuf': ^1.10.0
-      '@connectrpc/connect': 1.7.0
-
-  '@connectrpc/connect@1.7.0':
-    resolution: {integrity: sha512-iNKdJRi69YP3mq6AePRT8F/HrxWCewrhxnLMNm0vpqXAR8biwzRtO6Hjx80C6UvtKJ5sFmffQT7I4Baecz389w==}
-    peerDependencies:
-      '@bufbuild/protobuf': ^1.10.0
-
   '@crowecawcaw/xa11y-darwin-arm64@0.16.3':
     resolution: {integrity: sha512-rulWUOX/OFfJQ8JDOxOVzULfqeKUJsOYTIM590ZLhJdDPMaGRcOckE+lfNT+i5W/TGjQv8Ov6wh5J+vMP2Wb3A==}
     engines: {node: '>=18'}
@@ -2702,38 +2698,38 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  '@cursor/sdk-darwin-arm64@1.2.0':
-    resolution: {integrity: sha512-UkZ/RdxKCpOQ85nRgzSq+g0h+gIw36/lCEvQvomhs5EkSFZW3OwbeEzkAU3UYglZ7t3RNHj3mc5C5cdDtHguvw==}
+  '@cursor/sdk-darwin-arm64@1.5.4':
+    resolution: {integrity: sha512-YVB33M6yCUOrxAkowX9oNVVicNfuzzkDzxzPX6zNONAtBvK4vKE4ov3nhWVMlWLN+X4Ktee19v9qXFvZ9Ik2WQ==}
     cpu: [arm64]
     os: [darwin]
     hasBin: true
 
-  '@cursor/sdk-darwin-x64@1.2.0':
-    resolution: {integrity: sha512-mJTFdX+qv9dHAm59tT7uq7ci7+BDvFoNk4gdF2zGp9SLULicY+FdFD64p1qLen1bX5Y2soZaX5mWBy7BfObjcg==}
+  '@cursor/sdk-darwin-x64@1.5.4':
+    resolution: {integrity: sha512-qInxFjJg7oGBxJ7cV34tF7sJp4LErCi3QHxKUTTVq+38RTageKjFb7HCmgMIHkSKhARwHy/ldc//b5VlcYygPg==}
     cpu: [x64]
     os: [darwin]
     hasBin: true
 
-  '@cursor/sdk-linux-arm64@1.2.0':
-    resolution: {integrity: sha512-Rs+cd5snuhxMAHkpqRfEGPB1qAsfqSOYJh5SOHZTOWy2LkRVO62WHwd4x80C2emj+dosTV5WAcuF2kMKKcrDJg==}
+  '@cursor/sdk-linux-arm64@1.5.4':
+    resolution: {integrity: sha512-G3qqp2R3TgCeHNBtyAHS4/0XhMtqg/szOI7H4zFu0nl4mTBUAF6CTV8HaQALdnnkb4R5R3oc/VXxAmn5UK/Z9Q==}
     cpu: [arm64]
     os: [linux]
     hasBin: true
 
-  '@cursor/sdk-linux-x64@1.2.0':
-    resolution: {integrity: sha512-ainsGAFtkWTBZrLABp82Hvfv7VB/FxmZHE42qMVotFTRDwOY2iduvhSig910bVxv+kw3S00Srmu/9CxklLwhbw==}
+  '@cursor/sdk-linux-x64@1.5.4':
+    resolution: {integrity: sha512-xn4yK4H++3u82RqTFgIPBa2mib3YGKRrmVLp5RgysEOOHlIDG6ajwhw8M49f16eB52Z8QJhZfi7PSQY68I4+yw==}
     cpu: [x64]
     os: [linux]
     hasBin: true
 
-  '@cursor/sdk-win32-x64@1.2.0':
-    resolution: {integrity: sha512-p3rkyta6R/nXIukd3/ifJq32otkkGoUi41T2jxnHbPHMhzE2F8OuJQGBVmORuQLMr+bIGGVZmCxertgs4WgzcQ==}
+  '@cursor/sdk-win32-x64@1.5.4':
+    resolution: {integrity: sha512-wFmFnEYXjAe2xiFHwUTFJw0CK2PQJl464S3BwSDr6HT2vn7skRNWqt4Ww30PBpcpFSQE9v6424HD0VbjqUG/LA==}
     cpu: [x64]
     os: [win32]
     hasBin: true
 
-  '@cursor/sdk@1.2.0':
-    resolution: {integrity: sha512-Nqm2U0zTWrYEDCv3Rdwsfa1gYZWsg+JnY+I2F8BwWSAr3FNo0TZWwyHWoWngZgriF1w02fJ4gjJWaul9zysvgQ==}
+  '@cursor/sdk@1.5.4':
+    resolution: {integrity: sha512-S4PQluh6jFxZdPVlb6IULDoNMn9j5EnF7AtxJioHcCopQh/Np4/iHtgqMTb2hdnH+XnEb0Djo69F43wmjCJhpQ==}
     engines: {node: '>=22.13'}
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
@@ -2757,42 +2753,42 @@ packages:
   '@distilled.cloud/acme@1.0.0-rc.23':
     resolution: {integrity: sha512-RF3fiPyhl+jZIV3R6AEP94chdd5G0JHJap8E4ammY3/GXzQaH8Jmvl5RU8qMSKjOeU8yYjx/pVr+xwSS8ZRGvw==}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@distilled.cloud/aws4signer@1.0.0-rc.23':
     resolution: {integrity: sha512-cwNd6dkUxHPK6pWPsJrlszzp+QZmXomNSH+HF03SKtkFuLjMYu92WV/X6uTlCyUkm7kbnDxRQ5sGpnQCm9SNwg==}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@distilled.cloud/aws@1.0.0-rc.23':
     resolution: {integrity: sha512-XA25AxaS8yzT/ihiFD7LFn9KD6KgfhkKF3XJDP6w0aa8sZDu7cfqEgd3H92BkX2Qrrn5CPt6qcUjmqYv2+CLNQ==}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@distilled.cloud/axiom@1.0.0-rc.23':
     resolution: {integrity: sha512-ferTxZ1yQO9hKH+tij3mjglRRtztkro462bpn08OlV6v9E5ZdW7eQQmELkOU6yDZs4cVdNDfj13DEvKVujGclw==}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@distilled.cloud/cloudflare@1.0.0-rc.23':
     resolution: {integrity: sha512-7V/Ks5d5BI/gxiNia7IHevyQQdOUVMFvzSU/GvxAcbWijgSI0wz84oUkcWS8+NmnOhcw9nb/yBJU4ldbdI86Rg==}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@distilled.cloud/core@1.0.0-rc.23':
     resolution: {integrity: sha512-l5ZY88rb4gU8DT2gyg/yXBz6QTgfK8LzogavFLpe4b04dJ8eZXKRpBPGMtytAa15TltT3wRfEZJQn5Qd1ieNQw==}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@distilled.cloud/iceberg@1.0.0-rc.23':
     resolution: {integrity: sha512-R69oW90+u7r7bw3tYJ1yKhpdugT7qQHLlOAE2JVI5IpJd+7RE7HF26AgBMTANUdo2ZTCS/Qzb1ztmwQUsub6rw==}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@distilled.cloud/s3@1.0.0-rc.23':
     resolution: {integrity: sha512-CKyBlzzVj2PIwbHDUwNpFQdBwizlqiQQNZ6zoqGBMtfoZV73JHRkPUpB8Oyyh5aAVr7Nfm9iYnUHSET0GxGq5w==}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@dnd-kit/accessibility@3.1.1':
     resolution: {integrity: sha512-2P+YgaXF+gRsIihwwY1gCsQSYnu9Zyj2py8kY5fFvUM1qm2WA2u639R6YNVfU4GWr+ZM5mqEsfHZZLoRONbemw==}
@@ -2822,44 +2818,44 @@ packages:
     peerDependencies:
       react: '>=16.8.0'
 
-  '@effect/atom-react@4.1.7':
-    resolution: {integrity: sha512-DDyKohcd4NsdHygwNW2BPzqoR4axSocMOhwQN2rEHfMYKo6EqpRcAsoFRs+rkyHp7YasFcYI8KyasW2sQhvQDQ==}
+  '@effect/atom-react@4.2.0':
+    resolution: {integrity: sha512-nOax5yBTt7wPDx5D5+IfmIphpLJE6zchpBZy2EMgKG46M9b8o3apcbegSOfL5SNb8xrzHA+fzIfSNiuQTi5nsA==}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
       react: '>=19.0.0 <20.0.0'
       scheduler: '>=0.25.0 <0.29.0'
 
-  '@effect/graphql-generator@4.1.7':
-    resolution: {integrity: sha512-u1vyOxtmG07ajQjYUcema74PgUdVt6V1NJpFMbbuXe8jZ8wWJpCOqbimuev2yz9LYoVkE2Sa4nVVr15rOGS4yA==}
+  '@effect/graphql-generator@4.2.0':
+    resolution: {integrity: sha512-K371cdfQDD2JreLSs5erKVHcCs06H51QM8nq/BhJ2Yiw3e2NHNbsJKL3GxH1XDN8F17qQ/2mrnQcHDatL3/23A==}
     hasBin: true
     peerDependencies:
-      '@effect/platform-node': 4.1.7
-      effect: 4.1.7
+      '@effect/platform-node': 4.2.0
+      effect: 4.2.0
 
-  '@effect/openapi-generator@4.1.7':
-    resolution: {integrity: sha512-m7cNn8upLCH4CLrcICBiIkWuNMO0qUfzJv+9EGa4LsnNDvdcHWwUtIAptWs9yz1KWwyxGi1mt7be2m7RPN12Cg==}
+  '@effect/openapi-generator@4.2.0':
+    resolution: {integrity: sha512-HIfEXO/LKM/dUR3Vlmr8XpumQLFbUkTyrzNdhgl+LPxvoZn73OSpWQPHRHmeq5MILmuy8+2KfHx7bzwaUIjvYg==}
     hasBin: true
     peerDependencies:
-      '@effect/platform-node': 4.1.7
-      effect: 4.1.7
+      '@effect/platform-node': 4.2.0
+      effect: 4.2.0
 
-  '@effect/platform-node-shared@4.1.7':
-    resolution: {integrity: sha512-EDnlB5zL6EW0ahVAeQAUtpuMHc/0yruMLKBsX3nC4Zn3PuG4McWv2A6Rvdk2OUSFM/OFTCclt3sKWNCvk3pEUw==}
+  '@effect/platform-node-shared@4.2.0':
+    resolution: {integrity: sha512-jDUwIMXXv+K0cGVg/3P/rFeDNbmPZw1gMwLBXIl8YWo4tExNtE2BI6fSpiFG2ivF8vQ80ee9IZZ0D2YMoTXIEg==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
-  '@effect/platform-node@4.1.7':
-    resolution: {integrity: sha512-+hWmfkd5QtfeDKdCnyf+Vs/XK6lnNCfwXWMXWb6YOAyhAQC6qBvHNR5Tx6Lkk8l33eL8xAalHexXF64jL8ABiQ==}
+  '@effect/platform-node@4.2.0':
+    resolution: {integrity: sha512-WkG7WrPHMqwt4qEZJ7areQD3jrCqErPsfcwpi/qqgC2aw5ylkIf5iabNxKxzVyyqkkrM6Dmp5BKwZZ+9SXQKHw==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
       redis: '>=5.1.0 <7.0.0'
 
   '@effect/sql-d1@4.2.1':
     resolution: {integrity: sha512-zZY9r3Maefehz3ZmauZNrczJyXpHO+hp4/lqhKw5nvEZ3DG0aelVuoFV0vCUna2+DfeKCR1LUWKfbcYqYd3bnw==}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@effect/tsgo-darwin-arm64@0.76.2':
     resolution: {integrity: sha512-VBuxqd6cdvO5cyvFCom8BXaT2sFzevTndkwVCzthTw3zbEqN9hiZ6cBvARspx8rNbEPuywyogeF1l9T9ihqCXg==}
@@ -2903,7 +2899,7 @@ packages:
   '@effect/vitest@4.1.7':
     resolution: {integrity: sha512-4Rj7db3Zol7HtCkuQ2KZ26KrbIWIKAS2rpvH5s3drB1sMZh93nSaK6zXZ6EOtMtWl2CM/flz7tJ8ADaMCRHUWw==}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@electron-internal/extract-zip@1.0.11':
     resolution: {integrity: sha512-CJnEAEpghOV29cBCQCLUptZOwW4ttzFuSvGsRHwSbbSb03C/mo5crmt8Q3dpS1AC2L/KtYS3I1R+DSAHaUzZjA==}
@@ -3678,10 +3674,10 @@ packages:
   '@opencode-ai/sdk@1.19.6':
     resolution: {integrity: sha512-jYV7s+Tlc5jDILOyWFIgISkPlfk7z3ByqeC8/T9aESZBgSZosQR784U2UoM3ZrJ8S0LJ2cB+IA9xZN7Jj8tnhQ==}
 
-  '@opencode/client@2.0.28':
-    resolution: {integrity: sha512-YV0Yxk93/K2h4Xy/sEW/4ZYGMwn7ltxG2Y/Vdy2VCIZ2z0/r9MI6x5/XawSNfCvImBxuHkQNbYtu9Rgp3ArJ4g==}
+  '@opencode/client@2.4.4':
+    resolution: {integrity: sha512-e52ZchFrPBfdCWhAK8IvdxTxksRTrQJbvnH/JYMBxGQXHeWF39W71/BARPsIUJBhh0hANrMzUoHfFY4MLAqlgA==}
     peerDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
       solid-js: '>=1.9.0'
     peerDependenciesMeta:
       effect:
@@ -3689,11 +3685,11 @@ packages:
       solid-js:
         optional: true
 
-  '@opencode/protocol@2.0.28':
-    resolution: {integrity: sha512-yfc0SDa7FxqSDZRC0olACnhB7Gvsx8X0ji0gEmO2xunCswNiJTCPUngcIKphxN5NFeMl/A5E0iNG4q39KW5fyA==}
+  '@opencode/protocol@2.4.4':
+    resolution: {integrity: sha512-ZGICmCCL3Ad8tBWOLa5flpd/u09Qvo96JUee8NDt1UR4XzHRD+jCZus37wWNDkZgISpF3QZvbKChNQgSxKjLxQ==}
 
-  '@opencode/schema@2.0.28':
-    resolution: {integrity: sha512-NHl42ngFN6uLCjtmtooYlEGEayng9ZFc+30DAqQuPcvKpMWsO23OqximHlukxtErp209C4f9LW+OJH/6k60+yw==}
+  '@opencode/schema@2.4.4':
+    resolution: {integrity: sha512-2+Y6jR58lu4hHA9kXZqRrBlJmnTUPGqagQ1T5PBfIHreDAUrkuKv/aPQ3Lgx9Bpdp2YZJUO4N50KbFZL9Zo+bQ==}
 
   '@opentelemetry/api@1.10.0':
     resolution: {integrity: sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ==}
@@ -4775,11 +4771,14 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@rolldown/pluginutils@1.1.1':
+    resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
+
   '@rolldown/pluginutils@1.1.2':
     resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
 
-  '@shadcn/lint@0.1.5':
-    resolution: {integrity: sha512-EkKJfJqSrx8lHgsxw9m304//l2cc/bHLH1vjZz1KwPBEv5uU+TQY1UHuzs03+/FiydNtAb5NX9sW4VrV/udNfQ==}
+  '@shadcn/lint@0.2.5':
+    resolution: {integrity: sha512-2ufiTztq5oz5vVLNg5lopa240S1iHdLnYL7hEu/7WhPhT8UEFZXK7+IlrGzhvdRXVnmMStYUCKdBPzmZwH1+8Q==}
     engines: {node: '>=20.19'}
     peerDependencies:
       '@typescript-eslint/parser': '>=8.40.0'
@@ -4938,8 +4937,8 @@ packages:
     resolution: {integrity: sha512-MiBx6Ybr65MFatCnk8IJzhGxd4hvsvEap4aT0gXOC274rV4hm0UPNHxznB5KGYtu84aXrIAsJEBElqzdPe+eeg==}
     engines: {node: '>=18'}
 
-  '@tanstack/history@1.162.0':
-    resolution: {integrity: sha512-79pf/RkhteYZTRgcR4F9kbk84P2N8rugQJswxfIqovlbRiT3yI7eBE+5QorIrZaOKktsgzRlXh1l/du/xpl4iA==}
+  '@tanstack/history@1.162.5':
+    resolution: {integrity: sha512-w1+YvwmTkwt5n8yUqEH3IWZ9DsmorCZW/EQ3KYHnqEgIkOZpH54NvW6/Epq3Dzb8H0ifIeYX8PExvrNLIH5FIA==}
     engines: {node: '>=20.19'}
 
   '@tanstack/pacer@0.23.1':
@@ -4953,8 +4952,8 @@ packages:
       react: '>=16.8'
       react-dom: '>=16.8'
 
-  '@tanstack/react-router@1.170.18':
-    resolution: {integrity: sha512-wpbGYZEp/fmz1q4bn7BD8VZ+/VZ7GBqSJv5V969pU+chP8y7dquWDmKTFMohvUegb9lg12m1uPVvD6kB2wORvQ==}
+  '@tanstack/react-router@1.170.46':
+    resolution: {integrity: sha512-ez1iNIhsPjGlaDHg3BXWs67EWVIYzB2tbopEHYDESdkO7owgkGb5de52+5Kv2v1fxdkggcNzo35bdk4arTVGQw==}
     engines: {node: '>=20.19'}
     peerDependencies:
       react: '>=18.0.0 || >=19.0.0'
@@ -4970,27 +4969,21 @@ packages:
       '@types/react':
         optional: true
 
-  '@tanstack/react-store@0.9.3':
-    resolution: {integrity: sha512-y2iHd/N9OkoQbFJLUX1T9vbc2O9tjH0pQRgTcx1/Nz4IlwLvkgpuglXUx+mXt0g5ZDFrEeDnONPqkbfxXJKwRg==}
-    peerDependencies:
-      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-      react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-
-  '@tanstack/router-core@1.171.15':
-    resolution: {integrity: sha512-IILCDcLaItMZQ2jEmCABHY1Nhjjn5XUvwpQp3e4Nmu+vfg0BgYFuu/QASz2SwE2ZNbVMrvt8X/wxa+Gg5aErxA==}
+  '@tanstack/router-core@1.171.39':
+    resolution: {integrity: sha512-qUhoJ0meuSUqGYQbHbcJYdASr06YtK+bulbj6vtrhKYFkLgkSsZ6tXmMyym7sFxiSJSPYgasgozrL01LyyR/6A==}
     engines: {node: '>=20.19'}
 
-  '@tanstack/router-generator@1.167.21':
-    resolution: {integrity: sha512-m3oXZyienj8owialdyoZ0txHQrnEx/Ra+D9kWtar5fC2cWZr5Pvxl86VY2mX5RRLC5QLKLeRGT1x4HV95wHVDQ==}
-    engines: {node: '>=20.19'}
+  '@tanstack/router-generator@1.169.0':
+    resolution: {integrity: sha512-M/ihGpncR+lngaePkk3LNA4fJFPWyfOaz/apRC7Um9QoE6rTgVBq4Tnj0q1ePBzXLUQ53gvvU5rgeDd9R32e0w==}
+    engines: {node: ^20.19.0 || >=22.12.0}
 
-  '@tanstack/router-plugin@1.168.23':
-    resolution: {integrity: sha512-0+PIcvnaAimFwjoEIeV3h7LKjzC8zNnp7pH2UamdKwQ9QlY99WU9V0Xl0zbM0i9hrUa/mKgWPDAzELmPUu5fMA==}
-    engines: {node: '>=20.19'}
+  '@tanstack/router-plugin@1.170.0':
+    resolution: {integrity: sha512-F5+NputdOEdh3hGGc8bUpBTROcIM9Gx17gS4yP9OVN3eP/nfed5R1ZH75Vusutg1i6JgD8l7Pe1X4Zf8eACoGg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       '@rsbuild/core': '>=1.0.2 || ^2.0.0'
-      '@tanstack/react-router': ^1.170.18
-      vite: '>=5.0.0 || >=6.0.0 || >=7.0.0 || >=8.0.0'
+      '@tanstack/react-router': ^1.170.46
+      vite: '>=6.0.0'
       vite-plugin-solid: ^2.11.10 || ^3.0.0-0
       webpack: '>=5.92.0'
     peerDependenciesMeta:
@@ -5005,15 +4998,12 @@ packages:
       webpack:
         optional: true
 
-  '@tanstack/router-utils@1.162.2':
-    resolution: {integrity: sha512-hTWqJtqIFFdvuCl8WXNyrodp2L9zo2G37xKRrcVmVRWpAB2h+U1LuRAfS4tsFTiWOIoE/B+WDVFB8JpoEdw6jQ==}
-    engines: {node: '>=20.19'}
+  '@tanstack/router-utils@1.163.0':
+    resolution: {integrity: sha512-OMeFv8aRwk9Xtf3JhRmQrjtMxCj7qqfnsueASuL8xUgItoblIL9eCIyt4Zv0hk3LBp/s7NqviZgQhiAfDhJb/A==}
+    engines: {node: ^20.19.0 || >=22.12.0}
 
   '@tanstack/store@0.11.3':
     resolution: {integrity: sha512-/Mt3h2Qe67HmRMc5SJ+8jM2Fp7O4fBbwOlS0ujUvx34KgAvkvdLSHrJatv0PJG5fbvlDsACTawMMY4ptCpVI8w==}
-
-  '@tanstack/store@0.9.3':
-    resolution: {integrity: sha512-8reSzl/qGWGGVKhBoxXPMWzATSbZLZFWhwBAFO9NAyp0TxzfBP0mIrGb8CP8KrQTmvzXlR/vFPPUrHTLBGyFyw==}
 
   '@tanstack/virtual-file-routes@1.162.0':
     resolution: {integrity: sha512-uhOeFyxLcU41HzvrxsGpiWdcMbScY1EDgbZ5K7DVRMYInbLYWAC0EA/kx9wXAoSM8q82bUG2hRl8+EAjE6XAbA==}
@@ -5023,8 +5013,8 @@ packages:
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
     engines: {node: '>=18'}
 
-  '@testing-library/user-event@14.6.15':
-    resolution: {integrity: sha512-f4UV7aw+F+5JjUPQ+sGeNmh6DH5N0Op2RpGkNfkJszC/sWLOIwCNaicdzR0xz5cb1GXbQwz/cWPm8XBmALkcHQ==}
+  '@testing-library/user-event@14.6.14':
+    resolution: {integrity: sha512-N2IuJHrFLa4uEpVzOqMjwoFJ26PLjbEZnX+8ogaDKRcKyKGb5WviZW4IZ1zOQZJzIZGpB0ESkG4QTjJ4ViiYtA==}
     engines: {node: '>=12', npm: '>=6'}
     peerDependencies:
       '@testing-library/dom': '>=7.21.4'
@@ -5767,8 +5757,8 @@ packages:
     peerDependencies:
       '@alchemy.run/frontend-frameworks': 2.0.0-beta.88
       '@effect/platform-bun': ~4.2.0
-      '@effect/platform-node': 4.1.7
-      effect: 4.1.7
+      '@effect/platform-node': 4.2.0
+      effect: 4.2.0
       ws: 8.23.2
     peerDependenciesMeta:
       '@alchemy.run/frontend-frameworks':
@@ -5887,8 +5877,8 @@ packages:
   base64-js@1.5.1:
     resolution: {integrity: sha512-AKpaYlHn8t4SVbOHCy+b5+KKgvR4vrsD8vbvrbiQJps7fKDTkjkDry6ji0rUJjC0kzbNePLwzxq8iypo41qeWA==}
 
-  baseline-browser-mapping@2.11.43:
-    resolution: {integrity: sha512-eIcauK+vxL4+QPckplIkzxBlJtVec3UlcoOQJIDr43rq+SmUTdfw/qzGx7MqjBYoE5VbwyZU4QYP7qlm9wI+9w==}
+  baseline-browser-mapping@2.11.42:
+    resolution: {integrity: sha512-zZavzWoNo65+3gcv5AQetEgQ86Rbsge3QPe3wjQFjl1D4/mYzqreOR6DkE0SMMBqYr95w0mLi+69+V0SSeOStQ==}
     engines: {node: '>=6.0.0'}
     hasBin: true
 
@@ -5922,6 +5912,10 @@ packages:
 
   brace-expansion@2.1.8:
     resolution: {integrity: sha512-BnlDzDYQoplTsZSvPi86CNzmbcb07X8ufR8fk1zivaiEJlXJkiq1MQyDCVmlWcsWbj6aWXqHnrwwevbrm/Saig==}
+
+  brace-expansion@5.1.2:
+    resolution: {integrity: sha512-ELhY3JEerIBbhgW+rh0/8glkZAaMqn1x3BAvp3yTULSEGozMK/5PT6WTdBgsdvJqwwmv7MAQNOydfYbvK1Vgfw==}
+    engines: {node: 20 || >=22}
 
   brace-expansion@5.1.4:
     resolution: {integrity: sha512-67xbBmHsLUybwUsV3GakzDq/IcaE7bdwqj3BVasf47RkxthHS8jWUTDVydoODGiIUJbsgqDlII9SAIA83YlfHQ==}
@@ -5970,8 +5964,8 @@ packages:
   call-me-maybe@1.0.2:
     resolution: {integrity: sha512-HpX65o1Hnr9HH25ojC1YGs7HCQLq0GCOibSaWER0eNpgJ/Z1MZv2mTc7+xh6WOPxbRVcmgbv4hGU+uSQ/2xFZQ==}
 
-  caniuse-lite@1.0.30001832:
-    resolution: {integrity: sha512-0KbDOsXFf/+Ix/qEevRwpAiXFlsOzDcLU0dJsM9uc8G4q+6lzuJ60mz0qZoRPmdXD4lrd6Vl5iC1fn1zw8Qgvw==}
+  caniuse-lite@1.0.30001830:
+    resolution: {integrity: sha512-0TFl6VuW52V0JxUPXnqjNNxZ9I8bAH9to34KYZZBUWe/5yD+YBWda/mBXxlwnLLHm5LSoGyyo2KeuNheSJXywA==}
 
   capnp-es@0.0.17:
     resolution: {integrity: sha512-uIm/Aju0TNUkL51aBbhPl/2fWsSMiqDjnTnPYyx6oCAQReGCRDl7kZPDNZFer2WhOwR9+B/72olbxUV1GgoKbw==}
@@ -6057,8 +6051,8 @@ packages:
     resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
     engines: {node: '>=6'}
 
-  cn@0.3.2:
-    resolution: {integrity: sha512-RKzY5Edavc8B2Ka6tjJecKFC4nm0p7lADY72xzICmiJSf4TkaxWXt0fHsib2P2G4FkFyXfSDi9oDtIBuCZvY2g==}
+  cn@0.4.0:
+    resolution: {integrity: sha512-qOAeUhPwPzBxx6jaeQdo646XIKliKHc2j1ZF7Ngb1o0pJZKH5gq8FkA0aVdUdPFUDXNXyUCXpCtoJISo6dhizg==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -6281,10 +6275,6 @@ packages:
   devlop@1.1.0:
     resolution: {integrity: sha512-RWmIqhcFf1lRYBvNmr7qTNuyCt/7/ns2jbpp1+PalgE/rDQcBT0fioSMUpJ93irlUhC5hrg4cYqe6U+0ImW0rA==}
 
-  diff@8.0.4:
-    resolution: {integrity: sha512-DPi0FmjiSU5EvQV0++GFDOJ9ASQUVFh5kD+OzOnYdi7n3Wpm9hWWGfB/O2blfHcMVTL5WkQXSnRiK9makhrcnw==}
-    engines: {node: '>=0.3.1'}
-
   diff@9.0.0:
     resolution: {integrity: sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw==}
     engines: {node: '>=0.3.1'}
@@ -6339,8 +6329,8 @@ packages:
   ee-first@1.1.1:
     resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
 
-  effect@4.1.7:
-    resolution: {integrity: sha512-8QUe2XO3auHF5r7+bfIDWxyXlLA0sso4Sia1QYP+vrYA7qb3sq1u2eJmhyXGmKc8yZ+TY2SNxPozeMdyKmWing==}
+  effect@4.2.0:
+    resolution: {integrity: sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ==}
 
   ejs@3.1.10:
     resolution: {integrity: sha512-UeJmFfOrAQS8OJWPZ4qtgHyWExa088/MtK5UEyoJGFH67cDEXkZSviOiKRCZ4Xij0zxI3JECgYs3oKx+AizQBA==}
@@ -6358,8 +6348,8 @@ packages:
   electron-publish@26.18.0:
     resolution: {integrity: sha512-MagnqaZSALSWjcdKu5HEVhYUZD/2BDL3q7XzrqWwub6gf/UfD3ItMgmthVDv9w5y9E0gH1C3JWqKaXwf6f4ROg==}
 
-  electron-to-chromium@1.5.505:
-    resolution: {integrity: sha512-kxiBs+FZMQyYMRjM1JMxwC374KRfarCiFnNSlCkFPEUqFOn2oDc8l3Nq2fEEkCuZ/L67GLJiPlVJkcGQcmnCEQ==}
+  electron-to-chromium@1.5.501:
+    resolution: {integrity: sha512-UVcdnFm1UW3UZBBL/Nsi7mLqdxGqUbzW0rO0WsdEqwJr4vnFWrs93MBig2neS0TnQ5MUCwg3y91FhM/+oZE4hg==}
 
   electron-updater@6.8.11:
     resolution: {integrity: sha512-12U/mbzaIKQS3Q543aQ7DjyAZMXeVJy1Wpu0qdq5ne4RXpIQDpWYm25zRjgXngAoo6swMrm4C4owGyiIipelsg==}
@@ -6499,8 +6489,8 @@ packages:
   exponential-backoff@3.1.3:
     resolution: {integrity: sha512-ZgEeZXj30q+I0EN+CbSSpIyPaJ5HVQD18Z1m+u1FXbAeT94mr1zw50q4q6jiiC447Nl/YTcIYSAftiGqetwXCA==}
 
-  express-rate-limit@8.7.6:
-    resolution: {integrity: sha512-dJhOEVq65pkGdDvM1sw/w8FbZTC+zvbfK53sW/7wXLnIaNw6p9lD9R5jz87T1XAyOKrxU8ICDlibW9VvlZ9p4Q==}
+  express-rate-limit@8.7.5:
+    resolution: {integrity: sha512-wi+v38cx2EqD0JnhE/e74o5tFqKWUOAPFJIgyEiqJ8v2MNpoOAA3kI2hXYOI+YM+HE5yqbdAlVxm2GqOIeYOgA==}
     engines: {node: '>= 16'}
     peerDependencies:
       express: '>= 4.11'
@@ -6537,8 +6527,8 @@ packages:
   fast-uri@3.1.9:
     resolution: {integrity: sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==}
 
-  fast-wrap-ansi@0.2.4:
-    resolution: {integrity: sha512-JOeD2reFcbgF7Qz7OXH6wZ+BQUGGJYvMBjYl6wGJHhAe2sLahOawXXMYdoV37pGZnjp/RY5d5XFijOgO20CWMw==}
+  fast-wrap-ansi@0.2.2:
+    resolution: {integrity: sha512-7F2Fl+TjRSenLqlU3UjSH0iyqopqoZIu7eZVpEirP2g1GtWa2G/ecEmBdgz31+Mxr+ELclgg6sokpSFIQiZ02Q==}
 
   fast-xml-builder@1.3.2:
     resolution: {integrity: sha512-OX91VSlShLPDgRZV7tk/YQ4l8tT75QziF5Ixg8g4PFbCVPjuTWwN+yQfAxLJ0dufJpprdOd6HlM74Jhd39TcBQ==}
@@ -6562,6 +6552,9 @@ packages:
   ffi-rs@1.3.7:
     resolution: {integrity: sha512-5MMZQS2t/6f/ec3sx0f51gBcKGZPGfolPAW04lvLOSYnr7gmOKs8YzH1Rh+34WGO+VtcgcTuxaUUoJLcR4Tirg==}
 
+  fflate@0.8.3:
+    resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
+
   fflate@0.8.4:
     resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
@@ -6572,8 +6565,8 @@ packages:
     resolution: {integrity: sha512-S8KoZgRZN+a5rNwqTxlZZePjT/4cnm0ROV70LedRHZ0p8u9fRID0hJUZQpkKLzro8LfmC8sx23bY6tVNxv8pQA==}
     engines: {node: '>= 18.0.0'}
 
-  flatted@3.6.1:
-    resolution: {integrity: sha512-y+dSAAo8rcx1/R6Z3XbZkNN2bou7nx+EhemVqSpklBZdLCxJbtCG4WnuGXrDanpFht8umbN0+4BLlf8wtDoLhg==}
+  flatted@3.6.0:
+    resolution: {integrity: sha512-1Szo+c/GCm/cKBovrfT0Wpqw7fiqZg/xzlZtLtvWlYyvT4zUGZTS8Qo3sXPQ0nWqMg3N4nEFL2Ukzrjnsopwbg==}
 
   flattie@1.1.1:
     resolution: {integrity: sha512-9UbaD6XdAL97+k/n+N7JwX46K/M6Zc6KcFYskrYL8wbBV/Uyk0CTAMY0VT+qiK5PM7AIc9aTWYtq65U7T+aCNQ==}
@@ -6589,8 +6582,8 @@ packages:
     resolution: {integrity: sha512-Wp1zXWPVUPBmfoa3Cqc9ctaKuzKAV6uLstRqlR56kSjplf5uAce+qeyYym7F+PHbGTk+tCEdkCW6RD7DX/gBZw==}
     engines: {node: '>=20'}
 
-  form-data@4.0.7:
-    resolution: {integrity: sha512-ih1mhUKO67ZUiadFzRnVmvt++G5h/Cvz2+NBUrxB9ll8z89J3sTnvxRWFXPNttCUE0+XYUnWm8zrBx2xJ89J5g==}
+  form-data@4.0.6:
+    resolution: {integrity: sha512-vKatAh4SlVfgbv+YtmhiRjhEMJsYpsG1Y2rMQtR+SVSbytsSD1YGzDIcrAJmdFec88u/+VoGmxnl+80gL1tRCQ==}
     engines: {node: '>= 6'}
 
   formatly@0.12.3:
@@ -6772,8 +6765,8 @@ packages:
     resolution: {integrity: sha512-ciq6hFsSG/Bpt2DmrZJtv+56zpPdnq+NQ4ijEFrveKN0ZG1mhl/LdT1NQZ9se6ty1fACcI4d4vYqC9v8EYpH2A==}
     hasBin: true
 
-  hono@4.13.24:
-    resolution: {integrity: sha512-p981GJXImXdtToFBi2P9SiopUeDDqGiFYj/J29F0bNw9QiiTS/pyU5MwA2VhJCOdg0BD9rCamVrxVSv23PxPeg==}
+  hono@4.13.23:
+    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
     engines: {node: '>=16.9.0'}
 
   hosted-git-info@4.1.0:
@@ -6927,11 +6920,18 @@ packages:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
 
+  jose@6.2.19:
+    resolution: {integrity: sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==}
+
   jose@6.3.1:
     resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
 
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
+
+  js-yaml@4.3.2:
+    resolution: {integrity: sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==}
+    hasBin: true
 
   js-yaml@4.3.3:
     resolution: {integrity: sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==}
@@ -7524,8 +7524,8 @@ packages:
   node-readfiles@0.2.0:
     resolution: {integrity: sha512-SU00ZarexNlE4Rjdm83vglt5Y9yiQ+XI1XpflWlb7q7UTN1JUItm69xMeiQCTxtTfnzt+83T8Cx+vI2ED++VDA==}
 
-  node-releases@2.0.68:
-    resolution: {integrity: sha512-lZJDB8ekFEoJtlzAyNZnUXcMYT+bXeLvC4IwVJf4J1rCUfDlMPphEVPzj9b7ysEJqIglwP5qS92CXFqDCg5VxA==}
+  node-releases@2.0.67:
+    resolution: {integrity: sha512-qgSZT38oj+YV4qyFmdPQEGRFQRP1l8a0wccOECrcrdGl9KldZlCXrEz7uOviThiOWR1KyqiQYeLrf7M9xRi1bg==}
     engines: {node: '>=18'}
 
   nopt@9.0.0:
@@ -7913,8 +7913,8 @@ packages:
     resolution: {integrity: sha512-BbubeCEyTuQjVMakvJQ/Sxbc93F2pwmbsxONT/ZRrwU7Ua38d8unYTwXpTVLAKJ4BDuH9IGztCjQcd/N/39Dvg==}
     engines: {node: '>=16.0.0'}
 
-  qs@6.17.2:
-    resolution: {integrity: sha512-bvpC1/FAyCs9N4zOou5SfKHfyzEnDadNuspMmBKFU7enxU6Mx2DMtDhXavBs2G3SC1SpyDhJkOk5InIIMMEksw==}
+  qs@6.17.1:
+    resolution: {integrity: sha512-jd3COkaKVgGUW+ZHyEHCG9bH7RoaaiWuMgzsIBjUMVjLAaWGWpoUAVwljVvBHxRu/2qEHnadLGZrkutYUBPQJA==}
     engines: {node: '>=0.6'}
 
   quick-lru@5.1.1:
@@ -8142,14 +8142,14 @@ packages:
     resolution: {integrity: sha512-8I8TjW5KMOKsZQTvoxjuSIa7foAwPWGOts+6o7sgjz41/qMD9VQHEDxi6PBvK2l0MXUmqZyNpUK+T2tQaaElvw==}
     engines: {node: '>=10'}
 
-  seroval-plugins@1.9.0:
-    resolution: {integrity: sha512-ddtf+2TXibqr8vjqbRCgszdiXrP8Zj1J6Xp+oyJHSIAv2ug66FCjBlJfjYYZEs3UUn9J4QuKxlGMpaFS9+YsEg==}
+  seroval-plugins@1.8.1:
+    resolution: {integrity: sha512-4sKSORDRE0pGQdOzaJidLHCHfAR1vQy4LgUe88Q3osb5pF/vbrrTnkSh6cJtjsoAFB6du+OeGzuiFiAz0hgGjg==}
     engines: {node: '>=20'}
     peerDependencies:
       seroval: ^1.8.0
 
-  seroval@1.9.1:
-    resolution: {integrity: sha512-sbu29ChyHTsd9QlGijwu1O89KPToJWudE2rIZAjybMd7jfZv3ZeWG2XUxhmI6JZPQityPb6MI0c6NmfqYuNfKg==}
+  seroval@1.8.5:
+    resolution: {integrity: sha512-irQd4C+TzC1r9C1I7+O8mPwCW3FJPDqqRBCz/XamXfDu4M2cheeonpVjZeOD9T0hi7WeQez6J3g0TB1eo5SJjA==}
     engines: {node: '>=20'}
 
   serve-static@2.2.1:
@@ -8397,6 +8397,10 @@ packages:
     resolution: {integrity: sha512-nTv2raKFMzGG6JJp0lpNDsRPdfFE6UHlu2rVEjXo8vkx1ZS3LW2CVXqIaLu8xZlu+6tbFs9V58Qc/Jmk/Ii7wA==}
     engines: {node: ^16.14.0 || >= 17.3.0}
 
+  tinyexec@1.4.0:
+    resolution: {integrity: sha512-PV6lIcJQh57aFeJDwx16JNHmgFRh5xguzallrDW1qe8nAghYgr5MKz2K5k7wEyV/ygZhdnIAP8+HZSarHPBCsg==}
+    engines: {node: '>=18'}
+
   tinyexec@1.5.1:
     resolution: {integrity: sha512-ncVVchJeBcLMSNzA59tp8kx2Z6KYoQxMexzwWxBAA5NctPBN2iJxAlfRAgIGAnnTCevY3MPO0MA2aPE070LYfw==}
     engines: {node: '>=18'}
@@ -8412,12 +8416,23 @@ packages:
   tinyps@0.5.2:
     resolution: {integrity: sha512-sYhvdbpuo2rGE7u/jPUMiZz4H2LCaOodUtRD9ot4DLNFQbr884g9zozoJnxLI+1r4hXqWkmdHUl8Yig2Rllxxw==}
 
+  tinyrainbow@3.2.0:
+    resolution: {integrity: sha512-LgO3D9yZJjApUiuUfl9iFAwrtaX4+lok3wJIqttGoKCHlWUqHqbQpnxCf82L8FjgKsh4iGo78hqJwgL8F6To2A==}
+    engines: {node: '>=14.0.0'}
+
   tinyrainbow@3.2.1:
     resolution: {integrity: sha512-r3yUlyWK2Y942xGPwo7OOb0Qsb6/XtFfcyZxbCbvHjhg5BsyjbWwaWIrubnOprzT22aJQo5JgC4ChRlg6AscgA==}
     engines: {node: '>=14.0.0'}
 
+  tldts-core@7.6.4:
+    resolution: {integrity: sha512-QywQ9lgQyZMuc3NVlqmuxHOhlwirSdvgD/vDLvX8dZYcYgy1cdri5rY/TXDHcF4J3VBSdJLcJNIJI6zGJ7jE+w==}
+
   tldts-core@7.6.6:
     resolution: {integrity: sha512-WcgEuYSUY9eVtmGxUBFaKiTsjagUcZnyJJQMcP8db+s4jVItviIr6xScEoXHYrncORvePkWp+1r2jINTAJ/v4g==}
+
+  tldts@7.6.4:
+    resolution: {integrity: sha512-wp+ZdvQyov404xynNcjbXoJyeGM28W/aCwMmry/rJ+Y0SsObukJYkWwuxWGbNpIjeqMaEbNUtXPNtPPfI5cTFA==}
+    hasBin: true
 
   tldts@7.6.6:
     resolution: {integrity: sha512-adv1gIMp9hXM1LDU2qSVPNvU40sORbc3GFqxN8cyc/dIqEIyOyCrdUu/rTRtnajqbIJtOHcq7To5roZvMymKxw==}
@@ -9068,27 +9083,27 @@ packages:
 
 snapshots:
 
-  '@alchemy.run/acme@2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.1.7)':
+  '@alchemy.run/acme@2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.2.0)':
     dependencies:
-      '@distilled.cloud/acme': 1.0.0-rc.23(effect@4.1.7)
-      alchemy: 2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2)
-      effect: 4.1.7
+      '@distilled.cloud/acme': 1.0.0-rc.23(effect@4.2.0)
+      alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2)
+      effect: 4.2.0
 
-  '@alchemy.run/axiom@2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.1.7)':
+  '@alchemy.run/axiom@2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.2.0)':
     dependencies:
-      '@distilled.cloud/axiom': 1.0.0-rc.23(effect@4.1.7)
-      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.1.7)
-      alchemy: 2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2)
-      effect: 4.1.7
+      '@distilled.cloud/axiom': 1.0.0-rc.23(effect@4.2.0)
+      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.2.0)
+      alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2)
+      effect: 4.2.0
 
-  '@alchemy.run/cloudflare-runtime@2.0.0-beta.88(@distilled.cloud/cloudflare@1.0.0-rc.23(effect@4.1.7))(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.2.16)(typescript@6.0.3)(yaml@2.9.1)':
+  '@alchemy.run/cloudflare-runtime@2.0.0-beta.88(@distilled.cloud/cloudflare@1.0.0-rc.23(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.2.16)(typescript@6.0.3)(yaml@2.9.1)':
     dependencies:
-      '@alchemy.run/node-utils': 2.0.0-beta.88(effect@4.1.7)
+      '@alchemy.run/node-utils': 2.0.0-beta.88(effect@4.2.0)
       '@cloudflare/unenv-preset': 2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261117.1)
-      '@distilled.cloud/cloudflare': 1.0.0-rc.23(effect@4.1.7)
+      '@distilled.cloud/cloudflare': 1.0.0-rc.23(effect@4.2.0)
       '@puppeteer/browsers': 3.3.2(yauzl@3.4.0)
       capnp-es: 0.0.17(typescript@6.0.3)
-      effect: 4.1.7
+      effect: 4.2.0
       magic-string: 0.30.21
       mime: 4.1.2
       sharp: 0.35.6(@types/node@24.19.5)
@@ -9097,7 +9112,7 @@ snapshots:
       workerd: 1.20261117.1
       yauzl: 3.4.0
     optionalDependencies:
-      '@effect/platform-node': 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+      '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       rolldown: 1.2.16
     transitivePeerDependencies:
       - '@arethetypeswrong/core'
@@ -9123,28 +9138,28 @@ snapshots:
       - vue-tsc
       - yaml
 
-  '@alchemy.run/cloudflare@2.0.0-beta.88(@cloudflare/workers-types@5.20261208.1)(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(alchemy@2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)':
+  '@alchemy.run/cloudflare@2.0.0-beta.88(@cloudflare/workers-types@5.20261208.1)(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)':
     dependencies:
-      '@alchemy.run/acme': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.1.7)
-      '@alchemy.run/cloudflare-runtime': 2.0.0-beta.88(@distilled.cloud/cloudflare@1.0.0-rc.23(effect@4.1.7))(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.2.16)(typescript@6.0.3)(yaml@2.9.1)
-      '@alchemy.run/docker': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.1.7)
-      '@alchemy.run/sql': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.1.7)
+      '@alchemy.run/acme': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.2.0)
+      '@alchemy.run/cloudflare-runtime': 2.0.0-beta.88(@distilled.cloud/cloudflare@1.0.0-rc.23(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(rolldown@1.2.16)(typescript@6.0.3)(yaml@2.9.1)
+      '@alchemy.run/docker': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.2.0)
+      '@alchemy.run/sql': 2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.2.0)
       '@cloudflare/workers-types': 5.20261208.1
-      '@distilled.cloud/aws': 1.0.0-rc.23(effect@4.1.7)
-      '@distilled.cloud/aws4signer': 1.0.0-rc.23(effect@4.1.7)
-      '@distilled.cloud/cloudflare': 1.0.0-rc.23(effect@4.1.7)
-      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.1.7)
-      '@distilled.cloud/iceberg': 1.0.0-rc.23(effect@4.1.7)
-      '@effect/sql-d1': 4.2.1(effect@4.1.7)
-      alchemy: 2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2)
-      effect: 4.1.7
+      '@distilled.cloud/aws': 1.0.0-rc.23(effect@4.2.0)
+      '@distilled.cloud/aws4signer': 1.0.0-rc.23(effect@4.2.0)
+      '@distilled.cloud/cloudflare': 1.0.0-rc.23(effect@4.2.0)
+      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.2.0)
+      '@distilled.cloud/iceberg': 1.0.0-rc.23(effect@4.2.0)
+      '@effect/sql-d1': 4.2.1(effect@4.2.0)
+      alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2)
+      effect: 4.2.0
       pathe: 2.0.3
       picomatch: 4.0.7
       rolldown: 1.2.16
       tinyglobby: 0.2.17
       vite: '@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)'
     optionalDependencies:
-      '@effect/platform-node': 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+      '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
     transitivePeerDependencies:
       - '@arethetypeswrong/core'
       - '@effect/sql-libsql'
@@ -9175,26 +9190,26 @@ snapshots:
       - vue-tsc
       - yaml
 
-  '@alchemy.run/docker@2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.1.7)':
+  '@alchemy.run/docker@2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.2.0)':
     dependencies:
-      alchemy: 2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2)
-      effect: 4.1.7
+      alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2)
+      effect: 4.2.0
       rolldown: 1.2.16
 
-  '@alchemy.run/node-utils@2.0.0-beta.88(effect@4.1.7)':
+  '@alchemy.run/node-utils@2.0.0-beta.88(effect@4.2.0)':
     dependencies:
       chokidar: 5.0.0
-      effect: 4.1.7
+      effect: 4.2.0
       rolldown: 1.2.16
 
   '@alchemy.run/sigil@0.1.0-alpha.5(@types/react@19.3.3)':
     optionalDependencies:
       '@types/react': 19.3.3
 
-  '@alchemy.run/sql@2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.1.7)':
+  '@alchemy.run/sql@2.0.0-beta.88(alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2))(effect@4.2.0)':
     dependencies:
-      alchemy: 2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2)
-      effect: 4.1.7
+      alchemy: 2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2)
+      effect: 4.2.0
 
   '@anthropic-ai/claude-agent-sdk@0.3.341(@anthropic-ai/sdk@0.137.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.6.7))(zod@4.6.7)':
     dependencies:
@@ -9373,10 +9388,10 @@ snapshots:
       '@babel/helper-compilation-targets': 7.29.17
       '@babel/helper-module-transforms': 7.29.17(@babel/core@7.29.17(supports-color@7.2.0))(supports-color@7.2.0)
       '@babel/helpers': 7.29.17
-      '@babel/parser': 7.29.18
+      '@babel/parser': 7.29.17
       '@babel/template': 7.29.17
-      '@babel/traverse': 7.29.18(supports-color@7.2.0)
-      '@babel/types': 7.29.18
+      '@babel/traverse': 7.29.17(supports-color@7.2.0)
+      '@babel/types': 7.29.17
       '@jridgewell/remapping': 2.3.5
       convert-source-map: 2.0.0
       debug: 4.4.3(supports-color@7.2.0)
@@ -9388,8 +9403,8 @@ snapshots:
 
   '@babel/generator@7.29.17':
     dependencies:
-      '@babel/parser': 7.29.18
-      '@babel/types': 7.29.18
+      '@babel/parser': 7.29.17
+      '@babel/types': 7.29.17
       '@jridgewell/gen-mapping': 0.3.13
       '@jridgewell/trace-mapping': 0.3.31
       jsesc: 3.1.0
@@ -9406,8 +9421,8 @@ snapshots:
 
   '@babel/helper-module-imports@7.29.17(supports-color@7.2.0)':
     dependencies:
-      '@babel/traverse': 7.29.18(supports-color@7.2.0)
-      '@babel/types': 7.29.18
+      '@babel/traverse': 7.29.17(supports-color@7.2.0)
+      '@babel/types': 7.29.17
     transitivePeerDependencies:
       - supports-color
 
@@ -9416,7 +9431,7 @@ snapshots:
       '@babel/core': 7.29.17(supports-color@7.2.0)
       '@babel/helper-module-imports': 7.29.17(supports-color@7.2.0)
       '@babel/helper-validator-identifier': 7.29.17
-      '@babel/traverse': 7.29.18(supports-color@7.2.0)
+      '@babel/traverse': 7.29.17(supports-color@7.2.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -9429,7 +9444,11 @@ snapshots:
   '@babel/helpers@7.29.17':
     dependencies:
       '@babel/template': 7.29.17
-      '@babel/types': 7.29.18
+      '@babel/types': 7.29.17
+
+  '@babel/parser@7.29.17':
+    dependencies:
+      '@babel/types': 7.29.17
 
   '@babel/parser@7.29.18':
     dependencies:
@@ -9442,20 +9461,25 @@ snapshots:
   '@babel/template@7.29.17':
     dependencies:
       '@babel/code-frame': 7.29.17
-      '@babel/parser': 7.29.18
-      '@babel/types': 7.29.18
+      '@babel/parser': 7.29.17
+      '@babel/types': 7.29.17
 
-  '@babel/traverse@7.29.18(supports-color@7.2.0)':
+  '@babel/traverse@7.29.17(supports-color@7.2.0)':
     dependencies:
       '@babel/code-frame': 7.29.17
       '@babel/generator': 7.29.17
       '@babel/helper-globals': 7.29.17
-      '@babel/parser': 7.29.18
+      '@babel/parser': 7.29.17
       '@babel/template': 7.29.17
-      '@babel/types': 7.29.18
+      '@babel/types': 7.29.17
       debug: 4.4.3(supports-color@7.2.0)
     transitivePeerDependencies:
       - supports-color
+
+  '@babel/types@7.29.17':
+    dependencies:
+      '@babel/helper-string-parser': 7.29.17
+      '@babel/helper-validator-identifier': 7.29.17
 
   '@babel/types@7.29.18':
     dependencies:
@@ -9487,15 +9511,32 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.3
 
-  '@betteroffice/docx@0.4.3(@betteroffice/fonts@0.4.2)':
-    optionalDependencies:
-      '@betteroffice/fonts': 0.4.2
+  '@betteroffice/docx@0.6.1':
+    dependencies:
+      '@betteroffice/fonts': 0.5.0
+    transitivePeerDependencies:
+      - '@betteroffice/fonts-cjk'
+      - '@betteroffice/fonts-intl'
 
-  '@betteroffice/fonts@0.4.2': {}
+  '@betteroffice/fonts-latin@0.5.0': {}
 
-  '@betteroffice/pptx@0.2.0': {}
+  '@betteroffice/fonts@0.5.0':
+    dependencies:
+      '@betteroffice/fonts-latin': 0.5.0
 
-  '@betteroffice/xlsx@0.3.0': {}
+  '@betteroffice/pptx@0.6.1':
+    dependencies:
+      '@betteroffice/fonts': 0.5.0
+    transitivePeerDependencies:
+      - '@betteroffice/fonts-cjk'
+      - '@betteroffice/fonts-intl'
+
+  '@betteroffice/xlsx@0.6.1':
+    dependencies:
+      '@betteroffice/fonts': 0.5.0
+    transitivePeerDependencies:
+      - '@betteroffice/fonts-cjk'
+      - '@betteroffice/fonts-intl'
 
   '@blazediff/core@1.10.0': {}
 
@@ -9536,8 +9577,6 @@ snapshots:
   '@bruits/satteri-win32-x64-msvc@0.11.7':
     optional: true
 
-  '@bufbuild/protobuf@1.10.0': {}
-
   '@capsizecss/unpack@4.0.1':
     dependencies:
       fontkitten: 1.0.3
@@ -9545,14 +9584,14 @@ snapshots:
   '@clack/core@1.6.0':
     dependencies:
       fast-string-width: 3.0.2
-      fast-wrap-ansi: 0.2.4
+      fast-wrap-ansi: 0.2.2
       sisteransi: 2.0.1
 
   '@clack/prompts@1.9.0':
     dependencies:
       '@clack/core': 1.6.0
       fast-string-width: 3.0.2
-      fast-wrap-ansi: 0.2.4
+      fast-wrap-ansi: 0.2.2
       sisteransi: 2.0.1
 
   '@cloudflare/unenv-preset@2.16.2(unenv@2.0.0-rc.24)(workerd@1.20261117.1)':
@@ -9582,15 +9621,6 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@connectrpc/connect-web@1.7.0(@bufbuild/protobuf@1.10.0)(@connectrpc/connect@1.7.0(@bufbuild/protobuf@1.10.0))':
-    dependencies:
-      '@bufbuild/protobuf': 1.10.0
-      '@connectrpc/connect': 1.7.0(@bufbuild/protobuf@1.10.0)
-
-  '@connectrpc/connect@1.7.0(@bufbuild/protobuf@1.10.0)':
-    dependencies:
-      '@bufbuild/protobuf': 1.10.0
-
   '@crowecawcaw/xa11y-darwin-arm64@0.16.3':
     optional: true
 
@@ -9618,34 +9648,31 @@ snapshots:
       '@crowecawcaw/xa11y-win32-arm64-msvc': 0.16.3
       '@crowecawcaw/xa11y-win32-x64-msvc': 0.16.3
 
-  '@cursor/sdk-darwin-arm64@1.2.0':
+  '@cursor/sdk-darwin-arm64@1.5.4':
     optional: true
 
-  '@cursor/sdk-darwin-x64@1.2.0':
+  '@cursor/sdk-darwin-x64@1.5.4':
     optional: true
 
-  '@cursor/sdk-linux-arm64@1.2.0':
+  '@cursor/sdk-linux-arm64@1.5.4':
     optional: true
 
-  '@cursor/sdk-linux-x64@1.2.0':
+  '@cursor/sdk-linux-x64@1.5.4':
     optional: true
 
-  '@cursor/sdk-win32-x64@1.2.0':
+  '@cursor/sdk-win32-x64@1.5.4':
     optional: true
 
-  '@cursor/sdk@1.2.0(zod@4.6.7)':
+  '@cursor/sdk@1.5.4(zod@4.6.7)':
     dependencies:
-      '@bufbuild/protobuf': 1.10.0
-      '@connectrpc/connect': 1.7.0(@bufbuild/protobuf@1.10.0)
-      '@connectrpc/connect-web': 1.7.0(@bufbuild/protobuf@1.10.0)(@connectrpc/connect@1.7.0(@bufbuild/protobuf@1.10.0))
       '@statsig/js-client': 3.31.0
       zod: 4.6.7
     optionalDependencies:
-      '@cursor/sdk-darwin-arm64': 1.2.0
-      '@cursor/sdk-darwin-x64': 1.2.0
-      '@cursor/sdk-linux-arm64': 1.2.0
-      '@cursor/sdk-linux-x64': 1.2.0
-      '@cursor/sdk-win32-x64': 1.2.0
+      '@cursor/sdk-darwin-arm64': 1.5.4
+      '@cursor/sdk-darwin-x64': 1.5.4
+      '@cursor/sdk-linux-arm64': 1.5.4
+      '@cursor/sdk-linux-x64': 1.5.4
+      '@cursor/sdk-win32-x64': 1.5.4
 
   '@date-fns/tz@1.5.0': {}
 
@@ -9658,47 +9685,47 @@ snapshots:
 
   '@dimforge/rapier3d-compat@0.12.0': {}
 
-  '@distilled.cloud/acme@1.0.0-rc.23(effect@4.1.7)':
+  '@distilled.cloud/acme@1.0.0-rc.23(effect@4.2.0)':
     dependencies:
-      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.1.7)
-      effect: 4.1.7
+      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.2.0)
+      effect: 4.2.0
 
-  '@distilled.cloud/aws4signer@1.0.0-rc.23(effect@4.1.7)':
+  '@distilled.cloud/aws4signer@1.0.0-rc.23(effect@4.2.0)':
     dependencies:
-      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.1.7)
-      effect: 4.1.7
+      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.2.0)
+      effect: 4.2.0
 
-  '@distilled.cloud/aws@1.0.0-rc.23(effect@4.1.7)':
+  '@distilled.cloud/aws@1.0.0-rc.23(effect@4.2.0)':
     dependencies:
-      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.1.7)
-      '@distilled.cloud/s3': 1.0.0-rc.23(effect@4.1.7)
-      effect: 4.1.7
+      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.2.0)
+      '@distilled.cloud/s3': 1.0.0-rc.23(effect@4.2.0)
+      effect: 4.2.0
 
-  '@distilled.cloud/axiom@1.0.0-rc.23(effect@4.1.7)':
+  '@distilled.cloud/axiom@1.0.0-rc.23(effect@4.2.0)':
     dependencies:
-      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.1.7)
-      effect: 4.1.7
+      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.2.0)
+      effect: 4.2.0
 
-  '@distilled.cloud/cloudflare@1.0.0-rc.23(effect@4.1.7)':
+  '@distilled.cloud/cloudflare@1.0.0-rc.23(effect@4.2.0)':
     dependencies:
-      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.1.7)
-      '@distilled.cloud/s3': 1.0.0-rc.23(effect@4.1.7)
-      effect: 4.1.7
+      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.2.0)
+      '@distilled.cloud/s3': 1.0.0-rc.23(effect@4.2.0)
+      effect: 4.2.0
 
-  '@distilled.cloud/core@1.0.0-rc.23(effect@4.1.7)':
+  '@distilled.cloud/core@1.0.0-rc.23(effect@4.2.0)':
     dependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
-  '@distilled.cloud/iceberg@1.0.0-rc.23(effect@4.1.7)':
+  '@distilled.cloud/iceberg@1.0.0-rc.23(effect@4.2.0)':
     dependencies:
-      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.1.7)
-      effect: 4.1.7
+      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.2.0)
+      effect: 4.2.0
 
-  '@distilled.cloud/s3@1.0.0-rc.23(effect@4.1.7)':
+  '@distilled.cloud/s3@1.0.0-rc.23(effect@4.2.0)':
     dependencies:
-      '@distilled.cloud/aws4signer': 1.0.0-rc.23(effect@4.1.7)
-      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.1.7)
-      effect: 4.1.7
+      '@distilled.cloud/aws4signer': 1.0.0-rc.23(effect@4.2.0)
+      '@distilled.cloud/core': 1.0.0-rc.23(effect@4.2.0)
+      effect: 4.2.0
 
   '@dnd-kit/accessibility@3.1.1(react@19.3.1)':
     dependencies:
@@ -9732,48 +9759,48 @@ snapshots:
       react: 19.3.1
       tslib: 2.9.1
 
-  '@effect/atom-react@4.1.7(effect@4.1.7)(react@19.3.1)(scheduler@0.28.0)':
+  '@effect/atom-react@4.2.0(effect@4.2.0)(react@19.3.1)(scheduler@0.28.0)':
     dependencies:
-      effect: 4.1.7
+      effect: 4.2.0
       react: 19.3.1
       scheduler: 0.28.0
 
-  '@effect/graphql-generator@4.1.7(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.1.7)':
+  '@effect/graphql-generator@4.2.0(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.0)':
     dependencies:
-      '@effect/platform-node': 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
-      effect: 4.1.7
+      '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
+      effect: 4.2.0
 
-  '@effect/openapi-generator@4.1.7(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.1.7)':
+  '@effect/openapi-generator@4.2.0(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(effect@4.2.0)':
     dependencies:
-      '@effect/platform-node': 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
-      effect: 4.1.7
+      '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
+      effect: 4.2.0
       swagger2openapi: 7.0.8
     transitivePeerDependencies:
       - encoding
 
-  '@effect/platform-node-shared@4.1.7(effect@4.1.7)':
+  '@effect/platform-node-shared@4.2.0(effect@4.2.0)':
     dependencies:
       '@types/ws': 8.18.2
-      effect: 4.1.7
+      effect: 4.2.0
       ws: 8.23.2
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))':
+  '@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))':
     dependencies:
-      '@effect/platform-node-shared': 4.1.7(effect@4.1.7)
-      effect: 4.1.7
+      '@effect/platform-node-shared': 4.2.0(effect@4.2.0)
+      effect: 4.2.0
       redis: 6.4.0(@opentelemetry/api@1.10.0)
       undici: 8.14.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/sql-d1@4.2.1(effect@4.1.7)':
+  '@effect/sql-d1@4.2.1(effect@4.2.0)':
     dependencies:
       '@cloudflare/workers-types': 5.20261208.1
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@effect/tsgo-darwin-arm64@0.76.2':
     optional: true
@@ -9806,9 +9833,9 @@ snapshots:
       '@effect/tsgo-win32-arm64': 0.76.2
       '@effect/tsgo-win32-x64': 0.76.2
 
-  '@effect/vitest@4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)':
+  '@effect/vitest@4.1.7(patch_hash=3752ba7dcfe5449546ba77a5297613e1d0e31a87d1806a6d941a899e26770501)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)':
     dependencies:
-      effect: 4.1.7
+      effect: 4.2.0
       vite-plus: 1.10.0(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(playwright@1.65.2)(typescript@6.0.3)(yaml@2.9.1)
     transitivePeerDependencies:
       - '@arethetypeswrong/core'
@@ -9920,7 +9947,7 @@ snapshots:
       fs-extra: 10.1.0
       isbinaryfile: 4.0.10
       minimist: 1.2.8
-      plist: 3.1.1
+      plist: 3.1.0
     transitivePeerDependencies:
       - supports-color
 
@@ -9952,7 +9979,7 @@ snapshots:
       dir-compare: 4.2.0
       fs-extra: 11.4.1
       minimatch: 9.0.9
-      plist: 3.1.1
+      plist: 3.1.0
     transitivePeerDependencies:
       - supports-color
 
@@ -10174,9 +10201,9 @@ snapshots:
 
   '@fontsource-variable/inter@5.3.1': {}
 
-  '@hono/node-server@2.1.11(hono@4.13.24)':
+  '@hono/node-server@2.1.11(hono@4.13.23)':
     dependencies:
-      hono: 4.13.24
+      hono: 4.13.23
 
   '@iarna/toml@2.2.5': {}
 
@@ -10333,7 +10360,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.2(supports-color@7.2.0)(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 2.1.11(hono@4.13.24)
+      '@hono/node-server': 2.1.11(hono@4.13.23)
       ajv: 8.20.0
       ajv-formats: 3.0.1
       content-type: 1.0.5
@@ -10342,9 +10369,9 @@ snapshots:
       eventsource: 3.0.7
       eventsource-parser: 3.1.1
       express: 5.3.0(supports-color@7.2.0)
-      express-rate-limit: 8.7.6(express@5.3.0(supports-color@7.2.0))(supports-color@7.2.0)
-      hono: 4.13.24
-      jose: 6.3.1
+      express-rate-limit: 8.7.5(express@5.3.0(supports-color@7.2.0))(supports-color@7.2.0)
+      hono: 4.13.23
+      jose: 6.2.19
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.2
       raw-body: 3.0.2
@@ -10490,22 +10517,22 @@ snapshots:
     dependencies:
       cross-spawn: 7.1.2
 
-  '@opencode/client@2.0.28(effect@4.1.7)':
+  '@opencode/client@2.4.4(effect@4.2.0)':
     dependencies:
-      '@opencode/protocol': 2.0.28
-      '@opencode/schema': 2.0.28
+      '@opencode/protocol': 2.4.4
+      '@opencode/schema': 2.4.4
     optionalDependencies:
-      effect: 4.1.7
+      effect: 4.2.0
 
-  '@opencode/protocol@2.0.28':
+  '@opencode/protocol@2.4.4':
     dependencies:
-      '@opencode/schema': 2.0.28
-      effect: 4.1.7
+      '@opencode/schema': 2.4.4
+      effect: 4.2.0
 
-  '@opencode/schema@2.0.28':
+  '@opencode/schema@2.4.4':
     dependencies:
       '@standard-schema/spec': 1.1.0
-      effect: 4.1.7
+      effect: 4.2.0
 
   '@opentelemetry/api@1.10.0': {}
 
@@ -11098,12 +11125,14 @@ snapshots:
   '@rolldown/binding-win32-x64-msvc@1.4.0':
     optional: true
 
+  '@rolldown/pluginutils@1.1.1': {}
+
   '@rolldown/pluginutils@1.1.2': {}
 
-  '@shadcn/lint@0.1.5':
+  '@shadcn/lint@0.2.5':
     dependencies:
       '@eslint/core': 0.17.0
-      cn: 0.3.2
+      cn: 0.4.0
     optionalDependencies:
       oxc-parser: 0.148.0
 
@@ -11233,7 +11262,7 @@ snapshots:
 
   '@tanstack/devtools-event-client@0.5.1': {}
 
-  '@tanstack/history@1.162.0': {}
+  '@tanstack/history@1.162.5': {}
 
   '@tanstack/pacer@0.23.1':
     dependencies:
@@ -11249,14 +11278,16 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
 
-  '@tanstack/react-router@1.170.18(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@tanstack/react-router@1.170.46(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@tanstack/history': 1.162.0
-      '@tanstack/react-store': 0.9.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@tanstack/router-core': 1.171.15
+      '@tanstack/history': 1.162.5
+      '@tanstack/react-store': 0.11.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@tanstack/router-core': 1.171.39
       isbot: 5.2.5
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
+    transitivePeerDependencies:
+      - '@types/react'
 
   '@tanstack/react-store@0.11.4(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
@@ -11267,25 +11298,18 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.3
 
-  '@tanstack/react-store@0.9.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@tanstack/router-core@1.171.39':
     dependencies:
-      '@tanstack/store': 0.9.3
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-      use-sync-external-store: 1.7.0(react@19.3.1)
-
-  '@tanstack/router-core@1.171.15':
-    dependencies:
-      '@tanstack/history': 1.162.0
+      '@tanstack/history': 1.162.5
       cookie-es: 3.1.1
-      seroval: 1.9.1
-      seroval-plugins: 1.9.0(seroval@1.9.1)
+      seroval: 1.8.5
+      seroval-plugins: 1.8.1(seroval@1.8.5)
 
-  '@tanstack/router-generator@1.167.21(supports-color@7.2.0)':
+  '@tanstack/router-generator@1.169.0(supports-color@7.2.0)':
     dependencies:
-      '@babel/types': 7.29.18
-      '@tanstack/router-core': 1.171.15
-      '@tanstack/router-utils': 1.162.2(supports-color@7.2.0)
+      '@babel/types': 7.29.17
+      '@tanstack/router-core': 1.171.39
+      '@tanstack/router-utils': 1.163.0(supports-color@7.2.0)
       '@tanstack/virtual-file-routes': 1.162.0
       jiti: 2.7.0
       magic-string: 0.30.21
@@ -11294,19 +11318,19 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@tanstack/router-plugin@1.168.23(@tanstack/react-router@1.170.18(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2)(rolldown@1.4.0)(supports-color@7.2.0)':
+  '@tanstack/router-plugin@1.170.0(@tanstack/react-router@1.170.46(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2)(rolldown@1.4.0)(supports-color@7.2.0)':
     dependencies:
       '@babel/core': 7.29.17(supports-color@7.2.0)
       '@babel/template': 7.29.17
-      '@babel/types': 7.29.18
-      '@tanstack/router-core': 1.171.15
-      '@tanstack/router-generator': 1.167.21(supports-color@7.2.0)
-      '@tanstack/router-utils': 1.162.2(supports-color@7.2.0)
+      '@babel/types': 7.29.17
+      '@tanstack/router-core': 1.171.39
+      '@tanstack/router-generator': 1.169.0(supports-color@7.2.0)
+      '@tanstack/router-utils': 1.163.0(supports-color@7.2.0)
       chokidar: 5.0.0
       unplugin: 3.7.0(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2)(rolldown@1.4.0)
       zod: 4.6.7
     optionalDependencies:
-      '@tanstack/react-router': 1.170.18(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@tanstack/react-router': 1.170.46(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       vite: '@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)'
     transitivePeerDependencies:
       - '@farmfe/core'
@@ -11318,22 +11342,20 @@ snapshots:
       - supports-color
       - unloader
 
-  '@tanstack/router-utils@1.162.2(supports-color@7.2.0)':
+  '@tanstack/router-utils@1.163.0(supports-color@7.2.0)':
     dependencies:
       '@babel/generator': 7.29.17
-      '@babel/parser': 7.29.18
-      '@babel/types': 7.29.18
+      '@babel/parser': 7.29.17
+      '@babel/types': 7.29.17
       ansis: 4.5.0
       babel-dead-code-elimination: 1.0.12(supports-color@7.2.0)
-      diff: 8.0.4
+      diff: 9.0.0
       pathe: 2.0.3
       tinyglobby: 0.2.17
     transitivePeerDependencies:
       - supports-color
 
   '@tanstack/store@0.11.3': {}
-
-  '@tanstack/store@0.9.3': {}
 
   '@tanstack/virtual-file-routes@1.162.0': {}
 
@@ -11348,7 +11370,7 @@ snapshots:
       picocolors: 1.1.1
       pretty-format: 27.5.1
 
-  '@testing-library/user-event@14.6.15(@testing-library/dom@10.4.2)':
+  '@testing-library/user-event@14.6.14(@testing-library/dom@10.4.2)':
     dependencies:
       '@testing-library/dom': 10.4.2
 
@@ -11749,7 +11771,7 @@ snapshots:
       '@vitest/browser': 5.1.2(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(vitest@5.1.2)(yaml@2.9.1)
       '@vitest/mocker': 5.1.2(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)
       playwright: 1.65.2
-      tinyrainbow: 3.2.1
+      tinyrainbow: 3.2.0
       vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1))(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(typescript@6.0.3)(yaml@2.9.1)
     transitivePeerDependencies:
       - '@arethetypeswrong/core'
@@ -11780,7 +11802,7 @@ snapshots:
   '@vitest/browser-preview@5.1.2(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(vitest@5.1.2)(yaml@2.9.1)':
     dependencies:
       '@testing-library/dom': 10.4.2
-      '@testing-library/user-event': 14.6.15(@testing-library/dom@10.4.2)
+      '@testing-library/user-event': 14.6.14(@testing-library/dom@10.4.2)
       '@vitest/browser': 5.1.2(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(vitest@5.1.2)(yaml@2.9.1)
       vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1))(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(typescript@6.0.3)(yaml@2.9.1)
     transitivePeerDependencies:
@@ -11818,7 +11840,7 @@ snapshots:
       magic-string: 1.4.5
       pngjs: 7.0.0
       sirv: 3.0.2
-      tinyrainbow: 3.2.1
+      tinyrainbow: 3.2.0
       vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1))(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(typescript@6.0.3)(yaml@2.9.1)
       ws: 8.23.2
     transitivePeerDependencies:
@@ -11893,18 +11915,18 @@ snapshots:
   '@vitest/ui@5.1.2(vitest@5.1.2)':
     dependencies:
       '@vitest/utils': 5.1.2
-      fflate: 0.8.4
-      flatted: 3.6.1
+      fflate: 0.8.3
+      flatted: 3.6.0
       pathe: 2.0.3
       sirv: 3.0.2
-      tinyrainbow: 3.2.1
+      tinyrainbow: 3.2.0
       vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1))(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@31.1.0(@napi-rs/canvas@1.2.1)(@noble/hashes@2.5.0))(typescript@6.0.3)(yaml@2.9.1)
 
   '@vitest/utils@5.1.2':
     dependencies:
       '@vitest/pretty-format': 5.1.2
       convert-source-map: 2.0.0
-      tinyrainbow: 3.2.1
+      tinyrainbow: 3.2.0
 
   '@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)':
     dependencies:
@@ -12117,12 +12139,12 @@ snapshots:
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
 
-  alchemy@2.0.0-beta.88(@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.1.7)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2):
+  alchemy@2.0.0-beta.88(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0)))(@types/node@24.19.5)(@types/react@19.3.3)(@volar/typescript@2.4.33(typescript@6.0.3))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(ws@8.23.2):
     dependencies:
-      '@alchemy.run/node-utils': 2.0.0-beta.88(effect@4.1.7)
+      '@alchemy.run/node-utils': 2.0.0-beta.88(effect@4.2.0)
       '@alchemy.run/sigil': 0.1.0-alpha.5(@types/react@19.3.3)
       capnweb: 0.12.0
-      effect: 4.1.7
+      effect: 4.2.0
       fflate: 0.8.4
       pathe: 2.0.3
       picomatch: 4.0.7
@@ -12131,7 +12153,7 @@ snapshots:
       vite: '@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)'
       yaml: 2.9.1
     optionalDependencies:
-      '@effect/platform-node': 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.10.0))
+      '@effect/platform-node': 4.2.0(effect@4.2.0)(redis@6.4.0(@opentelemetry/api@1.10.0))
       ws: 8.23.2
     transitivePeerDependencies:
       - '@arethetypeswrong/core'
@@ -12213,7 +12235,7 @@ snapshots:
       hosted-git-info: 4.1.0
       isbinaryfile: 5.0.7
       jiti: 2.7.0
-      js-yaml: 4.3.3
+      js-yaml: 4.3.2
       json5: 2.2.3
       lazy-val: 1.0.5
       minimatch: 10.2.6
@@ -12360,9 +12382,9 @@ snapshots:
   babel-dead-code-elimination@1.0.12(supports-color@7.2.0):
     dependencies:
       '@babel/core': 7.29.17(supports-color@7.2.0)
-      '@babel/parser': 7.29.18
-      '@babel/traverse': 7.29.18(supports-color@7.2.0)
-      '@babel/types': 7.29.18
+      '@babel/parser': 7.29.17
+      '@babel/traverse': 7.29.17(supports-color@7.2.0)
+      '@babel/types': 7.29.17
     transitivePeerDependencies:
       - supports-color
 
@@ -12374,7 +12396,7 @@ snapshots:
 
   base64-js@1.5.1: {}
 
-  baseline-browser-mapping@2.11.43: {}
+  baseline-browser-mapping@2.11.42: {}
 
   bcp-47-match@3.0.0: {}
 
@@ -12398,7 +12420,7 @@ snapshots:
       http-errors: 2.0.1
       iconv-lite: 0.7.3
       on-finished: 2.4.2
-      qs: 6.17.2
+      qs: 6.17.1
       raw-body: 3.0.2
       type-is: 2.1.0
     transitivePeerDependencies:
@@ -12418,16 +12440,20 @@ snapshots:
     dependencies:
       balanced-match: 1.0.2
 
+  brace-expansion@5.1.2:
+    dependencies:
+      balanced-match: 4.0.4
+
   brace-expansion@5.1.4:
     dependencies:
       balanced-match: 4.0.4
 
   browserslist@4.29.6:
     dependencies:
-      baseline-browser-mapping: 2.11.43
-      caniuse-lite: 1.0.30001832
-      electron-to-chromium: 1.5.505
-      node-releases: 2.0.68
+      baseline-browser-mapping: 2.11.42
+      caniuse-lite: 1.0.30001830
+      electron-to-chromium: 1.5.501
+      node-releases: 2.0.67
       update-browserslist-db: 1.4.0(browserslist@4.29.6)
 
   buffer-from@1.1.2: {}
@@ -12449,7 +12475,7 @@ snapshots:
       fs-extra: 10.1.0
       http-proxy-agent: 7.0.2(supports-color@7.2.0)
       https-proxy-agent: 7.0.6(supports-color@7.2.0)
-      js-yaml: 4.3.3
+      js-yaml: 4.3.2
       sanitize-filename: 1.6.5
       source-map-support: 0.5.21
       stat-mode: 1.0.0
@@ -12486,7 +12512,7 @@ snapshots:
 
   call-me-maybe@1.0.2: {}
 
-  caniuse-lite@1.0.30001832: {}
+  caniuse-lite@1.0.30001830: {}
 
   capnp-es@0.0.17(typescript@6.0.3):
     optionalDependencies:
@@ -12553,7 +12579,7 @@ snapshots:
 
   clsx@2.1.1: {}
 
-  cn@0.3.2: {}
+  cn@0.4.0: {}
 
   color-convert@2.0.1:
     dependencies:
@@ -12751,8 +12777,6 @@ snapshots:
     dependencies:
       dequal: 2.0.3
 
-  diff@8.0.4: {}
-
   diff@9.0.0: {}
 
   dir-compare@4.2.0:
@@ -12816,7 +12840,7 @@ snapshots:
 
   ee-first@1.1.1: {}
 
-  effect@4.1.7: {}
+  effect@4.2.0: {}
 
   ejs@3.1.10:
     dependencies:
@@ -12854,14 +12878,14 @@ snapshots:
       builder-util: 26.16.0(supports-color@7.2.0)
       builder-util-runtime: 9.7.0(supports-color@7.2.0)
       chalk: 4.1.2
-      form-data: 4.0.7
+      form-data: 4.0.6
       fs-extra: 10.1.0
       lazy-val: 1.0.5
       mime: 2.6.0
     transitivePeerDependencies:
       - supports-color
 
-  electron-to-chromium@1.5.505: {}
+  electron-to-chromium@1.5.501: {}
 
   electron-updater@6.8.11(supports-color@7.2.0):
     dependencies:
@@ -13026,7 +13050,7 @@ snapshots:
 
   exponential-backoff@3.1.3: {}
 
-  express-rate-limit@8.7.6(express@5.3.0(supports-color@7.2.0))(supports-color@7.2.0):
+  express-rate-limit@8.7.5(express@5.3.0(supports-color@7.2.0))(supports-color@7.2.0):
     dependencies:
       debug: 4.4.3(supports-color@7.2.0)
       express: 5.3.0(supports-color@7.2.0)
@@ -13056,7 +13080,7 @@ snapshots:
       once: 1.4.0
       parseurl: 1.3.3
       proxy-addr: 2.0.8
-      qs: 6.17.2
+      qs: 6.17.1
       range-parser: 1.3.0
       router: 2.3.0(supports-color@7.2.0)
       send: 1.2.1(supports-color@7.2.0)
@@ -13088,7 +13112,7 @@ snapshots:
 
   fast-uri@3.1.9: {}
 
-  fast-wrap-ansi@0.2.4:
+  fast-wrap-ansi@0.2.2:
     dependencies:
       fast-string-width: 3.0.2
 
@@ -13128,6 +13152,8 @@ snapshots:
       '@yuuang/ffi-rs-win32-ia32-msvc': 1.3.7
       '@yuuang/ffi-rs-win32-x64-msvc': 1.3.7
 
+  fflate@0.8.3: {}
+
   fflate@0.8.4: {}
 
   filelist@1.0.6:
@@ -13145,7 +13171,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  flatted@3.6.1: {}
+  flatted@3.6.0: {}
 
   flattie@1.1.1: {}
 
@@ -13159,7 +13185,7 @@ snapshots:
     dependencies:
       tiny-inflate: 1.0.3
 
-  form-data@4.0.7:
+  form-data@4.0.6:
     dependencies:
       asynckit: 0.4.0
       combined-stream: 1.0.8
@@ -13460,7 +13486,7 @@ snapshots:
 
   hexy@0.2.11: {}
 
-  hono@4.13.24: {}
+  hono@4.13.23: {}
 
   hosted-git-info@4.1.0:
     dependencies:
@@ -13583,9 +13609,15 @@ snapshots:
 
   jiti@2.7.0: {}
 
+  jose@6.2.19: {}
+
   jose@6.3.1: {}
 
   js-tokens@4.0.0: {}
+
+  js-yaml@4.3.2:
+    dependencies:
+      argparse: 2.0.1
 
   js-yaml@4.3.3:
     dependencies:
@@ -14245,7 +14277,7 @@ snapshots:
 
   minimatch@10.2.6:
     dependencies:
-      brace-expansion: 5.1.4
+      brace-expansion: 5.1.2
 
   minimatch@11.0.12:
     dependencies:
@@ -14360,7 +14392,7 @@ snapshots:
     dependencies:
       es6-promise: 3.3.1
 
-  node-releases@2.0.68: {}
+  node-releases@2.0.67: {}
 
   nopt@9.0.0:
     dependencies:
@@ -14869,7 +14901,7 @@ snapshots:
 
   pvutils@1.2.0: {}
 
-  qs@6.17.2:
+  qs@6.17.1:
     dependencies:
       es-define-property: 1.0.1
       side-channel: 1.1.1
@@ -15103,7 +15135,7 @@ snapshots:
   rolldown@1.4.0:
     dependencies:
       '@oxc-project/types': 0.161.0
-      '@rolldown/pluginutils': 1.1.2
+      '@rolldown/pluginutils': 1.1.1
     optionalDependencies:
       '@rolldown/binding-android-arm-eabi': 1.4.0
       '@rolldown/binding-android-arm64': 1.4.0
@@ -15203,11 +15235,11 @@ snapshots:
       type-fest: 0.13.1
     optional: true
 
-  seroval-plugins@1.9.0(seroval@1.9.1):
+  seroval-plugins@1.8.1(seroval@1.8.5):
     dependencies:
-      seroval: 1.9.1
+      seroval: 1.8.5
 
-  seroval@1.9.1: {}
+  seroval@1.8.5: {}
 
   serve-static@2.2.1(supports-color@7.2.0):
     dependencies:
@@ -15516,6 +15548,8 @@ snapshots:
 
   tinyclip@1.0.3: {}
 
+  tinyexec@1.4.0: {}
+
   tinyexec@1.5.1: {}
 
   tinyglobby@0.2.17:
@@ -15527,9 +15561,17 @@ snapshots:
 
   tinyps@0.5.2: {}
 
+  tinyrainbow@3.2.0: {}
+
   tinyrainbow@3.2.1: {}
 
+  tldts-core@7.6.4: {}
+
   tldts-core@7.6.6: {}
+
+  tldts@7.6.4:
+    dependencies:
+      tldts-core: 7.6.4
 
   tldts@7.6.6:
     dependencies:
@@ -15547,7 +15589,7 @@ snapshots:
 
   tough-cookie@6.1.0:
     dependencies:
-      tldts: 7.6.6
+      tldts: 7.6.4
 
   tr46@0.0.3: {}
 
@@ -15670,7 +15712,7 @@ snapshots:
   unplugin@3.7.0(@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1))(esbuild@0.28.2)(rolldown@1.4.0):
     dependencies:
       '@jridgewell/remapping': 2.3.5
-      '@rolldown/pluginutils': 1.1.2
+      '@rolldown/pluginutils': 1.1.1
       picomatch: 4.0.7
       webpack-virtual-modules: 0.6.2
     optionalDependencies:
@@ -15837,7 +15879,7 @@ snapshots:
       picomatch: 4.0.7
       std-env: 4.3.0
       tinybench: 6.2.5
-      tinyexec: 1.5.1
+      tinyexec: 1.4.0
       tinyglobby: 0.2.17
       vite: '@voidzero-dev/vite-plus-core@8.4.2000(@types/node@24.19.5)(@volar/typescript@2.4.33(typescript@6.0.3))(esbuild@0.28.2)(jiti@2.7.0)(typescript@6.0.3)(yaml@2.9.1)'
       why-is-node-running: 3.2.1

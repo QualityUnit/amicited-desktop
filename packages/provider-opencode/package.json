@@ -51,9 +51,9 @@
   "dependencies": {
     "@amicited/identity": "workspace:*",
     "@opencode-ai/sdk": "^1.19.6",
-    "@opencode/client": "2.0.28",
-    "@opencode/protocol": "2.0.28",
-    "@opencode/schema": "2.0.28",
+    "@opencode/client": "2.4.4",
+    "@opencode/protocol": "2.4.4",
+    "@opencode/schema": "2.4.4",
     "@t3tools/contracts": "workspace:*",
     "@t3tools/provider-core": "workspace:*",
     "@t3tools/shared": "workspace:*",
