@@ -2603,6 +2603,18 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     directories: {
       buildResources: "apps/desktop/resources",
     },
+    // The backend, CLI shim and helpers run this binary as Node, so RunAsNode stays on. The
+    // NODE_OPTIONS fuse would also drop NODE_EXTRA_CA_CERTS there, and packaged main processes
+    // already reject NODE_OPTIONS.
+    electronFuses: {
+      runAsNode: true,
+      enableNodeOptionsEnvironmentVariable: true,
+      enableCookieEncryption: true,
+      enableNodeCliInspectArguments: false,
+      enableEmbeddedAsarIntegrityValidation: true,
+      onlyLoadAppFromAsar: true,
+      ...(platform === "mac" ? { resetAdHocDarwinSignature: true } : {}),
+    },
     // Disable smart unpack so native packages' JS/metadata stay archived and avoid slowing NSIS with loose files.
     ...(platform === "win"
       ? { asar: { smartUnpack: false }, asarUnpack: [WINDOWS_NATIVE_ASAR_UNPACK_GLOB] }

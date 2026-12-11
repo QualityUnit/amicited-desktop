@@ -558,6 +558,37 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
   );
 
+  it.effect("hardens every packaged Electron binary with fuses", () =>
+    Effect.gen(function* () {
+      const fuses = {
+        runAsNode: true,
+        enableNodeOptionsEnvironmentVariable: true,
+        enableCookieEncryption: true,
+        enableNodeCliInspectArguments: false,
+        enableEmbeddedAsarIntegrityValidation: true,
+        onlyLoadAppFromAsar: true,
+      };
+      for (const [platform, target] of [
+        ["linux", "AppImage"],
+        ["win", "nsis"],
+      ] as const) {
+        const config = yield* createBuildConfig(
+          platform,
+          target,
+          "1.2.3",
+          false,
+          false,
+          undefined,
+          undefined,
+        );
+        assert.deepStrictEqual(config.electronFuses, fuses);
+      }
+      const mac = yield* createBuildConfig("mac", "dmg", "1.2.3", true, false, undefined, undefined);
+      // Flipping a fuse invalidates the arm64 ad-hoc signature, which an unsigned build ships.
+      assert.deepStrictEqual(mac.electronFuses, { ...fuses, resetAdHocDarwinSignature: true });
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+  );
+
   it.effect("omits update feeds for pull request preview builds", () =>
     Effect.gen(function* () {
       const preview = yield* createBuildConfig(
