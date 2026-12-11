@@ -198,13 +198,14 @@ const handlers = {
     invokeTargeted<PreviewAutomationStatus>("status", input ?? {}),
   ),
   // Models often pass a dev server as both `url` and `target`; the target knows the environment.
-  preview_open: McpToolAccess.reachesWebAsCaller(({ target, url, ...input }) =>
+  preview_open: McpToolAccess.reachesWebAsCaller(({ target, url, ...requested }) =>
     Effect.gen(function* () {
-      // Built-in incognito wins name lookups, so any casing of its id stays a throwaway tab.
-      if (
-        input.profileId !== undefined &&
-        input.profileId.toLowerCase() !== INCOGNITO_BROWSER_PROFILE_ID
-      ) {
+      // Pass the exact built-in id: a user profile id may differ from it only by case.
+      const incognito = requested.profileId?.toLowerCase() === INCOGNITO_BROWSER_PROFILE_ID;
+      const input = incognito
+        ? { ...requested, profileId: INCOGNITO_BROWSER_PROFILE_ID }
+        : requested;
+      if (input.profileId !== undefined && !incognito) {
         yield* assertFullAccess(
           yield* loadCaller(),
           "Signed-in browser profiles need Full access. Omit profileId to use a private tab.",

@@ -59,7 +59,7 @@ Platform connection changes ask by default, including in **Full access**. Use **
 
 In **Supervised** and **Auto-accept edits**, agents can't open, navigate, or run scripts in the browser preview, and AmICited's marketing checks can only be pointed at the chat's own website. Switch to **Full access** or **Auto** to check other sites.
 
-Tabs that agents open use the **Incognito** browser profile, so they are not signed in to your sites. Only an agent in **Full access** can open a tab in one of your signed-in profiles.
+Tabs that agents open use the **Incognito** browser profile by default, so they don't get the logins in your other browser profiles. Only an agent in **Full access** can open a tab in one of those profiles.
 
 **Undo** on an allowed approval restores the previous preference. The action you approved can still finish.
 
