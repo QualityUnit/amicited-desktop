@@ -1998,7 +1998,7 @@ const make = Effect.gen(function* () {
         if (input.enabled === true && !enabled) {
           return yield* failure(
             "capability_denied",
-            "Only the user can turn a scheduled task on, in Settings → Scheduled tasks. Tell them it is paused.",
+            "Nothing was saved: only the user can turn a scheduled task on, in Settings → Scheduled tasks. Leave out enabled: true; a change to the prompt, schedule or thread saves the task paused.",
           );
         }
         // Update workspace strategy on rebinding so unbound root tasks cannot run in the shared checkout.
