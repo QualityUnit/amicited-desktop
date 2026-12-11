@@ -466,6 +466,46 @@ describe("DesktopBackendManager", () => {
     ),
   );
 
+  it.effect("drops a readiness answer that arrives after the backend exited", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const probeSent = yield* Deferred.make<void>();
+        const exitObserved = yield* Deferred.make<void>();
+        const exit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+        const readyCalls = yield* Ref.make(0);
+        const layerSpawner = Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.succeed(makeProcess({ stdout: Stream.never, exitCode: Deferred.await(exit) })),
+          ),
+        );
+        // The answer was in flight when the backend died.
+        const layerLateHttpClient = layerHttpClient((request) =>
+          Deferred.succeed(probeSent, undefined).pipe(
+            Effect.andThen(Deferred.await(exitObserved)),
+            Effect.as(responseForRequest(request, 200)),
+          ),
+        );
+
+        const run = yield* DesktopBackendManager.runBackendProcess({
+          ...baseConfig,
+          desktopTelemetryStream: Stream.empty,
+          outputDrainTimeout: Duration.seconds(1),
+          onExitObserved: () => Deferred.succeed(exitObserved, undefined).pipe(Effect.asVoid),
+          onReady: () => Ref.update(readyCalls, (n) => n + 1),
+        }).pipe(
+          Effect.provide(Layer.mergeAll(layerSpawner, layerLateHttpClient, NodeCrypto.layer)),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(probeSent);
+        yield* Deferred.succeed(exit, ChildProcessSpawner.ExitCode(1));
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* Fiber.join(run);
+        assert.strictEqual(yield* Ref.get(readyCalls), 0);
+      }).pipe(Effect.provide(TestClock.layer())),
+    ),
+  );
+
   it.effect("continues routing desktop telemetry control messages after an invalid line", () =>
     Effect.scoped(
       Effect.gen(function* () {
