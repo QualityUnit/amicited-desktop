@@ -6,7 +6,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
+import * as Tracer from "effect/Tracer";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -25,6 +27,7 @@ import {
 } from "./pinnedRuntime.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
 
+const encodeDefect = Schema.encodeEffect(Schema.Defect());
 const version = "1.2.3";
 const archiveName = `amicited-${version}-linux-x64.tar.gz`;
 const archiveBytes = new TextEncoder().encode("not really a tarball");
@@ -164,6 +167,14 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       const path = yield* Path.Path;
       const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-archive-missing-" });
       const checksums = yield* validChecksums;
+      const spans: Array<unknown> = [];
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options);
+          spans.push(span.attributes);
+          return span;
+        },
+      });
       const failsWith = (status: number) =>
         ensurePinnedRuntimeInstalled({
           baseDir,
@@ -176,19 +187,30 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
             Effect.succeed(
               HttpClientResponse.fromWeb(
                 request,
-                request.url.endsWith("/SHA256SUMS")
+                new URL(request.url).pathname.endsWith("/SHA256SUMS")
                   ? new Response(checksums)
                   : new Response("", { status }),
               ),
             ),
           ),
           // "404" in the mirror's path must not read a server error as a missing release.
-          releaseBaseUrl: "https://updates.example.com/404/t3code",
+          releaseBaseUrl: "https://updates.example.com/404/t3code?mirror-secret",
           runner: extractingRunner(fs, path),
           validate: () => Effect.die("must not validate a missing archive"),
-        }).pipe(Effect.flip);
-      assert.isTrue(isUnpublishedRelease(yield* failsWith(404)));
-      assert.isFalse(isUnpublishedRelease(yield* failsWith(500)));
+        }).pipe(Effect.flip, Effect.withTracer(tracer));
+      const missing = yield* failsWith(404);
+      const failed = yield* failsWith(500);
+      assert.isTrue(isUnpublishedRelease(missing));
+      assert.isFalse(isUnpublishedRelease(failed));
+      // Update errors reach clients as encoded defects, and spans reach trace files and OTLP.
+      const encoded = JSON.stringify(
+        yield* Effect.forEach([missing, failed], (error) => encodeDefect(error)),
+      );
+      assert.notInclude(encoded, "mirror-secret");
+      assert.notInclude(
+        JSON.stringify(spans, (_key, value) => (value instanceof Map ? [...value] : value)),
+        "mirror-secret",
+      );
     }),
   );
 
