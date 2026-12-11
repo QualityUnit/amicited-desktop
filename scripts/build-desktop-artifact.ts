@@ -1041,16 +1041,17 @@ const seedStageLockfile = Effect.fn("seedStageLockfile")(function* (workspaceLoc
   return seeded.join("\n");
 });
 
-const readLockedResolutions = Effect.fn("readLockedResolutions")(function* (lockfile: string) {
-  const resolutions = new Map<string, string>();
+// Every locked package as [name@version, resolution], one per entry in any document.
+const readLockedPackages = Effect.fn("readLockedPackages")(function* (lockfile: string) {
+  const entries: Array<{ readonly key: string; readonly entry: string }> = [];
   for (const document of lockfileDocuments(lockfile)) {
     const { packages = {} } = yield* decodeLockfilePackages(document);
     for (const [key, { resolution }] of Object.entries(packages)) {
       const fields = Object.entries(resolution).toSorted(([a], [b]) => a.localeCompare(b));
-      resolutions.set(key, fields.map(([field, value]) => `${field}=${String(value)}`).join(" "));
+      entries.push({ key, entry: yield* encodeJsonString([key, fields]) });
     }
   }
-  return resolutions;
+  return entries;
 });
 
 /**
@@ -1072,11 +1073,9 @@ export const installStageDependencies = Effect.fn("installStageDependencies")(fu
   yield* fs.writeFileString(stageLockfilePath, yield* seedStageLockfile(workspaceLockfile));
   yield* input.runVp(STAGE_RESOLVE_ARGS);
 
-  const locked = yield* readLockedResolutions(workspaceLockfile);
-  const resolved = yield* readLockedResolutions(yield* fs.readFileString(stageLockfilePath));
-  const unlocked = [...resolved]
-    .filter(([key, resolution]) => locked.get(key) !== resolution)
-    .map(([key]) => key);
+  const locked = new Set((yield* readLockedPackages(workspaceLockfile)).map(({ entry }) => entry));
+  const resolved = yield* readLockedPackages(yield* fs.readFileString(stageLockfilePath));
+  const unlocked = resolved.filter(({ entry }) => !locked.has(entry)).map(({ key }) => key);
   if (unlocked.length > 0) {
     return yield* new StageDependenciesNotLockedError({
       stageDir: input.stageDir,
