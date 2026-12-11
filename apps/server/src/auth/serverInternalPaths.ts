@@ -27,3 +27,30 @@ export const makeIsServerInternalPath = Effect.gen(function* () {
     );
   });
 });
+
+/**
+ * Reads of any host path also skip the rest of the state directory, such as provider homes that
+ * hold sign-ins. Attachments and browser screenshots are what clients and agents read there.
+ */
+export const makeIsServerStatePath = Effect.gen(function* () {
+  const config = yield* ServerConfig.ServerConfig;
+  const path = yield* Path.Path;
+  const realPath = (value: string) =>
+    Effect.promise(() => NodeFSP.realpath(value).catch(() => path.resolve(value)));
+  return Effect.fn("ServerInternalPaths.isServerStatePath")(function* (filePath: string) {
+    const [file, stateDir, attachmentsDir, browserArtifactsDir] = yield* Effect.all(
+      [
+        realPath(filePath),
+        realPath(config.stateDir),
+        realPath(config.attachmentsDir),
+        realPath(config.browserArtifactsDir),
+      ],
+      { concurrency: "unbounded" },
+    );
+    return (
+      isWithinRoot(path, file, stateDir) &&
+      !isWithinRoot(path, file, attachmentsDir) &&
+      !isWithinRoot(path, file, browserArtifactsDir)
+    );
+  });
+});

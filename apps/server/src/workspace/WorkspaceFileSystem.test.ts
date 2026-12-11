@@ -274,7 +274,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
       }),
     );
 
-    it.effect("does not read server state files", () =>
+    it.effect("does not read server state files beyond attachments and browser artifacts", () =>
       Effect.gen(function* () {
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
         const config = yield* ServerConfig.ServerConfig;
@@ -282,13 +282,27 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         const cwd = yield* makeTempDir;
         yield* writeTextFile(config.secretsDir, "example.bin", "example\n");
         yield* writeTextFile(config.stateDir, "statev2.sqlite", "example\n");
+        const providerAuth = "providers/codex/example/shadow/auth.json";
+        yield* writeTextFile(config.stateDir, providerAuth, "{}\n");
+        const readable = [
+          path.join(config.attachmentsDir, "report.md"),
+          path.join(config.browserArtifactsDir, "notes.txt"),
+        ];
+        for (const file of readable)
+          yield* writeTextFile(path.dirname(file), path.basename(file), "kept\n");
 
         for (const input of [
           { cwd, relativePath: path.join(config.secretsDir, "example.bin") },
           { cwd: config.stateDir, relativePath: "statev2.sqlite" },
+          { cwd, relativePath: path.join(config.stateDir, providerAuth) },
+          { cwd: config.stateDir, relativePath: providerAuth },
         ]) {
           const error = yield* workspaceFileSystem.readFile(input).pipe(Effect.flip);
           expect(error).toBeInstanceOf(WorkspacePaths.WorkspacePathOutsideRootError);
+        }
+        for (const file of readable) {
+          const result = yield* workspaceFileSystem.readFile({ cwd, relativePath: file });
+          expect(result.contents).toBe("kept\n");
         }
       }),
     );

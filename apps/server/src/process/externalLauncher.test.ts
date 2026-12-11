@@ -141,6 +141,48 @@ it.effect.skipIf(windowsHost)(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("opens only http and https URLs in the browser", () =>
+  Effect.gen(function* () {
+    for (const platform of ["darwin", "linux", "win32"] as const) {
+      const spawned: ChildProcess.StandardCommand[] = [];
+      const results = yield* Effect.gen(function* () {
+        const launcher = yield* ExternalLauncher.ExternalLauncher;
+        return yield* Effect.forEach(
+          [
+            "-a Calculator",
+            "/Applications/Calculator.app",
+            String.raw`\\host\share\app.exe`,
+            "file:///etc/passwd",
+            "smb://host/share",
+            "https://example.com/callback?code=1",
+          ],
+          (target) => launcher.launchBrowser(target).pipe(Effect.exit),
+        );
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            platform,
+            env: { DISPLAY: ":0" },
+            onSpawn: (command) => spawned.push(command),
+          }),
+        ),
+        Effect.provideService(HostProcess.Environment, { DISPLAY: ":0" }),
+      );
+
+      assert.deepEqual(
+        results.map((exit) =>
+          Exit.isSuccess(exit) ? "launched" : Option.getOrThrow(Exit.findErrorOption(exit))._tag,
+        ),
+        [
+          ...Array.from({ length: 5 }, () => "ExternalLauncherUnsupportedBrowserTargetError"),
+          "launched",
+        ],
+      );
+      assert.equal(spawned.length, 1);
+    }
+  }),
+);
+
 // Windows drive letters cannot resolve the POSIX editor stub.
 it.effect.skipIf(windowsHost)(
   "a Linux editor launch without a display takes the desktop session's display from the systemd user manager",

@@ -6,6 +6,7 @@ import {
   ExternalLauncherCommandNotFoundError,
   ExternalLauncherEditorSpawnError,
   ExternalLauncherUnknownEditorError,
+  ExternalLauncherUnsupportedBrowserTargetError,
   ExternalLauncherUnsupportedEditorError,
   ExternalLauncherUnsupportedTargetError,
   type EditorId,
@@ -737,7 +738,12 @@ const launchAndUnref = Effect.fn("externalLauncher.launchAndUnref")(function* (
 const launchBrowser = Effect.fn("externalLauncher.launchBrowser")(function* (
   target: string,
 ): Effect.fn.Return<void, ExternalLauncherError, ChildProcessSpawner.ChildProcessSpawner> {
-  const launch = yield* resolveBrowserLaunch(target);
+  // `open`, `xdg-open` and PowerShell's Start also run apps, local paths and shares, or read flags.
+  const url = URL.parse(target);
+  if (url === null || (url.protocol !== "http:" && url.protocol !== "https:")) {
+    return yield* new ExternalLauncherUnsupportedBrowserTargetError();
+  }
+  const launch = yield* resolveBrowserLaunch(url.href);
   return yield* launchAndUnref(
     launch,
     (cause) =>

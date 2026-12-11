@@ -1,8 +1,18 @@
+import { ENV_PREFIX } from "@amicited/identity";
 import type { ProviderInstanceEnvironment } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
 import { expandHomePath } from "./pathExpansion.ts";
+
+/** The server's own settings, such as OTLP headers or a Bitbucket token, which agents must not see. */
+export const isServerEnvironmentKey = (key: string): boolean => {
+  const name = key.toUpperCase();
+  return name.startsWith("T3CODE_") || name.startsWith(ENV_PREFIX);
+};
+
+export const withoutServerEnvironment = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(env).filter(([key]) => !isServerEnvironmentKey(key)));
 
 export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   environment: ProviderInstanceEnvironment | undefined,

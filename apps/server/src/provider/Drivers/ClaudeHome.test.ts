@@ -60,7 +60,7 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
   });
 
   it.effect(
-    "drops the launching Claude session and Electron's run-as-Node flag, and labels processes amicited-desktop unless overridden",
+    "drops the launching Claude session, the server's own settings and Electron's run-as-Node flag, and labels processes amicited-desktop unless overridden",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -73,6 +73,8 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           CLAUDE_CODE_MESSAGING_SOCKET: "/tmp/host-claude.sock",
           CLAUDE_EFFORT: "high",
           ELECTRON_RUN_AS_NODE: "1",
+          T3CODE_OTLP_HEADERS: "authorization=Bearer host",
+          AMICITED_ENV_MAPPED: "1",
           KEEP: "1",
         };
         const instance = [

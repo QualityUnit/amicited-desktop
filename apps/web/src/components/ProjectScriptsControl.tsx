@@ -141,6 +141,11 @@ export default function ProjectScriptsControl({
       previewUrl: fileScript.previewUrl ?? null,
       autoOpenPreview: fileScript.previewUrl ? (fileScript.autoOpenPreview ?? false) : false,
     };
+    // A checkout can name a script innocently, so one that runs unattended is saved only from the editor.
+    if (payload.runOnWorktreeCreate || payload.runOnSettle) {
+      setEditorRequest({ scriptId: null, initial: payload });
+      return;
+    }
     const result = await onAddScript(payload);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);

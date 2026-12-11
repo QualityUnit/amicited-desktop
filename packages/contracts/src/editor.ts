@@ -207,6 +207,15 @@ export class ExternalLauncherUnsupportedTargetError extends Schema.TaggedError<E
   }
 }
 
+export class ExternalLauncherUnsupportedBrowserTargetError extends Schema.TaggedError<ExternalLauncherUnsupportedBrowserTargetError>()(
+  "ExternalLauncherUnsupportedBrowserTargetError",
+  {},
+) {
+  override get message(): string {
+    return "The browser opens only http and https URLs";
+  }
+}
+
 const ExternalLauncherSpawnFields = {
   command: Schema.String,
   args: Schema.Array(Schema.String),
@@ -243,6 +252,7 @@ export const ExternalLauncherError = Schema.Union([
   ExternalLauncherUnsupportedEditorError,
   ExternalLauncherCommandNotFoundError,
   ExternalLauncherUnsupportedTargetError,
+  ExternalLauncherUnsupportedBrowserTargetError,
   ExternalLauncherBrowserSpawnError,
   ExternalLauncherEditorSpawnError,
 ]);

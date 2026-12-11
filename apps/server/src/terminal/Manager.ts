@@ -1,6 +1,5 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto digest is effectful; a sync hash keeps historyPath a plain function.
 import * as NodeCrypto from "node:crypto";
-import { ENV_PREFIX } from "@amicited/identity";
 
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 import {
@@ -64,7 +63,10 @@ import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as ServerConfig from "../config.ts";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import {
+  isServerEnvironmentKey,
+  mergeProviderInstanceEnvironment,
+} from "@t3tools/provider-core/server/instanceEnvironment";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
@@ -1299,7 +1301,7 @@ function toSessionKey(threadId: string, terminalId: string): string {
 function shouldExcludeTerminalEnvKey(key: string): boolean {
   const normalizedKey = key.toUpperCase();
   // AMICITED_* includes the env-mapping marker, so a CLI started in the terminal maps its env afresh.
-  if (normalizedKey.startsWith("T3CODE_") || normalizedKey.startsWith(ENV_PREFIX)) {
+  if (isServerEnvironmentKey(normalizedKey)) {
     return true;
   }
   if (normalizedKey.startsWith("VITE_")) {

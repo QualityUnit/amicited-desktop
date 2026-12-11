@@ -95,6 +95,11 @@ export function ProjectActionsSettings() {
       previewUrl: fileScript.previewUrl ?? null,
       autoOpenPreview: fileScript.previewUrl ? (fileScript.autoOpenPreview ?? false) : false,
     };
+    // A checkout can name a script innocently, so one that runs unattended is saved only from the editor.
+    if (payload.runOnWorktreeCreate || payload.runOnSettle) {
+      setRequest({ scriptId: null, initial: payload });
+      return;
+    }
     const result = await submit(null, payload);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
@@ -137,7 +142,8 @@ export function ProjectActionsSettings() {
                   <MenuGroup>
                     <MenuGroupLabel>Import from amicited.json</MenuGroupLabel>
                     <p className="px-2 pb-2 text-pretty text-sm text-muted-foreground">
-                      Add actions declared by this checkout without editing them first.
+                      Add actions declared by this checkout. One that runs automatically opens for
+                      review first.
                     </p>
                   </MenuGroup>
                   <MenuSeparator />

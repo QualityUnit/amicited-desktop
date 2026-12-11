@@ -161,7 +161,8 @@ project crumb.
 The Projects category, under Code, holds the project's name, icon, actions,
 checkouts and removal. Actions belong to a project: editing them creates the project's own list
 on each selected environment, and reset returns to the environment's shared list. A project's
-`amicited.json` actions can be imported there.
+`amicited.json` actions can be imported there. An action that runs on its own, when a worktree is
+created or a thread settles, opens in the editor first and is added only when you save it.
 
 Settings a repository can also declare in `amicited.json`, such as the workspace for new threads,
 resolve in one order: a project override, then the environment setting, then `amicited.json`, then the
