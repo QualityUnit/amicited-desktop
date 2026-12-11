@@ -130,7 +130,11 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
           ? new PreviewBrowserHost.PreviewBrowserRootError().message
           : undefined;
 
-      const needsProfile = yield* PreviewBrowserHost.sandboxBlocked;
+      const needsProfile = yield* PreviewBrowserHost.sandboxBlocked(baseDirPath);
+      const profile = yield* PreviewBrowserHost.appArmorProfileFor(baseDirPath);
+      const legacyProfile = yield* fs
+        .exists(PreviewBrowserHost.LEGACY_APPARMOR_PROFILE_PATH)
+        .pipe(Effect.orElseSucceed(() => false));
       const browser = yield* installedBrowser(baseDirPath);
       const missing = Option.isSome(browser)
         ? yield* PreviewBrowserHost.missingLibraries(browser.value)
@@ -138,7 +142,7 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
       const needsFonts = !(yield* fontAvailable);
       const hasApt = yield* fs.exists("/usr/bin/apt-get").pipe(Effect.orElseSucceed(() => false));
 
-      if (!needsProfile && missing.length === 0 && !needsFonts) {
+      if (!needsProfile && !legacyProfile && missing.length === 0 && !needsFonts) {
         return yield* Console.log(
           rootWarning ??
             (Option.isSome(browser)
@@ -148,9 +152,14 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
       }
 
       if (!isRoot) {
+        if (legacyProfile) {
+          yield* Console.log(
+            `An earlier setup installed ${PreviewBrowserHost.LEGACY_APPARMOR_PROFILE_PATH}, which lets any program on this host use user namespaces. Setup removes it.`,
+          );
+        }
         if (needsProfile) {
           yield* Console.log(
-            `This host blocks the sandbox AmICited's browser runs in. Setup installs an AppArmor profile at ${PreviewBrowserHost.APPARMOR_PROFILE_PATH} that allows it.`,
+            `This host blocks the sandbox AmICited's browser runs in. Setup installs an AppArmor profile${profile ? ` at ${profile.path}` : ""} that allows it for the browser in ${baseDirPath}.`,
           );
         }
         if (missing.length > 0) {
@@ -166,25 +175,46 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
         return yield* Console.log(`\nThis needs root. Run:\n\n  ${setupCommand}\n`);
       }
 
-      if (needsProfile) {
+      if (legacyProfile) {
+        const legacyPath = PreviewBrowserHost.LEGACY_APPARMOR_PROFILE_PATH;
+        const unloaded = yield* runStep("unload the old AppArmor profile", "apparmor_parser", [
+          "-R",
+          legacyPath,
+        ]).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        );
         yield* fs
-          .writeFileString(
-            PreviewBrowserHost.APPARMOR_PROFILE_PATH,
-            PreviewBrowserHost.APPARMOR_PROFILE,
-          )
+          .remove(legacyPath)
           .pipe(
             Effect.mapError(
               (cause) =>
-                new BrowserSetupStepError({
-                  step: `write ${PreviewBrowserHost.APPARMOR_PROFILE_PATH}`,
-                  detail: cause.message,
-                }),
+                new BrowserSetupStepError({ step: `remove ${legacyPath}`, detail: cause.message }),
             ),
           );
-        yield* runStep("load the AppArmor profile", "apparmor_parser", [
-          "-r",
-          PreviewBrowserHost.APPARMOR_PROFILE_PATH,
-        ]);
+        yield* Console.log(
+          unloaded
+            ? `Removed ${legacyPath}, which matched any path.`
+            : `Removed ${legacyPath}, which matched any path. If it was loaded, it stays loaded until the next reboot.`,
+        );
+      }
+
+      if (needsProfile) {
+        if (profile === undefined) {
+          return yield* new BrowserSetupStepError({
+            step: "allow Chrome's sandbox",
+            detail: `AppArmor cannot match ${baseDirPath} exactly. Use a home directory whose path has no control characters or any of " * ? [ ] { } ^ \\ @.`,
+          });
+        }
+        yield* fs
+          .writeFileString(profile.path, profile.text)
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new BrowserSetupStepError({ step: `write ${profile.path}`, detail: cause.message }),
+            ),
+          );
+        yield* runStep("load the AppArmor profile", "apparmor_parser", ["-r", profile.path]);
         yield* Console.log("Allowed Chrome's sandbox for AmICited's browser.");
       }
 
