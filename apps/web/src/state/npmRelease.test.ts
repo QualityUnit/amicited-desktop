@@ -12,6 +12,13 @@ import { npmReleaseAtom, npmReleaseFailureMessage } from "./npmRelease";
 import { primaryEnvironmentIdAtom } from "./primaryEnvironment";
 import { serverEnvironment } from "./server";
 
+const cli = vi.hoisted(() => ({ published: true }));
+vi.mock("@amicited/identity/cli", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@amicited/identity/cli")>()),
+  get NPM_PACKAGE_PUBLISHED() {
+    return cli.published;
+  },
+}));
 vi.mock("./server", () => ({
   serverEnvironment: { npmRelease: vi.fn(), configValueAtom: vi.fn() },
 }));
@@ -61,6 +68,7 @@ const configFor = (environmentId: EnvironmentId | null, supported = true) =>
   });
 
 function setup(supported = true) {
+  cli.published = true;
   vi.mocked(serverEnvironment.configValueAtom)
     .mockReset()
     .mockImplementation((environmentId) => Atom.make(configFor(environmentId, supported)));
@@ -152,6 +160,26 @@ it.effect("does not call an unsupported RPC or fetch public npm for an older pri
       );
       expect(query).not.toHaveBeenCalled();
       expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+      registry.dispose();
+    }
+  }),
+);
+
+it.effect("trusts no server's npm metadata while the package is unpublished", () =>
+  Effect.gen(function* () {
+    const query = setup();
+    cli.published = false;
+    // Servers released before the guard still answer from whoever owns the npm name.
+    query.mockReturnValue(Atom.make(AsyncResult.success({ version, databaseMigration: 1 })));
+    const registry = AtomRegistry.make();
+    const release = npmReleaseAtom("nightly");
+    const unmount = registry.mount(release);
+    try {
+      const error = yield* AtomRegistry.getResult(registry, release).pipe(Effect.flip);
+      expect(npmReleaseFailureMessage(Cause.fail(error))).toContain("not available");
+      expect(query).not.toHaveBeenCalled();
     } finally {
       unmount();
       registry.dispose();

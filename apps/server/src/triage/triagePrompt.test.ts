@@ -39,6 +39,8 @@ it("takes instructions only from the bundled playbook and reports to AmICited su
   );
   assert.include(TRIAGE_PLAYBOOK, "mailto:support@flowhunt.io");
   assert.notInclude(TRIAGE_PLAYBOOK, "gh issue create");
+  // `amicited` is unclaimed on npm, so anything npm resolves for it may be a squatter's.
+  assert.notMatch(TRIAGE_PLAYBOOK, /\b(?:npx|bunx|dlx|npm (?:i|install|exec)) amicited\b/u);
 });
 
 it("context file labels the CLI version as the CLI's, not the user's build", () => {

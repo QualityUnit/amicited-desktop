@@ -12,9 +12,21 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { beforeEach, vi } from "vite-plus/test";
 
 import * as ProcessRunner from "../processRunner.ts";
 import * as NpmRelease from "./npmRelease.ts";
+
+const cli = vi.hoisted(() => ({ published: true }));
+vi.mock("@amicited/identity/cli", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@amicited/identity/cli")>()),
+  get NPM_PACKAGE_PUBLISHED() {
+    return cli.published;
+  },
+}));
+beforeEach(() => {
+  cli.published = true;
+});
 
 const version = "0.1.5-nightly.20261030.1";
 const output = (stdout: string, code = 0): ProcessRunner.ProcessRunOutput => ({
@@ -87,6 +99,22 @@ it.effect.each([
     yield* TestClock.adjust("1 minute");
     expect(yield* service.get({ spec: fixture.spec })).toEqual(expected);
     expect(calls).toHaveLength(2);
+  }),
+);
+
+it.effect("asks no registry about a package name nobody has claimed for us", () =>
+  Effect.gen(function* () {
+    cli.published = false;
+    const service = yield* makeService(() =>
+      Effect.die("an unpublished package must not spawn npm"),
+    );
+    expect(yield* service.get({ spec: "nightly" })).toBeNull();
+    const offline = yield* makeService(
+      () => Effect.die("npm is not installed"),
+      noPublicRegistry,
+      false,
+    );
+    expect(yield* offline.get({ spec: version })).toBeNull();
   }),
 );
 

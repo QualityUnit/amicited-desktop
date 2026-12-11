@@ -1,3 +1,4 @@
+import { NPM_PACKAGE_PUBLISHED } from "@amicited/identity/cli";
 import { type ServerConfig, ServerNpmReleaseError } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -31,6 +32,14 @@ export function npmReleaseFailureMessage(cause: Cause.Cause<unknown>): string {
 
 export const npmReleaseAtom = Atom.family((spec: string) =>
   Atom.make((get) => {
+    // Older servers still answer from whoever registered the unclaimed npm name.
+    if (!NPM_PACKAGE_PUBLISHED) {
+      return Effect.fail(
+        new ServerNpmReleaseError({
+          reason: "Switching tracks is not available in this build yet.",
+        }),
+      );
+    }
     const primary = get(primaryEnvironmentIdAtom);
     // With the desktop's local server turned off there is no primary, so a connected server answers.
     const candidates =
