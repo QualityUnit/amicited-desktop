@@ -380,7 +380,7 @@ it.effect.skipIf(windowsHost)(
       const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-file-manager-" });
       const binDir = path.join(root, "bin");
       yield* fileSystem.makeDirectory(binDir);
-      for (const name of ["open", "xdg-open", "xdg-mime"]) {
+      for (const name of ["open", "xdg-open", "xdg-mime", "explorer.exe"]) {
         yield* fileSystem.writeFileString(path.join(binDir, name), "#!/bin/sh\n");
         yield* fileSystem.chmod(path.join(binDir, name), 0o755);
       }
@@ -391,27 +391,31 @@ it.effect.skipIf(windowsHost)(
       yield* fileSystem.writeFileString(script, "#!/bin/sh\n");
       const bundleLink = path.join(folder, "setup");
       yield* fileSystem.symlink(bundle, bundleLink);
+      const backslashFolder = path.join(folder, "a\\b");
+      yield* fileSystem.makeDirectory(backslashFolder);
 
-      const launch = (platform: NodeJS.Platform, cwd: string) =>
+      const launch = (platform: NodeJS.Platform, cwd: string, env: Record<string, string> = {}) =>
         Effect.gen(function* () {
           const spawned: ChildProcess.StandardCommand[] = [];
-          yield* Effect.gen(function* () {
+          const exit = yield* Effect.gen(function* () {
             const launcher = yield* ExternalLauncher.ExternalLauncher;
             yield* launcher.launchEditor({ editor: "file-manager", cwd });
           }).pipe(
             Effect.provide(
               layerTest({
                 platform,
-                env: { PATH: binDir, DISPLAY: ":0" },
+                env: { PATH: binDir, DISPLAY: ":0", ...env },
                 onSpawn: (command) => spawned.push(command),
                 spawnResult: (command) =>
                   command.command === "xdg-mime" ? { stdout: "nautilus.desktop\n" } : undefined,
               }),
             ),
+            Effect.exit,
           );
           const [opened] = spawned.filter((command) => command.command !== "xdg-mime");
-          return [opened?.command, ...(opened?.args ?? [])];
+          return Exit.isSuccess(exit) ? [opened?.command, ...(opened?.args ?? [])] : opened;
         });
+      const wsl = { WSL_DISTRO_NAME: "Ubuntu-24.04", WSL_INTEROP: "/run/WSL/1_interop" };
 
       assert.deepEqual(yield* launch("darwin", folder), ["open", folder]);
       assert.deepEqual(yield* launch("darwin", script), ["open", "-R", script]);
@@ -419,6 +423,10 @@ it.effect.skipIf(windowsHost)(
       assert.deepEqual(yield* launch("darwin", bundleLink), ["open", "-R", bundleLink]);
       assert.deepEqual(yield* launch("linux", folder), ["xdg-open", folder]);
       assert.deepEqual(yield* launch("linux", script), ["xdg-open", folder]);
+      // Reveal would open the parent, which here is the script itself.
+      assert.equal(yield* launch("linux", path.join(script, "x")), undefined);
+      assert.equal(yield* launch("linux", backslashFolder, { ...wsl, DISPLAY: "" }), undefined);
+      assert.deepEqual(yield* launch("linux", backslashFolder, wsl), ["xdg-open", backslashFolder]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

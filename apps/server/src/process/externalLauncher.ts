@@ -495,9 +495,16 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
     return yield* new ExternalLauncherUnsupportedEditorError({ editor: input.editor });
   }
 
-  const command = yield* resolveUsableFileManagerCommand(platform, env);
+  let command = yield* resolveUsableFileManagerCommand(platform, env);
   if (command === undefined) {
     return yield* new ExternalLauncherUnsupportedEditorError({ editor: input.editor });
+  }
+  // A literal backslash in a Linux name becomes a separator in Explorer's UNC path.
+  if (command === "explorer.exe" && input.cwd.includes("\\")) {
+    if (!hasGraphicalLinuxSession(env) || !(yield* isUsableFileManagerCommand("xdg-open", env))) {
+      return yield* new ExternalLauncherUnsupportedTargetError({ editor: input.editor });
+    }
+    command = "xdg-open";
   }
 
   if (input.reveal === true) {
@@ -647,27 +654,38 @@ const tryRevealLinuxItem = Effect.fn("externalLauncher.tryRevealLinuxItem")(
   }),
 );
 
-// open, explorer and xdg-open run a file (or a macOS bundle) with its default handler.
-const isPlainDirectory = Effect.fn("externalLauncher.isPlainDirectory")(function* (target: string) {
-  const fileSystem = yield* FileSystem.FileSystem;
+const statType = (target: string) =>
+  FileSystem.FileSystem.pipe(
+    Effect.flatMap((fileSystem) => fileSystem.stat(target)),
+    Effect.map((info) => info.type),
+    Effect.orElseSucceed(() => undefined),
+  );
+
+// open, explorer and xdg-open run a file (or a macOS bundle) with its default handler,
+// and reveal can fall back to opening the parent, so only directories reach them.
+const resolveFileManagerInput = Effect.fn("externalLauncher.resolveFileManagerInput")(function* (
+  input: LaunchEditorInput,
+) {
   const path = yield* Path.Path;
-  const info = yield* fileSystem.stat(target).pipe(Effect.option);
-  if (Option.isNone(info) || info.value.type !== "Directory") return false;
-  // macOS treats a directory with an extension, such as Setup.app, as a package it may launch.
-  if ((yield* HostProcess.Platform) !== "darwin") return true;
-  const resolved = yield* fileSystem.realPath(target).pipe(Effect.option);
-  return Option.isSome(resolved) && path.extname(resolved.value) === "";
+  if (input.reveal !== true && (yield* statType(input.cwd)) === "Directory") {
+    // macOS treats a directory with an extension, such as Setup.app, as a package it may launch.
+    if ((yield* HostProcess.Platform) !== "darwin") return input;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const resolved = yield* fileSystem.realPath(input.cwd).pipe(Effect.option);
+    if (Option.isSome(resolved) && path.extname(resolved.value) === "") return input;
+  }
+  const parentType = yield* statType(path.dirname(input.cwd));
+  if (parentType !== undefined && parentType !== "Directory") {
+    return yield* new ExternalLauncherUnsupportedTargetError({ editor: input.editor });
+  }
+  return { ...input, reveal: true };
 });
 
 const launchEditor = Effect.fn("externalLauncher.launchEditor")(function* (
   requested: LaunchEditorInput,
 ) {
   const input =
-    requested.editor === "file-manager" &&
-    requested.reveal !== true &&
-    !(yield* isPlainDirectory(requested.cwd))
-      ? { ...requested, reveal: true }
-      : requested;
+    requested.editor === "file-manager" ? yield* resolveFileManagerInput(requested) : requested;
   const launch = yield* resolveEditorLaunch(input);
   if (
     input.editor === "file-manager" &&

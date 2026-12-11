@@ -203,7 +203,7 @@ export class ExternalLauncherUnsupportedTargetError extends Schema.TaggedError<E
   },
 ) {
   override get message(): string {
-    return `${this.editor} cannot open a path containing line breaks or double quotes`;
+    return `${this.editor} cannot open this path`;
   }
 }
 
