@@ -1,6 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as PlatformError from "effect/PlatformError";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
@@ -127,6 +129,60 @@ describe("diagnoseLaunchFailure", () => {
         version: "Google Chrome for Testing 154.0.8037.92\n",
       });
       expect(error).toBeUndefined();
+    }),
+  );
+});
+
+describe("AppArmor profile", () => {
+  const HOME = "/home/me/.amicited";
+  const profile = PreviewBrowserHost.appArmorProfile(HOME)!;
+
+  const blocked = (files: Readonly<Record<string, string>>) =>
+    PreviewBrowserHost.sandboxBlocked(`${HOME}/`).pipe(
+      Effect.provide(
+        FileSystem.layerNoop({
+          readFileString: (path) =>
+            path in files
+              ? Effect.succeed(files[path]!)
+              : Effect.fail(
+                  PlatformError.systemError({
+                    _tag: "NotFound",
+                    module: "FileSystem",
+                    method: "readFileString",
+                    pathOrDescriptor: path,
+                  }),
+                ),
+        }),
+      ),
+      Effect.provideService(HostProcess.Platform, "linux"),
+    );
+
+  it("attaches only to the browser under one home", () => {
+    expect(profile.text).toContain(
+      `"${HOME}/tools/chrome-headless-shell/*/*/chrome-headless-shell"`,
+    );
+    expect(profile.text).not.toContain("**");
+    expect(profile.path).toMatch(/^\/etc\/apparmor\.d\/t3-chrome-headless-shell-[0-9a-f]{16}$/);
+    expect(PreviewBrowserHost.appArmorProfile(`${HOME}/`)).toEqual(profile);
+    expect(PreviewBrowserHost.appArmorProfile("/home/other/.amicited")?.path).not.toBe(
+      profile.path,
+    );
+  });
+
+  it("refuses a home AppArmor would read as a pattern or as more rules", () => {
+    for (const home of ["relative/.amicited", "/home/*", "/home/{a,b}", "/home/a\n}", '/home/"a']) {
+      expect(PreviewBrowserHost.appArmorProfile(home)).toBeUndefined();
+    }
+  });
+
+  it.effect("still needs setup when only the any-path profile is installed", () =>
+    Effect.gen(function* () {
+      const restricted = { "/proc/sys/kernel/apparmor_restrict_unprivileged_userns": "1\n" };
+      expect(
+        yield* blocked({ ...restricted, [PreviewBrowserHost.LEGACY_APPARMOR_PROFILE_PATH]: "" }),
+      ).toBe(true);
+      expect(yield* blocked({ ...restricted, [profile.path]: profile.text })).toBe(false);
+      expect(yield* blocked({})).toBe(false);
     }),
   );
 });

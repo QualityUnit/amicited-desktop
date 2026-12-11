@@ -2769,7 +2769,7 @@ const make = Effect.gen(function* () {
   yield* manager.events.pipe(Stream.runForEach(mirrorManagerEvent), Effect.forkScoped);
   if (
     !PreviewBrowserHost.sandboxDisabled(yield* HostProcess.Environment) &&
-    (yield* PreviewBrowserHost.sandboxBlocked)
+    (yield* PreviewBrowserHost.sandboxBlocked(config.baseDir))
   ) {
     yield* Effect.logWarning(
       `This host blocks the sandbox T3's browser runs in, so browser tabs and HTML previews will not start. Run \`${setupCommand}\` once to allow it.`,
