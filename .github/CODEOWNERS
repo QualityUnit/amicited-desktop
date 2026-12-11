@@ -1,0 +1,7 @@
+# Release-critical paths: workflows, build and install scripts, and packaging.
+# Owners are the repository admins.
+/.github/ @aharsani @jperdochqu @mbebjak @vzeman @yasha-dev1
+/scripts/build-* @aharsani @jperdochqu @mbebjak @vzeman @yasha-dev1
+/scripts/install.* @aharsani @jperdochqu @mbebjak @vzeman @yasha-dev1
+/scripts/npm-launcher/ @aharsani @jperdochqu @mbebjak @vzeman @yasha-dev1
+/packaging/ @aharsani @jperdochqu @mbebjak @vzeman @yasha-dev1

@@ -1,0 +1,36 @@
+# Version updates. Security updates are enabled in repository settings and
+# are not limited by these groups or PR limits.
+version: 2
+updates:
+  # Keeps the SHA-pinned actions current, including the composite actions.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  # The pnpm workspace, catalog included. Upstream T3 Code merges land weekly
+  # too, so one grouped PR keeps lockfile conflicts to a minimum.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    groups:
+      # Majors stay separate PRs so one breaking bump does not block the rest.
+      npm:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
