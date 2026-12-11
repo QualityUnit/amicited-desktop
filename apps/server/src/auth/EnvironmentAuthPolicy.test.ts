@@ -52,7 +52,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const descriptor = yield* policy.getDescriptor();
 
         expect(descriptor.policy).toBe("remote-reachable");
-        expect(descriptor.bootstrapMethods).toEqual(["desktop-bootstrap", "one-time-token"]);
+        expect(descriptor.bootstrapMethods).toEqual(["desktop-bootstrap"]);
       }).pipe(
         Effect.provide(
           layerEnvironmentAuthPolicy({
