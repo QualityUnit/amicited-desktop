@@ -304,7 +304,7 @@ export class CloudClient {
     tool: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
-    /** "pre-approved" is the unattended audit: every call runs without asking, deletes included. */
+    /** "pre-approved" is the unattended audit: calls run without asking, except deletes and connection changes. */
     runtimeMode:
       | "pre-approved"
       | "full-access"
@@ -340,8 +340,9 @@ export class CloudClient {
           : "changes";
     if (signal?.aborted || generation !== this.generation) return this.approvalFailure("cancelled");
     if (
-      runtimeMode === "pre-approved" ||
-      (runtimeMode === "full-access" && !policy.destructive && !platformConnection) ||
+      ((runtimeMode === "pre-approved" || runtimeMode === "full-access") &&
+        !policy.destructive &&
+        !platformConnection) ||
       (family === "changes" && this.changeGrants.has(threadId)) ||
       (!free && readOnly && this.readGrants.has(threadId)) ||
       (free && !policy.needsApproval && !policy.destructive) ||

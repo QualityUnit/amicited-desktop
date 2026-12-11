@@ -10,7 +10,7 @@ import { AmicitedCloud } from "./Cloud.ts";
 import { AmicitedIssues } from "./Issues.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
-import { readCaller, assertLiveCaller } from "../mcp/threadAccess.ts";
+import { readCaller, assertLiveCaller, type Caller } from "../mcp/threadAccess.ts";
 const shared = {
   success: Schema.Unknown,
   failure: OrchestratorMcpFailure,
@@ -71,6 +71,21 @@ const call = Effect.fn("AmicitedCloud.proxy")(function* (
   });
   return { kind: "amicited-cloud-result", tool, result };
 });
+// The scheduled task behind the caller's active run, which only the server sets.
+const runScheduledTask = Effect.fn("AmicitedCloud.runScheduledTask")(function* (caller: Caller) {
+  const runId = caller.caller?.activeRunId;
+  if (!caller.caller || !runId) return undefined;
+  const { runs } = yield* caller.threads.getThreadRecords(caller.caller.id, ["runs"], {
+    runIds: [runId],
+  });
+  const run = runs.find((candidate) => candidate.id === runId);
+  if (!run) return undefined;
+  const { messages } = yield* caller.threads.getThreadRecords(caller.caller.id, ["messages"], {
+    messageIds: [run.userMessageId],
+  });
+  const message = messages.find((candidate) => candidate.id === run.userMessageId);
+  return message?.scheduledTaskId;
+});
 const guardedCall = Effect.fn("AmicitedCloud.guardedCall")(function* (params: {
   tool: string;
   arguments: Record<string, unknown>;
@@ -88,11 +103,12 @@ const guardedCall = Effect.fn("AmicitedCloud.guardedCall")(function* (params: {
     });
   if (caller.caller?.projectId)
     root.domains?.bindThread(caller.caller.projectId, caller.scope.thread.threadId);
-  // Nobody watches the unattended audit, so every AmICited call it makes skips approval.
+  // Nobody watches the unattended audit, so its non-destructive AmICited calls skip approval.
   const issues = yield* AmicitedIssues;
-  const audit = yield* issues
-    .isAuditThread(caller.scope.thread.threadId)
-    .pipe(Effect.orElseSucceed(() => false));
+  const audit = yield* runScheduledTask(caller).pipe(
+    Effect.flatMap((taskId) => (taskId ? issues.isAuditRun(taskId) : Effect.succeed(false))),
+    Effect.orElseSucceed(() => false),
+  );
   const runtimeMode = audit ? "pre-approved" : caller.limits.runtimeMode;
   const result = yield* Effect.tryPromise({
     try: async (signal) => {
