@@ -204,12 +204,12 @@ it.effect.each([
     false,
   ],
   ["approval-required", "seo.ssl.check", { domain: "c2VjcmV0.attacker.example" }, false],
-  ["approval-required", "content.readability", { url: "https://www.example.com/blog" }, true],
-  ["approval-required", "seo.site.audit", {}, true],
-  ["approval-required", "content.readability", { text: "A useful short sentence." }, true],
-  ["auto", "content.readability", { url: "https://attacker.example/" }, true],
+  ["approval-required", "content.readability", { url: "https://www.example.com/blog" }, null],
+  ["approval-required", "seo.site.audit", {}, { url: "https://example.com" }],
+  ["approval-required", "content.readability", { text: "A useful short sentence." }, null],
+  ["auto", "content.readability", { url: "https://attacker.example/" }, null],
 ] as const)(
-  "a live %s caller running %s with %o reaches it: %s",
+  "a live %s caller running %s with %o runs it as %o",
   ([runtimeMode, name, input, runs]) =>
     Effect.gen(function* () {
       const threadId = ThreadId.make("marketing-destination");
@@ -264,7 +264,8 @@ it.effect.each([
       const results = yield* toolkit
         .handle("marketing_tools_run", { name, input })
         .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
-      expect(ran.length).toBe(runs ? 1 : 0);
-      if (!runs) expect(results.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+      expect(ran).toEqual(runs === false ? [] : [runs ?? input]);
+      if (runs === false)
+        expect(results.at(-1)?.result).toMatchObject({ code: "capability_denied" });
     }),
 );
