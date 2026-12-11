@@ -647,9 +647,27 @@ const tryRevealLinuxItem = Effect.fn("externalLauncher.tryRevealLinuxItem")(
   }),
 );
 
+// open, explorer and xdg-open run a file (or a macOS bundle) with its default handler.
+const isPlainDirectory = Effect.fn("externalLauncher.isPlainDirectory")(function* (target: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const info = yield* fileSystem.stat(target).pipe(Effect.option);
+  if (Option.isNone(info) || info.value.type !== "Directory") return false;
+  // macOS treats a directory with an extension, such as Setup.app, as a package it may launch.
+  if ((yield* HostProcess.Platform) !== "darwin") return true;
+  const resolved = yield* fileSystem.realPath(target).pipe(Effect.option);
+  return Option.isSome(resolved) && path.extname(resolved.value) === "";
+});
+
 const launchEditor = Effect.fn("externalLauncher.launchEditor")(function* (
-  input: LaunchEditorInput,
+  requested: LaunchEditorInput,
 ) {
+  const input =
+    requested.editor === "file-manager" &&
+    requested.reveal !== true &&
+    !(yield* isPlainDirectory(requested.cwd))
+      ? { ...requested, reveal: true }
+      : requested;
   const launch = yield* resolveEditorLaunch(input);
   if (
     input.editor === "file-manager" &&

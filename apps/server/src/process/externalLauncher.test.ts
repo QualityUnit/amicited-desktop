@@ -371,6 +371,57 @@ for (const wsl of [false, true]) {
   );
 }
 
+it.effect.skipIf(windowsHost)(
+  "opening a file or bundle in the file manager reveals it instead of running it",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-file-manager-" });
+      const binDir = path.join(root, "bin");
+      yield* fileSystem.makeDirectory(binDir);
+      for (const name of ["open", "xdg-open", "xdg-mime"]) {
+        yield* fileSystem.writeFileString(path.join(binDir, name), "#!/bin/sh\n");
+        yield* fileSystem.chmod(path.join(binDir, name), 0o755);
+      }
+      const folder = path.join(root, "docs");
+      const script = path.join(folder, "setup.command");
+      const bundle = path.join(folder, "Setup.app");
+      yield* fileSystem.makeDirectory(bundle, { recursive: true });
+      yield* fileSystem.writeFileString(script, "#!/bin/sh\n");
+      const bundleLink = path.join(folder, "setup");
+      yield* fileSystem.symlink(bundle, bundleLink);
+
+      const launch = (platform: NodeJS.Platform, cwd: string) =>
+        Effect.gen(function* () {
+          const spawned: ChildProcess.StandardCommand[] = [];
+          yield* Effect.gen(function* () {
+            const launcher = yield* ExternalLauncher.ExternalLauncher;
+            yield* launcher.launchEditor({ editor: "file-manager", cwd });
+          }).pipe(
+            Effect.provide(
+              layerTest({
+                platform,
+                env: { PATH: binDir, DISPLAY: ":0" },
+                onSpawn: (command) => spawned.push(command),
+                spawnResult: (command) =>
+                  command.command === "xdg-mime" ? { stdout: "nautilus.desktop\n" } : undefined,
+              }),
+            ),
+          );
+          const [opened] = spawned.filter((command) => command.command !== "xdg-mime");
+          return [opened?.command, ...(opened?.args ?? [])];
+        });
+
+      assert.deepEqual(yield* launch("darwin", folder), ["open", folder]);
+      assert.deepEqual(yield* launch("darwin", script), ["open", "-R", script]);
+      assert.deepEqual(yield* launch("darwin", bundle), ["open", "-R", bundle]);
+      assert.deepEqual(yield* launch("darwin", bundleLink), ["open", "-R", bundleLink]);
+      assert.deepEqual(yield* launch("linux", folder), ["xdg-open", folder]);
+      assert.deepEqual(yield* launch("linux", script), ["xdg-open", folder]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 for (const cwd of ["/workspace with spaces/", "/workspace with spaces/file.ts:12:4"]) {
   it.effect.skipIf(windowsHost)(
     `opens ${cwd} with the macOS Zed bundle when another zed is on PATH`,
