@@ -298,3 +298,33 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer chec
     },
   );
 });
+
+describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("installer release mirror", () => {
+  it.each(["http://releases.example/download", "http://127.0.0.1:80@releases.example/download"])(
+    "refuses plain http outside loopback: %s",
+    async (baseUrl) => {
+      const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "amicited-install-http-"));
+      try {
+        const { status, stdout, stderr } = NodeChildProcess.spawnSync(
+          "sh",
+          [NodePath.resolve(import.meta.dirname, "install.sh")],
+          {
+            cwd: root,
+            env: {
+              ...process.env,
+              HOME: root,
+              AMICITED_VERSION: "1.2.3",
+              AMICITED_RELEASE_BASE_URL: baseUrl,
+            },
+            encoding: "utf8",
+          },
+        );
+        expect(status, stdout + stderr).not.toBe(0);
+        expect(stderr).toContain("AMICITED_RELEASE_BASE_URL must use https");
+        expect(await NodeFSP.readdir(root)).toEqual([]);
+      } finally {
+        await NodeFSP.rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+});

@@ -216,6 +216,43 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
     }),
   );
 
+  it.effect("downloads over plain http only from loopback", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const checksums = yield* validChecksums;
+      const install = (releaseBaseUrl: string, requests: string[]) =>
+        Effect.gen(function* () {
+          const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pinned-http-" });
+          return yield* ensurePinnedRuntimeInstalled({
+            baseDir,
+            version,
+            fs,
+            path,
+            platform: "linux",
+            arch: "x64",
+            httpClient: releaseHttpClient(checksums, requests),
+            releaseBaseUrl,
+            runner: extractingRunner(fs, path),
+            validate: () => Effect.void,
+          });
+        });
+      for (const releaseBaseUrl of [
+        "http://releases.example/download",
+        "http://127.0.0.1:80@releases.example/download",
+      ]) {
+        const requests: string[] = [];
+        const error = yield* install(releaseBaseUrl, requests).pipe(Effect.flip);
+        assert.instanceOf(error, PinnedRuntimeInstallError);
+        assert.isFalse(isUnpublishedRelease(error));
+        assert.deepEqual(requests, []);
+      }
+      const loopback: string[] = [];
+      yield* install("http://127.0.0.1:8080/download", loopback);
+      assert.equal(loopback.length, 2);
+    }),
+  );
+
   it.effect("validates a staging tree before atomically publishing it", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

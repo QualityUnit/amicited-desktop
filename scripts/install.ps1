@@ -28,6 +28,13 @@ function Fail([string] $message) {
   exit 1
 }
 
+# Plain http only on loopback; elsewhere the archive and SHA256SUMS could be swapped in transit.
+$baseUri = $null
+if (-not [Uri]::TryCreate($baseUrl, [UriKind]::Absolute, [ref] $baseUri) -or
+    -not ($baseUri.Scheme -eq "https" -or ($baseUri.Scheme -eq "http" -and $baseUri.IsLoopback))) {
+  Fail "AMICITED_RELEASE_BASE_URL must use https"
+}
+
 $terminal = -not [Console]::IsErrorRedirected -and $env:TERM -ne "dumb"
 $interactive = $terminal -and $Host.UI.SupportsVirtualTerminal
 if ($interactive) {
