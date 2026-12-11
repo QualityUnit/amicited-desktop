@@ -548,7 +548,7 @@ function firstHeaderValue(value: string | undefined): string | undefined {
 }
 
 // Missing Origin allows same-origin reads and non-browser clients; otherwise require
-// same-origin Sec-Fetch-Site, this server's host (including X-Forwarded-Host), or a trusted app origin.
+// same-origin Sec-Fetch-Site, this server's host, or a trusted app origin.
 function isBrowserOriginAllowed(
   request: HttpServerRequest.HttpServerRequest,
   trustedOrigins: ReadonlySet<string>,
@@ -564,10 +564,7 @@ function isBrowserOriginAllowed(
     return false;
   }
   if (originHost === "") return false;
-  return (
-    originHost === firstHeaderValue(request.headers.host) ||
-    originHost === firstHeaderValue(request.headers["x-forwarded-host"])
-  );
+  return originHost === firstHeaderValue(request.headers.host);
 }
 
 /** @public */
