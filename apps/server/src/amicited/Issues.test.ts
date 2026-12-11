@@ -371,8 +371,8 @@ it.effect("starts one audit for a connected domain and leaves a turned-off audit
     assert.strictEqual(runs, 1);
     assert.isTrue(tasks[0]!.enabled);
     assert.include(tasks[0]!.prompt, "this is the first audit");
-    assert.isTrue(yield* issues.isAuditThread("audit-thread"));
-    assert.isFalse(yield* issues.isAuditThread("chat-thread"));
+    assert.isTrue(yield* issues.isAuditRun(tasks[0]!.id));
+    assert.isFalse(yield* issues.isAuditRun("other-task"));
 
     yield* issues.configureAudit({ projectId: "domain", enabled: false });
     yield* issues.ensureAudit("domain");

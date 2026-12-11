@@ -90,8 +90,8 @@ export class AmicitedIssues extends Context.Service<
     readonly runAudit: (projectId: string) => Effect.Effect<IssueAudit, IssueFailure>;
     /** Starts the daily audit for a connected domain that never had one; a turned-off audit stays off. */
     readonly ensureAudit: (projectId: string) => Effect.Effect<void, IssueFailure>;
-    /** Audit threads may use every non-destructive AmICited tool without asking. */
-    readonly isAuditThread: (threadId: string) => Effect.Effect<boolean, IssueFailure>;
+    /** Audit runs may use every non-destructive AmICited tool without asking. */
+    readonly isAuditRun: (scheduledTaskId: string) => Effect.Effect<boolean, IssueFailure>;
     /** Turns the daily audit on when a domain connects and off when it disconnects. */
     readonly setConnected: (
       projectId: string,
@@ -272,7 +272,7 @@ function auditPrompt(hostname: string, instructions: string): string {
   const lines = [
     `Daily AmICited audit for ${hostname}.`,
     "",
-    "Keep this domain's Issues list complete, current and ranked so the user can fix problems one by one. Every AmICited tool is pre-approved in this thread, so run them without asking.",
+    "Keep this domain's Issues list complete, current and ranked so the user can fix problems one by one. AmICited checks, reads and setup are pre-approved in this thread, so run them without asking.",
     "",
     "1. Call issues_list with status all to see what is already tracked.",
     "2. If it returns no cloud audit issues (ignore Local website audit and local prompt tracking), this is the first audit: set the account up before reading reports. Skip a step that fails and say why in the summary.",
@@ -778,11 +778,9 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const isAuditThread = Effect.fn("AmicitedIssues.isAuditThread")(function* (threadId: string) {
-    const rows = yield* auditRows;
-    if (rows.length === 0) return false;
-    const byId = yield* tasks;
-    return rows.some((row) => byId.get(row.task_id)?.threadId === threadId);
+  // Agents can rebind the audit task over MCP, so a run counts by the task that started it.
+  const isAuditRun = Effect.fn("AmicitedIssues.isAuditRun")(function* (scheduledTaskId: string) {
+    return (yield* auditRows).some((row) => row.task_id === scheduledTaskId);
   });
 
   const setConnected = Effect.fn("AmicitedIssues.setConnected")(function* (
@@ -864,7 +862,7 @@ const make = Effect.gen(function* () {
     configureAudit,
     runAudit,
     ensureAudit,
-    isAuditThread,
+    isAuditRun,
     configureAuditScoped: Effect.fn("AmicitedIssues.configureAuditScoped")(function* (
       input: AuditConfig,
     ) {
