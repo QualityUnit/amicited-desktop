@@ -244,6 +244,19 @@ function installMainSessionPermissions(session: Electron.Session, applicationUrl
   );
 }
 
+// Another local account can bind the backend's port while it restarts. Until the new
+// backend proves its identity, keep the renderer's bearer token off that port.
+function installBackendRequestGate(
+  session: Electron.Session,
+  backendUrl: URL,
+  isBackendReady: () => boolean,
+): void {
+  session.webRequest.onBeforeRequest(
+    { urls: [`http://${backendUrl.host}/*`, `ws://${backendUrl.host}/*`] },
+    (_details, callback) => callback({ cancel: !isBackendReady() }),
+  );
+}
+
 function isRetryableDevelopmentRendererLoadFailure(input: {
   readonly applicationUrl: string;
   readonly errorCode: number;
@@ -349,6 +362,7 @@ export const make = Effect.gen(function* () {
   const electronApp = yield* ElectronApp.ElectronApp;
   const rendererHistory = yield* DesktopRendererHistory.DesktopRendererHistory;
   const backendReadyRef = yield* Ref.make(false);
+  let backendUrl: URL | undefined;
   let backendHasStarted = false;
   let mainClosedDuringStartup = false;
   const splashWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
@@ -459,6 +473,11 @@ export const make = Effect.gen(function* () {
 
     pendingMainReveals.set(window, Effect.void);
     installMainSessionPermissions(window.webContents.session, applicationUrl);
+    if (backendUrl !== undefined) {
+      installBackendRequestGate(window.webContents.session, backendUrl, () =>
+        Ref.getUnsafe(backendReadyRef),
+      );
+    }
     yield* rendererHistory.register(window.webContents, { surface: "main" });
     if (environment.platform === "darwin") {
       window.setAutoHideCursor(false);
@@ -1069,6 +1088,7 @@ export const make = Effect.gen(function* () {
     showConnectingSplash,
     handleBackendReady: Effect.fn("desktop.window.handleBackendReady")(function* (httpBaseUrl) {
       backendHasStarted = true;
+      backendUrl = httpBaseUrl;
       yield* Ref.set(backendReadyRef, true);
       yield* logWindowInfo("backend ready", { source: "http", url: httpBaseUrl.href });
       if (!mainClosedDuringStartup) yield* createMainIfBackendReady;

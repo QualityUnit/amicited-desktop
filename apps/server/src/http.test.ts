@@ -26,6 +26,11 @@ import {
   MCP_APP_MAX_HTML_BYTES,
 } from "@t3tools/shared/mcpApp";
 import { ORCHESTRATION_PROTOCOL_HEADER } from "@t3tools/contracts";
+import {
+  DESKTOP_BACKEND_IDENTITY_PATH,
+  desktopBackendIdentityProof,
+} from "@t3tools/shared/desktopBootstrapToken";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 
 import * as ServerConfig from "./config.ts";
 import { DESKTOP_RENDERER_ORIGINS } from "./httpCors.ts";
@@ -213,6 +218,43 @@ describe("untraced requests", () => {
       }
       expect(serverSpans).toEqual(["GET", "GET", "GET"]);
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
+
+it.layer(
+  ServerConfig.layerTest(process.cwd(), { prefix: "t3-desktop-identity-test-" }).pipe(
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  ),
+)("desktop backend identity", (it) => {
+  it.effect("signs the desktop's nonce for this port only when started by the desktop", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fetchProof = Effect.fn("HttpTest.fetchProof")(function* (
+        desktopBootstrapSecret: string | undefined,
+        query: string,
+      ) {
+        const services = yield* Layer.build(
+          HttpRouter.serve(ServerHttp.layerDesktopIdentityRoute, { disableListenLog: true }).pipe(
+            Layer.provideMerge(ServerConfig.layer({ ...config, desktopBootstrapSecret })),
+            Layer.provideMerge(NodeHttpServer.layerTest),
+          ),
+        );
+        const response = yield* Context.get(services, HttpClient.HttpClient).execute(
+          HttpClientRequest.get(`${DESKTOP_BACKEND_IDENTITY_PATH}${query}`),
+        );
+        return { status: response.status, body: yield* response.text };
+      });
+
+      const nonce = "0123456789abcdef0123456789abcdef";
+      const answered = yield* fetchProof("secret", `?nonce=${nonce}`);
+      expect(answered.status).toBe(200);
+      expect(answered.body).toBe(yield* desktopBackendIdentityProof("secret", config.port, nonce));
+      expect(answered.body).not.toBe(
+        yield* desktopBackendIdentityProof("secret", config.port + 1, nonce),
+      );
+      expect((yield* fetchProof(undefined, `?nonce=${nonce}`)).status).toBe(404);
+      expect((yield* fetchProof("secret", "")).status).toBe(404);
+    }).pipe(Effect.scoped),
   );
 });
 

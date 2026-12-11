@@ -1,6 +1,9 @@
 import * as Brand from "effect/Brand";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
+import * as Mac from "effect/crypto/Mac";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Hex from "effect/encoding/Hex";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -25,6 +28,10 @@ import {
   DesktopTelemetryControlMessage,
   type DesktopTelemetryControlMessage as DesktopTelemetryControlMessageValue,
 } from "@t3tools/contracts";
+import {
+  DESKTOP_BACKEND_IDENTITY_PATH,
+  desktopBackendIdentityProof,
+} from "@t3tools/shared/desktopBootstrapToken";
 import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/httpReadiness";
 
 import * as DesktopObservability from "../app/DesktopObservability.ts";
@@ -49,7 +56,11 @@ const STARTUP_FAILURE_OUTPUT_CHARS = 4_000;
 const { logWarning: logBackendProcessWarning } =
   DesktopObservability.makeComponentLogger("desktop-backend-process");
 
-type BackendProcessLayerServices = ChildProcessSpawner.ChildProcessSpawner | HttpClient.HttpClient;
+type BackendProcessLayerServices =
+  | ChildProcessSpawner.ChildProcessSpawner
+  | HttpClient.HttpClient
+  | Mac.Mac
+  | SecureRandom.SecureRandom;
 
 type BackendProcessRunRequirements = BackendProcessLayerServices | Scope.Scope;
 
@@ -320,13 +331,42 @@ const closeRun = (
   );
 };
 
-const waitForHttpReady = (
-  options: BackendProcessContext & { readonly timeout: Duration.Duration },
-): Effect.Effect<void, BackendReadinessTimeoutError, HttpClient.HttpClient> => {
-  const readinessUrl = new URL(BACKEND_READINESS_PATH, options.httpBaseUrl);
-  return waitForHttpReadyShared({
+// Another local account can bind a released port and answer 200, so a backend
+// with a secret must sign a fresh nonce before it receives any credential.
+const readinessProbe = Effect.fn("desktop.backendProcess.readinessProbe")(function* (
+  bootstrap: DesktopBackendBootstrapValue,
+) {
+  const secret = bootstrap.desktopBootstrapSecret;
+  if (secret === undefined) {
+    return { path: BACKEND_READINESS_PATH, verifyBody: undefined };
+  }
+  const random = yield* SecureRandom.SecureRandom;
+  const nonce = Hex.encode(yield* random.randomBytes(16));
+  const expected = new TextEncoder().encode(
+    yield* desktopBackendIdentityProof(secret, bootstrap.port, nonce),
+  );
+  return {
+    path: `${DESKTOP_BACKEND_IDENTITY_PATH}?nonce=${nonce}`,
+    verifyBody: (body: string) => Mac.timingSafeEqual(new TextEncoder().encode(body), expected),
+  };
+});
+
+const waitForHttpReady = Effect.fn("desktop.backendProcess.waitForHttpReady")(function* (
+  options: BackendProcessContext & {
+    readonly bootstrap: DesktopBackendBootstrapValue;
+    readonly timeout: Duration.Duration;
+  },
+): Effect.fn.Return<
+  void,
+  BackendReadinessTimeoutError,
+  HttpClient.HttpClient | Mac.Mac | SecureRandom.SecureRandom
+> {
+  const probe = yield* readinessProbe(options.bootstrap);
+  const readinessUrl = new URL(probe.path, options.httpBaseUrl);
+  return yield* waitForHttpReadyShared({
     baseUrl: options.httpBaseUrl.href,
-    path: BACKEND_READINESS_PATH,
+    path: probe.path,
+    ...(probe.verifyBody === undefined ? {} : { verifyBody: probe.verifyBody }),
     timeoutMs: Duration.toMillis(options.timeout),
     intervalMs: Duration.toMillis(DEFAULT_BACKEND_READINESS_INTERVAL),
     probeTimeoutMs: Duration.toMillis(DEFAULT_BACKEND_READINESS_REQUEST_TIMEOUT),
@@ -341,7 +381,7 @@ const waitForHttpReady = (
         cause,
       }),
   });
-};
+});
 
 function drainBackendOutput(
   context: BackendProcessContext & { readonly pid: number },
@@ -553,6 +593,7 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
       entryPath: options.entryPath,
       cwd: options.cwd,
       httpBaseUrl: options.httpBaseUrl,
+      bootstrap: options.bootstrap,
       timeout: options.readinessTimeout ?? DEFAULT_BACKEND_READINESS_TIMEOUT,
     }).pipe(
       Effect.flatMap(() => options.onReady?.() ?? Effect.void),
@@ -617,6 +658,8 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
   | FileSystem.FileSystem
   | ChildProcessSpawner.ChildProcessSpawner
   | HttpClient.HttpClient
+  | Mac.Mac
+  | SecureRandom.SecureRandom
   | DesktopObservability.DesktopBackendOutputLogFactory
   | DesktopTelemetryPublisher.DesktopTelemetryPublisher
   | DesktopBrowserHost.DesktopBrowserHost
@@ -632,6 +675,8 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
   const wslEnvironment = yield* DesktopWslEnvironment.DesktopWslEnvironment;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const httpClient = yield* HttpClient.HttpClient;
+  const mac = yield* Mac.Mac;
+  const random = yield* SecureRandom.SecureRandom;
   const state = yield* SubscriptionRef.make(initialState);
   const mutex = yield* Semaphore.make(1);
   const outputTail = yield* Ref.make("");
@@ -909,11 +954,20 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
               details: `pid=${pid} port=${config.value.bootstrap.port} cwd=${config.value.cwd}`,
             });
           }),
-          onExitObserved: () =>
-            updateActiveRun(runId, (run) => ({
-              ...run,
-              exitObserved: true,
-            })),
+          onExitObserved: Effect.fn("desktop.backendInstance.onExitObserved")(function* () {
+            const wasReady = yield* SubscriptionRef.modify(state, (latest) => {
+              const isCurrentRun = Option.getOrUndefined(latest.active)?.id === runId;
+              const next = withActiveRun(runId, (run) => ({ ...run, exitObserved: true }))(latest);
+              return [
+                isCurrentRun && latest.ready,
+                isCurrentRun ? { ...next, ready: false } : next,
+              ] as const;
+            });
+            // The port is free from here on; don't wait for output to drain to say so.
+            if (wasReady) {
+              yield* spec.onShutdown?.() ?? Effect.void;
+            }
+          }),
           onReady: Effect.fn("desktop.backendInstance.onReady")(function* () {
             const isCurrentRun = yield* SubscriptionRef.modify(state, (latest) => {
               const activeRun = Option.getOrUndefined(latest.active);
@@ -966,6 +1020,8 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
         }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Effect.provideService(HttpClient.HttpClient, httpClient),
+          Effect.provideService(Mac.Mac, mac),
+          Effect.provideService(SecureRandom.SecureRandom, random),
           Scope.provide(runScope),
           Effect.matchEffect({
             onFailure: (error) => finalizeRun(error.message),
