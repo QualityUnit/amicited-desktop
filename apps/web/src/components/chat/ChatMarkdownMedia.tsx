@@ -1,7 +1,7 @@
 import { MISSING_FILE_ACCESS_MESSAGE } from "@t3tools/client-runtime/state/assets";
 import { mediaFileReference, mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import type { AssetResource, EnvironmentId, SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts";
-import { TriangleAlertIcon } from "lucide-react";
+import { FilmIcon, ImageIcon, MusicIcon, TriangleAlertIcon } from "lucide-react";
 import {
   createContext,
   memo,
@@ -11,10 +11,12 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 
 import { useAssetUrlRefresh, useAssetUrlState } from "../../assets/assetUrls";
 import { cn } from "../../lib/utils";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { MediaActions, type MediaActionSource } from "../media/MediaActions";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
@@ -140,6 +142,67 @@ export function ChatMarkdownImageFallback(props: {
     <MediaActions source={props.actionsSource}>{content}</MediaActions>
   ) : (
     content
+  );
+}
+
+const REMOTE_MEDIA_URL_PATTERN = /^(?:https?:)?\/\//i;
+const loadedRemoteMediaUrls = new Set<string>();
+
+function remoteMediaHost(url: string): string | null {
+  if (!REMOTE_MEDIA_URL_PATTERN.test(url)) return null;
+  try {
+    return new URL(url, "https://invalid").hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Markdown can come from a prompt-injected agent that encodes what it read into
+ * a media URL, so a fetch from another host waits for the user's click.
+ */
+export function RemoteMediaGate(props: {
+  readonly url: string;
+  readonly kind: "image" | "video" | "audio";
+  readonly copyMarkdown: string | undefined;
+  readonly children: ReactNode;
+}) {
+  const [, setLoadedUrl] = useState<string | null>(null);
+  const host = remoteMediaHost(props.url);
+  if (host === null || loadedRemoteMediaUrls.has(props.url)) return props.children;
+  const Icon = props.kind === "video" ? FilmIcon : props.kind === "audio" ? MusicIcon : ImageIcon;
+  const label = `Load ${props.kind} from ${host}`;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={label}
+            data-markdown-copy={props.copyMarkdown}
+            className={cn(
+              CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME,
+              "cursor-pointer rounded-md border border-border/40 bg-muted/40 px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
+            onClick={(event) => {
+              // Inside a link the click loads the media instead of following the link.
+              event.preventDefault();
+              event.stopPropagation();
+              loadedRemoteMediaUrls.add(props.url);
+              setLoadedUrl(props.url);
+            }}
+          />
+        }
+      >
+        <span data-thread-find-ignore className="inline-flex items-center gap-1.5">
+          <Icon aria-hidden className="size-3.5 shrink-0" />
+          {label}
+        </span>
+      </TooltipTrigger>
+      <TooltipPopup side="top" className="max-w-sm break-all">
+        {props.url}
+      </TooltipPopup>
+    </Tooltip>
   );
 }
 

@@ -223,6 +223,40 @@ it("reuses the parse of a remounted message that has stable extra plugins", asyn
   expect(parsed).toHaveBeenCalledTimes(1);
 });
 
+describe("ChatMarkdown remote media", () => {
+  it("fetches remote media only after a click", async () => {
+    setup();
+    // A same-origin image stands in for the attacker's server so the load really completes.
+    const leak = `${location.origin}/favicon-16x16.png?d=c2VjcmV0`;
+    await using screen = await renderText(
+      [
+        `![leak](${leak})`,
+        "![clip](//attacker.example/v.mp4)",
+        "![song](https://attacker.example/a.mp3)",
+        "[![badge](https://attacker.example/b.png)](https://example.com)",
+      ].join("\n\n"),
+    );
+    const remoteSources = () =>
+      [...screen.container.querySelectorAll("[src]")]
+        .map((element) => element.getAttribute("src") ?? "")
+        .filter((src) => src.includes("attacker.example") || src.includes("?d="));
+
+    await expect
+      .element(screen.getByRole("button", { name: "Load image from localhost" }))
+      .toBeVisible();
+    for (const label of ["image", "video", "audio"]) {
+      expect(buttonsLabelled(screen.container, `Load ${label} from attacker.example`)).toHaveLength(
+        1,
+      );
+    }
+    expect(remoteSources()).toEqual([]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Load image from localhost" }));
+    await expect.element(screen.getByAltText("leak")).toHaveAttribute("src", leak);
+    expect(remoteSources()).toEqual([leak]);
+  });
+});
+
 describe("ChatMarkdown favicon privacy", () => {
   it("suppresses private link images while preserving public links across updates", async () => {
     setup();

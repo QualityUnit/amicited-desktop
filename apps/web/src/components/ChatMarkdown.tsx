@@ -201,6 +201,7 @@ import {
   ChatMarkdownVideo,
   MarkdownLinkContext,
   markdownImageCopy,
+  RemoteMediaGate,
 } from "./chat/ChatMarkdownMedia";
 import { MarkdownExternalLinkContent } from "./chat/MarkdownExternalLink";
 import { MarkdownFileLink } from "./chat/MarkdownFileLink";
@@ -1400,7 +1401,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       if (imageSource._tag !== "Direct" && !(filePath && threadRef)) {
         return <ChatMarkdownImageFallback alt={altText} copyMarkdown={copyMarkdown} kind="audio" />;
       }
-      return (
+      const audio = (
         <InlineAudioPreview
           key={classifiedSrc}
           name={name}
@@ -1419,6 +1420,13 @@ const CHAT_MARKDOWN_COMPONENTS = {
               ? { src: resolveProtocolRelativeMediaUrl(imageSource.uri) }
               : {})}
         />
+      );
+      return imageSource._tag === "Direct" ? (
+        <RemoteMediaGate url={imageSource.uri} kind="audio" copyMarkdown={copyMarkdown}>
+          {audio}
+        </RemoteMediaGate>
+      ) : (
+        audio
       );
     }
     if (mediaKind === null && imageSource._tag === "WorkspaceFile") {
@@ -1474,32 +1482,33 @@ const CHAT_MARKDOWN_COMPONENTS = {
         src: mediaSrc,
         ...(reference ? { reference } : {}),
       };
-      if (kind === "video") {
-        return (
-          <ChatMarkdownVideo
-            src={mediaSrc}
-            alt={altText}
-            copyMarkdown={copyMarkdown}
-            originalUrl={originalUrl}
-            style={authoredSizeStyle}
-            actionsSource={actionsSource}
-          />
-        );
-      }
       return (
-        <ChatMarkdownImage
-          key={mediaSrc}
-          src={mediaSrc}
-          alt={altText}
-          copyMarkdown={copyMarkdown}
-          standalone={standalone}
-          className={className}
-          style={authoredSizeStyle}
-          imageProps={imageProps}
-          actionsSource={actionsSource}
-          originalUrl={originalUrl}
-          onImageExpand={imageExpand}
-        />
+        <RemoteMediaGate url={imageSource.uri} kind={kind} copyMarkdown={copyMarkdown}>
+          {kind === "video" ? (
+            <ChatMarkdownVideo
+              src={mediaSrc}
+              alt={altText}
+              copyMarkdown={copyMarkdown}
+              originalUrl={originalUrl}
+              style={authoredSizeStyle}
+              actionsSource={actionsSource}
+            />
+          ) : (
+            <ChatMarkdownImage
+              key={mediaSrc}
+              src={mediaSrc}
+              alt={altText}
+              copyMarkdown={copyMarkdown}
+              standalone={standalone}
+              className={className}
+              style={authoredSizeStyle}
+              imageProps={imageProps}
+              actionsSource={actionsSource}
+              originalUrl={originalUrl}
+              onImageExpand={imageExpand}
+            />
+          )}
+        </RemoteMediaGate>
       );
     }
     const hostImageUrl = use(HostImageUrlContext);
