@@ -1,4 +1,6 @@
 import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
+import * as Base64 from "effect/encoding/Base64";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -66,8 +68,23 @@ export class ElectronProtocol extends Context.Service<
   }
 >()("@t3tools/desktop/electron/ElectronProtocol") {}
 
-function makeDesktopContentSecurityPolicy(input: DesktopProtocolRegistrationInput): string {
-  const scriptSources = ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'"];
+// HTML parsing turns CRLF into LF before the browser hashes a script.
+const inlineScripts = (html: string): string[] =>
+  Array.from(
+    html.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi),
+    ([, source = ""]) => source.replace(/\r\n?/g, "\n"),
+  );
+
+function makeDesktopContentSecurityPolicy(
+  input: DesktopProtocolRegistrationInput,
+  inlineScriptHashes: readonly string[] | null,
+): string {
+  // Only the page's own inline scripts may run; the Vite dev server injects its own.
+  const scriptSources = [
+    "'self'",
+    ...(inlineScriptHashes ?? ["'unsafe-inline'"]),
+    "'wasm-unsafe-eval'",
+  ];
 
   // User-configured environment origins are unknown here, so allow supported network schemes.
   // GLTFLoader fetches embedded textures through blob URLs.
@@ -235,6 +252,9 @@ const serveDesktopAsset = Effect.fn("desktop.protocol.serveAsset")(function* (
 /** @public */
 export const make = Effect.gen(function* () {
   const registered = yield* Ref.make(false);
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const digest = yield* Digest.Digest;
   const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const runPromise = Effect.runPromiseWith(context);
 
@@ -242,7 +262,19 @@ export const make = Effect.gen(function* () {
     function* (input: DesktopProtocolRegistrationInput) {
       if (yield* Ref.get(registered)) return;
 
-      const contentSecurityPolicy = makeDesktopContentSecurityPolicy(input);
+      const inlineScriptHashes =
+        "assetDirectory" in input
+          ? yield* fileSystem.readFileString(path.join(input.assetDirectory, "index.html")).pipe(
+              Effect.orElseSucceed(() => ""),
+              Effect.flatMap((html) =>
+                Effect.forEach(inlineScripts(html), (source) =>
+                  digest.digest(Digest.sha256, new TextEncoder().encode(source)),
+                ),
+              ),
+              Effect.map((hashes) => hashes.map((hash) => `'sha256-${Base64.encode(hash)}'`)),
+            )
+          : null;
+      const contentSecurityPolicy = makeDesktopContentSecurityPolicy(input, inlineScriptHashes);
 
       yield* Effect.acquireRelease(
         Effect.try({

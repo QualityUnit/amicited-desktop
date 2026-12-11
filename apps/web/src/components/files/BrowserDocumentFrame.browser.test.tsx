@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 import { render } from "../../../test/render";
 
-import { HtmlRenderDocument } from "./BrowserDocumentFrame";
+import { BrowserDocumentFrame, HtmlRenderDocument } from "./BrowserDocumentFrame";
 
 const sizeChanged = (height: number) => ({
   jsonrpc: "2.0",
@@ -33,6 +33,34 @@ describe("HtmlRenderDocument", () => {
     window.postMessage(sizeChanged(999), "*");
     await delivered;
     expect(onContentHeight).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("BrowserDocumentFrame", () => {
+  it("keeps workspace HTML from opening windows on its own", async () => {
+    using pageUrl = (() => {
+      const page = `<script>parent.postMessage(window.open("about:blank") === null ? "blocked" : "opened", "*");</script>`;
+      const url = URL.createObjectURL(new Blob([page], { type: "text/html" }));
+      return { url, [Symbol.dispose]: () => URL.revokeObjectURL(url) };
+    })();
+    using listener = (() => {
+      const controller = new AbortController();
+      const result = new Promise<unknown>((resolve) =>
+        window.addEventListener(
+          "message",
+          (event) => {
+            if (event.data === "blocked" || event.data === "opened") resolve(event.data);
+          },
+          { signal: controller.signal },
+        ),
+      );
+      return { result, [Symbol.dispose]: () => controller.abort() };
+    })();
+    await using _screen = await render(
+      <BrowserDocumentFrame src={pageUrl.url} title="report.html" pdf={false} />,
+    );
+
+    expect(await listener.result).toBe("blocked");
   });
 });
 

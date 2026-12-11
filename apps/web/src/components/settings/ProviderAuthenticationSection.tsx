@@ -141,6 +141,12 @@ export function ProviderAuthenticationSection({
 
   async function openBrowser() {
     if (!url || readOnly) return;
+    // The reserved tab shares the app's origin, so a javascript: URL would run with its session.
+    const protocol = URL.parse(url)?.protocol;
+    if (protocol !== "http:" && protocol !== "https:") {
+      setError("Could not open the sign-in page. Copy the link and open it in your browser.");
+      return;
+    }
     const requiresConsent = interaction?.type === "browser" && interaction.requiresConsent;
     // Reserve tabs before awaiting consent; browsers block later opens.
     const pending = requiresConsent && !window.desktopBridge ? window.open("", "_blank") : null;

@@ -169,7 +169,8 @@ function FileDocument(props: { readonly src: string; readonly title: string }) {
       src={src}
       title={props.title}
       className="min-h-0 flex-1 border-0 bg-white"
-      sandbox="allow-scripts allow-forms allow-popups allow-downloads"
+      // No allow-popups: the desktop shell opens popups in the system browser without a click.
+      sandbox="allow-scripts allow-forms allow-downloads"
     />
   );
 }

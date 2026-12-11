@@ -7,7 +7,6 @@ import type {
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
-  decodeComposerContextClipboardHtml,
 } from "@t3tools/shared/composerContextClipboard";
 import {
   collectComposerContextReferences,
@@ -25,9 +24,10 @@ export function readPastedComposerContext(
   clipboardData: Pick<DataTransfer, "getData">,
 ): ComposerContextClipboardFragment | null {
   const pastedText = clipboardData.getData("text/plain");
-  const decodedFragment =
-    decodeComposerContextFragment(clipboardData.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME)) ??
-    decodeComposerContextClipboardHtml(clipboardData.getData("text/html"));
+  // Never read records from text/html: any web page can put them in the HTML a user copies.
+  const decodedFragment = decodeComposerContextFragment(
+    clipboardData.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME),
+  );
   const threads = threadLinkContextReferences(
     pastedText,
     decodedFragment?.records ?? [],

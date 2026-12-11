@@ -673,8 +673,13 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
           }
         : {};
     };
+    // A page on another localhost port is same-site and gets the session cookie in its frames.
+    const frameHeaders = isHtml
+      ? { "Content-Security-Policy": "frame-ancestors 'none'", "X-Frame-Options": "DENY" }
+      : {};
     const headers: Record<string, string> = {
       "Cache-Control": cacheControl,
+      ...frameHeaders,
       ...validators(fileInfo),
     };
     const etag = headers.ETag;
@@ -711,6 +716,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
       return HttpServerResponse.uint8Array(bytes, {
         headers: {
           "Cache-Control": cacheControl,
+          ...frameHeaders,
           ...validators({ ...info, size: ByteSize.bytes(bytes.byteLength) }),
         },
         contentType,
