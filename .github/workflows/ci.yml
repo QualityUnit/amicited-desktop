@@ -59,7 +59,6 @@ jobs:
   lint:
     permissions:
       contents: read
-      id-token: write
     name: Lint
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -112,7 +111,6 @@ jobs:
   build:
     permissions:
       contents: read
-      id-token: write
     name: Build and Typecheck
     needs: changes
     if: ${{ !cancelled() && (needs.changes.outputs.build != 'false' || needs.changes.outputs.typecheck != 'false') }}
@@ -205,7 +203,6 @@ jobs:
   test:
     permissions:
       contents: read
-      id-token: write
     name: Test
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
@@ -286,7 +283,6 @@ jobs:
   test_web:
     permissions:
       contents: read
-      id-token: write
     name: Test Web
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test_web != 'false' }}
@@ -351,7 +347,6 @@ jobs:
   test_server:
     permissions:
       contents: read
-      id-token: write
     name: Test Server ${{ matrix.shard }}
     runs-on: ubuntu-24.04
     # Shards take 2-5 minutes. When the shared task cache throttles reads, each
@@ -528,7 +523,6 @@ jobs:
   release_smoke:
     permissions:
       contents: read
-      id-token: write
     name: Release Smoke
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.release_smoke != 'false' }}

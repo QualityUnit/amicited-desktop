@@ -7,8 +7,8 @@ name: Desktop macOS Preview Publish
 #
 # Gate, in order: the completed build run belongs to an open PR that still
 # carries the preview:mac label and whose head is the built commit, and the PR
-# author is trusted by the vouch list. A maintainer applying the label alone is
-# not enough, since the bundle gets signed with the Developer ID certificate.
+# author is listed in .github/VOUCHED.td. A maintainer applying the label alone
+# is not enough, since the bundle gets signed with the Developer ID certificate.
 #
 # The label is consumed here once the gate passes, so it only ever covers the
 # one commit a maintainer applied it to. A later push builds nothing until the
@@ -129,16 +129,28 @@ jobs:
             core.setOutput("author", pull.user.login);
 
       # Reads VOUCHED.td from the default branch through the API, so a PR
-      # cannot vouch for itself.
+      # cannot vouch for itself. Unlike mitchellh/vouch's check-user, write
+      # access alone does not count: signing needs an explicit entry.
       - id: vouch
         name: Check PR author trust
         if: steps.pr.outputs.eligible == 'true'
-        uses: mitchellh/vouch/action/check-user@d66fa29a64600490892131ad87597c30c91fcac4 # v1
-        with:
-          user: ${{ steps.pr.outputs.author }}
-          allow-fail: true
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          AUTHOR: ${{ steps.pr.outputs.author }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/contents/.github/VOUCHED.td" --jq '.content' | base64 --decode > "$RUNNER_TEMP/VOUCHED.td"
+          # Handles are normalized to github:<login> so awk compares text, not numbers.
+          status="$(awk -v user="github:${AUTHOR,,}" '
+            {
+              line = tolower($0); sub(/^[[:space:]]+/, "", line); split(line, field, /[[:space:]]+/)
+              handle = field[1]; denounce = sub(/^-/, "", handle); sub(/^github:/, "", handle)
+            }
+            "github:" handle == user { if (denounce) denounced = 1; else vouched = 1 }
+            END { print denounced ? "denounced" : vouched ? "vouched" : "unknown" }
+          ' "$RUNNER_TEMP/VOUCHED.td")"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
 
       # The label authorized exactly this build, so take it now, before the
       # long signing job. Removing it with GITHUB_TOKEN does not fire the
@@ -182,7 +194,7 @@ jobs:
             exit 0
           fi
           case "$VOUCH_STATUS" in
-            bot|collaborator|vouched)
+            vouched)
               echo "Author $AUTHOR is trusted ($VOUCH_STATUS)."
               echo "eligible=true" >> "$GITHUB_OUTPUT"
               ;;

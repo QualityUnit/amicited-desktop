@@ -618,6 +618,9 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ needs.preflight.outputs.ref }}
+          # The release actions take the token as an input, so dependency
+          # installs never see it in .git/config.
+          persist-credentials: false
           # Release notes need history back to the previous tag, not file contents.
           fetch-depth: 0
           filter: blob:none
@@ -1026,8 +1029,8 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-          token: ${{ steps.app_token.outputs.token || github.token }}
-          persist-credentials: true
+          # Only the push step gets the push token, so installs cannot read it.
+          persist-credentials: false
           sparse-checkout: |
             /*
             !/.repos/
@@ -1057,6 +1060,7 @@ jobs:
         shell: bash
         env:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          PUSH_TOKEN: ${{ steps.app_token.outputs.token || github.token }}
         run: |
           if git diff --quiet -- apps/server/package.json apps/desktop/package.json apps/web/package.json packages/contracts/package.json pnpm-lock.yaml; then
             echo "No version changes to commit."
@@ -1068,7 +1072,11 @@ jobs:
 
           git add apps/server/package.json apps/desktop/package.json apps/web/package.json packages/contracts/package.json pnpm-lock.yaml
           git commit --no-verify -m "chore(release): prepare $RELEASE_TAG"
-          git push origin HEAD:main
+          # The helper reads the token from the environment, keeping it out of argv.
+          # shellcheck disable=SC2016
+          git -c credential.helper= \
+            -c 'credential.helper=!f() { echo username=x-access-token; echo "password=${PUSH_TOKEN}"; }; f' \
+            push origin HEAD:main
 
   announce_discord:
     name: Announce release on Discord
