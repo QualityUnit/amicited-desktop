@@ -425,8 +425,12 @@ it.effect.skipIf(windowsHost)(
       assert.deepEqual(yield* launch("linux", script), ["xdg-open", folder]);
       // Reveal would open the parent, which here is the script itself.
       assert.equal(yield* launch("linux", path.join(script, "x")), undefined);
+      assert.equal(yield* launch("linux", path.join(script, "a", "x")), undefined);
       assert.equal(yield* launch("linux", backslashFolder, { ...wsl, DISPLAY: "" }), undefined);
       assert.deepEqual(yield* launch("linux", backslashFolder, wsl), ["xdg-open", backslashFolder]);
+      for (const cwd of [`${bundle}/..`, `${folder}.`, `${folder} `]) {
+        assert.equal(yield* launch("linux", cwd, { ...wsl, DISPLAY: "" }), undefined);
+      }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

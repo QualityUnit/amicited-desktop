@@ -499,8 +499,9 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
   if (command === undefined) {
     return yield* new ExternalLauncherUnsupportedEditorError({ editor: input.editor });
   }
-  // A literal backslash in a Linux name becomes a separator in Explorer's UNC path.
-  if (command === "explorer.exe" && input.cwd.includes("\\")) {
+  // Win32 reads "\" as a separator, collapses "." and "..", and drops trailing dots and spaces,
+  // so Explorer could open another item than the Linux path that was checked.
+  if (command === "explorer.exe" && input.cwd.split("/").some((name) => /\\|[. ]$/.test(name))) {
     if (!hasGraphicalLinuxSession(env) || !(yield* isUsableFileManagerCommand("xdg-open", env))) {
       return yield* new ExternalLauncherUnsupportedTargetError({ editor: input.editor });
     }
@@ -654,11 +655,15 @@ const tryRevealLinuxItem = Effect.fn("externalLauncher.tryRevealLinuxItem")(
   }),
 );
 
+// Only a missing path counts as absent; any other failure leaves the path unverified.
 const statType = (target: string) =>
   FileSystem.FileSystem.pipe(
     Effect.flatMap((fileSystem) => fileSystem.stat(target)),
-    Effect.map((info) => info.type),
-    Effect.orElseSucceed(() => undefined),
+    Effect.map((info): string => info.type),
+    Effect.catchTags({
+      PlatformError: (error) =>
+        Effect.succeed(error.reason._tag === "NotFound" ? undefined : "Unverified"),
+    }),
   );
 
 // open, explorer and xdg-open run a file (or a macOS bundle) with its default handler,
