@@ -7,6 +7,7 @@ import {
   memo,
   use,
   useState,
+  useSyncExternalStore,
   type ComponentProps,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -147,9 +148,21 @@ export function ChatMarkdownImageFallback(props: {
 
 const REMOTE_MEDIA_URL_PATTERN = /^(?:https?:)?\/\//i;
 const loadedRemoteMediaUrls = new Set<string>();
+const remoteMediaListeners = new Set<() => void>();
+
+function subscribeRemoteMedia(listener: () => void) {
+  remoteMediaListeners.add(listener);
+  return () => {
+    remoteMediaListeners.delete(listener);
+  };
+}
+
+function loadRemoteMedia(url: string) {
+  loadedRemoteMediaUrls.add(url);
+  for (const listener of remoteMediaListeners) listener();
+}
 
 function remoteMediaHost(url: string): string | null {
-  if (!REMOTE_MEDIA_URL_PATTERN.test(url)) return null;
   try {
     return new URL(url, "https://invalid").hostname || null;
   } catch {
@@ -167,11 +180,13 @@ export function RemoteMediaGate(props: {
   readonly copyMarkdown: string | undefined;
   readonly children: ReactNode;
 }) {
-  const [, setLoadedUrl] = useState<string | null>(null);
+  const loaded = useSyncExternalStore(subscribeRemoteMedia, () =>
+    loadedRemoteMediaUrls.has(props.url),
+  );
+  if (loaded || !REMOTE_MEDIA_URL_PATTERN.test(props.url)) return props.children;
   const host = remoteMediaHost(props.url);
-  if (host === null || loadedRemoteMediaUrls.has(props.url)) return props.children;
   const Icon = props.kind === "video" ? FilmIcon : props.kind === "audio" ? MusicIcon : ImageIcon;
-  const label = `Load ${props.kind} from ${host}`;
+  const label = host === null ? `Load ${props.kind}` : `Load ${props.kind} from ${host}`;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -188,8 +203,7 @@ export function RemoteMediaGate(props: {
               // Inside a link the click loads the media instead of following the link.
               event.preventDefault();
               event.stopPropagation();
-              loadedRemoteMediaUrls.add(props.url);
-              setLoadedUrl(props.url);
+              loadRemoteMedia(props.url);
             }}
           />
         }

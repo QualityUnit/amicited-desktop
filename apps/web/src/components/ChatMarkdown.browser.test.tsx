@@ -231,6 +231,7 @@ describe("ChatMarkdown remote media", () => {
     await using screen = await renderText(
       [
         `![leak](${leak})`,
+        `![leak again](${leak})`,
         "![clip](//attacker.example/v.mp4)",
         "![song](https://attacker.example/a.mp3)",
         "[![badge](https://attacker.example/b.png)](https://example.com)",
@@ -242,8 +243,8 @@ describe("ChatMarkdown remote media", () => {
         .filter((src) => src.includes("attacker.example") || src.includes("?d="));
 
     await expect
-      .element(screen.getByRole("button", { name: "Load image from localhost" }))
-      .toBeVisible();
+      .poll(() => buttonsLabelled(screen.container, "Load image from localhost"))
+      .toHaveLength(2);
     for (const label of ["image", "video", "audio"]) {
       expect(buttonsLabelled(screen.container, `Load ${label} from attacker.example`)).toHaveLength(
         1,
@@ -251,9 +252,10 @@ describe("ChatMarkdown remote media", () => {
     }
     expect(remoteSources()).toEqual([]);
 
-    await userEvent.click(screen.getByRole("button", { name: "Load image from localhost" }));
-    await expect.element(screen.getByAltText("leak")).toHaveAttribute("src", leak);
-    expect(remoteSources()).toEqual([leak]);
+    await userEvent.click(buttonsLabelled(screen.container, "Load image from localhost")[0]!);
+    await expect.element(screen.getByAltText("leak", { exact: true })).toHaveAttribute("src", leak);
+    await expect.element(screen.getByAltText("leak again")).toHaveAttribute("src", leak);
+    expect(remoteSources()).toEqual([leak, leak]);
   });
 });
 
