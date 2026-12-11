@@ -21,6 +21,10 @@ updates:
   # too, so one grouped PR keeps lockfile conflicts to a minimum.
   - package-ecosystem: npm
     directory: /
+    # .repos holds read-only upstream references (AGENTS.md); never bump them. This covers
+    # version updates only: security updates and alerts ignore exclude-paths.
+    exclude-paths:
+      - ".repos/**"
     schedule:
       interval: weekly
     cooldown:
