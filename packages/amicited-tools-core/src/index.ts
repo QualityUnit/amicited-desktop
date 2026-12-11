@@ -206,7 +206,8 @@ export function marketingTarget(
     try {
       return ` on ${new URL(website.includes("://") ? website : `https://${website}`).hostname}`;
     } catch {
-      return ` on ${website}`;
+      // Agent free text never reaches an approval title.
+      return "";
     }
   }
   if (typeof r.query === "string" && r.query) return ` for ${JSON.stringify(r.query)}`;

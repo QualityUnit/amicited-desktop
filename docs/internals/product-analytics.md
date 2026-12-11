@@ -9,7 +9,7 @@ growth is measured, so Desktop must use FlowHunt's vocabulary instead of its own
 Each occurrence is one request, sent when it happens:
 
 ```
-POST {AMICITED_FLOWHUNT_URL or https://api.flowhunt.io}/v2/amicited/desktop/usage
+POST {AMICITED_FLOWHUNT_URL in dev builds, else https://api.flowhunt.io}/v2/amicited/desktop/usage
 Authorization: Bearer <desktop account token>
 { event_id, workspace_id, occurred_at, feature_group, feature, client, channel, active, error }
 ```
