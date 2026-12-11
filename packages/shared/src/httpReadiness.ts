@@ -38,6 +38,8 @@ export const waitForHttpReady = Effect.fn("shared.httpReadiness.waitForHttpReady
   readonly timeoutMs?: number;
   readonly intervalMs?: number;
   readonly probeTimeoutMs?: number;
+  /** A 200 whose body fails this check counts as a failed probe and is retried. */
+  readonly verifyBody?: (body: string) => boolean;
   readonly makeError: (info: {
     readonly requestUrl: string;
     readonly probeTimeoutMs: number;
@@ -102,7 +104,20 @@ export const waitForHttpReady = Effect.fn("shared.httpReadiness.waitForHttpReady
         ),
       ),
     ),
-    HttpClient.tap((response) => response.text.pipe(Effect.ignore)),
+    HttpClient.tap((response) => {
+      const verifyBody = input.verifyBody;
+      return verifyBody === undefined
+        ? response.text.pipe(Effect.ignore)
+        : response.text.pipe(
+            Effect.flatMap((body) =>
+              verifyBody(body) ? Effect.void : Effect.fail({ kind: "unverified-response" }),
+            ),
+            Effect.mapError((cause) => fail(cause)),
+            Effect.tapError((cause) =>
+              Ref.set(lastProbeFailure, { attempt, cause: describeReadinessCause(cause) }),
+            ),
+          );
+    }),
     HttpClient.retry(retryPolicy),
   );
 

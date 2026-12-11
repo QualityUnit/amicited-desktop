@@ -5,6 +5,10 @@ import {
   EnvironmentHttpApi,
 } from "@t3tools/contracts";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
+import {
+  DESKTOP_BACKEND_IDENTITY_PATH,
+  desktopBackendIdentityProof,
+} from "@t3tools/shared/desktopBootstrapToken";
 import { injectMcpAppCookieBootstrap, injectMcpAppThemeBootstrap } from "@t3tools/shared/mcpApp";
 import { decodeOtlpTraceRecords } from "@t3tools/shared/observability";
 import * as ByteSize from "effect/ByteSize";
@@ -337,6 +341,26 @@ export const layerServerEnvironmentHttpApi = HttpApiBuilder.group(
         return yield* serverEnvironment.getDescriptor;
       }),
     );
+  }),
+);
+
+const DESKTOP_IDENTITY_NONCE = /^[0-9a-f]{32,128}$/;
+
+// The desktop's readiness probe: only the backend it started knows the secret.
+export const layerDesktopIdentityRoute = HttpRouter.add(
+  "GET",
+  DESKTOP_BACKEND_IDENTITY_PATH,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const nonce = Option.getOrUndefined(requestUrl(request))?.searchParams.get("nonce");
+    const secret = config.desktopBootstrapSecret;
+    if (secret === undefined || !nonce || !DESKTOP_IDENTITY_NONCE.test(nonce)) {
+      return HttpServerResponse.empty({ status: 404 });
+    }
+    return HttpServerResponse.text(yield* desktopBackendIdentityProof(secret, config.port, nonce), {
+      headers: { "cache-control": "no-store" },
+    });
   }),
 );
 

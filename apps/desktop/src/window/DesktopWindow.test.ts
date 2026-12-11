@@ -96,6 +96,7 @@ function makeFakeBrowserWindow() {
     session: {
       setPermissionRequestHandler: vi.fn(),
       setPermissionCheckHandler: vi.fn(),
+      webRequest: { onBeforeRequest: vi.fn() },
     },
     setBackgroundThrottling: vi.fn(),
     setWindowOpenHandler: vi.fn(),
@@ -1139,6 +1140,40 @@ describe("DesktopWindow", () => {
         for (const src of ["file:///etc/passwd", "amicited-dev://app/", "javascript:alert(1)"]) {
           assert.isTrue(attach(src).prevented, src);
         }
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("keeps renderer requests off the backend port while the backend is not ready", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        const [filter, listener] =
+          fakeWindow.session.webRequest.onBeforeRequest.mock.lastCall ?? [];
+        assert.deepStrictEqual(filter, {
+          urls: ["http://127.0.0.1:3773/*", "ws://127.0.0.1:3773/*"],
+        });
+        const cancelled = () => {
+          let result: boolean | undefined;
+          listener({}, (response: { cancel: boolean }) => {
+            result = response.cancel;
+          });
+          return result;
+        };
+        assert.isFalse(cancelled());
+        yield* desktopWindow.handleBackendNotReady;
+        assert.isTrue(cancelled());
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        assert.isFalse(cancelled());
       }).pipe(Effect.provide(layer));
     }),
   );

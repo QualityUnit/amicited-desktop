@@ -22,7 +22,9 @@ const BOOTSTRAP_TRANSIENT_RETRY_TIMEOUT = Duration.seconds(15);
 const BOOTSTRAP_TRANSIENT_RETRY_INTERVAL = Duration.millis(500);
 const TRANSIENT_BOOTSTRAP_STATUS_CODES = new Set([502, 503, 504]);
 
-const isTransientBearerBootstrapError = (error: RemoteEnvironmentRequestError): boolean => {
+const isTransientBearerBootstrapError = (
+  error: RemoteEnvironmentRequestError | DesktopLocalEnvironmentAuthBackendNotConfiguredError,
+): boolean => {
   switch (error._tag) {
     case "RemoteEnvironmentAuthFetchError":
     case "RemoteEnvironmentAuthTimeoutError":
@@ -102,15 +104,21 @@ export const make = Effect.gen(function* () {
         if (!credential) {
           return yield* new DesktopLocalEnvironmentAuthBackendNotConfiguredError();
         }
-        const session = yield* bootstrapRemoteBearerSession({
+        const exchange = bootstrapRemoteBearerSession({
           httpBaseUrl: config.httpBaseUrl.href,
           credential,
           clientMetadata: {
             label: PRODUCT_NAME,
             deviceType: "desktop",
           },
+        }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+        // A restart between attempts frees the port; send the token only to a verified backend.
+        const session = yield* Effect.gen(function* () {
+          if (!(yield* primary.waitForReady(Duration.infinity))) {
+            return yield* new DesktopLocalEnvironmentAuthBackendNotConfiguredError();
+          }
+          return yield* exchange;
         }).pipe(
-          Effect.provideService(HttpClient.HttpClient, httpClient),
           Effect.retry({
             while: isTransientBearerBootstrapError,
             schedule: Schedule.spaced(BOOTSTRAP_TRANSIENT_RETRY_INTERVAL),

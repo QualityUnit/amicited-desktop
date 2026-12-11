@@ -100,6 +100,72 @@ describe("DesktopLocalEnvironmentAuth", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect("rechecks backend readiness before retrying the exchange", () =>
+    Effect.gen(function* () {
+      const requestCount = yield* Ref.make(0);
+      const backendDown = yield* Ref.make(false);
+      const backendBack = yield* Deferred.make<void>();
+      const layerHttpClient = Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.gen(function* () {
+            const count = yield* Ref.updateAndGet(requestCount, (n) => n + 1);
+            if (count === 1) {
+              // The backend dies mid-exchange; its port is free until the restart is verified.
+              yield* Ref.set(backendDown, true);
+              return HttpClientResponse.fromWeb(request, new Response(null, { status: 502 }));
+            }
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(
+                JSON.stringify({
+                  access_token: "desktop-bearer-token",
+                  issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
+                  token_type: "Bearer",
+                  expires_in: 3600,
+                  scope: "orchestration:read",
+                }),
+                { status: 200, headers: { "content-type": "application/json" } },
+              ),
+            );
+          }),
+        ),
+      );
+      const layerPool = Layer.succeed(DesktopBackendPool.DesktopBackendPool, {
+        list: Effect.succeed([
+          {
+            id: PRIMARY_LOCAL_ENVIRONMENT_ID,
+            label: Effect.succeed("Windows"),
+            currentConfig: Effect.succeedSome(config),
+            waitForReady: () =>
+              Ref.get(backendDown).pipe(
+                Effect.flatMap((down) =>
+                  down ? Deferred.await(backendBack).pipe(Effect.as(true)) : Effect.succeed(true),
+                ),
+              ),
+          },
+        ]),
+      } as unknown as DesktopBackendPool.DesktopBackendPool["Service"]);
+      const layerTest = DesktopLocalEnvironmentAuth.layer.pipe(
+        Layer.provide(Layer.mergeAll(layerPool, layerHttpClient, NodeCrypto.layerMac)),
+      );
+
+      const token = yield* Effect.gen(function* () {
+        const auth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
+        const fiber = yield* auth.getBearerToken.pipe(Effect.forkChild);
+        yield* TestClock.adjust(Duration.seconds(1));
+        assert.strictEqual(yield* Ref.get(requestCount), 1);
+        yield* Ref.set(backendDown, false);
+        yield* Deferred.succeed(backendBack, undefined);
+        yield* TestClock.adjust(Duration.seconds(1));
+        return yield* Fiber.join(fiber);
+      }).pipe(Effect.provide(layerTest));
+
+      assert.strictEqual(token, "desktop-bearer-token");
+      assert.strictEqual(yield* Ref.get(requestCount), 2);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect(
     "exchanges the current window's token when the backend was launched with a secret",
     () =>
