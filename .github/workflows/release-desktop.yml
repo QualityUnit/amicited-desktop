@@ -104,6 +104,9 @@ jobs:
     # Windows waits for the Linux CLI archive inside its own budget (see
     # "Wait for Linux CLI archive"), so it gets that wait on top of the usual 30.
     timeout-minutes: ${{ inputs.platform == 'win' && 90 || 60 }}
+    # Signing secrets are environment secrets, not repository secrets. `release` only deploys
+    # from main and v* tags; any other ref gets `release-preview`, which waits for a maintainer.
+    environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'release' || 'release-preview' }}
     steps:
       # This repository is public, so Git needs no credentials. checkout's
       # credential cleanup runs submodule foreach even with submodules disabled,
