@@ -98,9 +98,10 @@ export function assetResponseHeaders(
     readonly mimeType?: string;
   },
 ): Record<string, string> {
-  const lowerPath = filePath.toLowerCase();
+  // HttpServerResponse.file serves this type when no Content-Type is set.
+  const pathMimeType = Option.getOrUndefined(Mime.getType(filePath));
   const inlineMimeType = options?.mimeType?.split(";", 1)[0]?.trim();
-  return {
+  const headers: Record<string, string> = {
     "Cache-Control": "private, max-age=3600",
     "X-Content-Type-Options": "nosniff",
     ...(options?.download
@@ -124,16 +125,18 @@ export function assetResponseHeaders(
                 ? { "Content-Security-Policy": HTML_CONTENT_SECURITY_POLICY }
                 : {}),
             }
-          : lowerPath.endsWith(".html") || lowerPath.endsWith(".htm")
+          : pathMimeType === "text/html"
             ? {
                 "Content-Type": "text/html; charset=utf-8",
                 "Content-Security-Policy": HTML_CONTENT_SECURITY_POLICY,
               }
             : {}),
-    ...(!options?.download && lowerPath.endsWith(".svg")
-      ? { "Content-Security-Policy": SVG_CONTENT_SECURITY_POLICY }
-      : {}),
   };
+  const servedMimeType = headers["Content-Type"] ?? pathMimeType ?? "";
+  if (!options?.download && /\/xml(?:$|-)|\+xml$/i.test(servedMimeType)) {
+    headers["Content-Security-Policy"] = SVG_CONTENT_SECURITY_POLICY;
+  }
+  return headers;
 }
 
 function assetByteRange(header: string, size: bigint) {

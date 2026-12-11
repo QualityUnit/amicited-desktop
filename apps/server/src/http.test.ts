@@ -793,6 +793,21 @@ describe("assetResponseHeaders", () => {
       "Content-Security-Policy",
     );
   });
+  it("sandboxes every file whose served type is HTML or XML, whatever its extension", () => {
+    expect(assetResponseHeaders("/workspace/report.shtml")).toMatchObject({
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups allow-downloads",
+    });
+    for (const file of ["report.xhtml", "report.XHT", "feed.xml", "style.xsl", "image.svgz"]) {
+      expect(assetResponseHeaders(`/workspace/${file}`)).toHaveProperty(
+        "Content-Security-Policy",
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      );
+    }
+    expect(assetResponseHeaders("/workspace/photo.png")).not.toHaveProperty(
+      "Content-Security-Policy",
+    );
+  });
   it("serves inline attachment documents with their declared mime type", () => {
     expect(
       assetResponseHeaders("/attachments/upload.bin", { mimeType: "application/pdf" }),
