@@ -146,7 +146,8 @@ describe("server browser element refs", () => {
 
   it("shows dotted fields as dots wherever their value appears, keeping text values and refs", async () => {
     await page.setContent(`
-      <table><tr><td>password:</td><td><input id="pw" type="password" aria-label="Password"></td></tr></table>
+      <span id="pwl">password: <input id="pw" type="password" aria-label="Password"></span>
+      <button aria-labelledby="pwl"></button>
       <input aria-label="Username" value="maria">
       <input type="password" aria-label='saved" [ref=e2]: x' placeholder="hint" value="saved-pass">
       <input type="password" role="combobox" aria-label="Code" value="role-pass">
@@ -171,7 +172,7 @@ describe("server browser element refs", () => {
     );
     expect(result.visibleText).not.toContain("editable-pass");
     expect(result.visibleText).toContain("Order ••••••••-2");
-    expect(tree).toMatch(/row "password: •+"/);
+    expect(tree).toMatch(/button "password: •+"/);
     expect(tree).toMatch(/textbox "Username" [^\n]*: maria$/m);
     const line = tree.split("\n").find((line) => line.includes('textbox "Password"'));
     expect(line).toMatch(/: •+$/);
