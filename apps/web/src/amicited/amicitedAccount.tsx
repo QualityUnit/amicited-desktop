@@ -262,7 +262,7 @@ export function AccountSettings() {
           title={planLabel(current.plan)}
           description={
             full
-              ? "Cloud tracking, plus local audits and 20 prompts a day on this computer."
+              ? "Cloud tracking, plus 20 prompts a day on this computer."
               : "Local audits and 20 prompts a day on this computer. Cloud tracking needs a plan."
           }
           control={
