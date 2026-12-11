@@ -58,31 +58,6 @@ const setupBaseDir = Effect.fn("browserSetup.baseDir")(function* (explicit: Opti
 
 const LOADED_APPARMOR_PROFILES = "/sys/kernel/security/apparmor/profiles";
 
-const getentEntry = Effect.fn("browserSetup.getentEntry")(function* (
-  database: "passwd" | "group",
-  id: number,
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const entry = yield* spawner
-    .string(
-      ChildProcess.make("getent", [database, String(id)], { stdin: "ignore", stderr: "ignore" }),
-    )
-    .pipe(Effect.orElseSucceed(() => ""));
-  return entry.trim().split(":");
-});
-
-/** A umask of 002 leaves homes writable by the owner's own group, which adds no writer. */
-const privateGroup = Effect.fn("browserSetup.privateGroup")(function* (uid: number, gid: number) {
-  const [user] = yield* getentEntry("passwd", uid);
-  const [group, , , members = ""] = yield* getentEntry("group", gid);
-  return (
-    user !== undefined &&
-    user !== "" &&
-    group === user &&
-    members.split(",").every((member) => member === "" || member === user)
-  );
-});
-
 /** The profile trusts whoever can write the home or replace it: only its owner and root may. */
 export const checkHomeTrusted = Effect.fn("browserSetup.checkHomeTrusted")(function* (
   baseDir: string,
@@ -104,16 +79,17 @@ export const checkHomeTrusted = Effect.fn("browserSetup.checkHomeTrusted")(funct
       .stat(dir)
       .pipe(Effect.mapError((cause) => refuse(`could not check ${dir}: ${cause.message}`)));
     const uid = Option.getOrUndefined(info.uid);
-    const gid = Option.getOrUndefined(info.gid);
     owner ??= uid;
-    // Sticky directories such as /tmp count too: the profile outlives a home deleted there.
-    const sharedWrite =
-      (info.mode & 0o002) !== 0 ||
-      ((info.mode & 0o020) !== 0 &&
-        (uid === undefined || gid === undefined || !(yield* privateGroup(uid, gid))));
-    if (info.type !== "Directory" || (uid !== 0 && uid !== owner) || sharedWrite) {
+    // Group write counts too: on Linux it is also the ACL mask that lets named users write.
+    // Sticky directories such as /tmp count: the profile outlives a home deleted there.
+    if (
+      info.type !== "Directory" ||
+      uid === undefined ||
+      (uid !== 0 && uid !== owner) ||
+      (info.mode & 0o022) !== 0
+    ) {
       return yield* refuse(
-        `${dir} can be changed by users other than ${home}'s owner and root, who could then use the profile. Fix its owner, or remove write access for its group and others, then run this again.`,
+        `${dir} can be changed by users other than ${home}'s owner and root, who could then use the profile. Fix its owner, or remove write access for its group and others (chmod go-w ${dir}), then run this again.`,
       );
     }
     if (dir === path.dirname(dir)) return home;
