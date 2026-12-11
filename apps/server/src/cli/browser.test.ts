@@ -21,7 +21,7 @@ const checkHome = (home: string, dirs: Readonly<Record<string, readonly [number,
       pathOrDescriptor: path,
     });
   return checkHomeTrusted(home).pipe(
-    Effect.as("trusted"),
+    Effect.map((resolved) => `trusted ${resolved}`),
     Effect.catchTags({ BrowserSetupStepError: (error) => Effect.succeed(error.detail) }),
     Effect.provide(
       Layer.merge(
@@ -63,24 +63,29 @@ describe("checkHomeTrusted", () => {
           "/home/me": [1000, 0o750],
           "/home/me/.amicited": [1000, 0o700],
         }),
-      ).toBe("trusted");
-      expect(yield* checkHome("/tmp/mine", { "/tmp/mine": [1000, 0o700] })).toBe("trusted");
+      ).toBe("trusted /home/me/.amicited");
       // A umask of 002 leaves homes writable by the owner's private group.
       expect(
         yield* checkHome("/home/me/.amicited", {
           "/home/me": [1000, 0o750],
           "/home/me/.amicited": [1000, 0o775],
         }),
-      ).toBe("trusted");
+      ).toBe("trusted /home/me/.amicited");
     }),
   );
 
-  it.effect("refuses a home another user could create, replace or write", () =>
+  it.effect("refuses a home another user could create, replace or write, even under /tmp", () =>
     Effect.gen(function* () {
       expect(yield* checkHome("/tmp/x", {})).toContain("does not exist yet");
-      expect(yield* checkHome("/tmp/x", { "/tmp/x": [1000, 0o777] })).toContain(
-        "/tmp/x can be changed",
+      expect(yield* checkHome("/tmp/x", { "/tmp/x": [1000, 0o700] })).toContain(
+        "/tmp can be changed",
       );
+      expect(
+        yield* checkHome("/home/me/.amicited", {
+          "/home/me": [1000, 0o750],
+          "/home/me/.amicited": [1000, 0o777],
+        }),
+      ).toContain("/home/me/.amicited can be changed");
       expect(
         yield* checkHome("/home/me/.amicited", {
           "/home/me": [1001, 0o755],

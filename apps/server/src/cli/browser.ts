@@ -59,8 +59,8 @@ const setupBaseDir = Effect.fn("browserSetup.baseDir")(function* (explicit: Opti
 const LOADED_APPARMOR_PROFILES = "/sys/kernel/security/apparmor/profiles";
 
 /**
- * The profile trusts whoever can write the home, so only its owner, root and its group may.
- * Group writes stay allowed: a umask of 002 leaves homes writable by the owner's private group.
+ * The profile trusts whoever can write the home or replace it. Its group may: whoever can
+ * write the home can already replace the browser its owner's server runs.
  */
 export const checkHomeTrusted = Effect.fn("browserSetup.checkHomeTrusted")(function* (
   baseDir: string,
@@ -83,14 +83,13 @@ export const checkHomeTrusted = Effect.fn("browserSetup.checkHomeTrusted")(funct
       .pipe(Effect.mapError((cause) => refuse(`could not check ${dir}: ${cause.message}`)));
     const uid = Option.getOrUndefined(info.uid);
     owner ??= uid;
-    // Others cannot rename what they do not own inside a sticky directory such as /tmp.
-    const othersWrite = (info.mode & 0o002) !== 0 && (dir === home || (info.mode & 0o1000) === 0);
-    if (info.type !== "Directory" || (uid !== 0 && uid !== owner) || othersWrite) {
+    // Sticky directories such as /tmp count too: the profile outlives a home deleted there.
+    if (info.type !== "Directory" || (uid !== 0 && uid !== owner) || (info.mode & 0o002) !== 0) {
       return yield* refuse(
         `${dir} can be changed by users other than ${home}'s owner, its group and root, who could then use the profile. Fix its owner or permissions, then run this again.`,
       );
     }
-    if (dir === path.dirname(dir)) return;
+    if (dir === path.dirname(dir)) return home;
   }
 });
 
@@ -249,24 +248,25 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
       }
 
       if (needsProfile) {
-        if (profile === undefined) {
+        const home = yield* checkHomeTrusted(baseDirPath);
+        const trusted = PreviewBrowserHost.appArmorProfile(home);
+        if (trusted === undefined) {
           return yield* new BrowserSetupStepError({
             step: "allow Chrome's sandbox",
-            detail: `AppArmor cannot match ${baseDirPath} exactly. Use a home directory whose path has no control characters or any of " * ? [ ] { } ^ \\ @.`,
+            detail: `AppArmor cannot match ${home} exactly. Use a home directory whose path has no control characters or any of " * ? [ ] { } ^ \\ @.`,
           });
         }
-        yield* checkHomeTrusted(baseDirPath);
         yield* fs
-          .writeFileString(profile.path, profile.text)
+          .writeFileString(trusted.path, trusted.text)
           .pipe(
             Effect.mapError(
               (cause) =>
-                new BrowserSetupStepError({ step: `write ${profile.path}`, detail: cause.message }),
+                new BrowserSetupStepError({ step: `write ${trusted.path}`, detail: cause.message }),
             ),
           );
         // A profile file left unloaded would make the next run report this host ready.
-        yield* runStep("load the AppArmor profile", "apparmor_parser", ["-r", profile.path]).pipe(
-          Effect.tapError(() => fs.remove(profile.path).pipe(Effect.ignore)),
+        yield* runStep("load the AppArmor profile", "apparmor_parser", ["-r", trusted.path]).pipe(
+          Effect.tapError(() => fs.remove(trusted.path).pipe(Effect.ignore)),
         );
         yield* Console.log("Allowed Chrome's sandbox for AmICited's browser.");
       }
