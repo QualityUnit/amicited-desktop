@@ -139,6 +139,11 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
+      # Every job loads setup-ci-deps from this ref, and an older one ignores
+      # T3CODE_NO_ACTIONS_CACHE, so the run would restore caches anyway.
+      - name: Require the cache opt-out in setup-ci-deps
+        run: grep -qF "env.T3CODE_NO_ACTIONS_CACHE != 'true'" .github/actions/setup-ci-deps/action.yml
+
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:

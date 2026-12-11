@@ -22,6 +22,8 @@ it.layer(NodeServices.layer)("release workflows and the Actions cache", (it) => 
         (match) => match[1]!,
       );
       assert.include(called, ".github/workflows/release-desktop.yml");
+      // Preflight refuses build refs whose setup-ci-deps predates the opt-out.
+      assert.include(release, `grep -qF "${cacheGuard}"`);
 
       for (const file of [".github/workflows/release.yml", ...new Set(called)]) {
         const workflow = yield* read(file);
