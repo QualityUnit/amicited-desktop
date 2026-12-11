@@ -56,6 +56,44 @@ const setupBaseDir = Effect.fn("browserSetup.baseDir")(function* (explicit: Opti
   return home ? path.join(home, DATA_DIR_NAME) : yield* resolveBaseDir(undefined);
 });
 
+const LOADED_APPARMOR_PROFILES = "/sys/kernel/security/apparmor/profiles";
+
+/**
+ * The profile trusts whoever can write the home, so only its owner, root and its group may.
+ * Group writes stay allowed: a umask of 002 leaves homes writable by the owner's private group.
+ */
+export const checkHomeTrusted = Effect.fn("browserSetup.checkHomeTrusted")(function* (
+  baseDir: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const refuse = (detail: string) =>
+    new BrowserSetupStepError({ step: "allow Chrome's sandbox", detail });
+  const home = yield* fs
+    .realPath(baseDir)
+    .pipe(
+      Effect.mapError(() =>
+        refuse(`${baseDir} does not exist yet. Start AmICited once, then run this again.`),
+      ),
+    );
+  let owner: number | undefined;
+  for (let dir = home; ; dir = path.dirname(dir)) {
+    const info = yield* fs
+      .stat(dir)
+      .pipe(Effect.mapError((cause) => refuse(`could not check ${dir}: ${cause.message}`)));
+    const uid = Option.getOrUndefined(info.uid);
+    owner ??= uid;
+    // Others cannot rename what they do not own inside a sticky directory such as /tmp.
+    const othersWrite = (info.mode & 0o002) !== 0 && (dir === home || (info.mode & 0o1000) === 0);
+    if (info.type !== "Directory" || (uid !== 0 && uid !== owner) || othersWrite) {
+      return yield* refuse(
+        `${dir} can be changed by users other than ${home}'s owner, its group and root, who could then use the profile. Fix its owner or permissions, then run this again.`,
+      );
+    }
+    if (dir === path.dirname(dir)) return;
+  }
+});
+
 const aptOffers = Effect.fn("browserSetup.aptOffers")(function* (name: string) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const policy = yield* spawner
@@ -184,6 +222,21 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
           Effect.as(true),
           Effect.orElseSucceed(() => false),
         );
+        // apparmor_parser -R also fails when the profile was never loaded.
+        const stillLoaded =
+          !unloaded &&
+          (yield* fs.readFileString(LOADED_APPARMOR_PROFILES).pipe(
+            Effect.map((loaded) =>
+              loaded.split("\n").some((line) => line.startsWith("t3-chrome-headless-shell (")),
+            ),
+            Effect.orElseSucceed(() => true),
+          ));
+        if (stillLoaded) {
+          return yield* new BrowserSetupStepError({
+            step: "unload the old AppArmor profile",
+            detail: `it is still loaded, so ${legacyPath} was kept. Run this again, or delete that file and reboot.`,
+          });
+        }
         yield* fs
           .remove(legacyPath)
           .pipe(
@@ -192,11 +245,7 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
                 new BrowserSetupStepError({ step: `remove ${legacyPath}`, detail: cause.message }),
             ),
           );
-        yield* Console.log(
-          unloaded
-            ? `Removed ${legacyPath}, which matched any path.`
-            : `Removed ${legacyPath}, which matched any path. If it was loaded, it stays loaded until the next reboot.`,
-        );
+        yield* Console.log(`Removed ${legacyPath}, which matched any path.`);
       }
 
       if (needsProfile) {
@@ -206,6 +255,7 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
             detail: `AppArmor cannot match ${baseDirPath} exactly. Use a home directory whose path has no control characters or any of " * ? [ ] { } ^ \\ @.`,
           });
         }
+        yield* checkHomeTrusted(baseDirPath);
         yield* fs
           .writeFileString(profile.path, profile.text)
           .pipe(
@@ -214,7 +264,10 @@ const browserSetupCommand = Command.make("setup", { baseDir: baseDirFlag }).pipe
                 new BrowserSetupStepError({ step: `write ${profile.path}`, detail: cause.message }),
             ),
           );
-        yield* runStep("load the AppArmor profile", "apparmor_parser", ["-r", profile.path]);
+        // A profile file left unloaded would make the next run report this host ready.
+        yield* runStep("load the AppArmor profile", "apparmor_parser", ["-r", profile.path]).pipe(
+          Effect.tapError(() => fs.remove(profile.path).pipe(Effect.ignore)),
+        );
         yield* Console.log("Allowed Chrome's sandbox for AmICited's browser.");
       }
 
