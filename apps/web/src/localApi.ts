@@ -6,6 +6,12 @@ import { readBrowserClientSettings, writeBrowserClientSettings } from "./clientP
 
 let cachedApi: LocalApi | undefined;
 
+/** Same schemes the desktop shell accepts; a javascript: URL would run in the app's origin. */
+function isSafeExternalUrl(url: string): boolean {
+  const protocol = URL.parse(url)?.protocol;
+  return protocol === "http:" || protocol === "https:" || protocol === "mailto:";
+}
+
 export function createLocalApi(): LocalApi {
   return {
     dialogs: {
@@ -27,6 +33,9 @@ export function createLocalApi(): LocalApi {
           return;
         }
 
+        if (!isSafeExternalUrl(url)) {
+          throw new Error("Unable to open link.");
+        }
         window.open(url, "_blank", "noopener,noreferrer");
       },
       openSystemSettings: async (pane) => {

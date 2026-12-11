@@ -625,8 +625,10 @@ describe("DesktopBackendConfiguration", () => {
               Layer.provideMerge(
                 layerEnvironment(baseDir, {
                   appPath: baseDir,
+                  // Only an unpackaged app honors a dev server URL.
+                  dirname: path.join(baseDir, "apps/desktop/dist-electron"),
                   devServerUrl,
-                  isPackaged: true,
+                  isPackaged: false,
                   platform: "win32",
                   resourcesPath: baseDir,
                 }),

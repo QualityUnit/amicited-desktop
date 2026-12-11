@@ -1103,6 +1103,46 @@ describe("DesktopWindow", () => {
     }),
   );
 
+  it.effect("attaches preview webviews only with the preview preload and a web page", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        const willAttach = fakeWindow.webContentsListeners.get("will-attach-webview");
+        if (!willAttach) {
+          return yield* Effect.die("will-attach-webview listener was not registered");
+        }
+        const attach = (src: string, preload?: string) => {
+          const preventDefault = vi.fn();
+          const webPreferences: Electron.WebPreferences = preload === undefined ? {} : { preload };
+          willAttach({ preventDefault }, webPreferences, {
+            partition: "persist:t3code-preview-test",
+            src,
+          });
+          return { prevented: preventDefault.mock.calls.length > 0, webPreferences };
+        };
+        const previewPreload = "/repo/apps/desktop/dist-electron/preview-pick-preload.cjs";
+        for (const src of ["about:blank", "https://example.com/", "http://localhost:5173/"]) {
+          const attached = attach(src, "/tmp/evil-preload.cjs");
+          assert.isFalse(attached.prevented, src);
+          assert.equal(attached.webPreferences.preload, previewPreload, src);
+        }
+        assert.equal(attach("https://example.com/").webPreferences.preload, previewPreload);
+        for (const src of ["file:///etc/passwd", "amicited-dev://app/", "javascript:alert(1)"]) {
+          assert.isTrue(attach(src).prevented, src);
+        }
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("opens safe off-origin renderer navigations in the system browser", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();

@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopConfig from "./DesktopConfig.ts";
@@ -67,9 +68,17 @@ describe("DesktopEnvironment", () => {
         { VITE_DEV_SERVER_URL: "http://localhost:5173" },
       );
       const production = yield* makeEnvironment();
+      // An installed app never loads its UI from a URL in its environment.
+      const packaged = yield* makeEnvironment(
+        { isPackaged: true },
+        { VITE_DEV_SERVER_URL: "https://attacker.example/" },
+      );
 
       assert.equal(development.stateDir, "/Users/alice/.amicited/dev");
       assert.equal(production.stateDir, "/Users/alice/.amicited/userdata");
+      assert.isFalse(packaged.isDevelopment);
+      assert.isTrue(Option.isNone(packaged.devServerUrl));
+      assert.equal(packaged.stateDir, "/Users/alice/.amicited/userdata");
     }),
   );
 });

@@ -212,6 +212,12 @@ export function isSameOriginRendererNavigation(input: {
   }
 }
 
+/** Preview tabs start blank or on a web page; anything else is not a tab the app opened. */
+function isPreviewWebviewSrc(src: string): boolean {
+  const protocol = URL.parse(src)?.protocol;
+  return src === "about:blank" || protocol === "http:" || protocol === "https:";
+}
+
 // Electron grants every permission when no handler is set, including to MCP App frames.
 const APP_TOP_FRAME_PERMISSIONS: ReadonlySet<string> = new Set([
   "clipboard-read",
@@ -552,11 +558,17 @@ export const make = Effect.gen(function* () {
     window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
       if (
         typeof params.partition !== "string" ||
-        !previewManager.isBrowserPartition(params.partition)
+        !previewManager.isBrowserPartition(params.partition) ||
+        !isPreviewWebviewSrc(params.src ?? "")
       ) {
         event.preventDefault();
         return;
       }
+      // The renderer picks these; pin the preload so only the preview's own one runs in the guest.
+      webPreferences.preload = environment.path.join(
+        environment.dirname,
+        "preview-pick-preload.cjs",
+      );
       webPreferences.sandbox = true;
       webPreferences.nodeIntegration = false;
       webPreferences.nodeIntegrationInSubFrames = false;

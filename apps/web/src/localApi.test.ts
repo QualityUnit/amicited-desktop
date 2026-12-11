@@ -71,4 +71,22 @@ describe("LocalApi", () => {
 
     await expect(createLocalApi().dialogs.confirm("Delete this thread?")).resolves.toBe(false);
   });
+
+  it("opens only web and mail links in a browser", async () => {
+    const open = vi.fn<Window["open"]>(() => null);
+    Object.defineProperty(testWindow(), "open", { configurable: true, value: open });
+    const { createLocalApi } = await import("./localApi");
+    const shell = createLocalApi().shell;
+
+    for (const url of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "nope"]) {
+      await expect(shell.openExternal(url)).rejects.toThrow("Unable to open link.");
+    }
+    expect(open).not.toHaveBeenCalled();
+    await shell.openExternal("https://example.com/docs");
+    await shell.openExternal("mailto:support@example.com");
+    expect(open.mock.calls.map((call) => call[0])).toEqual([
+      "https://example.com/docs",
+      "mailto:support@example.com",
+    ]);
+  });
 });
