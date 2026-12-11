@@ -663,6 +663,15 @@ jobs:
           sha256sum "${archives[@]}" > SHA256SUMS
           cat SHA256SUMS
 
+      # The npm launcher embeds these digests instead of trusting the release's own copy later.
+      - name: Upload CLI archive checksums
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-checksums
+          path: release-assets/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 1
+
       # The desktop build omits the publish config for preview versions, so
       # electron-builder emits no updater manifests for them. Refuse to publish
       # if one shows up anyway: a `latest*.yml` or `nightly*.yml` on a preview
@@ -844,8 +853,14 @@ jobs:
         with:
           install-args: --filter=t3... --filter=@t3tools/scripts...
 
+      - name: Download CLI archive checksums
+        uses: actions/download-artifact@v8
+        with:
+          name: release-checksums
+          path: release-checksums
+
       - name: Build the npm launcher
-        run: node scripts/build-npm-launcher.ts --version "${{ needs.preflight.outputs.version }}" --output-dir npm-packages
+        run: node scripts/build-npm-launcher.ts --version "${{ needs.preflight.outputs.version }}" --output-dir npm-packages --checksums release-checksums/SHA256SUMS
 
       # TODO(amicited-infra): register .github/workflows/release.yml as the npm
       # trusted publisher of the `amicited` package before enabling releases.

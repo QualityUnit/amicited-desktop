@@ -252,7 +252,8 @@ blockmaps, with a 60 MB maximum for a representative sidecar-to-sidecar update.
 
 ## 0) npm OIDC trusted publishing setup (CLI)
 
-After the GitHub Release is published, the workflow runs `node scripts/build-npm-launcher.ts`, then
+After the GitHub Release is published, the workflow runs `node scripts/build-npm-launcher.ts`, which
+bakes the release's archive checksums into the launcher's `package.json`, then
 `node apps/server/scripts/cli.ts publish --packages-dir npm-packages`, which runs `npm publish` on
 `t3.tgz`. That is the only package published per release.
 

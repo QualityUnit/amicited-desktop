@@ -19,6 +19,7 @@ import {
   cliArchiveTarCommand,
   cliReleaseAssetUrl,
   type CliArchivePlatformKey,
+  isSecureReleaseUrl,
   parseChecksums,
 } from "@t3tools/shared/cliRelease";
 
@@ -124,6 +125,11 @@ const fetchReleaseAsset = Effect.fn("cloud.pinned_runtime.fetch_release_asset")(
   step: string,
   onProgress?: (progress: PinnedRuntimeProgress) => void,
 ) {
+  if (!isSecureReleaseUrl(url)) {
+    return yield* new PinnedRuntimeInstallError({
+      step: `${step} (release downloads need https)`,
+    });
+  }
   // Bound stalls while holding the install lock, but allow transfers that keep
   // receiving bytes to finish regardless of their total duration.
   return yield* httpClient.execute(HttpClientRequest.get(url)).pipe(
