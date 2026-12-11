@@ -83,11 +83,11 @@ describe("runProcess", () => {
         expect(command.command).toBe(
           [
             '^"C:\\Users\\tester\\AppData\\Roaming\\npm\\az.cmd^"',
-            '^"repos^"',
-            '^"pr^"',
-            '^"list^"',
-            '^"--source-branch^"',
-            '^"feature^ ^&^ release^"',
+            '^^^"repos^^^"',
+            '^^^"pr^^^"',
+            '^^^"list^^^"',
+            '^^^"--source-branch^^^"',
+            '^^^"feature^^^ ^^^&^^^ release^^^"',
           ].join(" "),
         );
         expect(command.args).toEqual([]);

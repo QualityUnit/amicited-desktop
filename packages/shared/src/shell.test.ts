@@ -789,6 +789,7 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
           "C:\\dir with space\\",
           'slash\\"quote',
           "x|y<z>^",
+          'title" & calc & "',
         ],
         { env: { PATH: "", PATHEXT: ".COM;.EXE;.BAT;.CMD" } },
       ).pipe(
@@ -801,21 +802,67 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
       );
 
       // No args alongside `shell: true`: Node prints DEP0190 for that pairing.
+      // Arguments get a second caret pass because the batch re-parses them when it expands %*.
       expect(command).toEqual({
         command: [
           String.raw`^"C:\Program^ Files\npm^ ^&^ tools\vp.cmd^"`,
-          String.raw`^"run^"`,
-          String.raw`^"value^ ^&^ calc^"`,
-          String.raw`^"^%PATH^%^"`,
-          String.raw`^"quote\^"value^"`,
-          String.raw`^"C:\dir^ with^ space\\^"`,
-          String.raw`^"slash\\\^"quote^"`,
-          String.raw`^"x^|y^<z^>^^^"`,
+          String.raw`^^^"run^^^"`,
+          String.raw`^^^"value^^^ ^^^&^^^ calc^^^"`,
+          String.raw`^^^"^^^%^^PATH^^^%^^^"`,
+          String.raw`^^^"quote\^^^"value^^^"`,
+          String.raw`^^^"C:\dir^^^ with^^^ space\\^^^"`,
+          String.raw`^^^"slash\\\^^^"quote^^^"`,
+          String.raw`^^^"x^^^|y^^^<z^^^>^^^^^^^"`,
+          String.raw`^^^"title\^^^"^^^ ^^^&^^^ calc^^^ ^^^&^^^ \^^^"^^^"`,
         ].join(" "),
         args: [],
         shell: true,
       });
     }),
+  );
+
+  it.effect.runIf(HostProcess.Platform.defaultValue() === "win32")(
+    "passes hostile arguments through cmd.exe and a batch file's %* unchanged",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-batch-args-" });
+          const marker = path.join(dir, "injected.txt");
+          const script = path.join(dir, "print-args.js");
+          const batch = path.join(dir, "print args.cmd");
+          yield* fs.writeFileString(
+            script,
+            "process.stdout.write(JSON.stringify(process.argv.slice(2)));",
+          );
+          yield* fs.writeFileString(batch, `@"${process.execPath}" "${script}" %*\r\n`);
+          const args = [
+            `title" & echo injected> "${marker}" & "`,
+            "plain & calc",
+            "%PATH%",
+            "C:\\dir with space\\",
+            'slash\\"quote',
+            "x|y<z>^(!)",
+            // cmd.exe expands %VAR:...% before it removes carets.
+            "%T3_BATCH_TEST:~0%",
+            "%T3_BATCH_TEST:x=y%",
+          ];
+
+          const resolved = yield* resolveSpawnCommand(batch, args).pipe(
+            Effect.provideService(CommandResolutionCache, new Map()),
+          );
+          const result = NodeChildProcess.spawnSync(resolved.command, resolved.args, {
+            shell: resolved.shell,
+            encoding: "utf8",
+            env: { ...process.env, T3_BATCH_TEST: `& echo injected> "${marker}" &` },
+          });
+
+          expect(resolved.shell).toBe(true);
+          expect(JSON.parse(result.stdout)).toEqual(args);
+          expect(NodeFS.existsSync(marker)).toBe(false);
+        }),
+      ),
   );
 
   it.effect("resolves against the effective environment when extending host env", () =>

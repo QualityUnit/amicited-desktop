@@ -247,8 +247,8 @@ it.effect("launches an installed editor with platform-safe arguments", () =>
       spawned.command,
       [
         '^"C:\\Program^ Files\\Microsoft^ VS^ Code\\bin\\code.CMD^"',
-        '^"--goto^"',
-        '^"C:\\workspace^ with^ spaces\\src\\index.ts:12:4^"',
+        '^^^"--goto^^^"',
+        '^^^"C:\\workspace^^^ with^^^ spaces\\src\\index.ts:12:4^^^"',
       ].join(" "),
     );
     assert.deepEqual(spawned.args, []);
@@ -901,7 +901,7 @@ it.effect("starts a Windows command shim for unicode paths with cmd metacharacte
     assert.deepEqual(spawned.args, []);
     assert.isTrue(
       spawned.command.endsWith(
-        ' ^"--goto^" ^"C:\\Users\\jö\\R^&D^ ^(100^%^)\\naïve^ ^^file^!.ts:3:7^"',
+        ' ^^^"--goto^^^" ^^^"C:\\Users\\jö\\R^^^&D^^^ ^^^(100^^^%^^^)\\naïve^^^ ^^^^file^^^!.ts:3:7^^^"',
       ),
     );
   }),

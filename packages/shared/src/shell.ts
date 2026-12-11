@@ -56,12 +56,18 @@ export type CommandAvailabilityChecker = (
 const WINDOWS_SHELL_META_CHARS = /([()\][%!^"`<>&|;, *?])/g;
 
 // Escape dynamic arguments for both cmd.exe and the target's CommandLineToArgvW parsing.
-function escapeWindowsShellArg(arg: string): string {
+function escapeWindowsShellArg(arg: string, batchArgument = false): string {
   let escaped = arg.replace(/(\\*)"/g, '$1$1\\"');
   // Double up trailing backslashes so the closing quote is not escaped away.
   escaped = escaped.replace(/(\\*)$/, "$1$1");
   escaped = `"${escaped}"`;
-  return escaped.replace(WINDOWS_SHELL_META_CHARS, "^$1");
+  escaped = escaped.replace(WINDOWS_SHELL_META_CHARS, "^$1");
+  if (!batchArgument) return escaped;
+  // A batch file parses its arguments again when it expands %*, so they need a
+  // second caret pass or `\"` closes cmd's quote and a later `&` runs (BatBadBut).
+  // cmd.exe expands %VAR:...% before removing carets: a caret after each `%`
+  // makes every name it could read start with `^`, and both parses consume it.
+  return escaped.replace(WINDOWS_SHELL_META_CHARS, "^$1").replace(/%(?=[^^])/g, "%^^");
 }
 
 export interface ResolvedSpawnCommand {
@@ -904,7 +910,10 @@ export const resolveSpawnCommand = Effect.fnUntraced(function* (
 
   // Build the escaped command line without separate args to avoid Node DEP0190 with shell:true.
   return {
-    command: [resolvedCommand, ...args].map(escapeWindowsShellArg).join(" "),
+    command: [
+      escapeWindowsShellArg(resolvedCommand),
+      ...args.map((arg) => escapeWindowsShellArg(arg, true)),
+    ].join(" "),
     args: [],
     shell: true,
   };
