@@ -62,9 +62,12 @@ function escapeWindowsShellArg(arg: string, batchArgument = false): string {
   escaped = escaped.replace(/(\\*)$/, "$1$1");
   escaped = `"${escaped}"`;
   escaped = escaped.replace(WINDOWS_SHELL_META_CHARS, "^$1");
+  if (!batchArgument) return escaped;
   // A batch file parses its arguments again when it expands %*, so they need a
   // second caret pass or `\"` closes cmd's quote and a later `&` runs (BatBadBut).
-  return batchArgument ? escaped.replace(WINDOWS_SHELL_META_CHARS, "^$1") : escaped;
+  // cmd.exe expands %VAR:...% before removing carets: a caret after each `%`
+  // makes every name it could read start with `^`, and both parses consume it.
+  return escaped.replace(WINDOWS_SHELL_META_CHARS, "^$1").replace(/%(?=[^^])/g, "%^^");
 }
 
 export interface ResolvedSpawnCommand {

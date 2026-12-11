@@ -808,7 +808,7 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
           String.raw`^"C:\Program^ Files\npm^ ^&^ tools\vp.cmd^"`,
           String.raw`^^^"run^^^"`,
           String.raw`^^^"value^^^ ^^^&^^^ calc^^^"`,
-          String.raw`^^^"^^^%PATH^^^%^^^"`,
+          String.raw`^^^"^^^%^^PATH^^^%^^^"`,
           String.raw`^^^"quote\^^^"value^^^"`,
           String.raw`^^^"C:\dir^^^ with^^^ space\\^^^"`,
           String.raw`^^^"slash\\\^^^"quote^^^"`,
