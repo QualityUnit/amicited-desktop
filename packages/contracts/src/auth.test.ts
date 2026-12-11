@@ -21,6 +21,9 @@ describe("authorization grants", () => {
 
     expect(() => decodeAuthGrantScopes(["review:write"])).toThrow();
     expect(AuthStandardClientScopes).not.toContain("review:write");
+    // Relays went with remote access; existing credentials still decode them.
+    expect(AuthStandardClientScopes).not.toContain("relay:read");
+    expect(AuthStandardClientScopes).not.toContain("relay:write");
   });
 
   // Keep the pre-granular vocabulary frozen to expose compatibility regressions.

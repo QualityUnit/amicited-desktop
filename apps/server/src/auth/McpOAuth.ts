@@ -159,16 +159,6 @@ export class McpOAuthPageError extends Schema.TaggedError<McpOAuthPageError>()(
   }
 }
 
-export class McpOAuthRedirectError extends Schema.TaggedError<McpOAuthRedirectError>()(
-  "McpOAuthRedirectError",
-  {
-    error: Schema.Literals(["invalid_request", "unsupported_response_type", "invalid_target"]),
-    description: Schema.String,
-    redirectUri: Schema.String,
-    state: Schema.optional(Schema.RedactedFromValue(Schema.String)),
-  },
-) {}
-
 export interface AuthorizationRequest {
   readonly client: McpOAuthClient;
   readonly redirectUri: string;
@@ -200,7 +190,7 @@ export class McpOAuth extends Context.Service<
     readonly validateAuthorization: (input: {
       readonly urls: McpOAuthUrls;
       readonly request: AuthMcpAuthorizationRequest;
-    }) => Effect.Effect<AuthorizationRequest, McpOAuthPageError | McpOAuthRedirectError>;
+    }) => Effect.Effect<AuthorizationRequest, McpOAuthPageError>;
     readonly approvingBrowserSession: (
       request: HttpServerRequest.HttpServerRequest,
       authorization: AuthorizationRequest,
@@ -238,14 +228,6 @@ const redirectWith = (
   }
   return url.toString();
 };
-
-export const redirectForError = (error: McpOAuthRedirectError, issuer: string) =>
-  redirectWith(error.redirectUri, {
-    error: error.error,
-    error_description: error.description,
-    state: error.state,
-    iss: issuer,
-  });
 
 const make = Effect.gen(function* () {
   const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
@@ -350,16 +332,9 @@ const make = Effect.gen(function* () {
         description: "This sign-in link sends you to an address the app did not register.",
       });
     }
-    const state = request.state;
-    const fail = (error: McpOAuthRedirectError["error"], description: string) =>
-      new McpOAuthRedirectError({
-        error,
-        description,
-        redirectUri,
-        ...(state === undefined ? {} : { state }),
-      });
+    // Errors stay on a page, never the callback: anyone may register one, and the user has not approved it.
     if (request.response_type !== "code") {
-      return yield* fail("unsupported_response_type", "Only response_type=code is supported.");
+      return yield* new McpOAuthPageError({ description: "Only response_type=code is supported." });
     }
     const codeChallenge = request.code_challenge;
     if (
@@ -367,16 +342,20 @@ const make = Effect.gen(function* () {
       codeChallenge === undefined ||
       !CODE_CHALLENGE_PATTERN.test(codeChallenge)
     ) {
-      return yield* fail("invalid_request", "PKCE with code_challenge_method=S256 is required.");
+      return yield* new McpOAuthPageError({
+        description: "PKCE with code_challenge_method=S256 is required.",
+      });
     }
     if (!sameResource(urls, request.resource)) {
-      return yield* fail("invalid_target", `This server only issues tokens for ${urls.resource}.`);
+      return yield* new McpOAuthPageError({
+        description: `This server only issues tokens for ${urls.resource}.`,
+      });
     }
     return {
       client,
       redirectUri,
       codeChallenge,
-      state,
+      state: request.state,
       resource: urls.resource,
       issuer: urls.issuer,
     } satisfies AuthorizationRequest;
