@@ -2,14 +2,16 @@
 // Writes the Chromium (MV3) and Firefox (MV2, persistent background) builds next to the bundle.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import { defaultBridgePort } from "@amicited/visibility/bridge";
 import { sites } from "@amicited/visibility/sites";
 import packageJson from "../package.json" with { type: "json" };
 
 const dist = NodePath.join(import.meta.dirname, "..", "dist");
 const hosts = [
   ...new Set(Object.values(sites).flatMap((site) => site.hosts.map((h) => `https://${h}/*`))),
-  "http://127.0.0.1/*",
 ];
+// Chrome wants the bridge as a host for loopback access; Firefox match patterns cannot name a port.
+const bridgeHost = `http://127.0.0.1:${defaultBridgePort}/*`;
 const common = {
   name: "AmICited Connector",
   version: packageJson.version,
@@ -22,14 +24,14 @@ const manifests = {
     manifest_version: 3,
     minimum_chrome_version: "116",
     background: { service_worker: "background.js" },
-    permissions: ["tabs", "scripting", "alarms"],
-    host_permissions: hosts,
+    permissions: ["tabs", "scripting", "alarms", "storage"],
+    host_permissions: [...hosts, bridgeHost],
   },
   firefox: {
     ...common,
     manifest_version: 2,
     background: { scripts: ["background.js"], persistent: true },
-    permissions: ["tabs", "scripting", "alarms", ...hosts],
+    permissions: ["tabs", "scripting", "alarms", "storage", ...hosts],
     browser_specific_settings: {
       gecko: { id: "connector@amicited.com", strict_min_version: "115.0" },
     },

@@ -136,13 +136,23 @@ export const layer = Layer.effect(
     /** A connector that ran here before: open the default browser if it is that one, then wait for it. */
     const connector = Effect.fn("BrowserSessions.connector")(function* () {
       const connected = yield* bridge.current;
-      if (connected || bridge.port === null || families.size === 0) return connected;
-      const family = (yield* detected)?.family;
-      if (family && families.has(family))
-        yield* launcher
-          .launchBrowser(`http://127.0.0.1:${bridge.port}/`)
-          .pipe(Effect.ignoreCause({ log: true }));
+      if (connected || bridge.port === null) return connected;
+      yield* pair();
       return yield* bridge.awaitConnection("45 seconds");
+    });
+
+    /**
+     * Opens the default browser on a landing page whose fragment pairs a connector there: any
+     * supported browser until one has connected, then only the families that have.
+     */
+    const pair = Effect.fn("BrowserSessions.pair")(function* () {
+      if (yield* bridge.current) return;
+      const family = (yield* detected)?.family ?? "unknown";
+      const open =
+        family !== "unknown" &&
+        (families.size === 0 ? browserSupport[family].connector : families.has(family));
+      const url = open ? bridge.pairingUrl() : null;
+      if (url) yield* launcher.launchBrowser(url).pipe(Effect.ignoreCause({ log: true }));
     });
 
     /** AmICited's browser: the desktop app's when there is one, else Chromium on this server. */
@@ -198,6 +208,7 @@ export const layer = Layer.effect(
         if (choice === next) return;
         choice = next;
         yield* save;
+        if (next === "connector") yield* pair();
         for (const listener of listeners) listener();
       }),
       subscribe: (listener) => {

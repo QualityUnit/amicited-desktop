@@ -1,6 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off - The connector bridge is a loopback Node HTTP boundary.
 import {
+  bridgeNonce,
   bridgePath,
+  bridgeProof,
   defaultBridgePort,
   isExtensionOrigin,
   type BridgeCall,
@@ -26,6 +28,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Socket from "effect/socket/Socket";
 import * as NodeHttp from "node:http";
+import { ServerSecretStore } from "../../auth/ServerSecretStore.ts";
 
 export interface ConnectorInfo {
   /** For people, e.g. "Firefox 156.0". */
@@ -49,6 +52,8 @@ export class BrowserBridge extends Context.Service<
   {
     /** The loopback port the connector dials, or null when the bridge could not listen. */
     readonly port: number | null;
+    /** The landing page with a new one-time pairing code in its fragment; null without a port or while connected. */
+    readonly pairingUrl: () => string | null;
     readonly current: Effect.Effect<BridgeConnection | null>;
     readonly awaitConnection: (timeout: Duration.Input) => Effect.Effect<BridgeConnection | null>;
     readonly subscribe: (listener: () => void) => () => void;
@@ -58,6 +63,8 @@ export class BrowserBridge extends Context.Service<
 const ConnectorMessage = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("hello"),
+    nonce: Schema.String,
+    proof: Schema.String,
     extensionVersion: Schema.String,
     browser: Schema.Struct({ name: Schema.String, version: Schema.String }),
     scripts: Schema.Array(Schema.String),
@@ -78,26 +85,38 @@ const landing = `<!doctype html><meta charset="utf-8"><title>AmICited Connector<
 <body style="font:15px system-ui;margin:3rem;max-width:36rem;color:#222">
 <h1 style="font-size:1.3rem">AmICited is using this browser</h1>
 <p>AmICited Desktop opened this tab to check your AI visibility with your own sign-ins.
-It will reuse this tab and close it when the check is done.</p></body>`;
+It will reuse this tab and close it when the check is done.</p>
+<p>If the AmICited Connector is not installed yet, install it and keep this tab open until it connects.</p></body>`;
 
 /**
  * The loopback endpoint the AmICited Connector extension dials from the user's own browser.
- * Only extension origins may connect; web pages cannot forge an Origin header.
+ * Only extension origins may connect, and only one that proves the pairing secret is used.
  */
-export const make = Effect.fn("BrowserBridge.make")(function* (options: { readonly port: number }) {
+export const make = Effect.fn("BrowserBridge.make")(function* (options: {
+  readonly port: number;
+  readonly secret: string;
+}) {
   const run = Effect.runPromiseWith(yield* Effect.context<never>());
   let current: BridgeConnection | null = null;
   const listeners = new Set<() => void>();
   const changed = () => listeners.forEach((listener) => listener());
   const waiters = new Set<Deferred.Deferred<BridgeConnection>>();
   const writers = new Set<Socket.Writer>();
+  /** One-time codes from pairing URLs; one proves a connector once, which then gets the secret. */
+  const codes = new Set<string>();
+  /** Handshakes accepted but not yet published; no code is issued meanwhile. */
+  let accepting = 0;
 
   const serveSocket = Effect.fn("BrowserBridge.serveSocket")(function* (socket: Socket.Socket) {
     const writer = yield* socket.writer;
     writers.add(writer);
     const pull = yield* Socket.readerString(socket);
     const pending = new Map<number, Deferred.Deferred<unknown, BridgeError>>();
+    const appNonce = bridgeNonce();
+    const sendFrame = (frame: unknown) =>
+      encodeFrame(frame).pipe(Effect.flatMap((text) => writer.write(text)));
     let nextId = 0;
+    let accepted = false;
     let connection: BridgeConnection | null = null;
     const call = (bridgeCall: BridgeCall, timeoutMs: number) =>
       run(
@@ -120,12 +139,35 @@ export const make = Effect.fn("BrowserBridge.make")(function* (options: { readon
         }),
       );
     yield* Effect.gen(function* () {
+      yield* sendFrame({ type: "challenge", nonce: appNonce });
       for (;;) {
         for (const frame of yield* pull) {
           const message = decodeMessage(frame);
           if (Option.isNone(message)) continue;
           const m = message.value;
           if (m.type === "hello") {
+            let key: string | null = null;
+            for (const candidate of [options.secret, ...codes]) {
+              const expected = yield* Effect.promise(() =>
+                bridgeProof(candidate, "connector", appNonce, m.nonce),
+              );
+              if (m.proof === expected) key = candidate;
+            }
+            // A code pairs one socket only, even when two prove it at once.
+            const paired = key !== null && key !== options.secret;
+            if (key === null || (paired && !codes.delete(key))) {
+              yield* writer.write(new Socket.CloseEvent(1008, "Not paired"));
+              return;
+            }
+            // Unused codes stay in browser history; retire them, and issue none until published.
+            codes.clear();
+            accepted = true;
+            accepting++;
+            yield* sendFrame({
+              type: "welcome",
+              proof: yield* Effect.promise(() => bridgeProof(key, "app", appNonce, m.nonce)),
+              ...(paired ? { key: options.secret } : {}),
+            });
             connection = {
               info: {
                 browser: `${m.browser.name} ${m.browser.version}`.trim(),
@@ -135,6 +177,8 @@ export const make = Effect.fn("BrowserBridge.make")(function* (options: { readon
               },
               call,
             };
+            accepted = false;
+            accepting--;
             current = connection;
             for (const waiter of waiters) yield* Deferred.succeed(waiter, connection);
             changed();
@@ -155,6 +199,7 @@ export const make = Effect.fn("BrowserBridge.make")(function* (options: { readon
       Effect.ensuring(
         Effect.gen(function* () {
           writers.delete(writer);
+          if (accepted) accepting--;
           for (const reply of pending.values()) yield* Deferred.fail(reply, closedError());
           if (connection && current === connection) {
             current = null;
@@ -201,9 +246,16 @@ export const make = Effect.fn("BrowserBridge.make")(function* (options: { readon
   );
   if (Option.isSome(server)) yield* server.value.serve(handler).pipe(Scope.provide(serverScope));
   const address = Option.isSome(server) ? server.value.address : null;
+  const port = address && "port" in address ? address.port : null;
 
   return BrowserBridge.of({
-    port: address && "port" in address ? address.port : null,
+    port,
+    pairingUrl: () => {
+      if (port === null || current || accepting > 0) return null;
+      const code = bridgeNonce();
+      codes.add(code);
+      return `http://127.0.0.1:${port}/#${code}`;
+    },
     current: Effect.sync(() => current),
     awaitConnection: Effect.fn("BrowserBridge.awaitConnection")(function* (timeout) {
       if (current) return current;
@@ -224,9 +276,19 @@ export const make = Effect.fn("BrowserBridge.make")(function* (options: { readon
   });
 });
 
+const bridgePort = Number(process.env.AMICITED_BROWSER_BRIDGE_PORT) || defaultBridgePort;
 export const layer = Layer.effect(
   BrowserBridge,
-  make({ port: Number(process.env.AMICITED_BROWSER_BRIDGE_PORT) || defaultBridgePort }),
+  Effect.gen(function* () {
+    const secrets = yield* ServerSecretStore;
+    const secret = yield* secrets
+      .getOrCreateRandom("amicited-connector-pairing", 32)
+      .pipe(Effect.orDie);
+    return yield* make({
+      port: bridgePort,
+      secret: Buffer.from(secret).toString("hex"),
+    });
+  }),
 );
 
 /** A page in a tab of the user's own browser, driven through the connector. */
