@@ -585,8 +585,6 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
         readOnlySandbox: false,
       });
       for (const tool of [
-        "marketing_tools_search",
-        "marketing_tools_run",
         "amicited_connection",
         "amicited_cloud_discover",
         "amicited_cloud_call",

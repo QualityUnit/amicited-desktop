@@ -49,7 +49,7 @@ export function parseSerp(html: string) {
     peopleAlsoAsk: [...new Set(peopleAlsoAsk)],
   };
 }
-export function serpTools(fetcher: Fetcher = fetch) {
+export function serpTools(fetcher?: Fetcher) {
   const autocomplete = define(
     "serp.autocomplete",
     "Keyword ideas",

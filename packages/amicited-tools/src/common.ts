@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import type { ToolDefinition } from "@amicited/tools-core";
+import { publicFetch } from "./publicFetch.ts";
 
 export const urlSchema = Schema.String.check(Schema.isPattern(/^https?:\/\//i));
 export const urlInput = Schema.Struct({
@@ -65,7 +66,7 @@ export function unavailable(message = "Could not check. Check the address and yo
 }
 export class NotFoundError extends Error {}
 export type Fetcher = typeof fetch;
-export async function get(url: string, signal: AbortSignal, fetcher: Fetcher = fetch) {
+export async function get(url: string, signal: AbortSignal, fetcher: Fetcher = publicFetch) {
   const target = new URL(url);
   if (!["http:", "https:"].includes(target.protocol)) throw new Error("Use a website address");
   const response = await fetcher(target, {
