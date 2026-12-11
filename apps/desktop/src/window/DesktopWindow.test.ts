@@ -93,6 +93,10 @@ function makeFakeBrowserWindow() {
     reloadIgnoringCache: vi.fn(),
     replaceMisspelling: vi.fn(),
     send: vi.fn(),
+    session: {
+      setPermissionRequestHandler: vi.fn(),
+      setPermissionCheckHandler: vi.fn(),
+    },
     setBackgroundThrottling: vi.fn(),
     setWindowOpenHandler: vi.fn(),
     toggleDevTools: vi.fn(),
@@ -144,6 +148,7 @@ function makeFakeBrowserWindow() {
     toggleDevTools: webContents.toggleDevTools,
     navigationHistory: webContents.navigationHistory,
     send: webContents.send,
+    session: webContents.session,
     setZoomLevel: webContents.setZoomLevel,
     setWindowButtonPosition: window.setWindowButtonPosition,
     setBackgroundThrottling: webContents.setBackgroundThrottling,
@@ -1046,6 +1051,54 @@ describe("DesktopWindow", () => {
             height: 930,
           },
         ]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("grants permissions only to the app's own top frame", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        const requestHandler = fakeWindow.session.setPermissionRequestHandler.mock.lastCall?.[0];
+        const checkHandler = fakeWindow.session.setPermissionCheckHandler.mock.lastCall?.[0];
+        assert.isFunction(requestHandler);
+        assert.isFunction(checkHandler);
+        const request = (permission: string, requestingUrl: string, isMainFrame: boolean) => {
+          let granted: boolean | undefined;
+          requestHandler(
+            null,
+            permission,
+            (value: boolean) => {
+              granted = value;
+            },
+            { requestingUrl, isMainFrame },
+          );
+          return granted;
+        };
+        const check = (permission: string, requestingOrigin: string, isMainFrame: boolean) =>
+          checkHandler(null, permission, requestingOrigin, { isMainFrame });
+
+        for (const permission of ["notifications", "clipboard-read", "local-fonts", "media"]) {
+          assert.isTrue(request(permission, "amicited-dev://app/threads", true), permission);
+          assert.isTrue(check(permission, "amicited-dev://app", true), permission);
+        }
+        assert.isFalse(request("geolocation", "amicited-dev://app/threads", true));
+        for (const permission of ["media", "geolocation", "clipboard-read"]) {
+          assert.isFalse(request(permission, "amicited-dev://app/frame", false), permission);
+          assert.isFalse(request(permission, "http://127.0.0.1:3773/mcp-app", false), permission);
+          assert.isFalse(check(permission, "amicited-dev://app", false), permission);
+          assert.isFalse(request(permission, "https://mcp.example/app", true), permission);
+          assert.isFalse(check(permission, "https://mcp.example", true), permission);
+        }
       }).pipe(Effect.provide(layer));
     }),
   );

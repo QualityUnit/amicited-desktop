@@ -212,6 +212,32 @@ export function isSameOriginRendererNavigation(input: {
   }
 }
 
+// Electron grants every permission when no handler is set, including to MCP App frames.
+const APP_TOP_FRAME_PERMISSIONS: ReadonlySet<string> = new Set([
+  "clipboard-read",
+  "clipboard-sanitized-write",
+  "fullscreen",
+  "local-fonts",
+  // Browser recording's getDisplayMedia asks for media before the display-media handler runs.
+  "media",
+  "notifications",
+]);
+
+function installMainSessionPermissions(session: Electron.Session, applicationUrl: string): void {
+  // Frames inside the app, such as MCP Apps, get nothing even when their URL is under the app's.
+  const granted = (permission: string, url: string | undefined, isMainFrame: boolean) =>
+    isMainFrame &&
+    url !== undefined &&
+    APP_TOP_FRAME_PERMISSIONS.has(permission) &&
+    isSameOriginRendererNavigation({ applicationUrl, navigationUrl: url });
+  session.setPermissionRequestHandler((_webContents, permission, callback, details) =>
+    callback(granted(permission, details.requestingUrl, details.isMainFrame)),
+  );
+  session.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) =>
+    granted(permission, requestingOrigin, details.isMainFrame),
+  );
+}
+
 function isRetryableDevelopmentRendererLoadFailure(input: {
   readonly applicationUrl: string;
   readonly errorCode: number;
@@ -426,6 +452,7 @@ export const make = Effect.gen(function* () {
     }
 
     pendingMainReveals.set(window, Effect.void);
+    installMainSessionPermissions(window.webContents.session, applicationUrl);
     yield* rendererHistory.register(window.webContents, { surface: "main" });
     if (environment.platform === "darwin") {
       window.setAutoHideCursor(false);
