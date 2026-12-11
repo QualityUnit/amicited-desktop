@@ -55,7 +55,7 @@ export const sslCheck: ToolDefinition<typeof sslInput.Type, typeof sslOutput.Typ
   schedulable: true,
   sideEffects: "none",
   run: async ({ domain }, { signal }) => {
-    const lookup = pinnedLookup(await checkedAddresses(domain));
+    const lookup = pinnedLookup(await checkedAddresses(domain, signal));
     return new Promise((resolve, reject) => {
       const socket = NodeTls.connect({
         host: domain,

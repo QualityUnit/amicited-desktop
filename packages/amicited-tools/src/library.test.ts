@@ -321,18 +321,22 @@ describe("public websites only", () => {
   const secret = `${"This private intranet sentence keeps going ".repeat(4)}until it is long.`;
   const localSite = async () => {
     const server = NodeHttp.createServer((request, response) => {
-      if (request.url === "/hop") {
-        response.writeHead(302, { Location: `http://localhost:${port}/secret` }).end();
-      } else response.end(`<p>${secret}</p>`);
+      const hops: Record<string, string> = {
+        "/hop": `http://localhost:${port}/secret`,
+        "/go": `http://public.test:${port}/secret`,
+      };
+      const location = hops[request.url ?? ""];
+      if (location) response.writeHead(302, { Location: location }).end();
+      else response.end(`<p>${secret}</p>`);
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const port = (server.address() as NodeNet.AddressInfo).port;
     return { port, [Symbol.asyncDispose]: () => new Promise<void>((r) => server.close(() => r())) };
   };
   const readable = (url: string) => createMarketingTools().run("content.readability", { url });
-  it("reads public pages through the checked address", async () => {
+  it("reads public pages through the checked address, following redirects", async () => {
     await using site = await localSite();
-    expect(await readable(`http://public.test:${site.port}/secret`)).toMatchObject({
+    expect(await readable(`http://public.test:${site.port}/go`)).toMatchObject({
       status: "success",
       output: { longSentences: [secret] },
     });

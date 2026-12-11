@@ -16,11 +16,22 @@ export const pinnedLookup =
       ? callback(null, addresses)
       : callback(null, addresses[0]!.address, addresses[0]!.family);
 
-export const checkedAddresses = async (host: string) => {
-  const addresses = await publicAddresses(host.replace(/^\[|\]$/g, ""));
-  if (!addresses) throw new Error("Only public websites can be checked.");
-  return addresses;
-};
+// The OS resolver cannot be cancelled, so stop waiting for it on abort.
+export const checkedAddresses = (host: string, signal?: AbortSignal | null) =>
+  new Promise<Addresses>((resolve, reject) => {
+    const abort = () => reject(signal?.reason);
+    if (signal?.aborted) return abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    publicAddresses(host.replace(/^\[|\]$/g, ""))
+      .then(
+        (addresses) =>
+          addresses
+            ? resolve(addresses)
+            : reject(new Error("Only public websites can be checked.")),
+        reject,
+      )
+      .finally(() => signal?.removeEventListener("abort", abort));
+  });
 
 const MAX_REDIRECTS = 5;
 const DECODERS: Record<string, () => NodeStream.Transform> = {
@@ -30,7 +41,7 @@ const DECODERS: Record<string, () => NodeStream.Transform> = {
 };
 
 const open = async (target: URL, init: RequestInit | undefined) => {
-  const addresses = await checkedAddresses(target.hostname);
+  const addresses = await checkedAddresses(target.hostname, init?.signal);
   return new Promise<NodeHttp.IncomingMessage>((resolve, reject) => {
     const request = (target.protocol === "https:" ? NodeHttps : NodeHttp).request(
       target,
