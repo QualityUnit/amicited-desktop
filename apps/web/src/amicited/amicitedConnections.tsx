@@ -121,12 +121,11 @@ export function useConnections(destination?: EnvironmentId) {
   const act = async (
     action: "connect" | "cancel" | "finish" | "disconnect" | "check",
     connectionId: ConnectionId,
-    threadId = "amicited-connections",
   ) => {
     if (!environmentId) return;
     const r =
       action === "connect"
-        ? await start({ environmentId, input: { connectionId, threadId } })
+        ? await start({ environmentId, input: { connectionId } })
         : await { cancel: stop, finish: done, disconnect: remove, check: probe }[action]({
             environmentId,
             input: { connectionId },
@@ -671,7 +670,7 @@ export function ConnectionChatCards({
             </p>
             <Button
               disabled={!state.allowed}
-              onClick={() => void state.act("connect", r.connectionId, r.threadId)}
+              onClick={() => void state.act("connect", r.connectionId)}
             >
               {r.connectionId === "linkedin" ? "Connect LinkedIn" : "Sign in again"}
             </Button>
