@@ -402,6 +402,7 @@ it.effect.skipIf(windowsHost)(
       const launch = (platform: NodeJS.Platform, cwd: string, env: Record<string, string> = {}) =>
         Effect.gen(function* () {
           const spawned: ChildProcess.StandardCommand[] = [];
+          const hostEnv = { PATH: binDir, DISPLAY: ":0", ...env };
           const exit = yield* Effect.gen(function* () {
             const launcher = yield* ExternalLauncher.ExternalLauncher;
             yield* launcher.launchEditor({ editor: "file-manager", cwd });
@@ -409,12 +410,13 @@ it.effect.skipIf(windowsHost)(
             Effect.provide(
               layerTest({
                 platform,
-                env: { PATH: binDir, DISPLAY: ":0", ...env },
+                env: hostEnv,
                 onSpawn: (command) => spawned.push(command),
                 spawnResult: (command) =>
                   command.command === "xdg-mime" ? { stdout: "nautilus.desktop\n" } : undefined,
               }),
             ),
+            Effect.provideService(HostProcess.Environment, hostEnv),
             Effect.exit,
           );
           const [opened] = spawned.filter((command) => command.command !== "xdg-mime");
