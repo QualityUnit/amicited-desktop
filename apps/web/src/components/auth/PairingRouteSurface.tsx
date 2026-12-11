@@ -153,13 +153,6 @@ function describeAuthGate(bootstrapMethods: ReadonlyArray<string>): string {
 }
 
 function describeSupportedMethods(bootstrapMethods: ReadonlyArray<string>): string {
-  if (
-    bootstrapMethods.includes("desktop-bootstrap") &&
-    bootstrapMethods.includes("one-time-token")
-  ) {
-    return "Desktop-managed pairing and one-time pairing tokens are both accepted for this environment.";
-  }
-
   if (bootstrapMethods.includes("desktop-bootstrap")) {
     return "This environment is desktop-managed. Open it from the desktop app or paste a bootstrap credential if one was issued explicitly.";
   }

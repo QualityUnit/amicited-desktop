@@ -32,12 +32,9 @@ export const make = Effect.gen(function* () {
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const policy = resolveServerAuthPolicy(config);
 
+  // Desktop clients never pair from another device; this fork removed remote access.
   const bootstrapMethods: ServerAuthDescriptor["bootstrapMethods"] =
-    policy === "desktop-managed-local"
-      ? ["desktop-bootstrap"]
-      : config.mode === "desktop" && policy === "remote-reachable"
-        ? ["desktop-bootstrap", "one-time-token"]
-        : ["one-time-token"];
+    config.mode === "desktop" ? ["desktop-bootstrap"] : ["one-time-token"];
 
   const descriptor: ServerAuthDescriptor = {
     policy,
