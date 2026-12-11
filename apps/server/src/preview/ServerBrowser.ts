@@ -1600,8 +1600,9 @@ const make = Effect.gen(function* () {
     };
   };
 
-  const resolveOpenProfile = (requested: string | undefined): string | undefined => {
-    if (requested === undefined) return reportedProfiles?.defaultProfileId;
+  // Agents never inherit the user's signed-in profile; without a pick they get a throwaway one.
+  const resolveOpenProfile = (requested: string | undefined): string => {
+    if (requested === undefined) return INCOGNITO_BROWSER_PROFILE_ID;
     const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
     const wanted = requested.toLowerCase();
     const match =

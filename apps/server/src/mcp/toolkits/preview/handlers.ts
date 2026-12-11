@@ -3,6 +3,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import {
+  INCOGNITO_BROWSER_PROFILE_ID,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PREVIEW_RECORDING_STOP_TIMEOUT_MS,
   PreviewAutomationRecordingTransferError,
@@ -33,6 +34,7 @@ import * as ServerConfig from "../../../config.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import { assertFullAccess, loadCaller } from "../../threadAccess.ts";
 import { PreviewSnapshotToolkit, PreviewStandardToolkit, PreviewToolkit } from "./tools.ts";
 
 /** Whether a preview the agent
@@ -198,6 +200,16 @@ const handlers = {
   // Models often pass a dev server as both `url` and `target`; the target knows the environment.
   preview_open: McpToolAccess.reachesWebAsCaller(({ target, url, ...input }) =>
     Effect.gen(function* () {
+      // Built-in incognito wins name lookups, so any casing of its id stays a throwaway tab.
+      if (
+        input.profileId !== undefined &&
+        input.profileId.toLowerCase() !== INCOGNITO_BROWSER_PROFILE_ID
+      ) {
+        yield* assertFullAccess(
+          yield* loadCaller(),
+          "Signed-in browser profiles need Full access. Omit profileId to use a private tab.",
+        );
+      }
       const opened = yield* invokeTargeted<PreviewAutomationStatus>(
         "open",
         normalizePreviewOpenInput(

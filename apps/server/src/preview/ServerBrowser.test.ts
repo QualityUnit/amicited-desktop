@@ -2066,7 +2066,7 @@ it.live("a session's own tab stays its default while other sessions' tabs are li
 );
 
 it.live(
-  "preview_open picks a reported profile by id or name and defaults to the reported one",
+  "preview_open picks a reported profile by id or name and defaults to an incognito tab",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -2095,11 +2095,11 @@ it.live(
         const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });
         const profileOf = (tabId: string | null) =>
           sessions.find((session) => session.tabId === tabId)?.profileId;
-        expect(profileOf(byDefault.tabId)).toBe("profile-work");
+        expect(profileOf(byDefault.tabId)).toBe("incognito");
         expect(profileOf(byName.tabId)).toBe("profile-work");
         expect(profileOf(byId.tabId)).toBe("incognito");
         expect(contextRequests).toEqual([
-          { profileId: "profile-work", isolated: false },
+          { profileId: "incognito", isolated: true },
           { profileId: "profile-work", isolated: false },
           { profileId: "incognito", isolated: true },
         ]);
