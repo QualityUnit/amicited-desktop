@@ -27,10 +27,12 @@ runs:
         echo "node=$(jq -r '.engines.node' package.json)" >> "$GITHUB_OUTPUT"
         echo "pnpm=$(jq -r '.packageManager' package.json)" >> "$GITHUB_OUTPUT"
 
+    # Release workflows set T3CODE_NO_ACTIONS_CACHE: any job on main can write
+    # the cache they would read, and a poisoned entry would ship signed.
     # Pinned because release-desktop.yml signs builds with this action in the job.
     - name: Cache Vite+
       id: vp_cache
-      if: steps.vp.outputs.version != ''
+      if: steps.vp.outputs.version != '' && env.T3CODE_NO_ACTIONS_CACHE != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ~/.vite-plus
@@ -87,7 +89,7 @@ runs:
     # against 9s plus an 11s restore.
     - name: Restore pnpm store
       id: pnpm_cache
-      if: inputs.install == 'true'
+      if: inputs.install == 'true' && env.T3CODE_NO_ACTIONS_CACHE != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ${{ steps.pnpm_store.outputs.path }}
@@ -101,7 +103,7 @@ runs:
     # a cached record skips fetching registry metadata for every package.
     - name: Restore lockfile verification
       id: pnpm_verified
-      if: inputs.install == 'true'
+      if: inputs.install == 'true' && env.T3CODE_NO_ACTIONS_CACHE != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ${{ steps.pnpm_store.outputs.verified }}
@@ -116,7 +118,7 @@ runs:
       run: vp install $INSTALL_ARGS
 
     - name: Save lockfile verification
-      if: inputs.install == 'true' && steps.pnpm_verified.outputs.cache-hit != 'true'
+      if: inputs.install == 'true' && env.T3CODE_NO_ACTIONS_CACHE != 'true' && steps.pnpm_verified.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: ${{ steps.pnpm_store.outputs.verified }}
@@ -126,7 +128,7 @@ runs:
     # worth a second copy of it.
     - name: Save pnpm store
       if: >-
-        inputs.install == 'true' &&
+        inputs.install == 'true' && env.T3CODE_NO_ACTIONS_CACHE != 'true' &&
         steps.pnpm_cache.outputs.cache-hit != 'true' &&
         (steps.pnpm_store.outputs.namespace == 'full' ||
           steps.pnpm_cache.outputs.cache-matched-key != format('pnpm-full-v1-{0}-{1}-{2}', runner.os, runner.arch, hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json')))
