@@ -583,7 +583,15 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         );
         assert.deepStrictEqual(config.electronFuses, fuses);
       }
-      const mac = yield* createBuildConfig("mac", "dmg", "1.2.3", true, false, undefined, undefined);
+      const mac = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "1.2.3",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
       // Flipping a fuse invalidates the arm64 ad-hoc signature, which an unsigned build ships.
       assert.deepStrictEqual(mac.electronFuses, { ...fuses, resetAdHocDarwinSignature: true });
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
