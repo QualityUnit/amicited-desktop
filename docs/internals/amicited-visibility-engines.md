@@ -26,9 +26,17 @@ open or not, needs no restart, and runs in an ordinary tab with no automation fl
 The extension dials a loopback WebSocket, `ws://127.0.0.1:47615/connector`
 (`AMICITED_BROWSER_BRIDGE_PORT` overrides the app side). The bridge accepts only
 `chrome-extension:`, `moz-extension:` and `safari-web-extension:` origins, which web pages
-cannot forge; local processes can, but they already run as the user. A loopback socket was
-chosen over native messaging because it needs no per-browser host manifest or registry
-entry and works from snap and flatpak browsers.
+cannot forge. Any local process can hold the port, though, including another OS user's, and
+any installed extension can send an extension origin, so both ends prove a pairing secret
+with an HMAC over fresh nonces before either trusts the other. The app keeps the secret in
+its secret store. To pair, it opens the default browser on its landing page with a one-time
+code in the fragment, when the user chooses the connector and when it relaunches the browser
+for one. The extension proves that code once and the app's welcome hands it the secret. Any
+page can open a landing URL, and a fake app can refuse a good secret, so an extension that
+has a secret never pairs again; reinstalling it pairs it with another AmICited. Even then the extension
+opens and navigates only its own tabs, and only to `about:blank` or the hosts in `sites.ts`.
+A loopback socket was chosen over native messaging because it needs no per-browser host
+manifest or registry entry and works from snap and flatpak browsers.
 
 ## Trade-offs to keep in mind
 

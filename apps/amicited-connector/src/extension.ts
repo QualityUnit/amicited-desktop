@@ -16,6 +16,12 @@ export interface ExtensionApi {
     readonly onStartup: Event<() => void>;
     readonly onInstalled: Event<() => void>;
   };
+  readonly storage: {
+    readonly local: {
+      get(key: string): Promise<Record<string, unknown>>;
+      set(items: Record<string, unknown>): Promise<void>;
+    };
+  };
   readonly alarms: {
     create(name: string, info: { readonly periodInMinutes: number }): void;
     readonly onAlarm: Event<(alarm: { readonly name: string }) => void>;
