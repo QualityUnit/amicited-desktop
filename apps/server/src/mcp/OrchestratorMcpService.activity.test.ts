@@ -530,6 +530,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
                   projectId: foreignProjectId,
                   runtimeMode: "approval-required",
                   interactionMode: "default",
+                  createdBy: "agent",
                 } as never,
               ],
             }),

@@ -85,6 +85,11 @@ a new thread there on its next run.
 Deleting a thread also deletes tasks that post into that thread. Tasks that start
 a new thread on each run survive deletion of their previous threads.
 
+An agent can schedule a task when you ask, but the task starts paused. Read its
+prompt, then turn it on in the list. If an agent later changes a task's prompt,
+schedule, or thread, the task pauses again. Agents can't change or delete tasks
+you made, including the daily audit and AmICited agents.
+
 You can edit, pause, resume, run immediately, or delete a task from the list.
 Webhook tasks only run when their URL is called, so they can't be run
 immediately.

@@ -1834,9 +1834,9 @@ const make = Effect.gen(function* () {
   );
 
   /**
-   * A scheduled task the caller may change: one whose runs execute at modes no
-   * broader than the caller's own, so editing its prompt cannot run work above
-   * the caller's limits.
+   * A scheduled task the caller may change: one an agent made, whose runs execute at modes no
+   * broader than the caller's own. Tasks the user made, AmICited's audit and agents included,
+   * change only in the app, so an injected agent cannot rewrite or remove them.
    */
   const loadScheduledTask = Effect.fn("OrchestratorMcpService.loadScheduledTask")(function* (
     scheduledTaskId: ScheduledTask["id"],
@@ -1855,6 +1855,12 @@ const make = Effect.gen(function* () {
     const task = tasks.find((candidate) => candidate.id === scheduledTaskId);
     if (task === undefined) {
       return yield* failure("task_not_found", `Scheduled task ${scheduledTaskId} was not found.`);
+    }
+    if (task.createdBy !== "agent") {
+      return yield* failure(
+        "capability_denied",
+        "The user made this scheduled task, so only they can change or delete it, in Settings → Scheduled tasks.",
+      );
     }
     for (const modes of yield* scheduledTaskRunModes(task)) {
       yield* resolveRuntimeMode(limits.runtimeMode, modes.runtimeMode);
@@ -1890,7 +1896,8 @@ const make = Effect.gen(function* () {
       const upsertInput: ScheduledTaskUpsertInput = {
         title,
         prompt: input.prompt,
-        enabled: input.enabled ?? true,
+        // Runs happen with nobody watching, so only the user turns on work an agent scheduled.
+        enabled: false,
         schedule: input.schedule,
         projectId,
         threadId: bindToCurrentThread && parent !== undefined ? parent.thread.id : null,
@@ -1981,6 +1988,19 @@ const make = Effect.gen(function* () {
             : input.bindToCurrentThread && parent !== undefined
               ? parent.thread.id
               : null;
+        // Changing what a task runs, or when or where, turns it off until the user turns it back on.
+        const changesWork =
+          input.prompt !== undefined ||
+          input.schedule !== undefined ||
+          input.bindToCurrentThread !== undefined ||
+          input.freshSession !== undefined;
+        const enabled = existing.enabled && input.enabled !== false && !changesWork;
+        if (input.enabled === true && !enabled) {
+          return yield* failure(
+            "capability_denied",
+            "Only the user can turn a scheduled task on, in Settings → Scheduled tasks. Tell them it is paused.",
+          );
+        }
         // Update workspace strategy on rebinding so unbound root tasks cannot run in the shared checkout.
         const workspaceStrategy =
           input.bindToCurrentThread === undefined
@@ -1990,7 +2010,7 @@ const make = Effect.gen(function* () {
           id: existing.id,
           title: input.title ?? existing.title,
           prompt: input.prompt ?? existing.prompt,
-          enabled: input.enabled ?? existing.enabled,
+          enabled,
           schedule: input.schedule ?? existing.schedule,
           projectId: existing.projectId,
           threadId,

@@ -604,7 +604,9 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
   prompt: OrchestratorMcpPrompt,
   schedule: OrchestratorMcpSchedule,
   title: Schema.optional(OrchestratorMcpTitle),
-  enabled: Schema.optional(Schema.Boolean.annotate({ description: "Default true." })),
+  enabled: Schema.optional(
+    Schema.Boolean.annotate({ description: "false pauses. Only the user can turn a task on." }),
+  ),
   bindToCurrentThread: Schema.optional(
     Schema.Boolean.annotate({
       description: "Default true: runs post in this thread. False: new thread per run.",

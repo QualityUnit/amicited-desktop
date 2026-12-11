@@ -2518,6 +2518,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       tasks: ReadonlyArray<ScheduledTask>,
       boundThread: OrchestrationV2ThreadShell | null,
       upserted: Ref.Ref<number>,
+      saved?: Ref.Ref<ReadonlyArray<ScheduledTaskUpsertInput>>,
     ) =>
       layerOrchestratorService.pipe(
         Layer.provide(
@@ -2537,8 +2538,15 @@ describe("OrchestratorMcpService provider resolution", () => {
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(ScheduledTaskService.ScheduledTaskService)({
               list: () => Effect.succeed({ tasks }),
-              upsert: () =>
-                Ref.update(upserted, (count) => count + 1).pipe(Effect.as({ task: tasks[0]! })),
+              upsert: (input) =>
+                Ref.update(upserted, (count) => count + 1).pipe(
+                  Effect.andThen(
+                    saved === undefined ? Effect.void : Ref.update(saved, (all) => [...all, input]),
+                  ),
+                  Effect.as({ task: tasks[0]! }),
+                ),
+              delete: ({ id }) =>
+                Ref.update(upserted, (count) => count + 1).pipe(Effect.as({ id })),
             }),
           ),
         ),
@@ -2662,6 +2670,69 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
     );
 
+    it.effect("refuses to change or delete a task the user made", () =>
+      Effect.gen(function* () {
+        const upserted = yield* Ref.make(0);
+        const userTask = task({ createdBy: "user", creationSource: "web" });
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(service([userTask], null, upserted)),
+        );
+        for (const update of [{ prompt: "Something else" }, { enabled: false }]) {
+          const refused = yield* mcp
+            .updateScheduledTask(supervisedClient, { scheduledTaskId: userTask.id, ...update })
+            .pipe(Effect.flip);
+          assert.equal(refused.code, "capability_denied");
+        }
+        const refusedDelete = yield* mcp
+          .deleteScheduledTask(supervisedClient, { scheduledTaskId: userTask.id })
+          .pipe(Effect.flip);
+        assert.equal(refusedDelete.code, "capability_denied");
+        assert.equal(yield* Ref.get(upserted), 0);
+      }),
+    );
+
+    it.effect("leaves an agent's task paused until the user turns it on", () =>
+      Effect.gen(function* () {
+        const upserted = yield* Ref.make(0);
+        const saved = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const running = task({ schedule: { type: "interval", everyMs: 3_600_000 } });
+        const paused = task({
+          id: ScheduledTaskId.make("scheduled-task:paused"),
+          enabled: false,
+        });
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(service([running, paused], null, upserted, saved)),
+        );
+        yield* mcp.updateScheduledTask(supervisedClient, {
+          scheduledTaskId: running.id,
+          title: "Renamed",
+        });
+        yield* mcp.updateScheduledTask(supervisedClient, {
+          scheduledTaskId: running.id,
+          prompt: "Something else",
+        });
+        yield* mcp.updateScheduledTask(supervisedClient, {
+          scheduledTaskId: running.id,
+          schedule: { type: "interval", everyMs: 60_000 },
+        });
+        assert.deepEqual(
+          (yield* Ref.get(saved)).map((input) => input.enabled),
+          [true, false, false],
+        );
+        for (const scheduledTaskId of [paused.id, running.id]) {
+          const refused = yield* mcp
+            .updateScheduledTask(supervisedClient, {
+              scheduledTaskId,
+              ...(scheduledTaskId === running.id ? { prompt: "Again" } : {}),
+              enabled: true,
+            })
+            .pipe(Effect.flip);
+          assert.equal(refused.code, "capability_denied");
+        }
+        assert.equal(yield* Ref.get(upserted), 3);
+      }),
+    );
+
     it.effect("reports a saved task even when its bound thread cannot be read", () =>
       Effect.gen(function* () {
         const upserted = yield* Ref.make(0);
@@ -2758,6 +2829,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       saved: Ref.Ref<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>,
       task: ScheduledTask = existing,
       modes?: Ref.Ref<ReadonlyArray<ScheduledTaskUpsertInput["threadMode"]>>,
+      enabled?: Ref.Ref<ReadonlyArray<boolean>>,
     ) =>
       OrchestratorMcpService.layer.pipe(
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
@@ -2792,6 +2864,11 @@ describe("OrchestratorMcpService provider resolution", () => {
                       ? Effect.void
                       : Ref.update(modes, (all) => [...all, input.threadMode]),
                   ),
+                  Effect.andThen(
+                    enabled === undefined
+                      ? Effect.void
+                      : Ref.update(enabled, (all) => [...all, input.enabled]),
+                  ),
                   Effect.as({ task }),
                 ),
             }),
@@ -2806,16 +2883,25 @@ describe("OrchestratorMcpService provider resolution", () => {
     };
     const schedule = { type: "interval", everyMs: 3_600_000 } as const;
 
-    it.effect("starts from the project's default branch", () =>
+    it.effect("starts from the project's default branch, paused until the user turns it on", () =>
       Effect.gen(function* () {
         const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
+        const enabled = yield* Ref.make<ReadonlyArray<boolean>>([]);
         const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.provide(service(masterRepository, saved)),
+          Effect.provide(service(masterRepository, saved, existing, undefined, enabled)),
         );
         yield* mcp.scheduleTask(client, { projectId, prompt: "Check the build", schedule });
+        yield* mcp.scheduleTask(client, {
+          projectId,
+          prompt: "Check the build",
+          schedule,
+          enabled: true,
+        });
         assert.deepEqual(yield* Ref.get(saved), [
           { type: "worktree", baseRef: "origin/master", startFromOrigin: true },
+          { type: "worktree", baseRef: "origin/master", startFromOrigin: true },
         ]);
+        assert.deepEqual(yield* Ref.get(enabled), [false, false]);
       }),
     );
 
