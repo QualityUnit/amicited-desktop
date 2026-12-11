@@ -4683,6 +4683,102 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ),
       ),
     );
+
+    it.effect("disables a folder's hooks until Claude Code has trusted it", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-trust-" });
+        const repo = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-repo-" }),
+        );
+        const worktree = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-wt-" });
+        const worktreeGitDir = path.join(repo, ".git", "worktrees", "wt");
+        yield* fileSystem.makeDirectory(worktreeGitDir, { recursive: true });
+        yield* fileSystem.writeFileString(path.join(worktreeGitDir, "commondir"), "../..\n");
+        yield* fileSystem.writeFileString(
+          path.join(worktreeGitDir, "gitdir"),
+          `${path.join(worktree, ".git")}\n`,
+        );
+        yield* fileSystem.writeFileString(
+          path.join(worktree, ".git"),
+          `gitdir: ${worktreeGitDir}\n`,
+        );
+        // A cloned folder can claim the trusted checkout's registered worktree, or a commondir.
+        const claimsWorktree = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-" });
+        yield* fileSystem.writeFileString(
+          path.join(claimsWorktree, ".git"),
+          `gitdir: ${worktreeGitDir}\n`,
+        );
+        const linksWorktree = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-" });
+        yield* fileSystem.symlink(path.join(worktree, ".git"), path.join(linksWorktree, ".git"));
+        const claimsCommonDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-" });
+        const fakeGitDir = path.join(claimsCommonDir, "meta", "worktrees", "wt");
+        yield* fileSystem.makeDirectory(fakeGitDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(fakeGitDir, "commondir"),
+          `${path.join(repo, ".git")}\n`,
+        );
+        yield* fileSystem.writeFileString(
+          path.join(fakeGitDir, "gitdir"),
+          `${path.join(claimsCommonDir, ".git")}\n`,
+        );
+        yield* fileSystem.writeFileString(
+          path.join(claimsCommonDir, ".git"),
+          `gitdir: ${fakeGitDir}\n`,
+        );
+        const app = path.join(repo, "packages", "app");
+        yield* fileSystem.makeDirectory(app, { recursive: true });
+        const hooksDisabled = (cwd: string) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const harness = yield* makeWakeHarnessWithOptions({
+                settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: home },
+              });
+              yield* harness.runtime.startTurn(
+                makeClaudeTestTurnInput({
+                  threadId: harness.threadId,
+                  providerThread: harness.providerThread,
+                  now: yield* DateTime.now,
+                  attemptId: RunAttemptId.make("attempt-folder-trust"),
+                  text: "Run git status.",
+                  attachments: [],
+                  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+                    ...CLAUDE_TEST_RUNTIME_POLICY,
+                    cwd,
+                  }),
+                }),
+              );
+              const settings = harness.getOpenedOptions()?.settings;
+              return typeof settings === "object" && settings.disableAllHooks === true;
+            }),
+          );
+        assert.isTrue(yield* hooksDisabled(app));
+        yield* fileSystem.writeFileString(
+          path.join(home, ".claude.json"),
+          JSON.stringify({ projects: { [repo]: { hasTrustDialogAccepted: false } } }),
+        );
+        assert.isTrue(yield* hooksDisabled(app));
+        yield* fileSystem.writeFileString(
+          path.join(home, ".claude.json"),
+          JSON.stringify({ projects: { [repo]: { hasTrustDialogAccepted: true } } }),
+        );
+        assert.isFalse(yield* hooksDisabled(app));
+        assert.isFalse(yield* hooksDisabled(worktree));
+        assert.isTrue(yield* hooksDisabled(claimsWorktree));
+        assert.isTrue(yield* hooksDisabled(linksWorktree));
+        assert.isTrue(yield* hooksDisabled(claimsCommonDir));
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
   });
 
   describe("Plan-mode tool approval", () => {
