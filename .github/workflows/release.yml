@@ -990,15 +990,30 @@ jobs:
     needs: [preflight, release]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # AmICited pushes the bump with the workflow token; main has no branch protection.
+    # The Release App key lives only in this environment, so a branch workflow
+    # cannot mint the token that the main ruleset lets bypass review.
+    environment: release
     permissions:
       contents: write
+    env:
+      RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
     steps:
+      # Without the Release App this falls back to the workflow token, which
+      # can push only while main has no ruleset.
+      - id: app_token
+        name: Mint release app token
+        if: env.RELEASE_APP_ID != ''
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
       - name: Checkout
         uses: actions/checkout@v6
         with:
           ref: main
           fetch-depth: 0
+          token: ${{ steps.app_token.outputs.token || github.token }}
           persist-credentials: true
           sparse-checkout: |
             /*
