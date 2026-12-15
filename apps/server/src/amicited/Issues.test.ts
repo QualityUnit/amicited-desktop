@@ -4,7 +4,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  DEFAULT_SERVER_SETTINGS,
   EventId,
+  type ModelSelection,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -27,6 +29,7 @@ import * as OrchestrationRuntime from "../orchestration-v2/runtimeLayer.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { ProjectService } from "../project/ProjectService.ts";
 import { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.ts";
+import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { AmicitedCloud } from "./Cloud.ts";
@@ -44,8 +47,9 @@ const issueTestLayer = (cloud = new CloudClient({ secrets, openExternal: async (
           subscribeList: () => Stream.make({ tasks: [] }),
         }),
         Layer.mock(ProjectService)({}),
-        Layer.mock(ServerSettingsService)({}),
+        Layer.mock(ServerSettingsService)({ streamChanges: Stream.empty }),
         Layer.mock(ProviderInstanceRegistry)({}),
+        Layer.mock(ProviderRegistry)({ streamChanges: Stream.empty }),
         Layer.succeed(AmicitedCloud, cloud),
       ),
     ),
@@ -346,10 +350,13 @@ it.effect("starts one audit for a connected domain and leaves a turned-off audit
     }),
     Layer.mock(ServerSettingsService)({
       getSettings: Effect.succeed({
+        ...DEFAULT_SERVER_SETTINGS,
         textGenerationModelSelection: { instanceId: "claude", model: "default" },
       } as never),
+      streamChanges: Stream.empty,
     }),
     Layer.mock(ProviderInstanceRegistry)({ listInstances: Effect.succeed([]) }),
+    Layer.mock(ProviderRegistry)({ streamChanges: Stream.empty }),
     Layer.succeed(AmicitedCloud, {
       domains: { metadata: async () => [{ projectId: "domain", hostname: "example.com" }] },
       setup: { read: async () => setup },
@@ -387,7 +394,7 @@ it.effect.each([
   {
     name: "Claude is the assistant but signed out, so Codex runs it on Sol",
     claude: signedOut,
-    assistant: "claude",
+    assistant: "claudeAgent",
     expected: {
       instanceId: ProviderInstanceId.make("codex"),
       model: "gpt-6.1-sol",
@@ -399,7 +406,7 @@ it.effect.each([
     claude: ready,
     assistant: "cursor",
     expected: {
-      instanceId: ProviderInstanceId.make("claude"),
+      instanceId: ProviderInstanceId.make("claudeAgent"),
       model: "claude-opus-5-5",
       options: [{ id: "effort", value: "high" }],
     },
@@ -420,7 +427,7 @@ it.effect.each([
   } as ScheduledTask;
   const provider = (id: string, snapshot: object) => ({
     instanceId: ProviderInstanceId.make(id),
-    driverKind: ProviderDriverKind.make(id === "claude" ? "claudeAgent" : id),
+    driverKind: ProviderDriverKind.make(id),
     enabled: true,
     snapshot: { getSnapshot: Effect.succeed(snapshot) },
   });
@@ -448,12 +455,16 @@ it.effect.each([
       }),
       Layer.mock(ServerSettingsService)({
         getSettings: Effect.succeed({
+          ...DEFAULT_SERVER_SETTINGS,
+          providerInstances: { cursor: { driver: "cursor" } },
           textGenerationModelSelection: { instanceId: assistant, model: "default" },
         } as never),
+        streamChanges: Stream.empty,
       }),
+      Layer.mock(ProviderRegistry)({ streamChanges: Stream.empty }),
       Layer.mock(ProviderInstanceRegistry)({
         listInstances: Effect.succeed([
-          provider("claude", claude),
+          provider("claudeAgent", claude),
           provider("codex", ready),
           provider("cursor", ready),
         ] as never),
@@ -465,4 +476,97 @@ it.effect.each([
     );
     assert.deepStrictEqual(moved.modelSelection, expected);
   });
+});
+
+const opus = {
+  instanceId: ProviderInstanceId.make("claudeAgent"),
+  model: "claude-opus-5-5",
+  options: [{ id: "effort", value: "high" }],
+};
+const off = { ...ready, enabled: false, status: "disabled" };
+
+it.effect.each([
+  { name: "Codex is turned off", codex: off, codexForDomain: undefined, assistant: "codex" },
+  { name: "Codex is off for this domain", codex: ready, codexForDomain: false, assistant: "codex" },
+  {
+    name: "the default model is Claude",
+    codex: ready,
+    codexForDomain: undefined,
+    assistant: "claudeAgent",
+  },
+])("a clicked audit saved on Codex runs on Claude when $name", (row) => {
+  const tasks: Array<ScheduledTask> = [];
+  const runs: Array<ModelSelection> = [];
+  let state = {
+    claudeAgent: ready,
+    codex: ready,
+    codexForDomain: undefined as boolean | undefined,
+    assistant: "codex",
+  };
+  const provider = (id: "claudeAgent" | "codex") => ({
+    instanceId: ProviderInstanceId.make(id),
+    driverKind: ProviderDriverKind.make(id),
+    enabled: true,
+    snapshot: { getSnapshot: Effect.sync(() => state[id]) },
+  });
+  const deps = Layer.mergeAll(
+    SqlitePersistence.layerMemory,
+    NodeCrypto.layer,
+    Layer.mock(ScheduledTaskService)({
+      list: () => Effect.sync(() => ({ tasks: [...tasks] })),
+      upsert: (input) =>
+        Effect.sync(() => {
+          const id = input.id ?? ScheduledTaskId.make("task-1");
+          const task = { ...input, id, threadId: ThreadId.make("audit-thread") } as ScheduledTask;
+          const index = tasks.findIndex((existing) => existing.id === id);
+          if (index === -1) tasks.push(task);
+          else tasks[index] = task;
+          return { task, created: index === -1 };
+        }),
+      runNow: ({ id }) =>
+        Effect.sync(() => {
+          runs.push(tasks.find((task) => task.id === id)!.modelSelection);
+          return {} as never;
+        }),
+    }),
+    Layer.mock(ProjectService)({
+      getById: () => Effect.succeedSome({ defaultModelSelection: undefined } as never),
+    }),
+    Layer.mock(ServerSettingsService)({
+      getSettings: Effect.sync(
+        () =>
+          ({
+            ...DEFAULT_SERVER_SETTINGS,
+            defaultModelSelection: { instanceId: state.assistant, model: "default" },
+            projectSettingsOverrides:
+              state.codexForDomain === undefined
+                ? {}
+                : { domain: { providerInstances: { codex: { enabled: state.codexForDomain } } } },
+          }) as never,
+      ),
+      streamChanges: Stream.empty,
+    }),
+    Layer.mock(ProviderInstanceRegistry)({
+      listInstances: Effect.succeed([provider("claudeAgent"), provider("codex")] as never),
+    }),
+    Layer.mock(ProviderRegistry)({ streamChanges: Stream.empty }),
+    Layer.succeed(AmicitedCloud, {
+      domains: { metadata: async () => [{ projectId: "domain", hostname: "example.com" }] },
+      forProject: () => ({ status: () => ({ state: "connected" }) }),
+    } as never),
+  );
+  return Effect.gen(function* () {
+    const issues = yield* Issues.AmicitedIssues;
+    yield* issues.configureAudit({ projectId: "domain", enabled: true });
+    assert.strictEqual(runs[0]?.instanceId, ProviderInstanceId.make("codex"));
+
+    state = { ...state, ...row };
+    yield* issues.runAudit("domain");
+    assert.deepStrictEqual(runs[1], opus);
+
+    state = { ...state, claudeAgent: off, codex: off };
+    const failed = yield* Effect.flip(issues.runAudit("domain"));
+    assert.include(failed.message, "No assistant can run the audit");
+    assert.strictEqual(runs.length, 2);
+  }).pipe(Effect.provide(Issues.layer.pipe(Layer.provideMerge(deps))));
 });
