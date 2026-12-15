@@ -235,7 +235,9 @@ upstream `/settings/*` paths; developer-only paths open General.
 `routes/_chat.settings.tsx` renders nothing in marketer mode so the marketing
 boundary can show this dialog over the page that opened it. The avatar comes from
 FlowHunt `/v2/auth/me`, since OAuth userinfo has no picture. Connections stays its
-own page at `/marketing-settings`. Home shows the cloud summary when connected
+own page at `/marketing-settings`. `routes/_chat.usage.tsx` does the same for
+`/usage`, so marketers get T3's own Usage dialog (cost, tokens and plan limits)
+from the sidebar footer. Home shows the cloud summary when connected
 and a quiet connection link after a persisted first win otherwise.
 
 - `apps/web/src/amicited/MarketerSettings.tsx` and `apps/web/src/components/settings/ProviderSettingsPanel.tsx`: mount the shared Tool approvals section in AI assistant and Providers settings for the selected environment.
