@@ -457,7 +457,7 @@ it.effect.each([
         getSettings: Effect.succeed({
           ...DEFAULT_SERVER_SETTINGS,
           providerInstances: { cursor: { driver: "cursor" } },
-          textGenerationModelSelection: { instanceId: assistant, model: "default" },
+          defaultModelSelection: { instanceId: assistant, model: "default" },
         } as never),
         streamChanges: Stream.empty,
       }),
@@ -494,6 +494,7 @@ it.effect.each([
     codexForDomain: undefined,
     assistant: "claudeAgent",
   },
+  { name: "no default model is saved", codex: ready, codexForDomain: undefined, assistant: null },
 ])("a clicked audit saved on Codex runs on Claude when $name", (row) => {
   const tasks: Array<ScheduledTask> = [];
   const runs: Array<ModelSelection> = [];
@@ -501,7 +502,7 @@ it.effect.each([
     claudeAgent: ready,
     codex: ready,
     codexForDomain: undefined as boolean | undefined,
-    assistant: "codex",
+    assistant: "codex" as string | null,
   };
   const provider = (id: "claudeAgent" | "codex") => ({
     instanceId: ProviderInstanceId.make(id),
@@ -537,7 +538,8 @@ it.effect.each([
         () =>
           ({
             ...DEFAULT_SERVER_SETTINGS,
-            defaultModelSelection: { instanceId: state.assistant, model: "default" },
+            defaultModelSelection:
+              state.assistant === null ? null : { instanceId: state.assistant, model: "default" },
             projectSettingsOverrides:
               state.codexForDomain === undefined
                 ? {}

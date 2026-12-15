@@ -651,6 +651,8 @@ const make = Effect.gen(function* () {
 
   // Settings' default model picks the provider, then its fallback model; the audit runs that
   // provider's strongest model at high effort. Providers that are off or signed out are skipped.
+  // With neither set, Claude goes first, as in the assistant picker; the background text model
+  // defaults to Codex, so it is not a choice.
   const auditModel = Effect.fn("AmicitedIssues.auditModel")(function* (projectId: ProjectId) {
     const current = yield* settings.getSettings.pipe(
       Effect.mapError(fail("Could not read settings.")),
@@ -663,11 +665,9 @@ const make = Effect.gen(function* () {
       projectId,
       Option.getOrNull(project),
     ).settings;
-    const preferred = [
-      effective.defaultModelSelection,
-      effective.fallbackModelSelection,
-      effective.textGenerationModelSelection,
-    ].filter((selection): selection is ModelSelection => selection != null);
+    const preferred = [effective.defaultModelSelection, effective.fallbackModelSelection].filter(
+      (selection): selection is ModelSelection => selection != null,
+    );
     const usable = new Map<string, ModelSelection | undefined>();
     for (const instance of yield* instances.listInstances) {
       if (
