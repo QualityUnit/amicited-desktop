@@ -941,7 +941,10 @@ export const layer = Layer.effect(
               text: prompt,
               attachments: [],
               mode: "queue",
-              ...(threadMode === "fresh_session" ? { freshContext: true } : {}),
+              // A fresh session starts over, so it runs on the task's model, not the thread's.
+              ...(threadMode === "fresh_session"
+                ? { freshContext: true, modelSelection: active.modelSelection }
+                : {}),
               createdBy: active.createdBy,
               creationSource: active.creationSource,
             })
@@ -991,8 +994,7 @@ export const layer = Layer.effect(
                   ),
               )
             : yield* Effect.exit(
-                // The stored selection only seeds fresh threads. A bound run
-                // follows the thread's current provider, so it passes none.
+                // A continuing run follows the thread's current provider.
                 sendBound(ThreadId.make(active.threadId), active.projectId, 2).pipe(
                   Effect.as(ThreadId.make(active.threadId)),
                 ),

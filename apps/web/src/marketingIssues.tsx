@@ -8,7 +8,10 @@ import {
 import { ProjectId, ThreadId, EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  createEnvironmentRpcCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { useNavigate } from "@tanstack/react-router";
 import { MarketingIcon, marketingNavigate, marketingStarters } from "@amicited/ui-marketing";
@@ -753,8 +756,13 @@ function AuditBar({
             setStarting(true);
             void run({ environmentId, input: { projectId: audit.projectId } }).then((result) => {
               setStarting(false);
-              if (result._tag !== "Success")
-                toastManager.add({ type: "error", title: "Could not start the audit." });
+              if (result._tag !== "Failure") return;
+              const error = squashAtomCommandFailure(result);
+              toastManager.add({
+                type: "error",
+                title: "Could not start the audit.",
+                ...(error instanceof Error ? { description: error.message } : {}),
+              });
             });
           }}
         >
