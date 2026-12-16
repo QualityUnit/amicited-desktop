@@ -33,7 +33,6 @@ export type CliShimTarget =
   | { readonly kind: "direct"; readonly executable: string; readonly entry: string }
   | { readonly kind: "windows"; readonly executable: string; readonly entry: string };
 
-/** Embed this install's home and executable path so `sudo`, which clears the environment, uses the same install. */
 export const renderCliShim = (input: {
   readonly target: CliShimTarget;
   readonly shimPath: string;
@@ -79,6 +78,10 @@ export const renderCliShim = (input: {
   const header = [
     "#!/bin/sh",
     `# ${MARKER}`,
+    'if [ -n "$SUDO_UID" ]; then',
+    '  echo "Run the AmICited desktop command as your own user without sudo." >&2',
+    "  exit 1",
+    "fi",
     `unset ${ENV_MAPPED_MARKER}`,
     `export ${CLI_PATH_ENV}=${shellWord(input.shimPath)}`,
     `home=${shellWord(input.t3Home)}`,

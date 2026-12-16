@@ -22,10 +22,11 @@ export class DesktopCliCommandError extends Schema.TaggedError<DesktopCliCommand
   { message: Schema.String },
 ) {}
 
-const unixCandidates = (home: string, platform: NodeJS.Platform) =>
+const userBins = (home: string) => [`${home}/.local/bin`, `${home}/bin`];
+const existingBins = (home: string, platform: NodeJS.Platform) =>
   platform === "darwin"
-    ? ["/opt/homebrew/bin", "/usr/local/bin", `${home}/.local/bin`, `${home}/bin`]
-    : [`${home}/.local/bin`, `${home}/bin`];
+    ? ["/opt/homebrew/bin", "/usr/local/bin", ...userBins(home)]
+    : userBins(home);
 
 const pathEntries = (value: string | undefined, separator: string) =>
   (value ?? "").split(separator).filter((entry) => entry.length > 0);
@@ -173,7 +174,7 @@ export const make = Effect.gen(function* () {
         ? Option.some(launcher)
         : Option.none<string>();
     }
-    for (const directory of unixCandidates(environment.homeDirectory, environment.platform)) {
+    for (const directory of existingBins(environment.homeDirectory, environment.platform)) {
       const link = path.join(directory, CLI_NAME);
       if (yield* isOurLink(link)) return Option.some(link);
     }
@@ -234,10 +235,15 @@ export const make = Effect.gen(function* () {
       }
       return yield* state;
     }
+    const candidates = userBins(environment.homeDirectory);
     const existing = yield* installedAt;
     if (Option.isSome(existing)) {
       const target = yield* fs.readLink(existing.value).pipe(Effect.option);
-      if (Option.getOrUndefined(target) === launcher) return yield* state;
+      if (
+        Option.getOrUndefined(target) === launcher &&
+        candidates.includes(path.dirname(existing.value))
+      )
+        return yield* state;
       yield* fs
         .remove(existing.value)
         .pipe(Effect.mapError(() => fail(`Could not replace ${existing.value}.`)));
@@ -249,7 +255,6 @@ export const make = Effect.gen(function* () {
       );
     }
     const onPath = pathEntries(env.PATH, ":");
-    const candidates = unixCandidates(environment.homeDirectory, environment.platform);
     for (const directory of [
       ...candidates.filter((candidate) => onPath.includes(candidate)),
       ...candidates.filter((candidate) => !onPath.includes(candidate)),
@@ -283,7 +288,7 @@ export const make = Effect.gen(function* () {
       }
       return yield* state;
     }
-    for (const directory of unixCandidates(environment.homeDirectory, environment.platform)) {
+    for (const directory of existingBins(environment.homeDirectory, environment.platform)) {
       const link = path.join(directory, CLI_NAME);
       if (yield* isOurLink(link)) {
         yield* fs.remove(link).pipe(Effect.mapError(() => fail(`Could not remove ${link}.`)));
