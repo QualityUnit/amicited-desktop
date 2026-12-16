@@ -170,6 +170,8 @@ function TrackingPromptsSetupForm({
           country={state.snapshot.country}
           name={countryName(state.snapshot.country)}
           plan={plan}
+          left={Math.max(0, limit - used)}
+          limit={limit}
           trigger={<Button variant="outline" size="sm" />}
         >
           Asked from {countryName(state.snapshot.country)} (this computer) ⌄
