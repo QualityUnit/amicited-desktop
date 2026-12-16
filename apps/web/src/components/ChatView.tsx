@@ -1746,9 +1746,17 @@ export default function ChatView(props: ChatViewProps) {
           providerSubagentModels,
           reportedModelSelection,
         );
-  // Marketers see worktree and branch controls only for domains backed by a git site folder.
+  const { rows: detailDomains } = useDomains(activeThreadRef?.environmentId);
+  const detailDomain = domainForChatProject(detailDomains, activeThread?.projectId);
+  const detailLocalProject = useLocalProject(
+    activeThreadRef?.environmentId,
+    activeThread?.projectId,
+  );
+  const marketerSiteFolder =
+    (detailDomain ? detailDomain.siteFiles : detailLocalProject?.folder) ?? null;
+  const marketerGitRepo = Boolean(marketerSiteFolder) && liveIsGitRepo === true;
   const showComposerContextStrip =
-    (developerMode || liveIsGitRepo === true) &&
+    (developerMode || marketerGitRepo) &&
     !embedded &&
     shouldShowComposerContextStrip({
       isDraftHeroState,
@@ -1939,13 +1947,6 @@ export default function ChatView(props: ChatViewProps) {
       ? activePreviewMiniPlayer
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
-  const { rows: detailDomains } = useDomains(activeThreadRef?.environmentId);
-  const detailDomain = domainForChatProject(detailDomains, activeThread?.projectId);
-  const detailLocalProject = useLocalProject(
-    activeThreadRef?.environmentId,
-    activeThread?.projectId,
-  );
-  const marketerSiteFolder = detailDomain?.siteFiles ?? detailLocalProject?.folder ?? null;
   const showThreadDetails =
     developerMode ||
     !!marketerSiteFolder ||
@@ -3955,7 +3956,7 @@ export default function ChatView(props: ChatViewProps) {
                       )
                     }
                     gitCwd={gitCwd}
-                    isGitRepo={developerMode ? isGitRepo : liveIsGitRepo === true}
+                    isGitRepo={developerMode ? isGitRepo : marketerGitRepo}
                     envLocked={envLocked}
                     availableEnvironments={logicalProjectEnvironments}
                     autoEnvironmentLabel={autoEnvironmentLabel}
