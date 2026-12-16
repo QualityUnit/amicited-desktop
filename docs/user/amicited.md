@@ -58,7 +58,8 @@ Use Run audit now to start one right away, and Watch the audit to follow it
 while it runs. Cloud checks can use workspace credits. Turn off the daily audit
 or change its time in the audit's Settings.
 
-Start fix opens a chat with the finding's evidence. Fix with instructions does
+Start fix opens a draft with the finding’s evidence for you to review and send.
+Fix with instructions does
 the same and adds your own direction at the end, such as which page to leave
 alone. A report that is not connected yet shows Open domain settings instead,
 which opens that website's Domain settings in AmICited in your browser, where
