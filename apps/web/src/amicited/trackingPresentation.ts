@@ -32,3 +32,10 @@ export function plainReason(reason: string) {
     ? "The page did not respond in time."
     : reason;
 }
+
+export const connectionLabels = {
+  connected: "Connected",
+  signed_out: "Signed out",
+  needs_attention: "Needs attention",
+  not_set_up: "Not set up",
+};

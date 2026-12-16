@@ -552,7 +552,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
             <div className="flex items-center gap-2">
               {step === "apps" && (
                 <span className="text-sm text-muted-foreground">
-                  {engines.length} of {supportedEngines.length} connected
+                  {engines.length} of {supportedEngines.length} available
                 </span>
               )}
               {step === "apps" && (
