@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { OpenAI, ClaudeAI } from "../components/Icons";
 import { aiAppIcons } from "./aiAppIcons";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../state/server";
@@ -479,7 +480,8 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
           <h2>Website and CMS</h2>
           {domains.rows.map((d) => (
             <p key={d.projectId}>
-              {d.hostname} · {d.siteFiles ? "Site files connected" : "Site files not connected"} ·{" "}
+              <DomainName hostname={d.hostname} /> ·{" "}
+              {d.siteFiles ? "Site files connected" : "Site files not connected"} ·{" "}
               <MarketingLink href="/marketing-settings">Connection details</MarketingLink>
             </p>
           ))}

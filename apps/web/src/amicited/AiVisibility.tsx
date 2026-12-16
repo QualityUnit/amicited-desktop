@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { useState, type ReactNode } from "react";
 import { ChevronDown, ScanEye } from "lucide-react";
 import { Tabs } from "@base-ui/react/tabs";
@@ -269,7 +270,7 @@ export function AiVisibilityPage() {
             {domains.rows.length > 1 ? (
               <Menu>
                 <MenuTrigger render={<Button variant="ghost" size="xs" />}>
-                  {domain.hostname}
+                  <DomainName hostname={domain.hostname} />
                   <ChevronDown />
                 </MenuTrigger>
                 <MenuPopup align="start">
@@ -281,14 +282,16 @@ export function AiVisibilityPage() {
                         go({ site: d.projectId, ...(search.tab ? { tab: search.tab } : {}) });
                       }}
                     >
-                      {d.hostname}
+                      <DomainName hostname={d.hostname} />
                     </MenuItem>
                   ))}
                 </MenuPopup>
               </Menu>
             ) : (
               // Right padding matches the xs buttons after it, so the dots sit evenly.
-              <span className="pr-2 font-medium text-foreground">{domain.hostname}</span>
+              <span className="pr-2 font-medium text-foreground">
+                <DomainName hostname={domain.hostname} />
+              </span>
             )}
             <span aria-hidden>·</span>
             <CountryMenu

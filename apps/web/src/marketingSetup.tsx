@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited marketing styles own these classes. */
 import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { useNavigate } from "@tanstack/react-router";
@@ -347,13 +348,17 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
       </>
     );
   const titles = {
-    website: selectedWebsite
-      ? `Set up ${selectedWebsite.hostname}`
-      : showAddWebsite
-        ? "Add your website"
-        : showWorkspacePicker
-          ? "Pick a workspace"
-          : "Pick a website",
+    website: selectedWebsite ? (
+      <>
+        Set up <DomainName hostname={selectedWebsite.hostname} />
+      </>
+    ) : showAddWebsite ? (
+      "Add your website"
+    ) : showWorkspacePicker ? (
+      "Pick a workspace"
+    ) : (
+      "Pick a website"
+    ),
     cloud: (
       <>
         <span className="am-grow-word">AI</span>{" "}
@@ -403,15 +408,23 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
           )}
           <h1>{titles[step]}</h1>
           <p className="text-sm text-muted-foreground" hidden={step === "prompts"}>
-            {step === "website"
-              ? !showAddWebsite
-                ? websitePickerSubtitle
-                : "We'll use this to check how AI talks about your brand."
-              : step === "cloud"
-                ? `Cloud tracking for ${domain?.hostname ?? "your website"} lets your assistant work from collected results.`
-                : step === "prompts"
-                  ? "Start with 10 suggested questions, edit them or add your own."
-                  : "AmICited asks them your prompts in its built-in browser, signed in as you. Sign in once to each, right here."}
+            {step === "website" ? (
+              !showAddWebsite ? (
+                websitePickerSubtitle
+              ) : (
+                "We'll use this to check how AI talks about your brand."
+              )
+            ) : step === "cloud" ? (
+              <>
+                Cloud tracking for{" "}
+                {domain ? <DomainName hostname={domain.hostname} /> : "your website"} lets your
+                assistant work from collected results.
+              </>
+            ) : step === "prompts" ? (
+              "Start with 10 suggested questions, edit them or add your own."
+            ) : (
+              "AmICited asks them your prompts in its built-in browser, signed in as you. Sign in once to each, right here."
+            )}
           </p>
         </header>
         <div data-am="am-setup-body">
@@ -501,7 +514,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
                       variant="outline"
                       onClick={() => completeWebsite(row.projectId)}
                     >
-                      {row.hostname}
+                      <DomainName hostname={row.hostname} />
                     </Button>
                   ))}
                 </section>

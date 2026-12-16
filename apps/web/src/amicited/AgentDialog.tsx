@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import type { Domain } from "@amicited/cloud-client/domains";
 import {
   agentColors,
@@ -8,6 +9,8 @@ import {
 } from "@amicited/cloud-client/setup";
 import {
   ProjectId,
+  type EnvironmentId,
+  type ModelSelection,
   type AgentColor,
   type AgentDraft,
   type AgentFace,
@@ -24,6 +27,13 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { ProviderModelPicker } from "../components/chat/ProviderModelPicker";
+import { useEnvironmentSettings } from "../hooks/useSettings";
+import { getCustomModelOptionsByInstance } from "../modelSelection";
+import { providerInstanceEntriesFor } from "../providerInstances";
+import { useProject } from "../state/entities";
+import { useEnvironmentProviders } from "../state/environments";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { SettingsGroup } from "../components/settings/SettingsGroup";
 import { SettingsRow } from "../components/settings/settingsLayout";
@@ -120,7 +130,7 @@ function Choice<T extends string>({
 }: {
   label: string;
   current: T;
-  items: readonly { value: T; label: string }[];
+  items: readonly { value: T; label: ReactNode }[];
   onChange: (value: T) => void;
 }) {
   return (
@@ -367,7 +377,64 @@ function AgentLookFields({
   );
 }
 
+function AgentProvider({
+  environmentId,
+  projectId,
+  selection,
+  onChange,
+}: {
+  environmentId: EnvironmentId;
+  projectId: ProjectId;
+  selection: ModelSelection | null;
+  onChange: (selection: ModelSelection | null) => void;
+}) {
+  const settings = useEnvironmentSettings(environmentId);
+  const providers = useEnvironmentProviders().get(environmentId) ?? [];
+  const project = useProject(scopeProjectRef(environmentId, projectId));
+  const entries = providerInstanceEntriesFor(providers, settings, projectId);
+  const active =
+    selection ??
+    project?.defaultModelSelection ??
+    settings.defaultModelSelection ??
+    settings.textGenerationModelSelection;
+  return (
+    <SettingsRow
+      title="Provider and model"
+      description={
+        selection ? "Used only for this agent." : "Uses the domain’s default when you save."
+      }
+      control={
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          <ProviderModelPicker
+            environmentId={environmentId}
+            activeInstanceId={active.instanceId}
+            model={active.model}
+            lockedProvider={null}
+            instanceEntries={entries}
+            modelOptionsByInstance={getCustomModelOptionsByInstance(
+              settings,
+              providers,
+              active.instanceId,
+              active.model,
+            )}
+            isComposerOwned={false}
+            triggerAriaLabel="Choose provider and model"
+            popupAlign="end"
+            onInstanceModelChange={(instanceId, model) => onChange({ instanceId, model })}
+          />
+          {selection && (
+            <Button variant="ghost" size="xs" onClick={() => onChange(null)}>
+              Use default
+            </Button>
+          )}
+        </div>
+      }
+    />
+  );
+}
+
 export function AgentDialog({
+  environmentId,
   editing,
   draft,
   template,
@@ -379,6 +446,7 @@ export function AgentDialog({
   onSave,
   onDescribe,
 }: {
+  environmentId: EnvironmentId;
   editing?: MarketingAgent | undefined;
   draft?: AgentDraft | undefined;
   template?: AgentTemplate | undefined;
@@ -401,6 +469,9 @@ export function AgentDialog({
   );
   const [templateId, setTemplateId] = useState<string | null>(
     editing?.templateId ?? template?.id ?? null,
+  );
+  const [modelSelection, setModelSelection] = useState<ModelSelection | null>(
+    editing?.modelSelection ?? null,
   );
   const [color, setColor] = useState<AgentColor>();
   const [avatar, setAvatar] = useState<AgentFace>();
@@ -489,6 +560,7 @@ export function AgentDialog({
           instruction: instruction.trim(),
           projectId: ProjectId.make(projectId),
           templateId,
+          modelSelection,
           ...(color !== undefined ? { color } : {}),
           ...(avatar !== undefined ? { avatar } : {}),
           schedule: parsedSchedule,
@@ -506,13 +578,16 @@ export function AgentDialog({
     (step === 2 && (!fieldsReady || !domainReady || !parsedSchedule || Boolean(invalidOnce)));
   const domainOptions = domains.map((domain) => ({
     value: domain.projectId,
-    label: domain.hostname,
+    label: <DomainName hostname={domain.hostname} />,
   }));
   const linkedDomain = domains.find((domain) =>
     domain.chatProjects?.some((chat) => chat.projectId === projectId),
   );
   if (linkedDomain && !domainOptions.some((option) => option.value === projectId))
-    domainOptions.unshift({ value: projectId, label: linkedDomain.hostname });
+    domainOptions.unshift({
+      value: projectId,
+      label: <DomainName hostname={linkedDomain.hostname} />,
+    });
 
   return (
     <Dialog
@@ -670,6 +745,14 @@ export function AgentDialog({
                           />
                         }
                       />
+                      {domainReady && (
+                        <AgentProvider
+                          environmentId={environmentId}
+                          projectId={ProjectId.make(projectId)}
+                          selection={modelSelection}
+                          onChange={setModelSelection}
+                        />
+                      )}
                     </SettingsGroup>
                   )}
                   {step === 2 && (
