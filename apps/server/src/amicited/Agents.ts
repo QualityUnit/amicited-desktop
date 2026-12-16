@@ -22,6 +22,7 @@ import {
   type ScheduledTaskSetEnabledInput,
   type ThreadId,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -198,14 +199,7 @@ const make = Effect.gen(function* () {
     function* (input: AgentSaveInput) {
       if (!domainByProject(yield* domains, input.projectId))
         return yield* fail("Choose one of your domains.");
-      const project = yield* projects.getById(input.projectId);
-      if (Option.isNone(project)) return yield* fail("This domain is unavailable.");
       const current = yield* settings.getSettings;
-      const model =
-        project.value.defaultModelSelection ??
-        current.defaultModelSelection ??
-        current.textGenerationModelSelection;
-
       const result = yield* sql.withTransaction(
         Effect.gen(function* () {
           const existing = input.id === undefined ? null : yield* findAgent(input.id);
@@ -217,6 +211,10 @@ const make = Effect.gen(function* () {
             input.projectId === domain.projectId && domain.chatProjectId
               ? ProjectId.make(domain.chatProjectId)
               : input.projectId;
+          const project = yield* projects.getById(chatProjectId);
+          if (Option.isNone(project)) return yield* fail("This domain is unavailable.");
+          const effective = resolveProjectSettings(current, chatProjectId, project.value).settings;
+          const model = effective.defaultModelSelection ?? effective.textGenerationModelSelection;
           let draftThreadId: ThreadId | undefined;
           if (input.draftId !== undefined) {
             const [draft] = yield* sql<{ project_id: string; thread_id: ThreadId }>`
