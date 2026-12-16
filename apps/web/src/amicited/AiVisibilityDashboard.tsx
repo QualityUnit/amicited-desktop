@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { useState, type ReactNode } from "react";
 import { ChevronRightIcon, SparklesIcon } from "lucide-react";
 import { ProjectId, type EnvironmentId } from "@t3tools/contracts";
@@ -33,7 +34,11 @@ export function AiVisibilityDashboard({
       {cloud && (
         <CloudDashboard
           url={cloud.url}
-          title={`See how ${local.hostname} shows up in AI answers`}
+          title={
+            <>
+              See how <DomainName hostname={local.hostname} /> shows up in AI answers
+            </>
+          }
           description="Share of voice over time, competitors, cited domains and every answer, including the ones this computer checked and uploaded."
           action="Open dashboard"
         />

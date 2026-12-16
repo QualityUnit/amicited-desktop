@@ -157,6 +157,7 @@ const make = Effect.gen(function* () {
           projectId: task.projectId,
           name: task.title,
           instruction: task.prompt,
+          modelSelection: task.modelSelection,
           enabled: task.enabled,
           ...metadata,
           schedule: task.schedule,
@@ -214,7 +215,8 @@ const make = Effect.gen(function* () {
           const project = yield* projects.getById(chatProjectId);
           if (Option.isNone(project)) return yield* fail("This domain is unavailable.");
           const effective = resolveProjectSettings(current, chatProjectId, project.value).settings;
-          const model = effective.defaultModelSelection ?? effective.textGenerationModelSelection;
+          const defaultModel =
+            effective.defaultModelSelection ?? effective.textGenerationModelSelection;
           let draftThreadId: ThreadId | undefined;
           if (input.draftId !== undefined) {
             const [draft] = yield* sql<{ project_id: string; thread_id: ThreadId }>`
@@ -246,7 +248,10 @@ const make = Effect.gen(function* () {
               prompt: input.instruction,
               enabled: existing?.enabled ?? true,
               schedule,
-              modelSelection: model,
+              modelSelection:
+                input.modelSelection === undefined
+                  ? (existing?.modelSelection ?? defaultModel)
+                  : (input.modelSelection ?? defaultModel),
               runtimeMode: "approval-required",
               interactionMode: "default",
               workspaceStrategy: { type: "root" },

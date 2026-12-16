@@ -150,3 +150,48 @@ it("allows a platform connection change and can persist or undo approval for its
     amicitedConfirmations: { platformConnections: null },
   });
 });
+
+it.each([
+  ["activate_domain", "Activate domain"],
+  ["update_domain", "Confirm"],
+  ["delete_domain", "Delete"],
+  ["delete_prompts", "Delete"],
+  ["update_prompts", "Confirm"],
+  ["platform_delete_domain_connection", "Delete"],
+] as const)("requires a one-time decision for %s with the right action", async (tool, label) => {
+  const ref = { ...threadRef, threadId: ThreadId.make(tool) };
+  state.approvals = [
+    {
+      requestId: tool,
+      threadId: ref.threadId,
+      tool,
+      free: false,
+      readOnly: false,
+      arguments: { domain_id: "site" },
+      title: tool,
+      consequence: "Changes your workspace.",
+      family: "deletes",
+      summaryArguments: tool.endsWith("_prompts") ? { prompts: ["a", "b"] } : {},
+      message: tool,
+    },
+  ];
+  const { CloudPendingApprovals } = await import("./rpc/amicitedApprovals");
+  await using screen = await render(<CloudPendingApprovals threadRef={ref} />);
+  await expect
+    .element(screen.getByRole("button", { name: "More approval options" }))
+    .not.toBeInTheDocument();
+  if (tool.endsWith("_prompts")) {
+    await expect
+      .element(
+        screen.getByText(label === "Delete" ? "2 prompts and their results" : "2 prompts", {
+          exact: true,
+        }),
+      )
+      .toBeVisible();
+  }
+  if (label !== "Delete") {
+    expect(screen.container.textContent).not.toContain("Delete");
+  }
+  await screen.getByRole("button", { name: label, exact: true }).click();
+  await expect.element(screen.getByText("Allowed", { exact: true })).toBeVisible();
+});

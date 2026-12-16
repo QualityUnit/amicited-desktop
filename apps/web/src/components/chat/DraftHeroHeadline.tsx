@@ -412,7 +412,8 @@ export function DraftHeroHeadline({
         fallback={
           <div>
             <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
-              What do you want to work on?
+              What should we <br />
+              <span className="text-primary">work on?</span>
             </h1>
           </div>
         }

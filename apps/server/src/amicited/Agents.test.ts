@@ -67,11 +67,14 @@ const makeFixture = Effect.fn("AgentsTest.fixture")(function* (settings = DEFAUL
         Effect.asVoid,
       ),
   });
+  const launches: unknown[] = [];
   const launch = Layer.mock(ThreadLaunchService.ThreadLaunchService)({
-    launch: (input) =>
-      input.title === "Dispatch failed"
+    launch: (input) => {
+      launches.push(input.modelSelection);
+      return input.title === "Dispatch failed"
         ? Effect.die("Synthetic dispatch failure")
-        : Effect.succeed({ threadId, resumed: false } as never),
+        : Effect.succeed({ threadId, resumed: false } as never);
+    },
   });
   const cloud = new CloudClient({ secrets, openExternal: async () => {} });
   cloud.domains = new DomainConnections({
@@ -128,6 +131,7 @@ const makeFixture = Effect.fn("AgentsTest.fixture")(function* (settings = DEFAUL
       Layer.provideMerge(NodeCrypto.layer),
       Layer.provideMerge(SqlitePersistence.layerMemory),
     ),
+    launches,
     tick: Deferred.await(tick).pipe(Effect.flatten),
   };
 });
@@ -302,6 +306,27 @@ it.effect("stores a draft through MCP and keeps metadata in sync on save, edit a
         [],
       );
     }).pipe(Effect.provide(toolkitLayer));
+  }),
+);
+
+it.effect("runs template agents with the chosen provider and preserves it across edits", () =>
+  Effect.gen(function* () {
+    const { layer, launches } = yield* fixture;
+    yield* Effect.gen(function* () {
+      yield* prepareIssuesTable();
+      const agents = yield* Agents.AmicitedAgents;
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-sonnet",
+      };
+      const { id } = yield* agents.save({ ...agentInput, modelSelection });
+      yield* agents.save({ ...agentInput, id, description: "Edited" });
+      expect(yield* roster()).toMatchObject([{ id, modelSelection }]);
+      yield* agents.runNow({ id });
+      expect(launches).toEqual([modelSelection]);
+      yield* agents.save({ ...agentInput, id, modelSelection: null });
+      expect(yield* roster()).toMatchObject([{ id, modelSelection: selection }]);
+    }).pipe(Effect.provide(layer));
   }),
 );
 

@@ -58,7 +58,7 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import { ProjectFavicon } from "./components/ProjectFavicon";
-import { DomainLogo } from "./amicited/DomainLogo";
+import { DomainLogo, DomainName } from "./amicited/DomainLogo";
 import { Button } from "./components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./components/ui/collapsible";
 import {
@@ -631,7 +631,9 @@ function NewDomainForm({
   );
   const websiteNotice = openOnly ? (
     <p role="status" className="text-sm text-muted-foreground">
-      <span>{openOnly.hostname} is already added.</span>{" "}
+      <span>
+        <DomainName hostname={openOnly.hostname} /> is already added.
+      </span>{" "}
       <Button
         type="button"
         variant="link"
@@ -731,7 +733,12 @@ function NewDomainForm({
               const content = (
                 <>
                   <span className="am-domain-avatar" aria-hidden="true">
-                    {label.charAt(0).toUpperCase()}
+                    <DomainLogo
+                      key={row.hostname}
+                      hostname={row.hostname}
+                      className="size-4 object-contain"
+                      fallback={label.charAt(0).toUpperCase()}
+                    />
                   </span>
                   {row.brand && <span className="truncate font-medium">{row.brand}</span>}
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">
@@ -1230,7 +1237,12 @@ function LockedDomain({ workspace, hostname }: { workspace: AccountWorkspace; ho
       {hostname && (
         <div className="am-domain-row">
           <span className="am-domain-avatar" aria-hidden="true">
-            {hostname.charAt(0).toUpperCase()}
+            <DomainLogo
+              key={hostname}
+              hostname={hostname}
+              className="size-4 object-contain"
+              fallback={hostname.charAt(0).toUpperCase()}
+            />
           </span>
           <span className="min-w-0 flex-1 truncate">{hostname}</span>
           <LockIcon aria-label="Domain can't be changed" />
@@ -1430,7 +1442,9 @@ export function DomainConnection({
         <Dialog open={chooseAccount} onOpenChange={setChooseAccount}>
           <DialogPopup>
             <DialogHeader>
-              <DialogTitle>Connect AmICited for {domain.hostname}</DialogTitle>
+              <DialogTitle>
+                Connect AmICited for <DomainName hostname={domain.hostname} />
+              </DialogTitle>
             </DialogHeader>
             <DialogPanel>
               {source && (
@@ -1454,7 +1468,7 @@ export function DomainConnection({
                     });
                   }}
                 >
-                  Use the account connected to {source.hostname}
+                  Use the account connected to <DomainName hostname={source.hostname} />
                 </Button>
               )}
               <Button
@@ -1519,7 +1533,7 @@ export function DomainConnection({
               });
             }}
           >
-            Use the account connected to {source.hostname}
+            Use the account connected to <DomainName hostname={source.hostname} />
           </Button>
         ) : (
           <Button size="xs" disabled={!canConnect} onClick={() => setDetailsOpen(true)}>
@@ -1533,7 +1547,9 @@ export function DomainConnection({
       <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>AmICited for {domain.hostname}</DialogTitle>
+            <DialogTitle>
+              AmICited for <DomainName hostname={domain.hostname} />
+            </DialogTitle>
           </DialogHeader>
           <DialogPanel>{connectionPanel}</DialogPanel>
         </DialogPopup>
@@ -1852,7 +1868,7 @@ function DomainHint({ website }: { website: string }) {
   }
   return hostname && hostname !== website.trim() ? (
     <p role="status" className="text-xs text-muted-foreground">
-      Detected · {hostname}
+      Detected · <DomainName hostname={hostname} />
     </p>
   ) : null;
 }

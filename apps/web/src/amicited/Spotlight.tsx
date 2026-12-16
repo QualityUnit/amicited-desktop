@@ -1,5 +1,6 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle } from "../components/ui/popover";
@@ -13,15 +14,16 @@ interface Step {
   readonly targets: ReadonlyArray<string>;
   readonly path?: "/issues";
   readonly title: string;
-  readonly body: (site: string) => string;
+  readonly body: (site: ReactNode) => ReactNode;
 }
 
 const steps: ReadonlyArray<Step> = [
   {
     targets: ['[data-spotlight="issues"]'],
     title: "Start here: Issues",
-    body: (site) =>
-      `Your to-do list for ${site}, most important first. Open an issue to work on it in chat.`,
+    body: (site) => (
+      <>Your to-do list for {site}, most important first. Open an issue to work on it in chat.</>
+    ),
   },
   {
     targets: ['[data-spotlight="audit"]', '[data-spotlight="issues-page"]'],
@@ -33,8 +35,12 @@ const steps: ReadonlyArray<Step> = [
   {
     targets: ['[data-spotlight="visibility"]'],
     title: "AI Visibility",
-    body: (site) =>
-      `See how often AI assistants like ChatGPT mention ${site} for the prompts you track, and which competitors they name instead.`,
+    body: (site) => (
+      <>
+        See how often AI assistants like ChatGPT mention {site} for the prompts you track, and which
+        competitors they name instead.
+      </>
+    ),
   },
   {
     targets: ['[data-sidebar-row^="folder:"]'],
@@ -126,7 +132,12 @@ export function Spotlight() {
     if (step.path) void navigate({ to: step.path });
   };
   const last = index === steps.length - 1;
-  const site = domains.rows.length === 1 ? domains.rows[0]!.hostname : "your websites";
+  const site =
+    domains.rows.length === 1 ? (
+      <DomainName hostname={domains.rows[0]!.hostname} />
+    ) : (
+      "your websites"
+    );
   const rect = frame?.rect;
   return (
     <>

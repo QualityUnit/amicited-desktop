@@ -5,6 +5,7 @@ export function MarketingShell({
   path,
   mode = "marketer",
   headerTitle,
+  sidebar,
   desktop,
 }: {
   children: ReactNode;
@@ -32,7 +33,14 @@ export function MarketingShell({
           path.startsWith(prefix),
         ) ? (
           <>
-            <MarketingHeader className={`am-page-header ${desktop ? "drag-region" : ""}`}>
+            <MarketingHeader
+              style={
+                sidebar?.collapsed
+                  ? { paddingLeft: "var(--workspace-titlebar-content-left, 20px)" }
+                  : undefined
+              }
+              className={`am-page-header ${desktop ? "drag-region" : ""}`}
+            >
               {Breadcrumb ? (
                 <Breadcrumb>
                   {headerTitle ??

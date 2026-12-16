@@ -72,7 +72,7 @@ it("supports keyboard and menu decisions, managed and delete controls, and Undo"
 
   await screen.rerender(
     <ToolApprovalCard
-      presentation={{ ...presentation, destructive: true }}
+      presentation={{ ...presentation, oneTimeAction: "Delete" }}
       supportsSession
       always={{ label: "Always allow Linear", subtitle: "" }}
       onChoice={async (choice) => {

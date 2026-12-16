@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { useDomains } from "../../marketingDomains";
 import { useLocalProject } from "../../marketingDomainStore";
@@ -306,9 +307,11 @@ export const ChatHeader = memo(function ChatHeader({
           <>
             <WorkspaceBreadcrumbItem>
               <WorkspaceBreadcrumbText>
-                {domain?.hostname ??
-                  (localProject ? activeProject?.title : undefined) ??
-                  "No domain"}
+                {domain ? (
+                  <DomainName hostname={domain.hostname} />
+                ) : (
+                  ((localProject ? activeProject?.title : undefined) ?? "No domain")
+                )}
               </WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator />
