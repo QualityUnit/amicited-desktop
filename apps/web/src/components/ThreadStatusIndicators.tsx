@@ -536,29 +536,28 @@ export function ThreadTerminalStatusButton({
     terminalIds.length === 1
       ? "1 terminal process running. Open terminal"
       : `${terminalIds.length} terminal processes running. Open terminal`;
+  const terminalButton = (
+    <button
+      type="button"
+      aria-label={label}
+      data-testid={`sidebar-terminal-status-${threadRef.threadId}`}
+      className={cn(
+        "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-sm outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        status?.colorClass,
+      )}
+      onPointerDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        revealThreadTerminal(threadRef, terminalId);
+        onThreadActivate(threadRef);
+      }}
+    />
+  );
   return (
     <Tooltip>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            aria-label={label}
-            data-testid={`sidebar-terminal-status-${threadRef.threadId}`}
-            className={cn(
-              "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-sm outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              status?.colorClass,
-            )}
-            onPointerDown={(event) => event.stopPropagation()}
-            onKeyDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              revealThreadTerminal(threadRef, terminalId);
-              onThreadActivate(threadRef);
-            }}
-          />
-        }
-      >
+      <TooltipTrigger render={terminalButton}>
         <TerminalIcon
           className="size-3.5 motion-safe:animate-status-pulse"
           onAnimationStart={synchronizeTerminalPulse}
@@ -611,17 +610,16 @@ function ThreadStatusLabel({
   compact?: boolean;
 }) {
   if (compact) {
+    const compactLabel = (
+      <span
+        role="img"
+        aria-label={status.label}
+        className={`inline-flex size-3.5 shrink-0 items-center justify-center ${status.colorClass}`}
+      />
+    );
     return (
       <Tooltip>
-        <TooltipTrigger
-          render={
-            <span
-              role="img"
-              aria-label={status.label}
-              className={`inline-flex size-3.5 shrink-0 items-center justify-center ${status.colorClass}`}
-            />
-          }
-        >
+        <TooltipTrigger render={compactLabel}>
           <span
             className={`size-[9px] rounded-full ${status.dotClass} ${
               status.pulse ? "motion-safe:animate-status-pulse" : ""
@@ -633,17 +631,16 @@ function ThreadStatusLabel({
     );
   }
 
+  const statusLabel = (
+    <span
+      role="img"
+      aria-label={status.label}
+      className={`inline-flex items-center gap-1 text-3xs ${status.colorClass}`}
+    />
+  );
   return (
     <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            role="img"
-            aria-label={status.label}
-            className={`inline-flex items-center gap-1 text-3xs ${status.colorClass}`}
-          />
-        }
-      >
+      <TooltipTrigger render={statusLabel}>
         <span
           className={`h-1.5 w-1.5 rounded-full ${status.dotClass} ${
             status.pulse ? "motion-safe:animate-status-pulse" : ""
@@ -716,6 +713,12 @@ export function ThreadRowLeadingStatus({ thread }: { thread: SidebarThreadSummar
       ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
       : null;
 
+  const pullRequestLabel = prStatus ? (
+    <span
+      aria-label={prStatus.tooltip}
+      className={`inline-flex items-center justify-center ${prStatus.colorClass}`}
+    />
+  ) : undefined;
   return (
     <span
       ref={statusRef}
@@ -725,14 +728,7 @@ export function ThreadRowLeadingStatus({ thread }: { thread: SidebarThreadSummar
     >
       {prStatus && pr ? (
         <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                aria-label={prStatus.tooltip}
-                className={`inline-flex items-center justify-center ${prStatus.colorClass}`}
-              />
-            }
-          >
+          <TooltipTrigger render={pullRequestLabel}>
             <ChangeRequestStatusIcon state={pr.state} isDraft={pr.isDraft} className="size-3" />
           </TooltipTrigger>
           <TooltipPopup side="top">
@@ -768,19 +764,18 @@ export function ThreadRowTrailingStatus({ thread }: { thread: SidebarThreadSumma
     return null;
   }
 
+  const terminalLabel = terminalStatus ? (
+    <span
+      role="img"
+      aria-label={terminalStatus.label}
+      className={`inline-flex items-center justify-center ${terminalStatus.colorClass}`}
+    />
+  ) : undefined;
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5">
       {terminalStatus ? (
         <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                role="img"
-                aria-label={terminalStatus.label}
-                className={`inline-flex items-center justify-center ${terminalStatus.colorClass}`}
-              />
-            }
-          >
+          <TooltipTrigger render={terminalLabel}>
             <TerminalIcon
               className={`size-3 ${terminalStatus.pulse ? "motion-safe:animate-status-pulse" : ""}`}
               onAnimationStart={synchronizeTerminalPulse}

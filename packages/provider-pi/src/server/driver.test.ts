@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@t3tools/contracts";
@@ -57,7 +58,7 @@ const makePiSpawner = Effect.fnUntraced(function* (
       const version = command.args.includes("--version");
       const stdout = yield* Queue.unbounded<Uint8Array>();
       const cwd = command.options.cwd;
-      return ChildProcessSpawner.makeHandle({
+      return makeTestChildProcessHandle({
         // Outside the valid PID range, so transport cleanup cannot signal a real process.
         pid: ChildProcessSpawner.ProcessId(999_999_999),
         exitCode: version ? Effect.succeed(ChildProcessSpawner.ExitCode(0)) : Effect.never,

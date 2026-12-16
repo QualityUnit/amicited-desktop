@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -157,7 +158,7 @@ describe("check:changed", () => {
     const spawner = (exitCode: number) =>
       ChildProcessSpawner.make(() =>
         Effect.succeed(
-          ChildProcessSpawner.makeHandle({
+          makeTestChildProcessHandle({
             pid: ChildProcessSpawner.ProcessId(1),
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
             isRunning: Effect.succeed(false),

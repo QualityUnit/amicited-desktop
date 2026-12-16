@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -73,7 +74,7 @@ const fakePowerShell = (initial: string) => {
       } else {
         stdout = Buffer.from(registry.path, "utf8").toString("base64");
       }
-      return ChildProcessSpawner.makeHandle({
+      return makeTestChildProcessHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
         isRunning: Effect.succeed(false),

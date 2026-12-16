@@ -506,8 +506,7 @@ export default defineConfig({
               allow: ["layout"],
               contracts: [
                 {
-                  // CollapsibleTrigger has no styled counterpart; other triggers use render={<Button …/>}.
-                  pattern: "^CollapsibleTrigger$",
+                  pattern: "^(Collapsible|Tooltip)Trigger$",
                   allow: ["layout", "color", "typography", "spacing", "shape", "effects", "motion"],
                 },
               ],

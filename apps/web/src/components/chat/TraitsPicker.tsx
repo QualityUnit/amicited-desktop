@@ -507,6 +507,19 @@ export const TraitsPicker = memo(function TraitsPicker({
   });
   const isCodexStyle = props.provider === "codex";
 
+  const traitsControl = (
+    <ComposerControl
+      disabled={disabled}
+      aria-label={triggerLabel}
+      size={size}
+      className={cn(
+        isCodexStyle
+          ? "min-w-0 max-w-40 shrink justify-start overflow-hidden whitespace-nowrap sm:max-w-48"
+          : "shrink-0 whitespace-nowrap",
+        props.triggerClassName,
+      )}
+    />
+  );
   return (
     <Menu
       open={isMenuOpen}
@@ -515,25 +528,7 @@ export const TraitsPicker = memo(function TraitsPicker({
       }}
     >
       <Tooltip>
-        <TooltipTrigger
-          render={
-            <MenuTrigger
-              render={
-                <ComposerControl
-                  disabled={disabled}
-                  aria-label={triggerLabel}
-                  size={size}
-                  className={cn(
-                    isCodexStyle
-                      ? "min-w-0 max-w-40 shrink justify-start overflow-hidden whitespace-nowrap sm:max-w-48"
-                      : "shrink-0 whitespace-nowrap",
-                    props.triggerClassName,
-                  )}
-                />
-              }
-            />
-          }
-        >
+        <TooltipTrigger render={<MenuTrigger render={traitsControl} />}>
           {isCodexStyle ? (
             <span
               className={cn(

@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
@@ -919,7 +920,7 @@ describe("CodexAdapterV2 process exit", () => {
           ChildProcessSpawner.ChildProcessSpawner,
           ChildProcessSpawner.make(() =>
             Effect.succeed(
-              ChildProcessSpawner.makeHandle({
+              makeTestChildProcessHandle({
                 pid: ChildProcessSpawner.ProcessId(999_999_999),
                 exitCode: Effect.never,
                 isRunning: Effect.succeed(true),

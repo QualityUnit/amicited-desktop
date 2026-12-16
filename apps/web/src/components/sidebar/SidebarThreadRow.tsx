@@ -1534,6 +1534,21 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     );
   }
 
+  const wokeButton =
+    isWokeStatus && topStatus ? (
+      <button
+        type="button"
+        aria-label="Dismiss Woke notification"
+        onClick={handleAcknowledgeWokeClick}
+        className={cn(
+          "inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          topStatus.className,
+        )}
+      >
+        <AlarmClockIcon aria-hidden className="size-4 shrink-0" />
+        <span role="status">{topStatus.label}</span>
+      </button>
+    ) : undefined;
   return (
     <li
       data-thread-item={threadKey}
@@ -1612,22 +1627,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                     {topStatus ? (
                       isWokeStatus ? (
                         <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <button
-                                type="button"
-                                aria-label="Dismiss Woke notification"
-                                onClick={handleAcknowledgeWokeClick}
-                                className={cn(
-                                  "inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                                  topStatus.className,
-                                )}
-                              >
-                                <AlarmClockIcon aria-hidden className="size-4 shrink-0" />
-                                <span role="status">{topStatus.label}</span>
-                              </button>
-                            }
-                          />
+                          <TooltipTrigger render={wokeButton} />
                           <TooltipPopup side="top">Dismiss Woke notification</TooltipPopup>
                         </Tooltip>
                       ) : (

@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import { expect, it } from "@effect/vitest";
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -114,7 +115,7 @@ function stdoutSpawner(
       readonly args: ReadonlyArray<string>;
     };
     return Effect.succeed(
-      ChildProcessSpawner.makeHandle({
+      makeTestChildProcessHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCodeOf(args))),
         isRunning: Effect.succeed(false),

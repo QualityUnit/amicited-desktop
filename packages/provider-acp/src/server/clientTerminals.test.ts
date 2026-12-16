@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -158,7 +159,7 @@ describe("AcpClientTerminals", () => {
     ({ forceKillAfter, deadlineMillis }) =>
       Effect.gen(function* () {
         const exited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
-        const child = ChildProcessSpawner.makeHandle({
+        const child = makeTestChildProcessHandle({
           pid: ChildProcessSpawner.ProcessId(1),
           exitCode: Deferred.await(exited),
           isRunning: Deferred.isDone(exited).pipe(Effect.map((done) => !done)),

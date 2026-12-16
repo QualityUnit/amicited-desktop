@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
@@ -215,7 +216,7 @@ describe("AcpSessionRuntime", () => {
           ChildProcessSpawner.make((command) =>
             spawner.spawn(command).pipe(
               Effect.map((child) =>
-                ChildProcessSpawner.makeHandle({
+                makeTestChildProcessHandle({
                   ...child,
                   // Model an inherited pipe held open until detached work is stopped.
                   stdout: Stream.concat(
