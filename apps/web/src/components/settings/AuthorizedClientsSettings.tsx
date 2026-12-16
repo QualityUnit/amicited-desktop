@@ -6,7 +6,7 @@ import {
   AuthDiagnosticsReadScope,
   AuthOrchestrationReadScope,
   AuthFilesystemReadScope,
-  AuthStandardClientScopes,
+  AuthDefaultPairingScopes,
   AuthTerminalReadScope,
   type AuthEnvironmentScope,
   type AuthGrantScope,
@@ -328,7 +328,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
   const [dialogOpen, setDialogOpen] = useState(false);
   const [pairingLabel, setPairingLabel] = useState("");
   const [pairingScopes, setPairingScopes] = useState<ReadonlyArray<AuthGrantScope>>([
-    ...AuthStandardClientScopes,
+    ...AuthDefaultPairingScopes,
   ]);
   const selectedScopes = pairingScopes.filter((scope) => delegatableScopes.includes(scope));
   const [isCreatingPairingLink, setIsCreatingPairingLink] = useState(false);
@@ -350,7 +350,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
       onPairingLinkCreated(result.value);
       setPairingLabel("");
       setPairingScopes(
-        AuthStandardClientScopes.filter((scope) => delegatableScopes.includes(scope)),
+        AuthDefaultPairingScopes.filter((scope) => delegatableScopes.includes(scope)),
       );
       setDialogOpen(false);
     } else if (!isAtomCommandInterrupted(result)) {
@@ -388,7 +388,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
           if (!open) {
             setPairingLabel("");
             setPairingScopes(
-              AuthStandardClientScopes.filter((scope) => delegatableScopes.includes(scope)),
+              AuthDefaultPairingScopes.filter((scope) => delegatableScopes.includes(scope)),
             );
           }
         }}
@@ -453,7 +453,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                     disabled={isCreatingPairingLink}
                     onClick={() =>
                       setPairingScopes(
-                        AuthStandardClientScopes.filter((scope) =>
+                        AuthDefaultPairingScopes.filter((scope) =>
                           delegatableScopes.includes(scope),
                         ),
                       )
