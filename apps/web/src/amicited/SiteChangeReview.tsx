@@ -69,6 +69,12 @@ export function SiteChangeReview({
   const copy = summarySection(content, "copy-ready content");
   const steps = summarySection(content, "cms steps");
   if (!issue && !changedRun && (!page || !summary || (!copy && !steps))) return null;
+  const copyOnly = !changedRun && !domain.siteFiles && Boolean(copy);
+  const title = copyOnly
+    ? "Copy ready to paste"
+    : changedRun
+      ? "Review website changes"
+      : "Assistant’s proposal";
   const diff = () => useRightPanelStore.getState().open(threadRef, "diff");
   const openPreview = () => {
     if (preview) useRightPanelStore.getState().openBrowser(threadRef, preview.tabId);
@@ -78,14 +84,16 @@ export function SiteChangeReview({
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{page || issue?.title || "Website changes"}</p>
         <p className="line-clamp-2 text-muted-foreground">
-          {summary ||
-            (changedRun
-              ? "Local file changes are ready to review."
-              : "Review the assistant’s proposal.")}
+          {copyOnly
+            ? "Copy ready to paste · no local files changed"
+            : summary ||
+              (changedRun
+                ? "Local file changes are ready to review."
+                : "Review the assistant’s proposal.")}
         </p>
       </div>
       <Button size="sm" onClick={() => setOpen(true)}>
-        Review changes
+        {copyOnly ? "Open copy" : changedRun ? "Review changes" : "View proposal"}
       </Button>
       {preview && (
         <Button size="xs" variant="ghost" onClick={openPreview}>
@@ -100,7 +108,7 @@ export function SiteChangeReview({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogPopup className="sm:row-span-full sm:row-start-1 sm:h-full sm:max-w-md sm:justify-self-end">
           <DialogHeader>
-            <DialogTitle>Review website changes</DialogTitle>
+            <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
           <DialogPanel>
             <p className="text-sm font-medium">
@@ -108,9 +116,11 @@ export function SiteChangeReview({
             </p>
             {summary && <p className="my-2 text-sm">{summary}</p>}
             <p className="my-2 text-sm text-muted-foreground">
-              {changedRun
-                ? "Local edits · live status unverified"
-                : "Proposed changes · live status unverified"}
+              {copyOnly
+                ? "No local files changed. Paste the content into your CMS."
+                : changedRun
+                  ? "Local edits · live status unverified"
+                  : "Proposed changes · live status unverified"}
             </p>
             {!domain.siteFiles && (copy || steps) ? (
               <>

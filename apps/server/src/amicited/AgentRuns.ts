@@ -152,7 +152,11 @@ export const finishRuns = Effect.fn("AmicitedAgents.finishRuns")(function* (
     SET thread_id = run.thread_id,
         finished_at = run.completed_at,
         status = CASE WHEN run.status = 'completed' THEN 'done' ELSE 'failed' END,
-        error = CASE WHEN run.status = 'completed' THEN NULL ELSE COALESCE(
+        error = CASE WHEN run.status = 'completed' THEN NULL ELSE
+          CASE WHEN run.status = 'interrupted' THEN ''
+               WHEN run.provider = 'codex' THEN 'Codex · '
+               WHEN run.provider = 'claudeAgent' THEN 'Claude · '
+               ELSE run.provider || ' · ' END || COALESCE(
           (SELECT json_extract(item.payload_json, '$.failure.message')
            FROM orchestration_v2_projection_turn_items AS item
            WHERE item.run_id = run.run_id AND item.type = 'error' ORDER BY item.ordinal DESC LIMIT 1),

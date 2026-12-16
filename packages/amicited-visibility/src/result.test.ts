@@ -85,3 +85,31 @@ describe("visibility results", () => {
     expect(ranked.competitors).toEqual(["Acme"]);
   });
 });
+
+it.each(["gemini", "google_overviews", "google"] as const)(
+  "removes Google navigation before numbering %s citations",
+  (engine) => {
+    const answer = {
+      text: "Sources",
+      links: [
+        { url: "https://policies.google.com/privacy?hl=cs" },
+        {
+          url: "https://www.google.com/url?q=https://support.google.com/websearch/answer/14901683",
+          title: "Learn more",
+        },
+        { url: "https://northwind.io/pricing" },
+        { url: "https://support.google.com/gemini/answer/1", title: "Nápověda" },
+        { url: "https://support.google.com/gemini/answer/2", title: "How to export files" },
+        { url: "https://support.google.com/analytics/answer/3", title: "Analytics" },
+      ],
+    };
+    const result = answeredResult({ ...base, engine }, answer, subject);
+    expect(result.sources.map((s) => s.url)).toEqual([
+      "https://northwind.io/pricing",
+      "https://support.google.com/gemini/answer/2",
+      "https://support.google.com/analytics/answer/3",
+    ]);
+    expect(result.domain.citedAt).toEqual([1]);
+    expect(answeredResult(base, answer, subject).sources).toHaveLength(6);
+  },
+);

@@ -8,6 +8,7 @@ import type { ThreadId } from "@t3tools/contracts";
 import type * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { makeAsyncRotatingFileSink } from "@t3tools/shared/logging";
 import { errorTag } from "@t3tools/shared/observability";
+import * as Config from "effect/Config";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -773,4 +774,15 @@ export const makeEventNdjsonLogStore = Effect.fnUntraced(function* (
   };
 
   return { filePath, logger, close } satisfies EventNdjsonLogStore;
+});
+
+export const openProviderDiagnostics = Effect.fnUntraced(function* (
+  filePath: string,
+  options: EventNdjsonLogStoreOptions,
+) {
+  const enabled = yield* Config.Boolean("AMICITED_PROVIDER_EVENT_LOGS").pipe(
+    Config.withDefault(false),
+    Effect.orElseSucceed(() => false),
+  );
+  return enabled ? yield* makeEventNdjsonLogStore(filePath, options) : undefined;
 });

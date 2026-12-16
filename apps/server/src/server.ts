@@ -195,7 +195,7 @@ const layerProviderEventLoggers = Layer.effect(
   Effect.gen(function* () {
     const { providerEventLogPath } = yield* ServerConfig.ServerConfig;
     const attribution = yield* ResourceAttribution.ResourceAttribution;
-    const store = yield* EventNdjsonLogger.makeEventNdjsonLogStore(providerEventLogPath, {
+    const store = yield* EventNdjsonLogger.openProviderDiagnostics(providerEventLogPath, {
       attribution,
     }).pipe(
       Effect.catch((error) =>

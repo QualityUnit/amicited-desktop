@@ -171,32 +171,23 @@ export const deriveServerPaths = Effect.fn(function* (
 
 export const ensureServerDirectories = Effect.fn(function* (derivedPaths: ServerDerivedPaths) {
   const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-
-  yield* Effect.all(
+  const ensurePrivate = Effect.fnUntraced(function* (directory: string) {
+    yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
+    yield* fs.chmod(directory, 0o700);
+  });
+  yield* ensurePrivate(derivedPaths.stateDir);
+  yield* ensurePrivate(derivedPaths.logsDir);
+  yield* Effect.forEach(
     [
-      fs.makeDirectory(derivedPaths.stateDir, { recursive: true }),
-      fs.makeDirectory(derivedPaths.logsDir, { recursive: true }),
-      fs.makeDirectory(derivedPaths.providerLogsDir, { recursive: true }),
-      fs.makeDirectory(derivedPaths.terminalLogsDir, { recursive: true }),
-      fs.makeDirectory(derivedPaths.attachmentsDir, { recursive: true }),
-      fs.makeDirectory(derivedPaths.worktreesDir, { recursive: true }),
-      fs.makeDirectory(path.dirname(derivedPaths.keybindingsConfigPath), { recursive: true }),
-      fs.makeDirectory(path.dirname(derivedPaths.settingsPath), { recursive: true }),
-      fs.makeDirectory(derivedPaths.providerStatusCacheDir, { recursive: true }),
-      fs.makeDirectory(path.dirname(derivedPaths.anonymousIdPath), { recursive: true }),
-      fs.makeDirectory(path.dirname(derivedPaths.serverRuntimeStatePath), { recursive: true }),
+      derivedPaths.providerLogsDir,
+      derivedPaths.terminalLogsDir,
+      derivedPaths.attachmentsDir,
+      derivedPaths.worktreesDir,
+      derivedPaths.providerStatusCacheDir,
     ],
-    { concurrency: "unbounded" },
+    ensurePrivate,
+    { concurrency: "unbounded", discard: true },
   );
-  // Logs, traces and the database are written with the process umask; keep them owner-only.
-  yield* fs
-    .chmod(derivedPaths.stateDir, 0o700)
-    .pipe(
-      Effect.catch((cause) =>
-        Effect.logWarning("Could not restrict state directory permissions.", { cause }),
-      ),
-    );
 
   const swept = sweepStalePendingAttachments({
     attachmentsDir: derivedPaths.attachmentsDir,

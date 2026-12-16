@@ -7,6 +7,7 @@ import { ThreadId } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { RotatingFileSinkError } from "@t3tools/shared/logging";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as FileSystem from "effect/FileSystem";
@@ -17,6 +18,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import {
   makeEventNdjsonLogStore,
+  openProviderDiagnostics,
   type PendingRecord,
   writeBatchedMessages,
 } from "./EventNdjsonLogger.ts";
@@ -586,3 +588,21 @@ it.layer(NodeServices.layer)("EventNdjsonLogger", (it) => {
       }),
   );
 });
+
+it.effect("only opens a provider event log with explicit diagnostic consent", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped();
+    const path = NodePath.join(directory, "provider", "events.log");
+    const open = (env: Record<string, string>) =>
+      openProviderDiagnostics(path, {}).pipe(
+        Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown(env)),
+      );
+    assert.isUndefined(yield* open({}));
+    assert.isUndefined(yield* open({ AMICITED_PROVIDER_EVENT_LOGS: "invalid" }));
+    assert.isFalse(yield* fs.exists(NodePath.dirname(path)));
+    const store = yield* open({ AMICITED_PROVIDER_EVENT_LOGS: "true" });
+    assert.isDefined(store);
+    yield* store.close();
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
