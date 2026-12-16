@@ -190,7 +190,8 @@ export function AiVisibilityPrompts({
     domain,
   );
   // A paid plan nearing its per-website prompt cap is offered the plan that fits.
-  const offer = plan.tier === "paid" ? planOffer(plan.name, config.prompts.length) : null;
+  const offer =
+    !plan.offersHidden && plan.tier === "paid" ? planOffer(plan.name, config.prompts.length) : null;
   const upgrade = offer?.kind === "upgrade" ? offer : null;
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
@@ -388,28 +389,30 @@ export function AiVisibilityPrompts({
           </Table>
         </section>
       )}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs text-muted-foreground">
-        {(plan.tier !== "paid" || upgrade) && <LockIcon aria-hidden className="size-3.5" />}
-        <span>
-          <strong className="text-foreground">AmICited</strong> ·{" "}
-          {upgrade
-            ? upgrade.text
-            : `More than 20 prompts · Other countries${plan.tier === "paid" ? ` · Included in your ${plan.name} plan` : ""}`}
-        </span>
-        <span className="ml-auto">
-          {upgrade ? (
-            <Button
-              variant="outline"
-              size="sm"
-              render={<a href={plan.subscriptionUrl} target="_blank" rel="noreferrer" />}
-            >
-              {upgrade.label}
-            </Button>
-          ) : (
-            <AmicitedPlanLink plan={plan} asButton />
-          )}
-        </span>
-      </div>
+      {(!plan.offersHidden || plan.tier === "paid") && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs text-muted-foreground">
+          {(plan.tier !== "paid" || upgrade) && <LockIcon aria-hidden className="size-3.5" />}
+          <span>
+            <strong className="text-foreground">AmICited</strong> ·{" "}
+            {upgrade
+              ? upgrade.text
+              : `More than 20 prompts · Other countries${plan.tier === "paid" ? ` · Included in your ${plan.name} plan` : ""}`}
+          </span>
+          <span className="ml-auto">
+            {upgrade ? (
+              <Button
+                variant="outline"
+                size="sm"
+                render={<a href={plan.subscriptionUrl} target="_blank" rel="noreferrer" />}
+              >
+                {upgrade.label}
+              </Button>
+            ) : (
+              <AmicitedPlanLink plan={plan} asButton />
+            )}
+          </span>
+        </div>
+      )}
       {adding && (
         <AddPromptsDialog
           environmentId={environmentId}

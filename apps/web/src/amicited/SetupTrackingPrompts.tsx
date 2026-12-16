@@ -222,19 +222,21 @@ function TrackingPromptsSetupForm({
       <Button variant="ghost" disabled={hasBlank || used >= limit} onClick={addPrompt}>
         Add a prompt
       </Button>
-      <p>
-        Other countries and more than {limit} prompts a day run in the cloud.{" "}
-        <AmicitedPlanLink
-          plan={plan}
-          className="inline-flex items-center gap-1"
-          trialLabel={
-            <>
-              <LockIcon aria-hidden className="size-3.5" />
-              <span>AmICited</span> · Start 7-day trial
-            </>
-          }
-        />
-      </p>
+      {(!plan.offersHidden || plan.tier === "paid") && (
+        <p>
+          Other countries and more than {limit} prompts a day run in the cloud.{" "}
+          <AmicitedPlanLink
+            plan={plan}
+            className="inline-flex items-center gap-1"
+            trialLabel={
+              <>
+                <LockIcon aria-hidden className="size-3.5" />
+                <span>AmICited</span> · Start 7-day trial
+              </>
+            }
+          />
+        </p>
+      )}
       {engines.length === 0 && <p role="status">Choose at least one AI app to track.</p>}
       {promptProblem && <p role="status">{promptProblem}</p>}
       {error && (
