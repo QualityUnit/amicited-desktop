@@ -13,6 +13,21 @@ const state = vi.hoisted(() => ({
   plan: "Free",
   save: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
 }));
+vi.mock("./siteAuditState", () => ({
+  useIssues: () => ({
+    issues: [
+      {
+        id: "finding",
+        projectId: "project",
+        fingerprint: "tracking:chatgpt:competitor",
+        evidence: {
+          questions: ["Best CRM for startups", "CRM pricing"],
+          destination: "/prompts?site=project&run=run-1",
+        },
+      },
+    ],
+  }),
+}));
 vi.mock("./amicitedTracking", () => ({
   BudgetBar: () => null,
   countryName: () => "Czechia",
@@ -31,6 +46,7 @@ vi.mock("./amicitedTracking", () => ({
       runs: state.runs,
       usage: { used: 3, limit: 20, domains: [] },
     },
+    detail: async () => ({ _tag: "Success", value: state.runs[0] }),
     save: state.save,
     suggest: async () => ({ _tag: "Success", value: [] }),
   }),
@@ -229,4 +245,51 @@ it("offers adding prompts on an empty website", async () => {
   await expect.element(screen.getByText("No prompts yet")).toBeVisible();
   await screen.getByRole("button", { name: "Add prompts" }).click();
   expect(onAddingChange).toHaveBeenCalledWith(true);
+});
+
+it("limits issue answers to the affected app and prompts and keeps full checks accessible", async () => {
+  setup({
+    runs: [
+      {
+        ...checked,
+        answers: [
+          ...checked.answers,
+          { ...asked("chatgpt", false), promptId: "p2", prompt: "CRM pricing" },
+          { ...asked("chatgpt", false), promptId: "p3", prompt: "CRM with an API" },
+        ],
+      },
+    ],
+  });
+  const tab = (issue?: string) => (
+    <AiVisibilityPrompts
+      environmentId={environmentId}
+      domain={domain}
+      adding={false}
+      onAddingChange={() => {}}
+      onCloseEvidence={() => {}}
+      evidenceRunId="run-1"
+      evidenceIssueId={issue}
+    />
+  );
+  await using screen = await render(tab("finding"));
+  const check = screen.getByRole("region", { name: "Saved check" });
+  await expect.element(check.getByText("2 affected answers")).toBeVisible();
+  await expect.element(check.getByText(/Perplexity/)).not.toBeInTheDocument();
+  await expect.element(check.getByText(/CRM with an API/)).not.toBeInTheDocument();
+  await check.getByRole("button", { name: /Best CRM for startups/ }).click();
+  await expect
+    .element(screen.getByTestId("answer"))
+    .toMatchTextContent(/^chatgpt #1 .*prompt=cloud-p1$/);
+  await check.getByRole("button", { name: /CRM pricing/ }).click();
+  await expect
+    .element(screen.getByTestId("answer"))
+    .toHaveTextContent(
+      "chatgpt # https://app.flowhunt.io/amicited/prompts?ws=workspace&domainId=domain",
+    );
+  await screen.rerender(tab("missing"));
+  await expect.element(check.getByText(/No matching answers/)).toBeVisible();
+  await expect.element(check.getByText(/Best CRM for startups/)).not.toBeInTheDocument();
+  await screen.rerender(tab());
+  await expect.element(check.getByRole("button", { name: /Perplexity/ })).toBeVisible();
+  await expect.element(check.getByRole("button", { name: /CRM with an API/ })).toBeVisible();
 });

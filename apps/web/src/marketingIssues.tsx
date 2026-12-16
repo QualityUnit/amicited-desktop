@@ -416,7 +416,14 @@ function IssueDetail({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => marketingNavigate(issue.evidence!.destination)}
+            onClick={() => {
+              const destination = issue.evidence!.destination;
+              marketingNavigate(
+                issue.fingerprint.startsWith("tracking:")
+                  ? `${destination}&issue=${encodeURIComponent(issue.id)}`
+                  : destination,
+              );
+            }}
           >
             Open answers
           </Button>
