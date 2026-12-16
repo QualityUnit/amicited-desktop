@@ -94,7 +94,6 @@ export class AmicitedIssues extends Context.Service<
     readonly runAudit: (projectId: string) => Effect.Effect<IssueAudit, IssueFailure>;
     /** Starts the daily audit for a connected domain that never had one; a turned-off audit stays off. */
     readonly ensureAudit: (projectId: string) => Effect.Effect<void, IssueFailure>;
-    /** Audit runs may use every non-destructive AmICited tool without asking. */
     readonly isAuditRun: (scheduledTaskId: string) => Effect.Effect<boolean, IssueFailure>;
     /** Turns the daily audit on when a domain connects and off when it disconnects. */
     readonly setConnected: (
@@ -271,11 +270,14 @@ const fail = (message: string) => () => new IssueFailure({ message });
 
 const SETUP_PROMPTS = 5;
 
+const auditApprovalNotice =
+  "Follow the user's AmICited confirmation settings. Skip declined or timed-out actions and mention them in the summary.";
+
 function auditPrompt(hostname: string, instructions: string): string {
   const lines = [
     `Daily AmICited audit for ${hostname}.`,
     "",
-    "Keep this domain's Issues list complete, current and ranked so the user can fix problems one by one. AmICited checks, reads and setup are pre-approved in this thread, so run them without asking.",
+    `Keep this domain's Issues list complete, current and ranked so the user can fix problems one by one. ${auditApprovalNotice}`,
     "",
     "1. Call issues_list with status all to see what is already tracked.",
     "2. If it returns no cloud audit issues (ignore Local website audit and local prompt tracking), this is the first audit: set the account up before reading reports. Skip a step that fails and say why in the summary.",
@@ -691,13 +693,17 @@ const make = Effect.gen(function* () {
     task: ScheduledTask,
     modelSelection: ModelSelection,
   ) {
-    if (modelSelectionsEqual(task.modelSelection, modelSelection)) return;
+    const prompt = task.prompt.replace(
+      "AmICited checks, reads and setup are pre-approved in this thread, so run them without asking.",
+      auditApprovalNotice,
+    );
+    if (prompt === task.prompt && modelSelectionsEqual(task.modelSelection, modelSelection)) return;
     yield* scheduled
       .upsert({
         id: task.id,
         requireExisting: true,
         title: task.title,
-        prompt: task.prompt,
+        prompt,
         enabled: task.enabled,
         schedule: task.schedule,
         projectId: task.projectId,
@@ -820,7 +826,6 @@ const make = Effect.gen(function* () {
     );
   });
 
-  // Agents can rebind the audit task over MCP, so a run counts by the task that started it.
   const isAuditRun = Effect.fn("AmicitedIssues.isAuditRun")(function* (scheduledTaskId: string) {
     return (yield* auditRows).some((row) => row.task_id === scheduledTaskId);
   });

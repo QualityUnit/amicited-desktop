@@ -76,6 +76,10 @@ bounded runner. Tool modules live in `@amicited/tools`; `MarketingTools` in its
 `amicited.tools.run` are authenticated WebSocket RPC methods. Local tools need
 no cloud account. Results are returned to the caller; durable history is deferred.
 
+`apps/server/src/mcp/toolkits/orchestrator/{tools,handlers}.ts` checks the AmICited
+audit task ID before generic schedule edits or deletion. Users manage those
+tasks in Issues settings.
+
 Wave 1A registers MCP tools through `apps/server/src/mcp/McpHttpServer.ts`
 and the toolkit/access definitions beside it. Upstream’s MCP toolkits attach
 per-tool authorization metadata; registration must include those scopes and use

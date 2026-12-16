@@ -103,13 +103,12 @@ const guardedCall = Effect.fn("AmicitedCloud.guardedCall")(function* (params: {
     });
   if (caller.caller?.projectId)
     root.domains?.bindThread(caller.caller.projectId, caller.scope.thread.threadId);
-  // Nobody watches the unattended audit, so its non-destructive AmICited calls skip approval.
   const issues = yield* AmicitedIssues;
   const audit = yield* runScheduledTask(caller).pipe(
     Effect.flatMap((taskId) => (taskId ? issues.isAuditRun(taskId) : Effect.succeed(false))),
-    Effect.orElseSucceed(() => false),
+    Effect.orElseSucceed(() => true),
   );
-  const runtimeMode = audit ? "pre-approved" : caller.limits.runtimeMode;
+  const runtimeMode = audit ? "approval-required" : caller.limits.runtimeMode;
   const result = yield* Effect.tryPromise({
     try: async (signal) => {
       const policy = await cloud.toolPolicy(params.tool);
