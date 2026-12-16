@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { Link } from "@tanstack/react-router";
 import type { ScopedProjectRef } from "@t3tools/contracts";
 import type { ReactNode } from "react";
@@ -25,7 +26,9 @@ export function VisibilityHero({
     return (
       <div data-am-hero="home">
         <div className="min-w-0">
-          <p data-am-eyebrow="">{domain?.hostname ?? "AmICited Desktop"}</p>
+          <p data-am-eyebrow="">
+            {domain ? <DomainName hostname={domain.hostname} /> : "AmICited Desktop"}
+          </p>
           {fallback}
         </div>
       </div>
@@ -65,7 +68,7 @@ export function VisibilityHero({
               <span className="sr-only"> AI assistants</span>
             </h1>
             <span className="text-sm text-muted-foreground">
-              {domain.hostname} · {visibilityDayLabel(summary.day)}
+              <DomainName hostname={domain.hostname} /> · {visibilityDayLabel(summary.day)}
             </span>
           </div>
         </TooltipTrigger>

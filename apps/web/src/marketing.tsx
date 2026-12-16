@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { useAmicitedAccount } from "./amicited/amicitedAccount";
 import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts";
@@ -244,7 +245,11 @@ function KitBreadcrumb({ children }: { children: ReactNode }) {
     <WorkspaceBreadcrumb ariaLabel="Workspace">
       <WorkspaceBreadcrumbItem>
         <WorkspaceBreadcrumbText>
-          {domain?.hostname ?? project?.title ?? "Your workspace"}
+          {domain ? (
+            <DomainName hostname={domain.hostname} />
+          ) : (
+            (project?.title ?? "Your workspace")
+          )}
         </WorkspaceBreadcrumbText>
       </WorkspaceBreadcrumbItem>
       <WorkspaceBreadcrumbSeparator />

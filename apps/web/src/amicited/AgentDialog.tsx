@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import type { Domain } from "@amicited/cloud-client/domains";
 import {
   agentColors,
@@ -120,7 +121,7 @@ function Choice<T extends string>({
 }: {
   label: string;
   current: T;
-  items: readonly { value: T; label: string }[];
+  items: readonly { value: T; label: ReactNode }[];
   onChange: (value: T) => void;
 }) {
   return (
@@ -506,13 +507,16 @@ export function AgentDialog({
     (step === 2 && (!fieldsReady || !domainReady || !parsedSchedule || Boolean(invalidOnce)));
   const domainOptions = domains.map((domain) => ({
     value: domain.projectId,
-    label: domain.hostname,
+    label: <DomainName hostname={domain.hostname} />,
   }));
   const linkedDomain = domains.find((domain) =>
     domain.chatProjects?.some((chat) => chat.projectId === projectId),
   );
   if (linkedDomain && !domainOptions.some((option) => option.value === projectId))
-    domainOptions.unshift({ value: projectId, label: linkedDomain.hostname });
+    domainOptions.unshift({
+      value: projectId,
+      label: <DomainName hostname={linkedDomain.hostname} />,
+    });
 
   return (
     <Dialog

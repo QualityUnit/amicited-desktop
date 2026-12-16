@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import {
   compareIssues,
   issuePrompt,
@@ -299,10 +300,12 @@ function issueProgress(issue: Issue, stage: IssueStage): string | null {
 
 function IssueMeta({
   issue,
-  details,
+  hostname,
+  progress,
 }: {
   issue: Issue;
-  details: ReadonlyArray<string | null | undefined>;
+  hostname?: string | undefined;
+  progress?: string | null | undefined;
 }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -315,10 +318,14 @@ function IssueMeta({
         <span className="text-foreground/85">
           {issue.kind === "connect" ? "Connection" : priorityLabel[issue.priority]}
         </span>
-        {details
-          .filter(Boolean)
-          .map((detail) => ` · ${detail}`)
-          .join("")}
+        {issue.report && ` · ${issue.report}`}
+        {hostname && (
+          <>
+            {" "}
+            · <DomainName hostname={hostname} />
+          </>
+        )}
+        {progress && ` · ${progress}`}
       </span>
     </span>
   );
@@ -392,9 +399,13 @@ function IssueDetail({
       {embedded ? null : (
         <header className="flex flex-col gap-2.5">
           <p className="text-xs text-muted-foreground">
+            {hostname && (
+              <>
+                <DomainName hostname={hostname} /> ·{" "}
+              </>
+            )}
             {[
               issue.report,
-              hostname,
               `First seen ${day(issue.firstSeenAt)}`,
               `Last seen ${day(issue.lastSeenAt)}`,
             ]
@@ -494,10 +505,7 @@ function IssueRow({
             <span className={cn("text-sm font-medium", split ? "line-clamp-2" : "truncate")}>
               {issue.title}
             </span>
-            <IssueMeta
-              issue={issue}
-              details={[issue.report, hostname, issueProgress(issue, stage)]}
-            />
+            <IssueMeta issue={issue} hostname={hostname} progress={issueProgress(issue, stage)} />
           </span>
         </button>
         {split ? null : primary ? (
@@ -570,7 +578,9 @@ function AuditSettingsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>Daily audit · {hostname}</DialogTitle>
+          <DialogTitle>
+            Daily audit · <DomainName hostname={hostname} />
+          </DialogTitle>
           <DialogDescription>
             An agent reads every AmICited report and keeps your issues up to date. A run missed
             while the computer was off happens as soon as the app is open again.
@@ -659,7 +669,9 @@ function DomainAuditSetup({
   const connected = connection?.state === "connected";
   return (
     <section className="rounded-lg border bg-card p-4">
-      <h2 className="text-sm font-semibold">Daily AmICited audit for {domain.hostname}</h2>
+      <h2 className="text-sm font-semibold">
+        Daily AmICited audit for <DomainName hostname={domain.hostname} />
+      </h2>
       <p className="mt-1 text-sm text-muted-foreground">
         {connected
           ? "An assistant reviews connected AmICited reports and ranks what to fix each morning."
@@ -720,7 +732,11 @@ function AuditBar({
         <Clock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       )}
       <p role={running ? "status" : undefined} className="min-w-0 flex-1">
-        {showHost ? <span className="font-medium">{hostname} · </span> : null}
+        {showHost ? (
+          <span className="font-medium">
+            <DomainName hostname={hostname} /> ·{" "}
+          </span>
+        ) : null}
         {running && settingUp ? (
           <>
             <span className="font-medium">Setting up your account.</span>{" "}
@@ -976,8 +992,14 @@ export function IssuesPage({
         {domains.rows.length > 1 ? (
           <Menu>
             <MenuTrigger render={<Button size="sm" variant="outline" aria-label="Domain" />}>
-              <Globe />
-              {domainFilter === null ? "All domains" : hostnames.get(domainFilter)}
+              {domainFilter && hostnames.has(domainFilter) ? (
+                <DomainName hostname={hostnames.get(domainFilter)!} />
+              ) : (
+                <>
+                  <Globe />
+                  All domains
+                </>
+              )}
               <ChevronDown />
             </MenuTrigger>
             <MenuPopup align="end">
@@ -990,7 +1012,7 @@ export function IssuesPage({
                 </MenuRadioItem>
                 {domains.rows.map((domain) => (
                   <MenuRadioItem key={domain.projectId} value={domain.projectId} closeOnClick>
-                    {domain.hostname}
+                    <DomainName hostname={domain.hostname} />
                   </MenuRadioItem>
                 ))}
               </MenuRadioGroup>
@@ -1129,7 +1151,7 @@ function BoardCard({
       )}
     >
       <span className="text-sm font-medium">{issue.title}</span>
-      <IssueMeta issue={issue} details={[issue.report, hostname]} />
+      <IssueMeta issue={issue} hostname={hostname} />
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-xs text-muted-foreground first-letter:uppercase">
           {issueProgress(issue, stage)}

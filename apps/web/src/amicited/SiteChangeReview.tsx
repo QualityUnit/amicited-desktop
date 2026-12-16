@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { useState } from "react";
 import type { RunId, ScopedThreadRef } from "@t3tools/contracts";
 import { cmsLabel } from "@amicited/cloud-client/domainModel";
@@ -102,7 +103,9 @@ export function SiteChangeReview({
             <DialogTitle>Review website changes</DialogTitle>
           </DialogHeader>
           <DialogPanel>
-            <p className="text-sm font-medium">{page || issue?.title || domain.hostname}</p>
+            <p className="text-sm font-medium">
+              {page || issue?.title || <DomainName hostname={domain.hostname} />}
+            </p>
             {summary && <p className="my-2 text-sm">{summary}</p>}
             <p className="my-2 text-sm text-muted-foreground">
               {changedRun

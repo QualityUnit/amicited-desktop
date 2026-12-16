@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { ChevronDownIcon, FileUpIcon, SparklesIcon, TextIcon } from "lucide-react";
 import * as Cause from "effect/Cause";
@@ -406,7 +407,7 @@ export function AddPromptsDialog({
                       className="flex items-center gap-2 border-b bg-primary/8 px-3 py-2 text-sm"
                     >
                       <Spinner size="sm" role="presentation" aria-hidden />
-                      Generating prompts from {hostOf(url.trim())}
+                      Generating prompts from <DomainName hostname={hostOf(url.trim())} />
                     </div>
                     {[64, 52, 72].map((width) => (
                       <div

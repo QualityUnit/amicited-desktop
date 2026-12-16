@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { LockIcon } from "lucide-react";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited owns the setup layout. */
 import { useState, useEffect, useEffectEvent } from "react";
@@ -146,11 +147,19 @@ function TrackingPromptsSetupForm({
   return (
     <section className="am-prompt-setup">
       <p className="am-muted">
-        {initialPrompts.length
-          ? `We started with the ${initialPrompts.length} prompts you already have in AmICited for ${domain.hostname}.`
-          : suggesting
-            ? `Drafting suggestions from ${domain.hostname}. You can add your own prompts now.`
-            : "Choose questions your buyers might ask AI."}
+        {initialPrompts.length ? (
+          <>
+            We started with the {initialPrompts.length} prompts you already have in AmICited for{" "}
+            <DomainName hostname={domain.hostname} />.
+          </>
+        ) : suggesting ? (
+          <>
+            Drafting suggestions from <DomainName hostname={domain.hostname} />. You can add your
+            own prompts now.
+          </>
+        ) : (
+          "Choose questions your buyers might ask AI."
+        )}
       </p>
       <p>
         {used} of {limit} free prompts a day · One limit for this computer, across workspaces

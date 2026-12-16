@@ -1,3 +1,4 @@
+import { DomainLogo, DomainName } from "~/amicited/DomainLogo";
 import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { useEnvironmentSettings } from "./hooks/useSettings";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -55,7 +56,6 @@ import {
   resultTitle,
   resultQuestion,
   useWorkspaceMode,
-  BrandFavicon,
   SignalMark,
 } from "@amicited/ui-marketing";
 import { MarketingSubscriptions, useMarketingTask } from "./marketing";
@@ -155,10 +155,19 @@ export function MarketingComposerContext({
   const site = domain ? (
     <Tooltip>
       <TooltipTrigger render={<span className="am-context-domain" />}>
-        <BrandFavicon website={`https://${domain.hostname}`} name={domain.brand} />
+        <span className="am-favicon">
+          <DomainLogo
+            key={domain.hostname}
+            hostname={domain.hostname}
+            className="object-contain"
+            fallback={domain.hostname[0]?.toUpperCase()}
+          />
+        </span>
         <span>{domain.hostname}</span>
       </TooltipTrigger>
-      <TooltipPopup>{domain.hostname}</TooltipPopup>
+      <TooltipPopup>
+        <DomainName hostname={domain.hostname} />
+      </TooltipPopup>
     </Tooltip>
   ) : project ? (
     <span className="am-context-domain">
@@ -591,6 +600,7 @@ export function MarketingApprovalCard({
     | undefined;
 }) {
   const title = resultTitle({ tool: input.name ?? "" });
+  const { rows } = useDomains();
   let site = input.input?.url;
   try {
     if (site) site = new URL(site).hostname;
@@ -606,7 +616,15 @@ export function MarketingApprovalCard({
       label={
         <>
           Run {title.toLowerCase()}
-          {site ? ` on ${site}` : ""}? It's free and runs on your computer.
+          {site ? (
+            <>
+              {" "}
+              on {rows.some((row) => row.hostname === site) ? <DomainName hostname={site} /> : site}
+            </>
+          ) : (
+            ""
+          )}
+          ? It's free and runs on your computer.
         </>
       }
     >

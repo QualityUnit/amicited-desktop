@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { domainByProject } from "@amicited/cloud-client/domainModel";
 import type { Domain } from "@amicited/cloud-client/domains";
 import { agentLookFromId, defaultAgentColor, defaultAgentFace } from "@amicited/cloud-client/setup";
@@ -291,7 +292,11 @@ function AgentRoster({
       )}
       {groups.map(({ domain, rows }) => (
         <section key={domain.projectId} className="space-y-2">
-          {domains.length > 1 && <h2 className="text-sm font-semibold">{domain.hostname}</h2>}
+          {domains.length > 1 && (
+            <h2 className="text-sm font-semibold">
+              <DomainName hostname={domain.hostname} />
+            </h2>
+          )}
           <SettingsGroup>
             <div
               className={cn(
@@ -437,7 +442,9 @@ function AgentDetail({
                 <Badge variant={agent.enabled ? "success" : "secondary"}>
                   {agent.enabled ? "On" : "Paused"}
                 </Badge>
-                <span>{domain.hostname}</span>
+                <span>
+                  <DomainName hostname={domain.hostname} />
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>{scheduleSummary(agent.schedule)}</span>
               </div>
