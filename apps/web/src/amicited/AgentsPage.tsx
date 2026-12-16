@@ -649,6 +649,7 @@ export function AgentsPage({
       )}
       {canSave && domains.length > 0 && (setup || draft) && (
         <AgentDialog
+          environmentId={environmentId}
           key={draft?.id ?? setup?.editing?.id ?? setup?.template?.id ?? "new"}
           editing={setup?.editing}
           template={setup?.template}
