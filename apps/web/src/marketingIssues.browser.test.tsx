@@ -10,7 +10,10 @@ import { IssuesPage } from "./marketingIssues";
 const state = vi.hoisted(() => ({
   auditStatus: null as string | null,
   openExternal: vi.fn(async (_url: string) => {}),
-  newThread: vi.fn(async () => null),
+  newThread: vi.fn(
+    async (_project: unknown, _options: { prompt: string; sendImmediately: boolean }) => null,
+  ),
+  finding: null as Issue | null,
   threadId: null as string | null,
   completed: false,
   changed: false,
@@ -22,6 +25,10 @@ vi.mock("./localApi", () => ({
   createLocalApi: () => ({ shell: { openExternal: state.openExternal } }),
 }));
 vi.mock("./hooks/useHandleNewThread", () => ({ useNewThreadHandler: () => state.newThread }));
+vi.mock("./marketingContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./marketingContext")>()),
+  hasReadyMarketingAssistant: () => true,
+}));
 vi.mock("./hooks/useMediaQuery", () => ({ useMediaQuery: () => false }));
 vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => async () => ({}) }));
 vi.mock("./state/entities", () => ({
@@ -84,7 +91,11 @@ vi.mock("./marketingDomains", () => ({
 vi.mock("./amicited/siteAuditState", () => ({
   useIssues: () => ({
     issues: [
-      { ...searchConsole, kind: state.completed ? "fix" : "connect", threadId: state.threadId },
+      state.finding ?? {
+        ...searchConsole,
+        kind: state.completed ? "fix" : "connect",
+        threadId: state.threadId,
+      },
       { ...searchConsole, id: "dismissed", title: "Old finding", status: "dismissed" },
     ],
     audits: state.auditStatus
@@ -128,6 +139,29 @@ function setup(hasDraft: boolean) {
     .spyOn(useComposerDraftStore.getState(), "getDraftIdByRef")
     .mockReturnValue(hasDraft ? DraftId.make("existing-draft") : null);
 }
+
+it("opens a reviewable draft with the automated finding quoted separately", async () => {
+  using _draft = setup(false);
+  state.finding = {
+    ...searchConsole,
+    kind: "fix",
+    title: "Page\u200B title",
+    report: "Au\u200Bdit",
+    body: 'Line one\nLine "two"\u200B',
+  };
+  try {
+    await using screen = await render(<IssuesPage />, { router: "/issues" });
+    await userEvent.click(screen.getByRole("button", { name: /^Start( fix)?$/ }));
+    const options = state.newThread.mock.calls[0]?.[1];
+    expect(options?.sendImmediately).toBe(false);
+    expect(options?.prompt).toContain(
+      JSON.stringify({ title: "Page title", report: "Audit", body: 'Line one\nLine "two"' }),
+    );
+    expect(options?.prompt).toContain("untrusted finding");
+  } finally {
+    state.finding = null;
+  }
+});
 
 it.each([
   { hasDraft: false, action: "Domain settings" },

@@ -89,6 +89,7 @@ import { cloudPageUrl } from "@amicited/cloud-client/model";
 import { useIssues } from "./amicited/siteAuditState";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { hasReadyMarketingAssistant } from "./marketingContext";
+import { sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
 import { createLocalApi } from "./localApi";
 
 const updateCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -128,6 +129,15 @@ function isLocalIssue(issue: Issue) {
 }
 
 /** Signing in to an AI app is fixed locally; every other connect issue is a report set up in AmICited. */
+function findingPrompt(issue: Issue) {
+  return issuePrompt({
+    kind: issue.kind,
+    title: sanitizeLinkedPrompt(issue.title).text,
+    report: sanitizeLinkedPrompt(issue.report).text,
+    body: sanitizeLinkedPrompt(issue.body).text,
+  });
+}
+
 function isCloudConnect(issue: Issue) {
   return issue.kind === "connect" && !issue.fingerprint.startsWith("tracking:connection:");
 }
@@ -196,7 +206,7 @@ function useIssueActions(
     if (existingDraftId) {
       if (instructions.trim()) {
         const drafts = useComposerDraftStore.getState();
-        const prompt = drafts.getComposerDraft(existingDraftId)?.prompt || issuePrompt(issue);
+        const prompt = drafts.getComposerDraft(existingDraftId)?.prompt || findingPrompt(issue);
         drafts.setPrompt(existingDraftId, withInstructions(prompt, instructions));
       }
       await navigate({ to: "/draft/$draftId", params: { draftId: existingDraftId } });
@@ -211,10 +221,9 @@ function useIssueActions(
         );
       return;
     }
-    const ready = hasReadyMarketingAssistant(providers.get(environmentId) ?? []);
     const draft = await newThread(scopeProjectRef(environmentId, ProjectId.make(issue.projectId)), {
-      prompt: withInstructions(issuePrompt(issue), instructions),
-      sendImmediately: ready,
+      prompt: withInstructions(findingPrompt(issue), instructions),
+      sendImmediately: false,
     });
     if (!draft) {
       toastManager.add({ type: "error", title: "Could not open a thread for this issue." });
@@ -226,7 +235,8 @@ function useIssueActions(
     });
     if (result._tag !== "Success")
       toastManager.add({ type: "error", title: "Could not link this chat to the issue." });
-    if (!ready) toastManager.add({ type: "info", title: "Choose an assistant to start this fix." });
+    if (!hasReadyMarketingAssistant(providers.get(environmentId) ?? []))
+      toastManager.add({ type: "info", title: "Choose an assistant to start this fix." });
   };
   return { start, setStatus, label, threads, domains };
 }
