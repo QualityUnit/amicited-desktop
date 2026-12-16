@@ -8,6 +8,7 @@ import { DraftId, useComposerDraftStore } from "./composerDraftStore";
 import { IssuesPage } from "./marketingIssues";
 
 const state = vi.hoisted(() => ({
+  auditStatus: null as string | null,
   openExternal: vi.fn(async (_url: string) => {}),
   newThread: vi.fn(async () => null),
   threadId: null as string | null,
@@ -26,17 +27,26 @@ vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => async () => (
 vi.mock("./state/entities", () => ({
   useProjects: () => [],
   useThreadShells: () =>
-    state.completed
+    state.auditStatus
       ? [
           {
+            id: "audit",
             environmentId: "fixture",
-            id: "thread",
-            projectId: "project",
+            latestRun: { status: state.auditStatus },
             runtime: null,
-            latestRun: { runId: "current", status: "completed" },
           },
         ]
-      : [],
+      : state.completed
+        ? [
+            {
+              environmentId: "fixture",
+              id: "thread",
+              projectId: "project",
+              runtime: null,
+              latestRun: { runId: "current", status: "completed" },
+            },
+          ]
+        : [],
   useThreadProjection: () => ({
     projection: {
       messages: [
@@ -77,7 +87,17 @@ vi.mock("./amicited/siteAuditState", () => ({
       { ...searchConsole, kind: state.completed ? "fix" : "connect", threadId: state.threadId },
       { ...searchConsole, id: "dismissed", title: "Old finding", status: "dismissed" },
     ],
-    audits: [],
+    audits: state.auditStatus
+      ? [
+          {
+            projectId: "project",
+            enabled: true,
+            threadId: "audit",
+            timeOfDay: "09:00",
+            lastRunStatus: "success",
+          },
+        ]
+      : [],
   }),
 }));
 
@@ -158,3 +178,18 @@ it("keeps a dismissed issue reachable from its link and filters it out of open w
   await userEvent.click(screen.getByRole("button", { name: "Dismissed 1" }));
   await expect.element(screen.getByRole("button", { name: "Restore" })).toBeVisible();
 });
+
+it.each(["interrupted", "failed", "cancelled", "completed"] as const)(
+  "shows the audit outcome after successful dispatch (%s)",
+  async (status) => {
+    state.auditStatus = status;
+    try {
+      using _draft = setup(false);
+      await using screen = await render(<IssuesPage />, { router: "/issues" });
+      await expect.element(screen.getByRole("button", { name: "Run audit now" })).toBeEnabled();
+      expect(screen.getByText("Run did not finish.").query() !== null).toBe(status !== "completed");
+    } finally {
+      state.auditStatus = null;
+    }
+  },
+);

@@ -1629,3 +1629,16 @@ describe("shouldCreateNewThreadInCurrentProject", () => {
     expect(shouldCreateNewThreadInCurrentProject(true, 2, 2)).toBe(true);
   });
 });
+
+it.each(["failed", "cancelled", "interrupted", "rolled_back"] as const)(
+  "does not announce %s as done",
+  (status) => {
+    expect(
+      hasUnseenCompletion({
+        ...makeThreadFixture(),
+        latestRun: { ...makeLatestRun(), status },
+        lastVisitedAt: "2026-03-09T10:01:00.000Z",
+      }),
+    ).toBe(false);
+  },
+);
