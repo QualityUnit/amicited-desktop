@@ -1386,7 +1386,7 @@ export default function Sidebar({
           : scopedProjectGroups
         : null,
     keepEmptyFolders: (group) =>
-      marketer || scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      !marketer && (scopedProjectGroups.length > 0 || (group.pinned && !group.archived)),
   });
 
   // Ranked across environments as the palette ranks them, so one
@@ -3535,7 +3535,6 @@ export default function Sidebar({
                                 sidebarFolderRowId(folder.group.projectKey),
                               ),
                             );
-                            const showStartChat = !folder.collapsed && folder.threads.length === 0;
                             // Marketers see each domain as an outline: its chats hang off a guide line.
                             items.push(
                               marketer && folderHeader ? (
@@ -3545,7 +3544,7 @@ export default function Sidebar({
                                 >
                                   <ul role="presentation" className="flex flex-col gap-1">
                                     {folderHeader}
-                                    {(folderRows.length > 0 || showStartChat) && (
+                                    {folderRows.length > 0 && (
                                       <li className="list-none">
                                         {/* The guide line takes the rows' title indent, so titles still line up with the domain name. */}
                                         <ul
@@ -3553,22 +3552,6 @@ export default function Sidebar({
                                           className="ms-[17px] flex flex-col gap-px border-s border-foreground/10 ps-2 [&_[data-sidebar-row]]:ps-2.5"
                                         >
                                           {folderRows}
-                                          {showStartChat && (
-                                            <li className="list-none">
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  startThreadInProjectFolder(folder.group)
-                                                }
-                                                className="flex h-8 w-full cursor-pointer items-center rounded-(--control-radius) px-2.5 text-left text-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                                              >
-                                                No chats yet ·&nbsp;
-                                                <span className="text-info-foreground">
-                                                  Start one
-                                                </span>
-                                              </button>
-                                            </li>
-                                          )}
                                         </ul>
                                       </li>
                                     )}

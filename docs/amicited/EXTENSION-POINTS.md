@@ -700,7 +700,7 @@ shares the same domain editor across setup, New domain and Edit domain.
 - `apps/web/src/components/Sidebar.tsx`: in marketer mode each domain folder renders as an outline, its chats indented on a guide line so membership is visible without a boxed panel.
 - `apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx`: optional `keepChevron` stops the hover actions from covering the collapse chevron; marketer domain headers set it.
 - `apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx`: optional `icon` replaces the project favicon; marketer domain headers pass the site's favicon.
-- New chat discovery in marketer mode: `SidebarProjectFolderHeader.tsx` takes an optional `pinNewThread` that keeps the New chat button visible at rest (domain headers set it), `SidebarThreadHeader.tsx` takes an optional `hideNewThread` that drops the header pen, and `Sidebar.tsx` shows a "No chats yet · Start one" row in an expanded domain with no chats.
+- New chat discovery in marketer mode: `SidebarProjectFolderHeader.tsx` takes an optional `pinNewThread` that keeps the New chat button visible at rest (domain headers set it), `SidebarThreadHeader.tsx` takes an optional `hideNewThread` that drops the header pen, and `Sidebar.tsx` shows only domains with active chats, even when the sidebar is scoped to a list of domains.
 
 - `apps/web/src/hooks/useHandleNewThread.ts`: marketer new chats resolve domain, environment and recommended assistant defaults before carry-over.
 - `apps/web/src/components/chat/ProviderModelPicker.tsx`: optional effort suffix for the marketer assistant setup preview.
