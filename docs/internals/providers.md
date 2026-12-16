@@ -149,6 +149,10 @@ current client support.
 
 ## Provider diagnostics
 
+Provider event logs are off by default. To diagnose a problem, start the server with
+`AMICITED_PROVIDER_EVENT_LOGS=true` and restart without it when finished. These files can
+include prompts, responses and command output. Existing files are left in place.
+
 Native event logs retain lifecycle events, responses, and failures. Token deltas and duplicate raw
 frames are filtered before adapters copy or redact payloads. The filter accepts both legacy native
 events and v2 protocol envelopes; decode failures remain visible through diagnostic frames.
