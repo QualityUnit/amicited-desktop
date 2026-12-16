@@ -1,4 +1,5 @@
 import {
+  AuthDefaultPairingScopes,
   AuthStandardClientScopes,
   type AuthEnvironmentScope,
   type AuthPairingLink,
@@ -411,7 +412,7 @@ const make = Effect.gen(function* () {
         id,
         credential,
         method: "one-time-token",
-        scopes: input?.scopes ?? AuthStandardClientScopes,
+        scopes: input?.scopes ?? AuthDefaultPairingScopes,
         subject,
         label: input?.label ?? null,
         proofKeyThumbprint: input?.proofKeyThumbprint ?? null,
@@ -431,7 +432,7 @@ const make = Effect.gen(function* () {
       );
     yield* emitUpsert({
       id,
-      scopes: input?.scopes ?? AuthStandardClientScopes,
+      scopes: input?.scopes ?? AuthDefaultPairingScopes,
       subject: input?.subject ?? "one-time-token",
       ...(input?.label ? { label: input.label } : {}),
       createdAt: now,

@@ -2,6 +2,7 @@ import { agentColors, agentFaces } from "@amicited/cloud-client/setup";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 
+import { ModelSelection } from "./modelSelection.ts";
 import { ProjectId, ScheduledTaskId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
   ScheduledTaskDeleteInput,
@@ -36,6 +37,7 @@ export const AgentSaveInput = Schema.Struct({
   instruction: AgentDraftInput.fields.instruction,
   projectId: ProjectId,
   templateId: Schema.NullOr(Schema.String),
+  modelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   color: Schema.optionalKey(AgentColor),
   avatar: Schema.optionalKey(AgentFace),
   schedule: Schema.Union([AgentSchedule, Schema.Literal("keep")]),
@@ -74,6 +76,7 @@ export const MarketingAgent = Schema.Struct({
   instruction: Schema.String,
   description: Schema.NullOr(Schema.String),
   templateId: Schema.NullOr(Schema.String),
+  modelSelection: ModelSelection,
   color: AgentColor,
   avatar: AgentFace,
   enabled: Schema.Boolean,

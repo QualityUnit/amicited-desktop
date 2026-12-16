@@ -42,7 +42,10 @@ export function availableEngines(
   return supportedEngines.filter((engine) => {
     if (!engineNeedsConnect(engine)) return true;
     const row = connections.find((c) => c.id === engineConnection(engine));
-    return row?.status === "connected" || row?.verifications?.[engine]?.status === "passed";
+    return (
+      row?.status === "connected" ||
+      (row?.status === "not_set_up" && row.verifications?.[engine]?.status === "passed")
+    );
   });
 }
 export class TrackingFailure extends Schema.TaggedError<TrackingFailure>()("TrackingFailure", {

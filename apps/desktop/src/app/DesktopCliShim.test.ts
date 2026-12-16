@@ -80,7 +80,7 @@ describe("renderCliShim", () => {
     );
   });
 
-  it("keeps the install's AmICited home under sudo, unless one is set", () => {
+  it("uses the installation home for ordinary launches and refuses sudo", () => {
     const root = tempRoot();
     writeExecutable(NodePath.join(root, "app"), REPORTER);
     const shim = writeShim(root, {
@@ -88,6 +88,10 @@ describe("renderCliShim", () => {
       executable: NodePath.join(root, "app"),
       entry: "/bin.mjs",
     });
+    const elevated = run(shim, [], { SUDO_UID: "501" });
+    expect(elevated.status).toBe(1);
+    expect(elevated.stderr).toContain("without sudo");
+    expect(elevated.stdout).toBe("");
     expect(run(shim, []).stdout).toContain(`home=${root}/home`);
     expect(run(shim, [], { AMICITED_HOME: "/elsewhere" }).stdout).toContain("home=/elsewhere");
     // A T3 Code user's home never selects AmICited's, and an inherited marker is cleared.

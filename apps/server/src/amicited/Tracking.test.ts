@@ -745,6 +745,7 @@ it.effect("groups engine findings and maps every Google engine to its connection
         { id: "perplexity", status: "connected" },
         { id: "google", status: "connected" },
         { id: "chatgpt", status: "signed_out" },
+        { id: "claude", status: "signed_out", verifications: { claude: { status: "passed" } } },
       ]),
       ["chatgpt", "perplexity", "gemini", "google_overviews"],
     );

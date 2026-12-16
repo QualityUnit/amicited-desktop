@@ -1,4 +1,4 @@
-import { AuthStandardClientScopes } from "@t3tools/contracts";
+import { AuthDefaultPairingScopes, AuthEnvironmentMaintainScope } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -55,12 +55,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PairingGrantStor
       const second = yield* Effect.flip(bootstrapCredentials.consume(issued.credential));
 
       expect(first.method).toBe("one-time-token");
-      expect(first.scopes).toEqual(AuthStandardClientScopes);
+      expect(first.scopes).toEqual(AuthDefaultPairingScopes);
+      expect(first.scopes).not.toContain(AuthEnvironmentMaintainScope);
       expect(first.subject).toBe("one-time-token");
       expect(first.label).toBe("Julius iPhone");
       expect(issued.label).toBe("Julius iPhone");
       expect(second._tag).toBe("UnknownBootstrapCredentialError");
       expect(second.message).toContain("Unknown bootstrap credential");
+    }).pipe(
+      Effect.provide(layerPairingGrantStore()),
+      Effect.provideService(
+        SecureRandom.SecureRandom,
+        SecureRandom.make((size) => new Uint8Array(size).fill(8)),
+      ),
+    ),
+  );
+
+  it.effect("grants maintenance when explicitly selected", () =>
+    Effect.gen(function* () {
+      const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
+      const explicit = yield* bootstrapCredentials.issueOneTimeToken({
+        scopes: [AuthEnvironmentMaintainScope],
+      });
+      expect((yield* bootstrapCredentials.consume(explicit.credential)).scopes).toEqual([
+        AuthEnvironmentMaintainScope,
+      ]);
     }).pipe(
       Effect.provide(layerPairingGrantStore()),
       Effect.provideService(

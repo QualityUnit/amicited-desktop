@@ -729,6 +729,17 @@ it("names paid actions and resolves resources learned in the same chat", async (
   );
   await cloud.answerApproval(cloud.pendingApprovals()[0]!.requestId, "decline");
   await deletion;
+  waiting = Promise.withResolvers<void>();
+  const activation = cloud.requestCall("thread", "activate_domain", { domain_id: "domain-1" });
+  await waiting.promise;
+  const pending = cloud.pendingApprovals()[0]!;
+  await cloud.answerApproval(pending.requestId, "decline");
+  await activation;
+  expect(pending).toMatchObject({
+    title: "Activate example.com",
+    consequence: "Switches the active domain for reports and new prompts in this workspace.",
+    family: "deletes",
+  });
   expect(cloudAction("list_domains", {})).toBe("View domains");
   expect(cloudAction("get_brand_report", {})).toBe("View brand report");
   expect(cloudAction("create_prompts", {}, false)).toBe("Change prompts");

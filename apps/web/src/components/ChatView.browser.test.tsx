@@ -88,7 +88,7 @@ it.each(["developer", "marketer"] as const)(
       await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
     else {
       await expect
-        .element(page.getByRole("heading", { name: "What do you want to work on?" }))
+        .element(page.getByRole("heading", { name: "What should we work on?" }))
         .toBeVisible();
       await expect
         .element(page.getByText("Initialize Git", { exact: true }))
@@ -126,7 +126,7 @@ it.each(["developer", "marketer"] as const)(
       await expect.element(checkout).toBeInTheDocument();
       await act(() => publish(ENVIRONMENT_ID, [{ ...domain, cms: "unknown", siteFiles: null }]));
       await expect.element(checkout).not.toBeInTheDocument();
-      await page.getByRole("button", { name: "Audit my website for AI search" }).click();
+      await page.getByRole("button", { name: "Run an audit" }).click();
       const brief = page.getByRole("dialog", { name: "Edit brief" });
       await brief.getByRole("button", { name: "Use brief in chat" }).click();
       await vi.waitFor(() =>

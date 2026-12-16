@@ -1,3 +1,4 @@
+import { AttachmentControls } from "~/amicited/AttachmentControls";
 import { documentChipKindForFileName } from "~/pierre-icons";
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
@@ -515,7 +516,7 @@ const ComposerContextReferenceExtension = Node.create({
   },
 });
 
-function ComposerContextReferenceNodeView({ node }: NodeViewProps) {
+function ComposerContextReferenceNodeView({ node, editor, deleteNode }: NodeViewProps) {
   return (
     <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
       <ComposerContextReferenceChip
@@ -523,6 +524,9 @@ function ComposerContextReferenceNodeView({ node }: NodeViewProps) {
         contextId={(node.attrs.contextId as string) ?? ""}
         label={(node.attrs.label as string) ?? ""}
       />
+      {(node.attrs.kind === "file" || node.attrs.kind === "image") && (
+        <AttachmentControls node={node} editor={editor} deleteNode={deleteNode} />
+      )}
     </NodeViewWrapper>
   );
 }
