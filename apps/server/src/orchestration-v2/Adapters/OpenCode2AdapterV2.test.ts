@@ -1688,19 +1688,23 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
   // regression: #14744 continuations hung after a reconnect took a Stop's end
   it.effect("still checks the server when a failed prompt's execution starts late", () =>
     Effect.gen(function* () {
+      const gate = makeProviderReplayGate(["late-start"]);
       const offered = yield* Deferred.make<void>();
-      const { runtime, thread } = yield* resumed([
-        out("session.prompt", { sessionID: SESSION, text: "<any>" }),
-        reply("session.prompt", {
-          status: 502,
-          body: { _tag: "UnknownError", message: "bad gateway" },
-        }),
-        event("session.execution.started", { sessionID: SESSION }),
-        out("session.active"),
-        reply("session.active", { data: { [SESSION]: { type: "running" } } }),
-        out("session.interrupt", { sessionID: SESSION }),
-        reply("session.interrupt", { interrupted: true }),
-      ]).pipe(
+      const { runtime, thread } = yield* resumed(
+        [
+          out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+          reply("session.prompt", {
+            status: 502,
+            body: { _tag: "UnknownError", message: "bad gateway" },
+          }),
+          event("session.execution.started", { sessionID: SESSION }, "late-start"),
+          out("session.active"),
+          reply("session.active", { data: { [SESSION]: { type: "running" } } }),
+          out("session.interrupt", { sessionID: SESSION }),
+          reply("session.interrupt", { interrupted: true }),
+        ],
+        { replayGate: gate },
+      ).pipe(
         Effect.provideService(ProviderContinuationRequests.ProviderContinuationRequests, {
           offer: () => Deferred.succeed(offered, undefined).pipe(Effect.asVoid),
           take: Effect.never,
@@ -1708,6 +1712,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       );
       const ended = yield* terminals(runtime, 2);
       yield* runtime.startTurn(turnInput(thread)).pipe(Effect.ignore);
+      gate.release("late-start");
       yield* Deferred.await(offered);
       yield* runtime.startTurn(secondTurn(thread));
       const [first, second] = yield* Fiber.join(ended);
@@ -3699,8 +3704,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
               type: "compaction",
               status: "completed",
               reason: "auto",
-              summary: "First turn summary",
-              recent: 42,
+              summary: 42,
             },
             { id: "msg_dropped", time: { created: 3 }, text: "second", type: "user" },
           ],
@@ -3732,7 +3736,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         })
         .pipe(Effect.flip);
       assert.equal(failure._tag, "ProviderAdapterRollbackThreadError");
-      assert.include(Cause.pretty(Cause.fail(failure)), '["recent"]');
+      assert.include(Cause.pretty(Cause.fail(failure)), '["summary"]');
     }).pipe(Effect.scoped),
   );
 

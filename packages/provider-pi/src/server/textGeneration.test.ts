@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import { assert, it } from "@effect/vitest";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
@@ -50,7 +51,7 @@ const makeFakePi = (
       });
     const spawner = ChildProcessSpawner.make(() =>
       Effect.succeed(
-        ChildProcessSpawner.makeHandle({
+        makeTestChildProcessHandle({
           // Outside the valid pid range, so PiRpc's process-group kill never lands.
           pid: ChildProcessSpawner.ProcessId(999_999_999),
           exitCode: Effect.never,

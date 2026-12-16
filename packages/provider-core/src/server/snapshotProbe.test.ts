@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import { describe, expect, it } from "@effect/vitest";
 import type { ModelCapabilities } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -115,7 +116,7 @@ describe("ProviderCommandNotFoundError", () => {
     const stderr = "'codex' is not recognized: secret-token-value";
     const spawner = ChildProcessSpawner.make(() =>
       Effect.succeed(
-        ChildProcessSpawner.makeHandle({
+        makeTestChildProcessHandle({
           pid: ChildProcessSpawner.ProcessId(1),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(9009)),
           isRunning: Effect.succeed(false),

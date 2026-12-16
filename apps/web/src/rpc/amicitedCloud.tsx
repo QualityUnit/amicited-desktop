@@ -336,11 +336,12 @@ export function CloudConnectedChip({
   destination?: import("@t3tools/contracts").EnvironmentId | undefined;
 }) {
   const { connection } = useCloud(destination);
+  const cloudTrigger = (
+    <span className="am-context-cloud" role="img" aria-label="AmICited connected" />
+  );
   return connection?.state === "connected" ? (
     <Tooltip>
-      <TooltipTrigger
-        render={<span className="am-context-cloud" role="img" aria-label="AmICited connected" />}
-      >
+      <TooltipTrigger render={cloudTrigger}>
         <AmICitedLogo size={14} />
       </TooltipTrigger>
       <TooltipPopup>AmICited connected</TooltipPopup>

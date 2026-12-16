@@ -100,6 +100,16 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
 
   // The chip opens the same Permissions toggle used in the model picker and the overflow menu.
   const permissionsTooltip = `Permissions: ${runtimeModeOption.label}. ${runtimeModeOption.description}`;
+  const permissionsControl = (
+    <ComposerControl
+      ref={permissionsChipRef}
+      data-composer-shortcut="composer.mode"
+      size={size}
+      // Mirrors the model trigger's trailing pe-1 so the gaps on both sides of the chip match.
+      className="ps-1.5"
+      aria-label={`Permissions: ${runtimeModeOption.label}`}
+    />
+  );
   const permissionsChip = (
     <Menu
       open={open}
@@ -109,22 +119,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
       }
     >
       <Tooltip>
-        <TooltipTrigger
-          render={
-            <MenuTrigger
-              render={
-                <ComposerControl
-                  ref={permissionsChipRef}
-                  data-composer-shortcut="composer.mode"
-                  size={size}
-                  // Mirrors the model trigger's trailing pe-1 so the gaps on both sides of the chip match.
-                  className="ps-1.5"
-                  aria-label={`Permissions: ${runtimeModeOption.label}`}
-                />
-              }
-            />
-          }
-        >
+        <TooltipTrigger render={<MenuTrigger render={permissionsControl} />}>
           <ComposerControlIcon
             icon={RuntimeModeIcon}
             size={size}

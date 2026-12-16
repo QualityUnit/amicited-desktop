@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import { vi } from "vite-plus/test";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -194,7 +195,7 @@ function claudeCapabilities(overrides: Partial<TestClaudeCapabilities> = {}) {
 }
 
 function mockHandle(result: { stdout: string; stderr: string; code: number }) {
-  return ChildProcessSpawner.makeHandle({
+  return makeTestChildProcessHandle({
     pid: ChildProcessSpawner.ProcessId(1),
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.code)),
     isRunning: Effect.succeed(false),
@@ -567,7 +568,7 @@ it.layer(
         const spawner = ChildProcessSpawner.make(() =>
           Effect.gen(function* () {
             yield* Effect.addFinalizer(() => Deferred.succeed(released, undefined));
-            return ChildProcessSpawner.makeHandle({
+            return makeTestChildProcessHandle({
               ...mockHandle({ stdout: "", stderr: "", code: 0 }),
               exitCode: Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
             });

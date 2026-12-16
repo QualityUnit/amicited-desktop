@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the fake `op` reads the template the driver wrote.
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { assert, describe, it } from "@effect/vitest";
@@ -37,7 +38,7 @@ function fakeOp(answer: (args: ReadonlyArray<string>) => OpResult) {
           invocations.push(args);
           Deferred.doneUnsafe(spawned, Effect.void);
           const result = answer(args);
-          return ChildProcessSpawner.makeHandle({
+          return makeTestChildProcessHandle({
             pid: ChildProcessSpawner.ProcessId(1),
             exitCode: result.hang
               ? Effect.never

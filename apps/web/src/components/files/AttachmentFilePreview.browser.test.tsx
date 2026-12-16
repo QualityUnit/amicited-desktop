@@ -2314,12 +2314,12 @@ it.each(["archive", "sqlite"] as const)(
 
 it("loads a font attachment through the lazy preview", async () => {
   const { default: fontUrl } =
-    await import("../../../node_modules/@betteroffice/fonts/assets/Carlito-Regular.ttf?url");
+    await import("../../terminal/ghostty/fonts/SymbolsNerdFontMono-Regular.woff2?url");
   const file = await (await fetch(fontUrl)).blob();
   await using screen = await render(
     <AttachmentFilePreview
-      name="Carlito.ttf"
-      mimeType="font/ttf"
+      name="SymbolsNerdFontMono-Regular.woff2"
+      mimeType="font/woff2"
       sizeBytes={file.size}
       file={file}
     />,
@@ -2328,7 +2328,7 @@ it("loads a font attachment through the lazy preview", async () => {
   await vi.waitFor(
     () => {
       const frame = screen.container.querySelector("iframe");
-      expect(frame?.title).toBe("Carlito.ttf");
+      expect(frame?.title).toBe("SymbolsNerdFontMono-Regular.woff2");
       expect(frame?.srcdoc).toContain("@font-face");
       expect(frame?.srcdoc).toContain("The quick brown fox");
     },

@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - resolves the mock ACP agent script path relative to this test file.
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
@@ -262,7 +263,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("checkGrokProvide
             }),
           );
         }
-        const handle = ChildProcessSpawner.makeHandle({
+        const handle = makeTestChildProcessHandle({
           pid: ChildProcessSpawner.ProcessId(900_000_201),
           exitCode: Effect.delay(Effect.succeed(ChildProcessSpawner.ExitCode(0)), row.versionDelay),
           isRunning: Effect.succeed(true),

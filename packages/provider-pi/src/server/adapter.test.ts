@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -340,7 +341,7 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
           env: command.options.env ?? {},
         };
       }
-      return ChildProcessSpawner.makeHandle({
+      return makeTestChildProcessHandle({
         pid: ChildProcessSpawner.ProcessId(FAKE_PID),
         exitCode: Effect.never,
         isRunning: Effect.succeed(true),
@@ -1494,7 +1495,7 @@ describe("PiAdapterV2", () => {
                 .spawn(command)
                 .pipe(
                   Effect.map((child) =>
-                    ChildProcessSpawner.makeHandle({ ...child, exitCode: Deferred.await(exited) }),
+                    makeTestChildProcessHandle({ ...child, exitCode: Deferred.await(exited) }),
                   ),
                 ),
               () =>
@@ -4638,7 +4639,7 @@ describe("PiRpc framing", () => {
       const stdout = yield* Queue.unbounded<Uint8Array>();
       const spawner = ChildProcessSpawner.make(() =>
         Effect.succeed(
-          ChildProcessSpawner.makeHandle({
+          makeTestChildProcessHandle({
             pid: ChildProcessSpawner.ProcessId(FAKE_PID),
             exitCode: Effect.never,
             isRunning: Effect.succeed(true),
@@ -4700,7 +4701,7 @@ describe("PiRpc early process exit", () => {
     readonly exitCode: Effect.Effect<ChildProcessSpawner.ExitCode>;
     readonly stderr: Stream.Stream<Uint8Array>;
   }) =>
-    ChildProcessSpawner.makeHandle({
+    makeTestChildProcessHandle({
       pid: ChildProcessSpawner.ProcessId(FAKE_PID),
       exitCode: options.exitCode,
       isRunning: Effect.succeed(true),

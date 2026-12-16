@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -43,7 +44,7 @@ const makeEnvironment = (path: Path.Path, overrides: Record<string, unknown> = {
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
 
 const mockProcess = (exitCode: number, stalled = false) =>
-  ChildProcessSpawner.makeHandle({
+  makeTestChildProcessHandle({
     pid: ChildProcessSpawner.ProcessId(1),
     exitCode: stalled ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
     isRunning: Effect.succeed(false),

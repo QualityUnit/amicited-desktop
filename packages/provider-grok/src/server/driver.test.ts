@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -52,7 +53,7 @@ function stdoutSpawner(onSpawn: (command: string, args: ReadonlyArray<string>) =
       readonly args: ReadonlyArray<string>;
     };
     return Effect.succeed(
-      ChildProcessSpawner.makeHandle({
+      makeTestChildProcessHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
         isRunning: Effect.succeed(false),

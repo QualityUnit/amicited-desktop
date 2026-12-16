@@ -10,12 +10,8 @@ import { Spinner } from "./spinner";
 
 const Menu = MenuPrimitive.Root;
 
-function MenuTrigger({ className, children, ...props }: MenuPrimitive.Trigger.Props) {
-  return (
-    <MenuPrimitive.Trigger className={className} data-slot="menu-trigger" {...props}>
-      {children}
-    </MenuPrimitive.Trigger>
-  );
+function MenuTrigger(props: MenuPrimitive.Trigger.Props) {
+  return <MenuPrimitive.Trigger data-slot="menu-trigger" {...props} />;
 }
 
 function MenuPopup({

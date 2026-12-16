@@ -152,9 +152,10 @@ export function MarketingComposerContext({
       ? scopeProjectRef(environmentId, ProjectId.make(projectId))
       : null,
   );
+  const domainTrigger = <span className="am-context-domain" />;
   const site = domain ? (
     <Tooltip>
-      <TooltipTrigger render={<span className="am-context-domain" />}>
+      <TooltipTrigger render={domainTrigger}>
         <span className="am-favicon">
           <DomainLogo
             key={domain.hostname}

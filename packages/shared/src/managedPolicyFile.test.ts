@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "./testing/childProcessHandle.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -56,7 +57,7 @@ const machine = (
         const { command: name } = command as unknown as { readonly command: string };
         const result = commands[name] ?? { stdout: "", exitCode: 127 };
         return Effect.succeed(
-          ChildProcessSpawner.makeHandle({
+          makeTestChildProcessHandle({
             pid: ChildProcessSpawner.ProcessId(1),
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode)),
             isRunning: Effect.succeed(false),

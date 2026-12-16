@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -32,7 +33,7 @@ interface CliOutput {
 
 function processHandle(output: CliOutput) {
   const answered = Effect.sleep(output.delay ?? 0);
-  return ChildProcessSpawner.makeHandle({
+  return makeTestChildProcessHandle({
     pid: ChildProcessSpawner.ProcessId(900_000_002),
     exitCode: Effect.as(answered, ChildProcessSpawner.ExitCode(output.code)),
     isRunning: Effect.succeed(false),
@@ -84,7 +85,7 @@ const acpProcess = (template: unknown) =>
         encoder.encode(`${JSON.stringify({ jsonrpc: "2.0", id: request.id, ...response })}\n`),
       );
     };
-    return ChildProcessSpawner.makeHandle({
+    return makeTestChildProcessHandle({
       pid: ChildProcessSpawner.ProcessId(900_000_003),
       exitCode: Deferred.await(exited),
       isRunning: Deferred.isDone(exited).pipe(Effect.map((done) => !done)),

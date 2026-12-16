@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
@@ -64,7 +65,7 @@ const layerHelper = (input: {
         input.spawnError
           ? Effect.fail(input.spawnError)
           : Effect.succeed(
-              ChildProcessSpawner.makeHandle({
+              makeTestChildProcessHandle({
                 pid: ChildProcessSpawner.ProcessId(1),
                 exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(input.exitCode ?? 0)),
                 isRunning: Effect.succeed(false),

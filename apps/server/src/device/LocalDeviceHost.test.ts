@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -92,7 +93,7 @@ const agentFixture = Effect.fn("agentFixture")(function* (
             )
           : publishHubToken(command).pipe(
               Effect.as(
-                ChildProcessSpawner.makeHandle({
+                makeTestChildProcessHandle({
                   pid: ChildProcessSpawner.ProcessId(123),
                   stdout: Stream.empty,
                   stderr: Stream.empty,

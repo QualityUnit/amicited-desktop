@@ -28,17 +28,17 @@ allowBuilds:
 catalog:
   "@alchemy.run/axiom": 2.0.0-beta.88
   "@alchemy.run/cloudflare": 2.0.0-beta.88
-  "@effect/atom-react": 4.1.7
-  "@effect/graphql-generator": 4.1.7
-  "@effect/openapi-generator": 4.1.7
-  "@effect/platform-node": 4.1.7
-  "@effect/platform-node-shared": 4.1.7
+  "@effect/atom-react": 4.2.0
+  "@effect/graphql-generator": 4.2.0
+  "@effect/openapi-generator": 4.2.0
+  "@effect/platform-node": 4.2.0
+  "@effect/platform-node-shared": 4.2.0
   "@effect/vitest": 4.1.7
   "@electron-webauthn/macos": 1.4.0
   "@legendapp/list": 3.3.5
   "@noble/hashes": 2.5.0
   "@pierre/diffs": 1.6.1
-  "@pierre/highlights": 0.2.0
+  "@pierre/highlights": 0.6.0
   "@tailwindcss/node": 4.3.5
   "@tailwindcss/oxide": 4.3.5
   "@tailwindcss/vite": 4.3.5
@@ -47,7 +47,7 @@ catalog:
   "@types/react-dom": ~19.3.0
   "@types/ws": 8.18.2
   alchemy: 2.0.0-beta.88
-  effect: 4.1.7
+  effect: 4.2.0
   electron-webauthn: 1.4.0
   jose: 6.3.1
   lightningcss: 1.33.0
