@@ -91,10 +91,16 @@ vi.mock("./amicitedTracking", () => ({
   }),
 }));
 vi.mock("./AiVisibilityPrompts", () => ({
-  AiVisibilityPrompts: (props: { domain: { hostname: string }; adding: boolean }) => (
+  AiVisibilityPrompts: (props: {
+    domain: { hostname: string };
+    adding: boolean;
+    evidenceRunId?: string;
+    evidenceIssueId?: string;
+  }) => (
     <p data-testid="prompts-tab">
       {props.domain.hostname}
       {props.adding ? " adding" : ""}
+      {props.evidenceIssueId && ` ${props.evidenceRunId}/${props.evidenceIssueId}`}
     </p>
   ),
 }));
@@ -135,9 +141,13 @@ it("keeps the website and tab in the URL, and opens old Prompts links on the Pro
     });
   }
   {
-    await using screen = await render(<AiVisibilityPage />, { router: "/prompts?site=b&run=r1" });
+    await using screen = await render(<AiVisibilityPage />, {
+      router: "/prompts?site=b&run=r1&issue=finding",
+    });
     await expect.element(tab(screen, "Prompts")).toHaveAttribute("aria-selected", "true");
-    await expect.element(screen.getByTestId("prompts-tab")).toHaveTextContent("contoso.com");
+    await expect
+      .element(screen.getByTestId("prompts-tab"))
+      .toHaveTextContent("contoso.com r1/finding");
   }
 });
 

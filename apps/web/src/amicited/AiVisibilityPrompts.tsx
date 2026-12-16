@@ -44,6 +44,7 @@ import {
   type SaveOutcome,
 } from "./AddPromptsDialog";
 import { newPrompts } from "./promptInput";
+import { useIssues } from "./siteAuditState";
 import { answerStatus, engineLabel } from "./trackingPresentation";
 import { dayLabel } from "./AiVisibilityDashboard";
 
@@ -174,6 +175,7 @@ export function AiVisibilityPrompts({
   adding,
   onAddingChange,
   evidenceRunId,
+  evidenceIssueId,
   onCloseEvidence,
 }: {
   environmentId: EnvironmentId;
@@ -182,6 +184,7 @@ export function AiVisibilityPrompts({
   onAddingChange(open: boolean): void;
   /** A saved check to list, from an Issue's or the Dashboard's link. */
   evidenceRunId?: string | undefined;
+  evidenceIssueId?: string | undefined;
   onCloseEvidence(): void;
 }) {
   const plan = useWorkspacePlan(domain.workspaceId, environmentId);
@@ -190,7 +193,8 @@ export function AiVisibilityPrompts({
     domain,
   );
   // A paid plan nearing its per-website prompt cap is offered the plan that fits.
-  const offer = plan.tier === "paid" ? planOffer(plan.name, config.prompts.length) : null;
+  const offer =
+    !plan.offersHidden && plan.tier === "paid" ? planOffer(plan.name, config.prompts.length) : null;
   const upgrade = offer?.kind === "upgrade" ? offer : null;
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
@@ -215,7 +219,8 @@ export function AiVisibilityPrompts({
     <div className="flex flex-col gap-4">
       {evidenceRunId && (
         <TrackingEvidence
-          key={evidenceRunId}
+          key={JSON.stringify([domain.projectId, evidenceRunId])}
+          issueId={evidenceIssueId}
           tracking={tracking}
           environmentId={environmentId}
           projectId={domain.projectId}
@@ -388,28 +393,30 @@ export function AiVisibilityPrompts({
           </Table>
         </section>
       )}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs text-muted-foreground">
-        {(plan.tier !== "paid" || upgrade) && <LockIcon aria-hidden className="size-3.5" />}
-        <span>
-          <strong className="text-foreground">AmICited</strong> ·{" "}
-          {upgrade
-            ? upgrade.text
-            : `More than 20 prompts · Other countries${plan.tier === "paid" ? ` · Included in your ${plan.name} plan` : ""}`}
-        </span>
-        <span className="ml-auto">
-          {upgrade ? (
-            <Button
-              variant="outline"
-              size="sm"
-              render={<a href={plan.subscriptionUrl} target="_blank" rel="noreferrer" />}
-            >
-              {upgrade.label}
-            </Button>
-          ) : (
-            <AmicitedPlanLink plan={plan} asButton />
-          )}
-        </span>
-      </div>
+      {(!plan.offersHidden || plan.tier === "paid") && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs text-muted-foreground">
+          {(plan.tier !== "paid" || upgrade) && <LockIcon aria-hidden className="size-3.5" />}
+          <span>
+            <strong className="text-foreground">AmICited</strong> ·{" "}
+            {upgrade
+              ? upgrade.text
+              : `More than 20 prompts · Other countries${plan.tier === "paid" ? ` · Included in your ${plan.name} plan` : ""}`}
+          </span>
+          <span className="ml-auto">
+            {upgrade ? (
+              <Button
+                variant="outline"
+                size="sm"
+                render={<a href={plan.subscriptionUrl} target="_blank" rel="noreferrer" />}
+              >
+                {upgrade.label}
+              </Button>
+            ) : (
+              <AmicitedPlanLink plan={plan} asButton />
+            )}
+          </span>
+        </div>
+      )}
       {adding && (
         <AddPromptsDialog
           environmentId={environmentId}
@@ -432,12 +439,12 @@ const coverage = (run: TrackingRun) => {
   return `${answered.length ? `Brand named in ${named} of ${answered.length} collected answers` : "No answers collected"} · ${answered.length} of ${run.total} planned checks answered`;
 };
 
-/** Every ask of one saved check, so an Issue's link shows the answers it was raised from. */
 function TrackingEvidence({
   tracking,
   environmentId,
   projectId,
   runId,
+  issueId,
   onAnswer,
   onClose,
 }: {
@@ -445,9 +452,11 @@ function TrackingEvidence({
   environmentId: EnvironmentId;
   projectId: string;
   runId: string;
+  issueId: string | undefined;
   onAnswer(answer: TrackingAnswer): void;
   onClose(): void;
 }) {
+  const { issues } = useIssues(issueId ? environmentId : null);
   const read = useEffectEvent(tracking.detail);
   const [run, setRun] = useState<TrackingRun | null>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reads the saved check the link names.
@@ -469,6 +478,18 @@ function TrackingEvidence({
         {run === undefined ? "Loading this check…" : "This saved check is unavailable."}
       </p>
     );
+  const issue = issues.find(
+    (row) =>
+      row.id === issueId &&
+      row.projectId === projectId &&
+      row.evidence &&
+      new URLSearchParams(row.evidence.destination.split("?")[1]).get("run") === runId,
+  );
+  const engine = /^tracking:([^:]+):(?:competitor|dropped)$/.exec(issue?.fingerprint ?? "")?.[1];
+  const questions = new Set(issue?.evidence?.questions);
+  const answers = issueId
+    ? run.answers.filter((answer) => answer.engine === engine && questions.has(answer.prompt))
+    : run.answers;
   return (
     <section aria-label="Saved check" className="relative rounded-xl border bg-card p-4">
       <Button
@@ -481,18 +502,26 @@ function TrackingEvidence({
         <XIcon aria-hidden />
       </Button>
       <h2 className="text-sm font-semibold">Check on {dayLabel(run.day)}</h2>
-      <p className="text-xs text-muted-foreground">{coverage(run)}</p>
+      <p className="text-xs text-muted-foreground">
+        {issueId
+          ? answers.length
+            ? `${answers.length} affected ${answers.length === 1 ? "answer" : "answers"}`
+            : "No matching answers available for this issue."
+          : coverage(run)}
+      </p>
       <ul className="mt-2 divide-y">
-        {run.answers.map((answer) => (
-          <li
-            key={`${answer.promptId}:${answer.engine}`}
-            className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm"
-          >
-            <span>
-              {answer.prompt} · {engineLabel(answer.engine)}
-            </span>
-            <Button size="xs" variant="ghost" onClick={() => onAnswer(answer)}>
-              {answerStatus(answer)}
+        {answers.map((answer) => (
+          <li key={`${answer.promptId}:${answer.engine}`}>
+            <Button
+              variant="ghost"
+              size="sm-multiline"
+              className="w-full justify-between text-left"
+              onClick={() => onAnswer(answer)}
+            >
+              <span className="min-w-0 wrap-anywhere">
+                {answer.prompt} · {engineLabel(answer.engine)}
+              </span>
+              <span className="shrink-0">{answerStatus(answer)}</span>
             </Button>
           </li>
         ))}

@@ -1,3 +1,4 @@
+import { usePlanOffersHidden } from "~/amicited/usePlanOffersHidden";
 import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { NewDomainDialog, useDomains, useDomainConnection } from "../marketingDomains";
 import { useThreadRouteRef } from "../hooks/useThreadRouteTarget";
@@ -136,11 +137,12 @@ export function CloudFooter({
   const doDisconnect = useAtomCommand(disconnect);
 
   const [gate] = useState(() => createUpsellGate(localStorage, sessionStorage));
-  const [showTrial] = useState(() => gate.claim(result, Date.now()));
+  const [claimed] = useState(() => gate.claim(result, Date.now()));
   const plan = useWorkspacePlan(
     projectId ? domainByProject(domains.rows, projectId)?.workspaceId : undefined,
     environmentId,
   );
+  const showTrial = claimed && !plan.offersHidden;
   if (!connection) return null;
   if (connection.state === "connected")
     return (
@@ -228,7 +230,7 @@ function promotionsAllowed(connection: Connection | null) {
 }
 export function CloudToolPromotions({ connection }: { connection: Connection | null }) {
   const [selected, setSelected] = useState<string | null>(null);
-  if (!promotionsAllowed(connection)) return null;
+  if (usePlanOffersHidden() || !promotionsAllowed(connection)) return null;
   return (
     <section className="am-card">
       <h2>Works better with AmICited</h2>
@@ -298,9 +300,7 @@ export function CloudToolPromotions({ connection }: { connection: Connection | n
 
 export function TrialOffersRow() {
   const [message, setMessage] = useState("");
-  const [offersHidden, setOffersHidden] = useState(() =>
-    createUpsellGate(localStorage, sessionStorage).hidden(),
-  );
+  const offersHidden = usePlanOffersHidden();
   return (
     <SettingsRow
       title="Hide trial offers"
@@ -312,12 +312,10 @@ export function TrialOffersRow() {
           onCheckedChange={() => {
             if (offersHidden) {
               createUpsellGate(localStorage, sessionStorage).restore();
-              setOffersHidden(false);
               setMessage("Trial offers are enabled.");
               return;
             }
             const saved = createUpsellGate(localStorage, sessionStorage).dismiss();
-            if (saved) setOffersHidden(true);
             setMessage(
               saved
                 ? "Trial offers are permanently hidden."

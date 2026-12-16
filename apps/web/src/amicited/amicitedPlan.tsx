@@ -1,3 +1,4 @@
+import { usePlanOffersHidden } from "~/amicited/usePlanOffersHidden";
 import type { ReactElement, ReactNode } from "react";
 import { CheckIcon, LockIcon } from "lucide-react";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -24,6 +25,7 @@ function subscriptionUrl(workspaceId?: string) {
 
 export type WorkspacePlan = {
   /** paid includes the cloud; Starter and a cancelled plan upgrade; everyone else can start a trial. */
+  offersHidden: boolean;
   tier: "paid" | "upgrade" | "trial";
   name: string | undefined;
   subscriptionUrl: string;
@@ -48,6 +50,7 @@ export function useWorkspacePlan(
         ? "upgrade"
         : "trial";
   return {
+    offersHidden: usePlanOffersHidden(),
     tier,
     name: workspace?.plan,
     subscriptionUrl: subscriptionUrl(workspace?.id ?? workspaceId),
@@ -69,6 +72,7 @@ export function AmicitedPlanLink({
   asButton?: boolean;
   className?: string;
 }) {
+  if (plan.offersHidden && plan.tier !== "paid") return null;
   const props = { href: planHref(plan), target: "_blank", rel: "noreferrer" };
   const label =
     plan.tier === "paid" ? "Open AmICited" : plan.tier === "upgrade" ? "Upgrade plan" : trialLabel;
@@ -142,6 +146,7 @@ export function CountryMenu({
   trigger: ReactElement;
   children: ReactNode;
 }) {
+  const showCloud = plan.tier === "paid" || !plan.offersHidden;
   return (
     <Menu>
       <MenuTrigger render={trigger}>
@@ -167,10 +172,14 @@ export function CountryMenu({
               </span>
             </span>
           </MenuItem>
-          {left === 0 && <OfferItem plan={plan} label="More than 20 prompts a day" />}
+          {showCloud && left === 0 && <OfferItem plan={plan} label="More than 20 prompts a day" />}
         </MenuGroup>
-        <MenuSeparator />
-        <OfferItem plan={plan} label="Other countries" />
+        {showCloud && (
+          <>
+            <MenuSeparator />
+            <OfferItem plan={plan} label="Other countries" />
+          </>
+        )}
       </MenuPopup>
     </Menu>
   );

@@ -171,6 +171,12 @@ const confirmationLabels = {
   },
 };
 
+function oneTimeAction(tool: string): NonNullable<ToolApprovalPresentation["oneTimeAction"]> {
+  if (tool === "activate_domain") return "Activate domain";
+  if (/(^|_)delete(_|$)|^remove_/.test(tool)) return "Delete";
+  return "Confirm";
+}
+
 function CloudApproval({
   request,
   threadRef,
@@ -185,10 +191,11 @@ function CloudApproval({
   const allowed = useAtomValue(approval.permissionAtom(environmentId));
   const preference = useToolApprovalPreference(environmentId);
   const record = useRecordToolApproval(threadRef);
-  const destructive = request.family === "deletes";
+  const requiresConfirmation = request.family === "deletes";
   const platformConnection = request.family === "platformConnections";
-  const target =
-    request.family === "deletes" ? undefined : ({ kind: "amicited", key: request.family } as const);
+  const target = requiresConfirmation
+    ? undefined
+    : ({ kind: "amicited", key: request.family } as const);
   const presentation: ToolApprovalPresentation = {
     app: "AmICited",
     amicited: true,
@@ -196,7 +203,7 @@ function CloudApproval({
     subtitle: request.consequence,
     arguments: request.arguments,
     summaryArguments: request.summaryArguments,
-    destructive,
+    ...(requiresConfirmation ? { oneTimeAction: oneTimeAction(request.tool) } : {}),
   };
   const resolution = { id: request.requestId, source: "cloud", anchor, presentation } as const;
   const submit = async (decision: "accept" | "acceptForSession" | "decline") => {
@@ -211,7 +218,7 @@ function CloudApproval({
       presentation={presentation}
       disabled={!allowed}
       keyboardAccept={!platformConnection}
-      supportsSession={!destructive && !platformConnection}
+      supportsSession={!requiresConfirmation && !platformConnection}
       always={
         target && {
           label: confirmationLabels[target.key].menu,

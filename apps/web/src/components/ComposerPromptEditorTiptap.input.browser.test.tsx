@@ -684,6 +684,16 @@ describe("composer context undo lifetime", () => {
     });
   }
 
+  it("removes a file from its inline button and restores its bytes on undo", async () => {
+    await using composer = await mountComposer();
+    await composer.getByRole("button", { name: "Remove notes.txt" }).click();
+    expect(composer.draft().files).toEqual([]);
+    expect(composer.draft().value.trim()).toBe("Draft A");
+    await composer.undo();
+    expect(composer.draft().value).toBe(composer.initialValue);
+    expect(composer.draft().files[0]?.file).toBe(file.file);
+  });
+
   it("restores a deleted chip and its file bytes on same-draft undo, then releases them on unmount", async () => {
     await using composer = await mountComposer();
     await composer.deleteDraft();

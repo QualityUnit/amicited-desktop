@@ -24,6 +24,7 @@ vi.mock("./hooks/useHandleNewThread", () => ({ useNewThreadHandler: () => state.
 vi.mock("./hooks/useMediaQuery", () => ({ useMediaQuery: () => false }));
 vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => async () => ({}) }));
 vi.mock("./state/entities", () => ({
+  useProjects: () => [],
   useThreadShells: () =>
     state.completed
       ? [
@@ -74,6 +75,7 @@ vi.mock("./amicited/siteAuditState", () => ({
   useIssues: () => ({
     issues: [
       { ...searchConsole, kind: state.completed ? "fix" : "connect", threadId: state.threadId },
+      { ...searchConsole, id: "dismissed", title: "Old finding", status: "dismissed" },
     ],
     audits: [],
   }),
@@ -144,4 +146,15 @@ it("opens copy from the completed fix and gives a file diff precedence", async (
     state.completed = false;
     state.changed = false;
   }
+});
+
+it("keeps a dismissed issue reachable from its link and filters it out of open work", async () => {
+  using _draft = setup(false);
+  await using screen = await render(<IssuesPage issueId="dismissed" />, { router: "/issues" });
+  await expect.element(screen.getByText("Old finding")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "All open 1" }));
+  await expect.element(screen.getByText("Old finding")).not.toBeInTheDocument();
+  await expect.element(screen.getByText(searchConsole.title)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Dismissed 1" }));
+  await expect.element(screen.getByRole("button", { name: "Restore" })).toBeVisible();
 });
