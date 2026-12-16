@@ -29,6 +29,7 @@ const cookie = {
 const layerRejectedBeforeSession = Layer.succeed(
   BrowserSession.BrowserSession,
   BrowserSession.BrowserSession.of({
+    confirmDownload: (_requester, _name, callback) => callback(false),
     getPartition: () => Effect.die("getPartition must not be reached"),
     isPartition: () => false,
     getSession: () => Effect.die("getSession must not be reached"),

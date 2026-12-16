@@ -3621,13 +3621,18 @@ export const make = Effect.gen(function* PreviewManagerMake() {
       if (!browserHost.placeDownload(source, item) || !human) return;
       item.once("done", (_doneEvent, state) => {
         if (state !== "completed") return;
-        runForkDownload(
-          copyToDownloads(item.getSavePath(), item.getFilename()).pipe(
-            Effect.catch((error) =>
-              Effect.logWarning("preview download copy failed", { cause: error }),
+        const fileName = item.getFilename();
+        const saved = item.getSavePath();
+        browserSession.confirmDownload(source, fileName, (allowed) => {
+          if (!allowed) return;
+          runForkDownload(
+            copyToDownloads(saved, fileName).pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("preview download copy failed", { cause: error }),
+              ),
             ),
-          ),
-        );
+          );
+        });
       });
     });
   };
