@@ -84,10 +84,13 @@ export function workspaceLabel(email: string) {
     : `${domain} workspace`;
 }
 
-export function workspaceName(workspace: Workspace, workspaces: readonly Workspace[]) {
-  const matches = workspaces.filter((w) => w.name === workspace.name);
-  const ordinal = matches.findIndex((w) => w.id === workspace.id) + 1;
-  return ordinal > 1 ? `${workspace.name} (${ordinal})` : workspace.name;
+function workspaceLabels(workspaces: readonly Workspace[]) {
+  const counts = new Map<string, number>();
+  return workspaces.map(({ name }) => {
+    const ordinal = (counts.get(name) ?? 0) + 1;
+    counts.set(name, ordinal);
+    return ordinal > 1 ? `${name} (${ordinal})` : name;
+  });
 }
 
 export class AccountConnections {
@@ -104,6 +107,7 @@ export class AccountConnections {
   private queue: Promise<unknown> = Promise.resolve();
   private readonly options: {
     read(): Promise<SavedAccount>;
+    linkedWorkspaceIds?(): Promise<ReadonlySet<string>>;
     write(value: SavedAccount): Promise<void>;
     secrets(id: string): SecretStorage;
     client(
@@ -136,10 +140,29 @@ export class AccountConnections {
     this.options = options;
   }
   private async load() {
-    await (this.loaded ??= this.options.read().then((value) => {
+    await (this.loaded ??= this.options.read().then(async (value) => {
+      let workspaces = value.workspaces;
+      if (this.options.accountSignIn && workspaces.length > WORKSPACE_PAGE_SIZE) {
+        const linked = await this.options.linkedWorkspaceIds?.().catch(() => null);
+        if (linked === null) {
+          this.saved = value;
+          this.error = "Could not read local workspace links. Restart to retry.";
+          return;
+        }
+        workspaces = workspaces.filter(
+          (w, index) =>
+            index < WORKSPACE_PAGE_SIZE ||
+            w.id === value.currentWorkspaceId ||
+            w.access !== "unknown" ||
+            (w.plan !== "Unknown" && w.plan !== "Free") ||
+            w.websites.length > 0 ||
+            w.projectIds?.length ||
+            linked?.has(w.id),
+        );
+      }
       this.saved = {
         ...value,
-        workspaces: value.workspaces.map((workspace) =>
+        workspaces: workspaces.map((workspace) =>
           workspace.plan === "Free" && workspace.access === "unknown"
             ? { ...workspace, plan: "Unknown" }
             : workspace,
@@ -236,11 +259,15 @@ export class AccountConnections {
     await this.load();
     const rows = (await this.options.domains()?.metadata()) ?? [];
     let unreadable: string | undefined;
+    const shared =
+      this.options.accountSignIn && this.saved.workspaces.length
+        ? Promise.resolve().then(() => this.options.secrets(ACCOUNT_SECRET).read())
+        : undefined;
     const checked = await Promise.all(
       this.saved.workspaces.map(async (w) => {
         let raw: string | undefined;
         try {
-          raw = await this.secretsFor(w.id).read();
+          raw = await (shared ?? this.secretsFor(w.id).read());
         } catch (error) {
           unreadable = error instanceof Error ? error.message : String(error);
           return w;
@@ -253,22 +280,31 @@ export class AccountConnections {
       }),
     );
     await this.queue;
+    const byId = new Map(this.saved.workspaces.map((w) => [w.id, w]));
     const usable = checked.flatMap((workspace) => {
-      const saved = this.saved.workspaces.find((w) => w.id === workspace.id);
+      const saved = byId.get(workspace.id);
       return saved
         ? [{ ...saved, sessionEnded: workspace.sessionEnded || saved.sessionEnded }]
         : [];
     });
+    const labels = workspaceLabels(usable);
+    const linked = new Map<string, Array<(typeof rows)[number]>>();
+    for (const row of rows) {
+      if (!row.workspaceId) continue;
+      const group = linked.get(row.workspaceId);
+      if (group) group.push(row);
+      else linked.set(row.workspaceId, [row]);
+    }
     const current = usable.find((w) => w.id === this.currentId());
     const problem = unreadable ?? this.error;
     return {
       state: !current ? "signed_out" : current.sessionEnded ? "session_ended" : "signed_in",
-      workspaces: usable.map((w) => ({
+      workspaces: usable.map((w, index) => ({
         ...w,
-        name: workspaceName(w, usable),
+        name: labels[index]!,
         plan: formatPlanLabel(w.access, w.plan),
-        websites: rows.filter((d) => d.workspaceId === w.id).map((d) => d.hostname),
-        projectIds: rows.filter((d) => d.workspaceId === w.id).map((d) => d.projectId),
+        websites: (linked.get(w.id) ?? []).map((d) => d.hostname),
+        projectIds: (linked.get(w.id) ?? []).map((d) => d.projectId),
       })),
       ...(current ? { currentWorkspaceId: current.id } : {}),
       signingIn: !!this.pending,
@@ -526,9 +562,10 @@ export class AccountConnections {
     const name = query.trim();
     // Without an account sign-in, the saved workspaces are every workspace there is.
     if (!account) {
-      const all = this.saved.workspaces.map((w) => ({
+      const labels = workspaceLabels(this.saved.workspaces);
+      const all = this.saved.workspaces.map((w, index) => ({
         id: w.id,
-        name: workspaceName(w, this.saved.workspaces),
+        name: labels[index]!,
         ...(w.canCreateDomains === undefined ? {} : { canCreateDomains: w.canCreateDomains }),
       }));
       const matched = all.filter((w) => w.name.toLowerCase().includes(name.toLowerCase()));
