@@ -113,8 +113,20 @@ const offsets = (text: string, terms: readonly string[]) =>
   terms.some(Boolean) ? [...text.matchAll(wordPattern(terms))].map((m) => m.index) : [];
 const bareDomain = (host: string) => host.toLowerCase().replace(/^www\./, "");
 
+function googleNavigation(url: URL, title: string) {
+  if (url.hostname === "policies.google.com")
+    return /^\/(?:privacy|terms)(?:\/|$)/.test(url.pathname);
+  if (url.hostname !== "support.google.com") return false;
+  return (
+    /^\/(?:websearch|gemini|bard)(?:\/|$)/.test(url.pathname) &&
+    /^(?:help|learn more|about (?:this result|ai overviews)|feedback|send feedback|report a problem|další informace|nápověda)?$/i.test(
+      title.trim(),
+    )
+  );
+}
+
 /** Keeps http(s) links in order, unwraps Google redirects, drops text fragments and repeats. */
-export function normalizeSources(links: RawAnswer["links"]): Source[] {
+export function normalizeSources(links: RawAnswer["links"], engine?: EngineId): Source[] {
   const seen = new Set<string>();
   const sources: Source[] = [];
   for (const link of links) {
@@ -129,6 +141,11 @@ export function normalizeSources(links: RawAnswer["links"]): Source[] {
       continue;
     }
     if (!/^https?:$/.test(url.protocol)) continue;
+    if (
+      (engine === "google_overviews" || engine === "gemini" || engine === "google") &&
+      googleNavigation(url, link.title ?? "")
+    )
+      continue;
     if (url.hash.startsWith("#:~:")) url.hash = "";
     if (seen.has(url.href)) continue;
     seen.add(url.href);
@@ -157,10 +174,10 @@ function rankInList(lines: readonly string[], at: number) {
   return rank;
 }
 /** Finds where the brand, its domain and competitors appear in an answer. */
-export function analyzeAnswer(answer: RawAnswer, subject: Subject) {
+export function analyzeAnswer(answer: RawAnswer, subject: Subject, engine?: EngineId) {
   const text = answer.text;
   const domain = bareDomain(subject.domain);
-  const sources = normalizeSources(answer.links);
+  const sources = normalizeSources(answer.links, engine);
   const brandOffsets = offsets(text, [subject.brand]);
   const domainOffsets = offsets(text, [domain]);
   const names = [subject.brand.trim(), domain].filter(Boolean);
@@ -261,7 +278,7 @@ export function answeredResult(
     pageUrl: base.pageUrl ?? null,
     status: "answered",
     reason: null,
-    ...analyzeAnswer(answer, subject),
+    ...analyzeAnswer(answer, subject, base.engine),
     ...(answer.webSearch === undefined ? {} : { webSearch: answer.webSearch }),
     ...(answer.searchQueries?.length ? { searchQueries: uniqueQueries(answer.searchQueries) } : {}),
   };
