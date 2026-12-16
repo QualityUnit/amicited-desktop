@@ -1,6 +1,6 @@
 import "~/index.css";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { EnvironmentId } from "@t3tools/contracts";
 import type { Issue } from "@amicited/cloud-client/issues";
 import { render } from "../test/render";
@@ -14,6 +14,11 @@ const state = vi.hoisted(() => ({
   ),
   finding: null as Issue | null,
   threadId: null as string | null,
+  completed: false,
+  changed: false,
+}));
+vi.mock("./components/ChatMarkdown", () => ({
+  default: ({ text }: { text: string }) => <p>{text}</p>,
 }));
 vi.mock("./localApi", () => ({
   createLocalApi: () => ({ shell: { openExternal: state.openExternal } }),
@@ -25,7 +30,31 @@ vi.mock("./marketingContext", async (importOriginal) => ({
 }));
 vi.mock("./hooks/useMediaQuery", () => ({ useMediaQuery: () => false }));
 vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => async () => ({}) }));
-vi.mock("./state/entities", () => ({ useThreadShells: () => [], useProjects: () => [] }));
+vi.mock("./state/entities", () => ({
+  useProjects: () => [],
+  useThreadShells: () =>
+    state.completed
+      ? [
+          {
+            environmentId: "fixture",
+            id: "thread",
+            projectId: "project",
+            runtime: null,
+            latestRun: { runId: "current", status: "completed" },
+          },
+        ]
+      : [],
+  useThreadProjection: () => ({
+    projection: {
+      messages: [
+        { role: "assistant", runId: "current", text: "## Copy-ready content\nUse this paragraph." },
+        { role: "assistant", runId: "older", text: "## Copy-ready content\nOutdated copy." },
+      ],
+    },
+  }),
+  useThreadCheckpointSummaries: () =>
+    state.changed ? [{ runId: "current", status: "ready", files: ["page"] }] : [],
+}));
 vi.mock("./state/environments", () => ({
   usePrimaryEnvironmentId: () => EnvironmentId.make("fixture"),
   useEnvironmentProviders: () => new Map(),
@@ -52,7 +81,11 @@ vi.mock("./marketingDomains", () => ({
 vi.mock("./amicited/siteAuditState", () => ({
   useIssues: () => ({
     issues: [
-      state.finding ?? { ...searchConsole, threadId: state.threadId },
+      state.finding ?? {
+        ...searchConsole,
+        kind: state.completed ? "fix" : "connect",
+        threadId: state.threadId,
+      },
       { ...searchConsole, id: "dismissed", title: "Old finding", status: "dismissed" },
     ],
     audits: [],
@@ -126,6 +159,27 @@ it.each([
     );
   }
   expect(state.newThread).not.toHaveBeenCalled();
+});
+
+it("opens copy from the completed fix and gives a file diff precedence", async () => {
+  using _draft = setup(true);
+  state.completed = true;
+  try {
+    await using screen = await render(<IssuesPage />, { router: "/issues" });
+    await userEvent.click(screen.getByRole("button", { name: /Connect Google Search Console/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Open copy" }));
+    await expect.element(page.getByRole("dialog").getByText("Use this paragraph.")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    state.changed = true;
+    await screen.rerender(<IssuesPage />);
+    await expect.element(screen.getByRole("button", { name: "Open copy" })).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByText("Local file changes are ready to review in chat."))
+      .toBeVisible();
+  } finally {
+    state.completed = false;
+    state.changed = false;
+  }
 });
 
 it("keeps a dismissed issue reachable from its link and filters it out of open work", async () => {

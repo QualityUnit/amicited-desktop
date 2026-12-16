@@ -55,7 +55,7 @@ const agentInput = {
   schedule: { type: "once", runAt: tomorrow },
 } as const;
 
-const fixture = Effect.gen(function* () {
+const makeFixture = Effect.fn("AgentsTest.fixture")(function* (settings = DEFAULT_SERVER_SETTINGS) {
   yield* TestClock.setTime(Date.parse("2026-11-30T09:00:00.000Z"));
   const tick = yield* Deferred.make<Effect.Effect<void>>();
   const scheduler = Layer.succeed(Scheduler.Scheduler, {
@@ -101,7 +101,9 @@ const fixture = Effect.gen(function* () {
         launch,
         liveThreadsLayer,
         ManagedPolicy.layerTest(),
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          namedProjectsRoot: "/projects",
+        }),
         Layer.mock(SecretRequests.SecretRequests)({}),
       ),
     ),
@@ -119,7 +121,7 @@ const fixture = Effect.gen(function* () {
           getById: () => Effect.succeedSome({ defaultModelSelection: selection } as never),
         }),
         Layer.mock(ServerSettings.ServerSettingsService)({
-          getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+          getSettings: Effect.succeed(settings),
         }),
       ),
     ),
@@ -133,6 +135,8 @@ const fixture = Effect.gen(function* () {
     tick: Deferred.await(tick).pipe(Effect.flatten),
   };
 });
+
+const fixture = makeFixture();
 
 const prepareIssuesTable = Effect.fn("AgentsTest.prepareIssuesTable")(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -405,7 +409,7 @@ it.effect(
           { event: "amicited.agent.run", properties: { trigger: "scheduled", outcome: "failed" } },
         ]);
         expect(yield* AgentRuns.readRuns(task.id, true)).toMatchObject([
-          { id: timed.id, status: "failed", error: "The chat could not finish.", threadId },
+          { id: timed.id, status: "failed", error: "Codex · The chat could not finish.", threadId },
           { id: manual.id, status: "done", error: null, threadId },
         ]);
         expect(yield* AgentRuns.readRuns(task.id, false, "UTC")).toMatchObject([
@@ -438,6 +442,29 @@ it.effect(
             threadId: null,
           },
         ]);
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "uses the current domain assistant instead of a stale project model for template runs",
+  () =>
+    Effect.gen(function* () {
+      const claude = {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-opus-5-5",
+      };
+      const { layer } = yield* makeFixture({
+        ...DEFAULT_SERVER_SETTINGS,
+        projectSettingsFolded: true,
+        projectSettingsOverrides: { [projectId]: { defaultModelSelection: claude } },
+      });
+      yield* Effect.gen(function* () {
+        yield* prepareIssuesTable();
+        const agents = yield* Agents.AmicitedAgents;
+        const scheduled = yield* ScheduledTasks.ScheduledTaskService;
+        const { id } = yield* agents.save(agentInput);
+        expect((yield* scheduled.list()).tasks[0]).toMatchObject({ id, modelSelection: claude });
       }).pipe(Effect.provide(layer));
     }),
 );
