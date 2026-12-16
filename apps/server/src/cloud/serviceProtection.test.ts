@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -115,7 +116,7 @@ const fakeSudo = (exitCode: number, onRun: (command: ChildProcess.StandardComman
         return yield* Effect.die("Unexpected command");
       }
       onRun(command);
-      return ChildProcessSpawner.makeHandle({
+      return makeTestChildProcessHandle({
         pid: ChildProcessSpawner.ProcessId(123),
         stdout: Stream.empty,
         stderr: Stream.empty,

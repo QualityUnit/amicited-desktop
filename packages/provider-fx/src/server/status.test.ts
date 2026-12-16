@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import type * as Duration from "effect/Duration";
@@ -18,7 +19,7 @@ const settings = Schema.decodeSync(FxSettings)({ enabled: true });
 
 /** Holds stdout and the exit back until `answered` completes, like a CLI slow to answer. */
 function processHandle(stdout: string, code: number, answered: Effect.Effect<void> = Effect.void) {
-  return ChildProcessSpawner.makeHandle({
+  return makeTestChildProcessHandle({
     pid: ChildProcessSpawner.ProcessId(900_000_101),
     exitCode: Effect.as(answered, ChildProcessSpawner.ExitCode(code)),
     isRunning: Effect.succeed(false),

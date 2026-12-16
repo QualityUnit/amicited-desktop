@@ -556,6 +556,14 @@ function ReviewVerdictEvent({
   onOpen: (url: string) => void;
   reactions: ReactionSurface;
 }) {
+  const outcomeLabel = (
+    <span
+      className={cn(
+        "font-medium lowercase",
+        stale ? "text-muted-foreground opacity-70" : pullRequestReviewOutcomeToneClassName(outcome),
+      )}
+    />
+  );
   return (
     <div className="group relative mb-5 pl-12 [contain-intrinsic-block-size:48px] [content-visibility:auto]">
       <ActorTimelineMarker
@@ -568,18 +576,7 @@ function ReviewVerdictEvent({
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
             <ActorName actor={event.actor} />
             <Tooltip disabled={!stale}>
-              <TooltipTrigger
-                render={
-                  <span
-                    className={cn(
-                      "font-medium lowercase",
-                      stale
-                        ? "text-muted-foreground opacity-70"
-                        : pullRequestReviewOutcomeToneClassName(outcome),
-                    )}
-                  />
-                }
-              >
+              <TooltipTrigger render={outcomeLabel}>
                 {pullRequestReviewOutcomeLabel(outcome)}
                 {stale ? <span className="sr-only">, before the latest commits</span> : null}
               </TooltipTrigger>

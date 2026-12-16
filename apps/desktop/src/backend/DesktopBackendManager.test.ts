@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import {
   SERVER_EXIT_CODE_MANAGED_POLICY,
   SERVER_EXIT_CODE_STATE_DIR_OWNED,
@@ -75,7 +76,7 @@ function makeProcess(options?: {
   readonly kill?: ChildProcessSpawner.ChildProcessHandle["kill"];
   readonly getOutputFd?: ChildProcessSpawner.ChildProcessHandle["getOutputFd"];
 }): ChildProcessSpawner.ChildProcessHandle {
-  return ChildProcessSpawner.makeHandle({
+  return makeTestChildProcessHandle({
     pid: ChildProcessSpawner.ProcessId(123),
     stdout: options?.stdout ?? Stream.empty,
     stderr: options?.stderr ?? Stream.empty,
@@ -334,11 +335,11 @@ describe("DesktopBackendManager", () => {
               spawnedCommand = command;
               if (command._tag === "StandardCommand") {
                 const fd3 = command.options.additionalFds?.fd3;
-                if (fd3?.type === "input" && fd3.stream) {
+                if (typeof fd3 === "object" && fd3.type === "input" && fd3.stream) {
                   bootstrapJson = yield* fd3.stream.pipe(Stream.decodeText(), Stream.mkString);
                 }
                 const fd4 = command.options.additionalFds?.fd4;
-                if (fd4?.type === "input" && fd4.stream) {
+                if (typeof fd4 === "object" && fd4.type === "input" && fd4.stream) {
                   telemetryJson = yield* fd4.stream.pipe(Stream.decodeText(), Stream.mkString);
                 }
               }
@@ -384,8 +385,8 @@ describe("DesktopBackendManager", () => {
         assert.equal(spawnedCommand.options.stderr, "pipe");
         assert.equal(spawnedCommand.options.killSignal, "SIGTERM");
         assert.isDefined(spawnedCommand.options.forceKillAfter);
-        assert.equal(spawnedCommand.options.additionalFds?.fd4?.type, "input");
-        assert.equal(spawnedCommand.options.additionalFds?.fd5?.type, "output");
+        assert.deepInclude(spawnedCommand.options.additionalFds?.fd4, { type: "input" });
+        assert.deepInclude(spawnedCommand.options.additionalFds?.fd5, { type: "output" });
         assert.equal(
           Duration.toMillis(Duration.fromInputUnsafe(spawnedCommand.options.forceKillAfter)),
           5_000,

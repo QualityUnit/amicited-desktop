@@ -128,6 +128,7 @@ function LinkRowImpl({
       : null;
   const hasQuickActions =
     actionEntry !== null && pullRequestQuickActions(actionEntry, linkHostActions).length > 0;
+  const numberLabel = <span className={PULL_REQUEST_ROW_NUMBER_CLASS} />;
   return (
     <div
       className={cn(PULL_REQUEST_ROW_CLASS, "relative hover:bg-accent/60")}
@@ -179,9 +180,7 @@ function LinkRowImpl({
         <PullRequestRowLines
           number={
             <Tooltip>
-              <TooltipTrigger render={<span className={PULL_REQUEST_ROW_NUMBER_CLASS} />}>
-                #{link.number}
-              </TooltipTrigger>
+              <TooltipTrigger render={numberLabel}>#{link.number}</TooltipTrigger>
               <TooltipPopup>
                 {SOURCE_LABELS[link.source]} · <RelativeTime timestamp={link.linkedAt} />
               </TooltipPopup>

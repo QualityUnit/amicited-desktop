@@ -697,23 +697,19 @@ export function PullRequestSummaryTab({
                       entry.actor?.name && entry.actor.name !== login
                         ? `${entry.actor.name} (@${login})`
                         : login;
+                    const reviewerAvatar = (
+                      <span
+                        className={cn(
+                          "relative rounded-full hover:z-10",
+                          entry.outcome
+                            ? pullRequestReviewOutcomeRingClassName(entry.outcome, entry.stale)
+                            : undefined,
+                        )}
+                      />
+                    );
                     return (
                       <Tooltip key={entry.key}>
-                        <TooltipTrigger
-                          render={
-                            <span
-                              className={cn(
-                                "relative rounded-full hover:z-10",
-                                entry.outcome
-                                  ? pullRequestReviewOutcomeRingClassName(
-                                      entry.outcome,
-                                      entry.stale,
-                                    )
-                                  : undefined,
-                              )}
-                            />
-                          }
-                        >
+                        <TooltipTrigger render={reviewerAvatar}>
                           <PullRequestActorLabel
                             actor={entry.actor}
                             tooltip={false}

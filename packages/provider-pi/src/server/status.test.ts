@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
@@ -31,7 +32,7 @@ function processHandle(input: {
     value === undefined || value.length === 0
       ? Stream.empty
       : Stream.succeed(encoder.encode(value));
-  return ChildProcessSpawner.makeHandle({
+  return makeTestChildProcessHandle({
     pid: ChildProcessSpawner.ProcessId(900_000_001),
     exitCode: Effect.as(answered, ChildProcessSpawner.ExitCode(input.exitCode ?? 0)),
     isRunning: Effect.succeed(false),
@@ -108,7 +109,7 @@ const piDiscoverySpawner = (
           : Effect.succeed(processHandle({ stdout: options.authCheck, exitCode: 1 }));
       }
       return Effect.succeed(
-        ChildProcessSpawner.makeHandle({
+        makeTestChildProcessHandle({
           ...processHandle({}),
           exitCode: Effect.never,
           isRunning: Effect.succeed(true),

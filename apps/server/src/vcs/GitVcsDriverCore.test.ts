@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - realpathSync.native resolves Windows 8.3 short names, which the Effect realPath does not.
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
@@ -57,7 +58,7 @@ const layerTest = GitVcsDriver.layer.pipe(
 );
 
 const makeNonRepositoryHandle = () =>
-  ChildProcessSpawner.makeHandle({
+  makeTestChildProcessHandle({
     pid: ChildProcessSpawner.ProcessId(1),
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(128)),
     isRunning: Effect.succeed(false),
@@ -72,7 +73,7 @@ const makeNonRepositoryHandle = () =>
   });
 
 const makeSuccessfulHandle = (stdout: string) =>
-  ChildProcessSpawner.makeHandle({
+  makeTestChildProcessHandle({
     pid: ChildProcessSpawner.ProcessId(1),
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
     isRunning: Effect.succeed(false),
@@ -87,7 +88,7 @@ const makeSuccessfulHandle = (stdout: string) =>
   });
 
 const makeFailedHandle = (stderr: string) =>
-  ChildProcessSpawner.makeHandle({
+  makeTestChildProcessHandle({
     ...makeNonRepositoryHandle(),
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
     stderr: Stream.encodeText(Stream.make(stderr)),
@@ -107,7 +108,7 @@ const makeDriverReleasingLock = (
         const handle = yield* delegate.spawn(command);
         if (!ChildProcess.isStandardCommand(command) || !matches(command.args.map(String)))
           return handle;
-        return ChildProcessSpawner.makeHandle({
+        return makeTestChildProcessHandle({
           ...handle,
           exitCode: handle.exitCode.pipe(
             Effect.tap((exitCode) =>
@@ -140,7 +141,7 @@ describe("Git output collection", () => {
         ChildProcessSpawner.ChildProcessSpawner,
         ChildProcessSpawner.make(() =>
           Effect.succeed(
-            ChildProcessSpawner.makeHandle({
+            makeTestChildProcessHandle({
               ...makeSuccessfulHandle(""),
               stdout: byteChunks(output.stdout ?? ""),
               stderr: byteChunks(output.stderr ?? ""),
@@ -379,7 +380,7 @@ it.effect.each([
             spawnedArgs.push(command.args.map(String));
             if (invalidationFailure !== "none" && command.args.includes("--git-common-dir")) {
               if (invalidationFailure === "non-repository") return makeNonRepositoryHandle();
-              return ChildProcessSpawner.makeHandle({
+              return makeTestChildProcessHandle({
                 ...makeNonRepositoryHandle(),
                 stderr: Stream.encodeText(Stream.make("fatal: could not read repository metadata")),
               });
@@ -770,7 +771,7 @@ it.effect(
             yield* handle.exitCode;
             yield* Deferred.succeed(discoveryComplete, undefined);
             yield* Deferred.await(releaseDiscovery);
-            return ChildProcessSpawner.makeHandle({
+            return makeTestChildProcessHandle({
               ...handle,
               stdout: Stream.fromIterable(output),
             });
@@ -828,7 +829,7 @@ it.effect("invalidates cached metadata after interrupted worktree creation", () 
           yield* handle.exitCode;
           yield* Deferred.succeed(discoveryComplete, undefined);
           yield* Deferred.await(releaseDiscovery);
-          return ChildProcessSpawner.makeHandle({ ...handle, stdout: Stream.fromIterable(output) });
+          return makeTestChildProcessHandle({ ...handle, stdout: Stream.fromIterable(output) });
         }),
       );
       const driver = yield* makeGitVcsDriverCore().pipe(
@@ -897,7 +898,7 @@ describe("pullCurrentBranch", () => {
             command.args.includes("--ff-only");
           if (isPull) onPull?.(command.args.map(String));
           return isPull
-            ? ChildProcessSpawner.makeHandle({
+            ? makeTestChildProcessHandle({
                 ...handle,
                 [stream]: Stream.concat(handle[stream], Stream.make(padding)),
               })
@@ -1012,7 +1013,7 @@ describe("pullCurrentBranch", () => {
               return handle;
             }
             pulls += 1;
-            return ChildProcessSpawner.makeHandle({
+            return makeTestChildProcessHandle({
               ...handle,
               exitCode: handle.exitCode.pipe(
                 Effect.tap(() =>
@@ -1122,7 +1123,7 @@ it.effect("retries an in-flight ref snapshot invalidated by a mutation", () =>
           if (!isRefScan) return handle;
           const scan = yield* Ref.updateAndGet(refScans, (count) => count + 1);
           return scan === 1
-            ? ChildProcessSpawner.makeHandle({
+            ? makeTestChildProcessHandle({
                 ...handle,
                 exitCode: handle.exitCode.pipe(
                   Effect.tap(() => Deferred.succeed(firstRefScanCompleted, undefined)),
@@ -1291,7 +1292,7 @@ it.effect("reads worktrees from git that rejects worktree list -z", () =>
             return yield* Effect.die("expected a standard Git command");
           }
           if (command.args.includes("worktree") && command.args.includes("-z")) {
-            return ChildProcessSpawner.makeHandle({
+            return makeTestChildProcessHandle({
               pid: ChildProcessSpawner.ProcessId(1),
               exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(129)),
               isRunning: Effect.succeed(false),
@@ -1450,7 +1451,7 @@ it.effect.each([
         assert.equal(command.options.env?.LANGUAGE, "C");
         assert.equal(command.options.env?.GIT_TERMINAL_PROMPT, "0");
         yield* Ref.update(attempts, (count) => count + 1);
-        return ChildProcessSpawner.makeHandle({
+        return makeTestChildProcessHandle({
           pid: ChildProcessSpawner.ProcessId(1),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(128)),
           isRunning: Effect.succeed(false),
@@ -1498,7 +1499,7 @@ it.effect("retries a fetch that lost a ref update to another Git process", () =>
         if (command.args[0] !== "fetch") return makeNonRepositoryHandle();
         const attempt = yield* Ref.updateAndGet(attempts, (count) => count + 1);
         if (attempt > 1) return makeSuccessfulHandle("");
-        return ChildProcessSpawner.makeHandle({
+        return makeTestChildProcessHandle({
           ...makeNonRepositoryHandle(),
           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
           stderr: Stream.encodeText(
@@ -1564,7 +1565,7 @@ it.effect("lets a worktree checkout that is still working run past five minutes"
           return yield* Effect.die("expected Git command");
         if (!command.args.includes("worktree")) return makeSuccessfulHandle("");
         yield* Deferred.succeed(checkoutStarted, undefined);
-        return ChildProcessSpawner.makeHandle({
+        return makeTestChildProcessHandle({
           ...makeSuccessfulHandle(""),
           exitCode: Deferred.await(checkoutFinished).pipe(
             Effect.as(ChildProcessSpawner.ExitCode(0)),
@@ -1622,7 +1623,7 @@ it.effect("cancels a slow submodule checkout without reporting best-effort succe
       ) {
         return Effect.acquireRelease(
           Effect.succeed(
-            ChildProcessSpawner.makeHandle({
+            makeTestChildProcessHandle({
               ...makeSuccessfulHandle(""),
               exitCode: Deferred.succeed(updateStarted, undefined).pipe(
                 Effect.andThen(Effect.never),
@@ -4627,7 +4628,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             configWriters += 1;
             peakConfigWriters = Math.max(peakConfigWriters, configWriters);
             const handle = yield* delegate.spawn(command);
-            return ChildProcessSpawner.makeHandle({
+            return makeTestChildProcessHandle({
               ...handle,
               exitCode: handle.exitCode.pipe(
                 Effect.ensuring(Effect.sync(() => (configWriters -= 1))),

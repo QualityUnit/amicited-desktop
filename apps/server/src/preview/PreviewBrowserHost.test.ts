@@ -1,3 +1,4 @@
+import { makeTestChildProcessHandle } from "@t3tools/shared/testing/childProcessHandle";
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ByteSize from "effect/ByteSize";
@@ -51,7 +52,7 @@ const hostReporting = (output: { readonly version: string; readonly ldd: string 
         readonly args: ReadonlyArray<string>;
       };
       commands.push([name, ...args].join(" "));
-      return ChildProcessSpawner.makeHandle({
+      return makeTestChildProcessHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
         isRunning: Effect.succeed(false),
