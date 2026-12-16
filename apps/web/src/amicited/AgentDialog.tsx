@@ -25,7 +25,7 @@ import {
   Globe,
   MessageSquarePlus,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { ProviderModelPicker } from "../components/chat/ProviderModelPicker";
@@ -503,7 +503,11 @@ export function AgentDialog({
       domain.projectId === projectId ||
       domain.chatProjects?.some((chat) => chat.projectId === projectId),
   );
-  const fieldsReady = mode === "fields" && Boolean(name.trim() && instruction.trim());
+  const nameErrorId = useId();
+  const instructionErrorId = useId();
+  const missingName = !name.trim();
+  const missingInstruction = !instruction.trim();
+  const fieldsReady = mode === "fields" && !missingName && !missingInstruction;
   const parsedSchedule = agentScheduleFromDraft(schedule);
   const now = new Date(`${useNowMinute()}Z`);
   const unchangedOnce =
@@ -664,8 +668,8 @@ export function AgentDialog({
                   )}
                   {step === 0 && mode === "fields" && (
                     <>
-                      <div className="flex items-end gap-2">
-                        <div className="pb-0.5">
+                      <div className="flex items-start gap-2">
+                        <div className="pt-7">
                           <AgentAvatar
                             agent={look}
                             size={28}
@@ -676,10 +680,21 @@ export function AgentDialog({
                           <Field label="Name">
                             <Input
                               maxLength={120}
+                              aria-invalid={missingName}
+                              aria-describedby={missingName ? nameErrorId : undefined}
                               value={name}
                               onChange={(event) => setName(event.target.value)}
                             />
                           </Field>
+                          {missingName && (
+                            <p
+                              role="alert"
+                              className="mt-1 text-xs text-destructive-foreground"
+                              id={nameErrorId}
+                            >
+                              Enter an agent name.
+                            </p>
+                          )}
                         </div>
                       </div>
                       <AgentLookFields
@@ -698,10 +713,21 @@ export function AgentDialog({
                       <Field label="Instruction for each run">
                         <Textarea
                           rows={6}
+                          aria-invalid={missingInstruction}
+                          aria-describedby={missingInstruction ? instructionErrorId : undefined}
                           value={instruction}
                           onChange={(event) => setInstruction(event.target.value)}
                         />
                       </Field>
+                      {missingInstruction && (
+                        <p
+                          role="alert"
+                          className="mt-1 text-xs text-destructive-foreground"
+                          id={instructionErrorId}
+                        >
+                          Enter an instruction for each run.
+                        </p>
+                      )}
                       {!editing && !draft && (
                         <div>
                           <Button variant="outline" onClick={() => setMode("choose")}>
