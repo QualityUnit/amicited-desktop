@@ -19,6 +19,7 @@ import {
   ENVIRONMENT_ID,
   PROJECT_ID,
   installFakeEnvironment,
+  emitVcsStatus,
   refreshFakeShell,
   threadWithHistory,
   assistantItem,
@@ -26,7 +27,7 @@ import {
   withFakeDomains,
   withFakeLocalProjects,
 } from "../../test/fakeEnvironment";
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
 import { threadEnvironment } from "~/state/threads";
 
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
@@ -97,6 +98,34 @@ it.each(["developer", "marketer"] as const)(
         .not.toBeInTheDocument();
       await expect.element(page.getByText(/Open in/)).not.toBeInTheDocument();
       await expect.element(page.getByText(/Publish repository/)).not.toBeInTheDocument();
+      await act(() =>
+        emitVcsStatus({
+          _tag: "snapshot",
+          local: {
+            isRepo: true,
+            hasPrimaryRemote: true,
+            isDefaultRef: true,
+            refName: "main",
+            hasWorkingTreeChanges: false,
+            workingTree: { files: [], insertions: 0, deletions: 0 },
+          },
+          remote: null,
+        }),
+      );
+      const checkout = page.getByText("Current checkout", { exact: true }).first();
+      await expect.element(checkout).not.toBeInTheDocument();
+      const domain = {
+        projectId: PROJECT_ID,
+        hostname: "example.com",
+        brand: "Example",
+        connectionRef: PROJECT_ID,
+      };
+      await act(() =>
+        publish(ENVIRONMENT_ID, [{ ...domain, cms: "git", siteFiles: "/workspace/render" }]),
+      );
+      await expect.element(checkout).toBeInTheDocument();
+      await act(() => publish(ENVIRONMENT_ID, [{ ...domain, cms: "unknown", siteFiles: null }]));
+      await expect.element(checkout).not.toBeInTheDocument();
       await page.getByRole("button", { name: "Run an audit" }).click();
       const brief = page.getByRole("dialog", { name: "Edit brief" });
       await brief.getByRole("button", { name: "Use brief in chat" }).click();
