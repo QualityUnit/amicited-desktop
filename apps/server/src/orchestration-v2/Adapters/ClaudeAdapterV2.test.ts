@@ -598,6 +598,28 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     },
   );
 
+  it("asks before browser actions in supervised mode and leaves passive status checks alone", () => {
+    const input = { mcpSession: mcpSessionFor(ThreadId.make("marketing")), readOnlySandbox: false };
+    const supervised = ClaudeAdapterV2.claudeMcpQueryOverrides({ ...input, askBeforeActing: true });
+    for (const action of [
+      "open",
+      "navigate",
+      "act",
+      "evaluate",
+      "dialog",
+      "resize",
+      "set_appearance",
+      "recording_start",
+      "recording_stop",
+    ]) {
+      assert.include(supervised.askRules ?? [], `mcp__amicited-local__preview_${action}`);
+    }
+    assert.notInclude(supervised.askRules ?? [], "mcp__amicited-local__preview_status");
+    assert.isUndefined(
+      ClaudeAdapterV2.claudeMcpQueryOverrides({ ...input, askBeforeActing: false }).askRules,
+    );
+  });
+
   it.each([
     {
       builtIn: "allow",

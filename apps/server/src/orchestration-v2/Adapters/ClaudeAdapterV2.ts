@@ -2011,7 +2011,20 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 // T3 waits can block for an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 
+const browserActions = [
+  "preview_open",
+  "preview_navigate",
+  "preview_act",
+  "preview_evaluate",
+  "preview_dialog",
+  "preview_resize",
+  "preview_set_appearance",
+  "preview_recording_start",
+  "preview_recording_stop",
+] as const;
+
 export function claudeMcpQueryOverrides(input: {
+  readonly askBeforeActing?: boolean;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
@@ -2031,6 +2044,9 @@ export function claudeMcpQueryOverrides(input: {
       : [CLAUDE_T3_MCP_TOOL_WILDCARD]) {
       allowedTools.add(tool);
     }
+  }
+  if (mcpSession && input.askBeforeActing && builtInApproval !== "ask") {
+    for (const action of browserActions) askRules.add(`${CLAUDE_T3_MCP_TOOL_PREFIX}${action}`);
   }
   if (builtInApproval === "ask") askRules.add(claudeMcpToolPrefix(MCP_SERVER_KEY).slice(0, -2));
   for (const [server, mode] of Object.entries(mcpServerApprovals)) {
@@ -10508,7 +10524,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if (
             !requiresClaudeApproval(context) &&
             callbackOptions.matchedAskRule === undefined &&
-            !context.mcpAskRules.some((rule) => toolName.startsWith(`${rule}__`))
+            !context.mcpAskRules.some(
+              (rule) => toolName === rule || toolName.startsWith(`${rule}__`),
+            )
           ) {
             return {
               behavior: "allow",
@@ -10891,6 +10909,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ? (yield* serverSettings.value.getSettings).mcpServerApprovals
             : {};
           const mcpOverrides = claudeMcpQueryOverrides({
+            askBeforeActing: turnInput.runtimePolicy.runtimeMode === "approval-required",
             mcpSession,
             mcpServerApprovals,
             readOnlySandbox:
