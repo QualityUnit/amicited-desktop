@@ -401,6 +401,17 @@ const handlers: Record<string, (input: never) => unknown> = {
   "amicited.projects.list": () => Effect.succeed(localProjects),
   "amicited.domains.status": () => Effect.succeed({ state: "disconnected" }),
   "amicited.issues.subscribe": () => subscribe([{ issues: [], audits: [] }]),
+  "amicited.tracking.subscribe": () =>
+    subscribe([
+      {
+        country: "US",
+        configs: [],
+        runs: [],
+        usage: { consumed: 0, used: 0, limit: 20, domains: [] },
+      },
+    ]),
+  "amicited.connections.subscribe": () =>
+    subscribe([{ connections: [], requests: [], usage: null }]),
   "amicited.tools.run": ({ name, input }: { name: string; input: { url: string } }) =>
     Effect.succeed({
       id: "fixture-audit",

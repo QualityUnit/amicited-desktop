@@ -4,6 +4,7 @@ import * as NodeUtil from "node:util";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it, vi } from "@effect/vitest";
 import {
+  type ModelSelection,
   ProjectId,
   ProviderInstanceId,
   ScheduledTaskError,
@@ -488,7 +489,9 @@ it.effect("a bound run follows its thread when promotion moves it mid-send", () 
 it.effect("a fresh-session task launches one thread, then starts each later run fresh in it", () =>
   Effect.gen(function* () {
     const launches = yield* Ref.make(0);
-    const sends = yield* Ref.make<Array<{ threadId: ThreadId; freshContext?: boolean }>>([]);
+    const sends = yield* Ref.make<
+      Array<{ threadId: ThreadId; freshContext?: boolean; modelSelection?: ModelSelection }>
+    >([]);
     const launched = ThreadId.make("thread:fresh-session-task");
     const layer = ScheduledTaskService.layer.pipe(
       Layer.provide(
@@ -508,6 +511,9 @@ it.effect("a fresh-session task launches one thread, then starts each later run 
                 {
                   threadId: input.threadId,
                   ...(input.freshContext === undefined ? {} : { freshContext: input.freshContext }),
+                  ...(input.modelSelection === undefined
+                    ? {}
+                    : { modelSelection: input.modelSelection }),
                 },
               ]).pipe(Effect.as({} as never)),
           }),
@@ -550,10 +556,15 @@ it.effect("a fresh-session task launches one thread, then starts each later run 
       const legacy = yield* service.upsert({ ...input, threadId: null });
       assert.equal(legacy.task.threadId, launched);
       assert.equal(legacy.task.threadMode, "fresh_session");
+      // A model changed after the first run applies to the next fresh session.
+      const claude = { instanceId: ProviderInstanceId.make("claude"), model: "claude-opus-5-5" };
+      yield* service.upsert({ ...input, modelSelection: claude });
       yield* service.runNow({ id: input.id });
 
       assert.equal(yield* Ref.get(launches), 1);
-      assert.deepEqual(yield* Ref.get(sends), [{ threadId: launched, freshContext: true }]);
+      assert.deepEqual(yield* Ref.get(sends), [
+        { threadId: launched, freshContext: true, modelSelection: claude },
+      ]);
       // Its thread stays in the old project, so moving the task leaves it for a new one.
       const moved = yield* service.upsert({
         ...input,
