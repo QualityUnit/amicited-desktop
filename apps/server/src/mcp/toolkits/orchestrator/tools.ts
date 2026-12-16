@@ -37,6 +37,7 @@ import * as Schema from "effect/Schema";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import { AmicitedIssues } from "../../../amicited/Issues.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 import { PRODUCT_SHORT_NAME } from "@amicited/identity";
@@ -144,7 +145,7 @@ const ScheduleTaskTool = Tool.make("schedule_task", {
   success: OrchestratorMcpScheduleTaskResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
-  dependencies,
+  dependencies: [...dependencies, AmicitedIssues],
 })
   .annotate(Tool.Title, "Schedule a task")
   .annotate(Tool.Destructive, true)
@@ -171,7 +172,7 @@ const DeleteScheduledTaskTool = Tool.make("delete_scheduled_task", {
   success: OrchestratorMcpDeleteScheduledTaskResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
-  dependencies,
+  dependencies: [...dependencies, AmicitedIssues],
 })
   .annotate(Tool.Title, "Delete a scheduled task")
   .annotate(Tool.Destructive, true);

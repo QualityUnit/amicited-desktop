@@ -244,14 +244,16 @@ it.effect("encodes cloud data, refusals and unreadable results at the MCP bounda
   }),
 );
 
-it.effect("asks before a delete, and before any write the audit run did not make", () =>
+it.effect("uses the user’s AmICited confirmations for daily audits", () =>
   Effect.gen(function* () {
+    let allowChecks = false;
     const cloud = new CloudClient({
+      getConfirmations: async () => ({ checks: allowChecks ? "allow" : "ask" }),
       secrets: { read: async () => undefined, write: async () => {}, clear: async () => {} },
       openExternal: async () => {},
     });
     cloud.toolPolicy = async (name) => ({
-      needsApproval: true,
+      needsApproval: name !== "free_site_health_get" && name !== "paid_read",
       destructive: name === "delete_prompt",
     });
     const calls: string[] = [];
@@ -283,7 +285,9 @@ it.effect("asks before a delete, and before any write the audit run did not make
       }),
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: (id) =>
-          Effect.succeed(liveThreadShell(id, { runtimeMode: "approval-required" })),
+          Effect.succeed(
+            liveThreadShell(id, { runtimeMode: audit ? "full-access" : "approval-required" }),
+          ),
         // Whatever thread the audit task is bound to, only a run it started is the audit.
         getThreadRecords: () =>
           Effect.succeed({
@@ -321,20 +325,32 @@ it.effect("asks before a delete, and before any write the audit run did not make
       expect(calls).toEqual([]);
 
       audit = true;
-      pending = undefined;
-      const unattended = yield* toolkit
-        .handle("amicited_cloud_call", { tool: "paid_write", arguments: {} })
-        .pipe(Stream.unwrap, Stream.runCollect);
-      expect(pending).toBeUndefined();
-      expect(unattended.at(-1)?.result).toMatchObject({ result: { content: [{ text: "done" }] } });
-      for (const tool of ["delete_prompt", "platform_upsert_domain_connection"]) {
+      for (const tool of [
+        "paid_read",
+        "paid_write",
+        "free_site_health_start",
+        "delete_prompt",
+        "platform_upsert_domain_connection",
+      ]) {
         pending = undefined;
         yield* toolkit
           .handle("amicited_cloud_call", { tool, arguments: {} })
           .pipe(Stream.unwrap, Stream.runCollect);
         expect(pending).toMatchObject({ tool, threadId: "cloud-test" });
       }
-      expect(calls).toEqual(["paid_write"]);
+      expect(calls).toEqual([]);
+      pending = undefined;
+      const call = (tool: string) =>
+        toolkit
+          .handle("amicited_cloud_call", { tool, arguments: {} })
+          .pipe(Stream.unwrap, Stream.runCollect);
+      yield* call("free_site_health_get");
+      allowChecks = true;
+      yield* call("free_site_health_start");
+      expect(pending).toBeUndefined();
+      yield* call("paid_write");
+      expect(pending).toMatchObject({ tool: "paid_write" });
+      expect(calls).toEqual(["free_site_health_get", "free_site_health_start"]);
     }).pipe(
       Effect.provide(
         McpToolAccess.HandlersLayer.layer(layer).pipe(Layer.provideMerge(dependencies)),

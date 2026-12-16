@@ -55,7 +55,9 @@ After setup, a short tour shows Issues, AI Visibility and your chats.
 Daily AmICited audits are available through cloud setup and in Issues. An
 agent audits your website, reads the connected reports and adds what it finds.
 Use Run audit now to start one right away, and Watch the audit to follow it
-while it runs. Cloud checks can use workspace credits. Turn off the daily audit
+while it runs. Cloud checks can use workspace credits. Audits follow your AmICited
+confirmation settings. If a request needs approval, open the audit chat to
+review it. Unanswered requests expire after ten minutes. Turn off the daily audit
 or change its time in the audit's Settings.
 
 Start fix opens a draft with the finding’s evidence for you to review and send.

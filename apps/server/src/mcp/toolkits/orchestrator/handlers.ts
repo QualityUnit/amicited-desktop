@@ -2,11 +2,30 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
+import { AmicitedIssues } from "../../../amicited/Issues.ts";
 import { readCaller } from "../../threadAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
+
+const requireEditableSchedule = Effect.fn("requireEditableSchedule")(function* (id: string) {
+  const issues = yield* AmicitedIssues;
+  const audit = yield* issues.isAuditRun(id).pipe(
+    Effect.mapError(
+      () =>
+        new OrchestratorMcpFailure({
+          code: "orchestration_error",
+          message: "Could not check whether this task is a daily audit.",
+        }),
+    ),
+  );
+  if (audit)
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Manage the daily audit in Issues settings.",
+    });
+});
 
 const handlers = {
   orchestrator_capabilities: McpToolAccess.reads((input) =>
@@ -101,6 +120,7 @@ const handlers = {
           if (scheduledTaskId === undefined) return yield* Effect.die("unreachable");
           const scope = yield* McpInvocationContext.McpInvocationContext;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          yield* requireEditableSchedule(scheduledTaskId);
           return yield* service.updateScheduledTask(scope, {
             scheduledTaskId,
             prompt,
@@ -123,6 +143,7 @@ const handlers = {
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      yield* requireEditableSchedule(input.scheduledTaskId);
       return yield* service.deleteScheduledTask(scope, input);
     }),
   ),

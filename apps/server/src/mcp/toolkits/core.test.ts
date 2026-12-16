@@ -50,6 +50,7 @@ import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { AmicitedIssues } from "../../amicited/Issues.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../McpToolAccess.testkit.ts";
@@ -59,6 +60,9 @@ import * as EnvironmentHandlers from "./environment/handlers.ts";
 import * as AttachmentHandlers from "./attachment/handlers.ts";
 
 const layerOrchestratorToolkit = McpHttpServer.layerOrchestratorToolkit.pipe(
+  Layer.provide(
+    Layer.mock(AmicitedIssues)({ isAuditRun: (id) => Effect.succeed(id === "task-audit") }),
+  ),
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
 );
@@ -664,6 +668,13 @@ it.effect("a caller cannot rewrite a scheduled task that runs above its own mode
           Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
           Effect.provideService(McpSchema.McpServerClient, client),
         );
+    const rewrite = yield* call("schedule_task", {
+      scheduledTaskId: "task-audit",
+      prompt: "Change audit",
+    });
+    expect(declaredFailure(rewrite)).toMatchObject({ code: "capability_denied" });
+    const removeAudit = yield* call("delete_scheduled_task", { scheduledTaskId: "task-audit" });
+    expect(declaredFailure(removeAudit)).toMatchObject({ code: "capability_denied" });
     const update = yield* call("schedule_task", {
       scheduledTaskId: "task-full-access",
       prompt: "Run something else",
@@ -694,6 +705,7 @@ it.effect("a caller cannot rewrite a scheduled task that runs above its own mode
                 tasks: [
                   scheduledTask("task-full-access", "full-access"),
                   scheduledTask("task-auto", "auto"),
+                  scheduledTask("task-audit", "auto"),
                 ],
               }),
             upsert: (input) =>
