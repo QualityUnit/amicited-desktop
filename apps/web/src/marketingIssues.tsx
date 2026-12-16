@@ -27,6 +27,7 @@ import {
   Kanban,
   List,
   ListChecks,
+  MessageSquare,
   Loader,
   Plug,
   X,
@@ -400,7 +401,7 @@ function IssueDetail({
               .filter(Boolean)
               .join(" · ")}
           </p>
-          <h2 className="text-xl font-semibold tracking-tight">{issue.title}</h2>
+          <h2 className="text-2xl font-bold tracking-tight">{issue.title}</h2>
           <div className="flex flex-wrap gap-1.5">
             {priorityBadge(issue)}
             {issue.effort ? <Badge variant="secondary">{effortLabel[issue.effort]}</Badge> : null}
@@ -472,8 +473,13 @@ function IssueRow({
 }) {
   const primary = actions.label(issue, stage, false);
   return (
-    <li className={cn("border-b last:border-b-0", split && selected && "bg-accent")}>
-      <div className="flex items-center gap-3 px-3 py-2.5">
+    <li
+      className={cn(
+        "border-b last:border-b-0",
+        split && selected && "bg-accent inset-ring-2 inset-ring-primary",
+      )}
+    >
+      <div className="flex items-center gap-3 px-4 py-4">
         <button
           type="button"
           className="flex min-w-0 flex-1 items-start gap-3 text-left"
@@ -808,6 +814,19 @@ const emptyLane: Record<(typeof boardColumns)[number], string> = {
 };
 const doneLanePreview = 4;
 
+function IssuesHeading() {
+  return (
+    <div data-am-hero="issues" data-spotlight="issues-page">
+      <div>
+        <p data-am-eyebrow="">Website audit</p>
+        <h1>
+          Website <span className="text-primary">issues</span>
+        </h1>
+      </div>
+    </div>
+  );
+}
+
 export function IssuesPage({
   destination,
   site,
@@ -830,7 +849,7 @@ export function IssuesPage({
   const [domainFilter, setDomainFilter] = useState<string | null>(site ?? null);
   const [view, setView] = useState<"list" | "board">("list");
   const [selectedId, setSelectedId] = useState<string | null>(issueId ?? null);
-  const [closedOpen, setClosedOpen] = useState(Boolean(issueId));
+  const [filter, setFilter] = useState<"open" | "working" | "done" | "dismissed" | null>(null);
   const [doneOpen, setDoneOpen] = useState(false);
   const [newDomainOpen, setNewDomainOpen] = useState(false);
   if (!environmentId) return <p role="status">Connecting…</p>;
@@ -838,7 +857,7 @@ export function IssuesPage({
     return (
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-2">
         <NewDomainDialog open={newDomainOpen} onOpenChange={setNewDomainOpen} />
-        <h1 className="text-xl font-semibold">Issues</h1>
+        <IssuesHeading />
         <p className="text-sm text-muted-foreground">
           Add a website so an agent can audit it and list what needs attention.
         </p>
@@ -864,10 +883,15 @@ export function IssuesPage({
       issue,
       stage: issueStage(issue, issue.threadId ? actions.threads.get(issue.threadId) : undefined),
     }));
-  const groups = listStages
-    .map((stage) => ({ stage, rows: staged.filter((row) => row.stage === stage) }))
+  const current =
+    filter ?? staged.find(({ issue }) => issue.id === issueId)?.issue.status ?? "open";
+  const matches = ({ issue, stage }: StagedIssue, key: typeof current) =>
+    key === "working" ? issue.status === "open" && stage !== "todo" : issue.status === key;
+  const filteredIssues = staged.filter((entry) => matches(entry, current));
+  const groups = [...listStages, "done", "dismissed"] as const;
+  const sections = groups
+    .map((stage) => ({ stage, rows: filteredIssues.filter((row) => row.stage === stage) }))
     .filter((group) => group.rows.length > 0);
-  const closed = staged.filter(({ stage }) => stage === "done" || stage === "dismissed");
   const needsSetup = shown.filter((domain) => {
     const link = links.get(domain.projectId);
     return link === "locked" || (link === "linked" && !auditFor.get(domain.projectId)?.enabled);
@@ -883,7 +907,8 @@ export function IssuesPage({
   const anyRunning = audited.some(({ running }) => running);
   // A wide window always shows one issue in full, so the page never opens onto empty space.
   const picked =
-    staged.find(({ issue }) => issue.id === selectedId) ?? (wide ? groups[0]?.rows[0] : undefined);
+    filteredIssues.find(({ issue }) => issue.id === selectedId) ??
+    (wide ? sections[0]?.rows[0] : undefined);
   const detail = view === "list" && wide ? picked : undefined;
   const split = detail !== undefined;
   const row = ({ issue, stage }: StagedIssue, rank?: number) => (
@@ -901,37 +926,22 @@ export function IssuesPage({
   );
   const list = (
     <div className="flex min-w-0 flex-col gap-4">
-      {groups.map(({ stage, rows }) => (
+      {sections.map(({ stage, rows }) => (
         <section key={stage} aria-label={stageLabel[stage]} className="flex flex-col gap-1.5">
           <h2 className="px-0.5 text-xs font-semibold text-muted-foreground">
             {stageLabel[stage]} <span className="font-normal">{rows.length}</span>
           </h2>
-          <ol className="overflow-hidden rounded-lg border bg-card">
+          <ol className="overflow-hidden rounded-2xl border bg-card shadow-sm">
             {rows.map((entry, index) => row(entry, stage === "todo" ? index + 1 : undefined))}
           </ol>
         </section>
       ))}
-      {groups.length === 0 && audited.length > 0 && !anyRunning ? (
-        <p className="text-sm text-muted-foreground">
-          No open issues. The next audit checks again.
+      {filteredIssues.length === 0 && (staged.length > 0 || (audited.length > 0 && !anyRunning)) ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          {current === "open"
+            ? "No open issues. The next audit checks again."
+            : "No issues with this status."}
         </p>
-      ) : null}
-      {closed.length > 0 ? (
-        <div>
-          <Button size="xs" variant="ghost-muted" onClick={() => setClosedOpen(!closedOpen)}>
-            {closedOpen ? <ChevronDown /> : <ChevronRight />}
-            Done {closed.filter(({ stage }) => stage === "done").length} · Dismissed{" "}
-            {closed.filter(({ stage }) => stage === "dismissed").length}
-          </Button>
-          {closedOpen ? (
-            <ul
-              aria-label="Closed issues"
-              className="mt-2 overflow-hidden rounded-lg border bg-card"
-            >
-              {closed.map((entry) => row(entry))}
-            </ul>
-          ) : null}
-        </div>
       ) : null}
     </div>
   );
@@ -942,10 +952,26 @@ export function IssuesPage({
         view === "board" ? "max-w-screen-2xl" : split ? "max-w-7xl" : "max-w-4xl",
       )}
     >
+      <IssuesHeading />
       <div className="flex flex-wrap items-center gap-2">
-        <h1 data-spotlight="issues-page" className="text-xl font-semibold tracking-tight">
-          Issues
-        </h1>
+        {view === "list" && staged.length > 0 && (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Issue status">
+            {(["open", "working", "done", "dismissed"] as const).map((key) => (
+              <Button
+                key={key}
+                aria-pressed={current === key}
+                variant={current === key ? "default" : "outline"}
+                onClick={() => {
+                  setFilter(key);
+                  setSelectedId(null);
+                }}
+              >
+                {key === "open" ? "All open" : stageLabel[key]}{" "}
+                {staged.filter((entry) => matches(entry, key)).length}
+              </Button>
+            ))}
+          </div>
+        )}
         <span className="flex-1" />
         {domains.rows.length > 1 ? (
           <Menu>
@@ -1067,7 +1093,7 @@ export function IssuesPage({
           {list}
           <section
             aria-label="Issue details"
-            className="sticky top-4 max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-xl border bg-card p-6"
+            className="sticky top-4 max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-2xl border bg-card p-6 shadow-sm"
           >
             <IssueDetail
               key={detail.issue.id}
@@ -1223,6 +1249,16 @@ export function MarketingLanding({
       domainByProject(domains.rows, thread.projectId)?.projectId === websiteId &&
       websiteId,
   );
+  const recent = [...actions.threads.values()]
+    .filter(
+      (thread) =>
+        !thread.archivedAt &&
+        (domain
+          ? domainByProject(domains.rows, thread.projectId)?.projectId === websiteId
+          : thread.projectId === projectId),
+    )
+    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, 4);
   const openIssues = () =>
     void navigate({
       to: "/issues",
@@ -1246,9 +1282,12 @@ export function MarketingLanding({
     domain && !domain.siteFiles && ["git", "headless", "unknown"].includes(domain.cms ?? "unknown");
 
   return (
-    <div className="grid gap-x-5 gap-y-4 pt-3 pb-1 text-left @lg/composer-surface:auto-cols-fr @lg/composer-surface:grid-flow-col">
+    <div className="grid w-full gap-4 pt-4 pb-2 text-left">
       {domain && (
-        <section aria-label="Website activity" className="flex min-w-0 flex-col gap-1">
+        <section
+          aria-label="Website activity"
+          className="flex min-w-0 flex-col gap-1 rounded-2xl border bg-card p-3"
+        >
           <h2 className={landingHeading}>Website activity</h2>
           {next && nextStage && (
             <div className={landingRow}>
@@ -1319,17 +1358,13 @@ export function MarketingLanding({
           )}
         </section>
       )}
-      <section aria-label="Start something new" className="flex min-w-0 flex-col gap-1">
-        <h2 className={landingHeading}>Start something new</h2>
-        <ul className={cn("grid", !domain && "gap-x-5 @lg/composer-surface:grid-cols-2")}>
+      <section aria-label="Start something new" className="order-first">
+        <ul className="flex flex-wrap justify-center gap-2">
           {marketingStarters.map((starter) => (
             <li key={starter.prompt}>
               <button
                 type="button"
-                className={cn(
-                  landingRow,
-                  "w-full cursor-pointer text-left text-sm font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                )}
+                className="flex cursor-pointer items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm font-semibold hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                 onClick={() =>
                   setBrief({
                     task: starter.prompt,
@@ -1341,16 +1376,45 @@ export function MarketingLanding({
               >
                 <span
                   aria-hidden="true"
-                  className="flex size-7 shrink-0 items-center justify-center rounded-md bg-secondary text-muted-foreground [&_svg]:size-3.5"
+                  className="flex shrink-0 items-center text-primary [&_svg]:size-4"
                 >
                   <MarketingIcon name={starter.icon} />
                 </span>
-                {starter.prompt}
+                {starter.label}
               </button>
             </li>
           ))}
         </ul>
       </section>
+      {environmentId && recent.length > 0 && (
+        <section aria-label="Recent chats">
+          <h2 className="mb-3 text-xl font-bold tracking-tight">Recent chats</h2>
+          <ul className="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm">
+            {recent.map((thread) => (
+              <li key={thread.id}>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  onClick={() => void navigate(openThreadRoute(environmentId, thread.id))}
+                >
+                  <span className="rounded-lg bg-accent p-2 text-primary">
+                    <MessageSquare size={16} />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-semibold">{thread.title}</span>
+                  {thread.hasPendingApprovals && <Badge variant="secondary">Needs approval</Badge>}
+                  <time className="text-xs text-muted-foreground" dateTime={thread.updatedAt}>
+                    {new Date(thread.updatedAt).toLocaleDateString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                    })}
+                  </time>
+                  <ChevronRight size={16} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {brief && (
         <Dialog
           open
@@ -1428,7 +1492,7 @@ export function MarketingIssueStrip({ threadRef }: { threadRef: ScopedThreadRef 
     return null;
   const stage = issueStage(issue, actions.threads.get(issue.threadId!));
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2 rounded-2xl border bg-card px-4 py-3 text-sm [--control-radius:9999px]">
       <ListChecks className="size-3.5 text-muted-foreground" aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate">
         Issue: <span className="font-medium">{issue.title}</span>

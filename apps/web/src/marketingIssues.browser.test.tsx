@@ -18,7 +18,7 @@ vi.mock("./localApi", () => ({
 vi.mock("./hooks/useHandleNewThread", () => ({ useNewThreadHandler: () => state.newThread }));
 vi.mock("./hooks/useMediaQuery", () => ({ useMediaQuery: () => false }));
 vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => async () => ({}) }));
-vi.mock("./state/entities", () => ({ useThreadShells: () => [] }));
+vi.mock("./state/entities", () => ({ useThreadShells: () => [], useProjects: () => [] }));
 vi.mock("./state/environments", () => ({
   usePrimaryEnvironmentId: () => EnvironmentId.make("fixture"),
   useEnvironmentProviders: () => new Map(),
@@ -43,7 +43,13 @@ vi.mock("./marketingDomains", () => ({
   }),
 }));
 vi.mock("./amicited/siteAuditState", () => ({
-  useIssues: () => ({ issues: [{ ...searchConsole, threadId: state.threadId }], audits: [] }),
+  useIssues: () => ({
+    issues: [
+      { ...searchConsole, threadId: state.threadId },
+      { ...searchConsole, id: "dismissed", title: "Old finding", status: "dismissed" },
+    ],
+    audits: [],
+  }),
 }));
 
 const searchConsole: Issue = {
@@ -90,4 +96,15 @@ it.each([
     );
   }
   expect(state.newThread).not.toHaveBeenCalled();
+});
+
+it("keeps a dismissed issue reachable from its link and filters it out of open work", async () => {
+  using _draft = setup(false);
+  await using screen = await render(<IssuesPage issueId="dismissed" />, { router: "/issues" });
+  await expect.element(screen.getByText("Old finding")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "All open 1" }));
+  await expect.element(screen.getByText("Old finding")).not.toBeInTheDocument();
+  await expect.element(screen.getByText(searchConsole.title)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Dismissed 1" }));
+  await expect.element(screen.getByRole("button", { name: "Restore" })).toBeVisible();
 });

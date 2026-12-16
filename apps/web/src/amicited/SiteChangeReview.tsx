@@ -73,7 +73,7 @@ export function SiteChangeReview({
     if (preview) useRightPanelStore.getState().openBrowser(threadRef, preview.tabId);
   };
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-card px-3 py-2 text-xs">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border bg-card px-4 py-3 text-sm shadow-sm [--control-radius:9999px]">
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{page || issue?.title || "Website changes"}</p>
         <p className="line-clamp-2 text-muted-foreground">
@@ -83,7 +83,7 @@ export function SiteChangeReview({
               : "Review the assistant’s proposal.")}
         </p>
       </div>
-      <Button size="xs" variant="outline" onClick={() => setOpen(true)}>
+      <Button size="sm" onClick={() => setOpen(true)}>
         Review changes
       </Button>
       {preview && (
@@ -91,8 +91,13 @@ export function SiteChangeReview({
           Open local preview
         </Button>
       )}
+      {changedRun && (
+        <Button size="xs" variant="outline" onClick={diff}>
+          Changed files
+        </Button>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogPopup>
+        <DialogPopup className="sm:row-span-full sm:row-start-1 sm:h-full sm:max-w-md sm:justify-self-end">
           <DialogHeader>
             <DialogTitle>Review website changes</DialogTitle>
           </DialogHeader>
@@ -143,7 +148,7 @@ export function SiteChangeReview({
                 <ChatMarkdown text={content} cwd={undefined} />
               </details>
             ) : null}
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 [--control-radius:9999px]">
               {preview && (
                 <Button
                   size="sm"

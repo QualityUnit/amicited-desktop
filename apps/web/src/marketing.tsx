@@ -32,7 +32,7 @@ import {
   WorkspaceBreadcrumbText,
   WorkspaceBreadcrumbSeparator,
 } from "./components/WorkspaceBreadcrumb";
-import { Settings } from "lucide-react";
+import { Settings, SquarePen } from "lucide-react";
 import { WorkLogButton, WorkLogDetails } from "./components/chat/WorkLog";
 import { Hammer } from "lucide-react";
 import { SidebarChromeHeader } from "./components/sidebar/SidebarChrome";
@@ -329,6 +329,17 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                     </span>
                   }
                 />
+              </div>
+              <div className="px-3 py-3 [--control-radius:9999px]">
+                <Button
+                  className="w-full"
+                  onClick={() => {
+                    setArchived(false);
+                    void navigate({ to: "/home" });
+                  }}
+                >
+                  <SquarePen /> New chat
+                </Button>
               </div>
               <IssuesSidebarRow
                 active={path.startsWith("/issues")}
