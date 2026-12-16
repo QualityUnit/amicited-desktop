@@ -688,6 +688,7 @@ function AuditBar({
   hostname,
   showHost,
   running,
+  thread,
   settingUp,
 }: {
   environmentId: EnvironmentId;
@@ -695,6 +696,7 @@ function AuditBar({
   hostname: string;
   showHost: boolean;
   running: boolean;
+  thread: EnvironmentThreadShell | undefined;
   /** Matches the audit prompt: a domain with no issues yet gets the account setup run. */
   settingUp: boolean;
 }) {
@@ -703,6 +705,12 @@ function AuditBar({
   const [starting, setStarting] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const threadId = audit.threadId;
+  const status = thread?.latestRun?.status;
+  const unfinished =
+    audit.lastRunStatus === "failed" ||
+    status === "interrupted" ||
+    status === "cancelled" ||
+    status === "failed";
   return (
     <div
       data-spotlight="audit"
@@ -730,6 +738,9 @@ function AuditBar({
           </>
         ) : (
           <span className="text-muted-foreground">
+            {unfinished && (
+              <strong className="text-warning-foreground">Run did not finish. </strong>
+            )}
             {auditSummary(audit)}
             {audit.lastRunStatus === "failed" && audit.lastRunError
               ? ` · ${audit.lastRunError}`
@@ -992,6 +1003,7 @@ export function IssuesPage({
         <AuditBar
           key={audit.projectId}
           running={running}
+          thread={audit.threadId ? actions.threads.get(audit.threadId) : undefined}
           settingUp={
             !snapshot.issues.some(
               (issue) => issue.projectId === audit.projectId && !isLocalIssue(issue),

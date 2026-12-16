@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   openExternal: vi.fn(async (_url: string) => {}),
   newThread: vi.fn(async () => null),
   threadId: null as string | null,
+  auditStatus: null as string | null,
 }));
 vi.mock("./localApi", () => ({
   createLocalApi: () => ({ shell: { openExternal: state.openExternal } }),
@@ -18,7 +19,19 @@ vi.mock("./localApi", () => ({
 vi.mock("./hooks/useHandleNewThread", () => ({ useNewThreadHandler: () => state.newThread }));
 vi.mock("./hooks/useMediaQuery", () => ({ useMediaQuery: () => false }));
 vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => async () => ({}) }));
-vi.mock("./state/entities", () => ({ useThreadShells: () => [] }));
+vi.mock("./state/entities", () => ({
+  useThreadShells: () =>
+    state.auditStatus
+      ? [
+          {
+            id: "audit",
+            environmentId: "fixture",
+            latestRun: { status: state.auditStatus },
+            runtime: null,
+          },
+        ]
+      : [],
+}));
 vi.mock("./state/environments", () => ({
   usePrimaryEnvironmentId: () => EnvironmentId.make("fixture"),
   useEnvironmentProviders: () => new Map(),
@@ -43,7 +56,20 @@ vi.mock("./marketingDomains", () => ({
   }),
 }));
 vi.mock("./amicited/siteAuditState", () => ({
-  useIssues: () => ({ issues: [{ ...searchConsole, threadId: state.threadId }], audits: [] }),
+  useIssues: () => ({
+    issues: [{ ...searchConsole, threadId: state.threadId }],
+    audits: state.auditStatus
+      ? [
+          {
+            projectId: "project",
+            enabled: true,
+            threadId: "audit",
+            timeOfDay: "09:00",
+            lastRunStatus: "success",
+          },
+        ]
+      : [],
+  }),
 }));
 
 const searchConsole: Issue = {
@@ -91,3 +117,18 @@ it.each([
   }
   expect(state.newThread).not.toHaveBeenCalled();
 });
+
+it.each(["interrupted", "failed", "cancelled", "completed"])(
+  "shows the audit outcome after successful dispatch (%s)",
+  async (status) => {
+    state.auditStatus = status;
+    try {
+      using _draft = setup(false);
+      await using screen = await render(<IssuesPage />, { router: "/issues" });
+      await expect.element(screen.getByRole("button", { name: "Run audit now" })).toBeEnabled();
+      expect(screen.getByText("Run did not finish.").query() !== null).toBe(status !== "completed");
+    } finally {
+      state.auditStatus = null;
+    }
+  },
+);

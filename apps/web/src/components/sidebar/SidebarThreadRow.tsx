@@ -733,8 +733,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     isActive: props.isActive,
     isSelected,
   });
+  const stopped =
+    status === "ready" &&
+    (thread.latestRun?.status === "interrupted" || thread.latestRun?.status === "cancelled");
   const marketingFailure =
-    marketer && (status === "failed" || thread.source.latestMarketingCheckFailed);
+    marketer && (stopped || status === "failed" || thread.source.latestMarketingCheckFailed);
   const topStatus =
     marketingFailure &&
     status !== "working" &&
@@ -742,9 +745,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     status !== "approval" &&
     status !== "input"
       ? {
-          label: marketingSignInError(thread.runtime?.lastError ?? thread.source.lastError ?? "")
-            ? "Sign in needed"
-            : "Couldn't check",
+          label: stopped
+            ? "Run did not finish"
+            : marketingSignInError(thread.runtime?.lastError ?? thread.source.lastError ?? "")
+              ? "Sign in needed"
+              : "Couldn't check",
           icon: "failed" as const,
           className: "text-error-foreground",
         }
