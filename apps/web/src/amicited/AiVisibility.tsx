@@ -253,8 +253,7 @@ export function AiVisibilityPage() {
   const watching = ready && watchedProjectId === domain.projectId;
   const rows = connections.snapshot.connections;
   const connected = supportedEngines.filter(
-    (id) =>
-      rows.find((r) => r.id === engineConnection(id))?.verifications?.[id]?.status === "passed",
+    (id) => rows.find((r) => r.id === engineConnection(id))?.status === "connected",
   ).length;
   const attention = aiAppsAttention(rows);
   const toDashboard = () => go({ tab: "dashboard" });

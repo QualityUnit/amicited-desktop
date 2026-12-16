@@ -9,6 +9,7 @@ import type {
 } from "@amicited/cloud-client/connectionsRpc";
 import {
   engineConnection,
+  engineNeedsConnect,
   supportedEngines,
   type TrackingEngine,
 } from "@amicited/cloud-client/tracking";
@@ -22,7 +23,7 @@ import { useThreadPreviewState } from "../previewStateStore";
 import { aiAppIcons } from "./aiAppIcons";
 import { useAmicitedAccount } from "./amicitedAccount";
 import { ConnectionBrowserPage, type useConnections } from "./amicitedConnections";
-import { engineLabel as appLabel } from "./trackingPresentation";
+import { connectionLabels, engineLabel as appLabel } from "./trackingPresentation";
 
 /** The setup's steps, in order: the AI apps AmICited can check, one check each. */
 const aiApps = supportedEngines;
@@ -43,11 +44,11 @@ const noSkippedApps: readonly string[] = [];
 function useSkippedApps() {
   return useLocalStorage("amicited.ai-apps-skipped", noSkippedApps, SkippedApps);
 }
-type AppState = "connected" | "checking" | "attention" | "failed" | "skipped" | "todo";
+type AppState = "verified" | "checking" | "attention" | "failed" | "skipped" | "todo";
 function appState(rows: Rows, skipped: readonly string[], id: TrackingEngine): AppState {
   switch (verificationOf(rows, id)?.status) {
     case "passed":
-      return "connected";
+      return "verified";
     case "running":
       return "checking";
     case "needs_user":
@@ -59,11 +60,11 @@ function appState(rows: Rows, skipped: readonly string[], id: TrackingEngine): A
   }
 }
 
-/** Setup is finished once every app is connected or skipped and at least one is connected. */
+/** Setup is finished once every app is verified or skipped and at least one is verified. */
 export function useAiAppsFinished(rows: Rows) {
   const [skipped] = useSkippedApps();
   const states = aiApps.map((id) => appState(rows, skipped, id));
-  return states.includes("connected") && states.every((s) => s === "connected" || s === "skipped");
+  return states.includes("verified") && states.every((s) => s === "verified" || s === "skipped");
 }
 
 /** The sidebar label for a check that is running or needs the user. */
@@ -85,7 +86,7 @@ function AppIcon({ id }: { id: TrackingEngine }) {
 }
 
 const stateBadges = {
-  connected: <Badge variant="success">Connected</Badge>,
+  verified: <Badge variant="success">Check passed</Badge>,
   checking: <Badge variant="info">Checking</Badge>,
   attention: <Badge variant="warning">Needs attention</Badge>,
   failed: <Badge variant="error">Failed</Badge>,
@@ -95,7 +96,6 @@ const stateBadges = {
 
 type StepState = "done" | "current" | "attention" | "failed" | "pending";
 function stepState(v: ConnectionVerification, index: number): StepState {
-  // "Connected" is the fourth step and only completes on a pass.
   const at = v.step ? steps.indexOf(v.step) : 0;
   if (index < at) return "done";
   if (index > at) return "pending";
@@ -153,6 +153,7 @@ export function AiAppsWorkbench({
   const todo = aiApps.filter((id) => stateOf(id) === "todo");
   const current = picked ?? busy ?? todo[0] ?? aiApps[0]!;
   const v = verificationOf(rows, current);
+  const connection = rows.find((row) => row.id === engineConnection(current));
   const label = appLabel(current);
   const tab = v?.tabId && v.threadId ? { tabId: v.tabId, threadId: v.threadId } : null;
   const nav = tab ? preview.sessions[tab.tabId]?.navStatus : undefined;
@@ -204,13 +205,14 @@ export function AiAppsWorkbench({
         {account?.state === "signed_in" && (
           <Badge variant="success">
             <Check />
-            Account connected
+            AmICited account connected
           </Badge>
         )}
       </header>
       <ol className="flex flex-wrap gap-2" aria-label="AI apps">
         {aiApps.map((id) => {
           const state = stateOf(id);
+          const row = rows.find((r) => r.id === engineConnection(id));
           return (
             <li key={id}>
               <button
@@ -224,6 +226,9 @@ export function AiAppsWorkbench({
                   className={`text-sm font-medium ${state === "skipped" ? "text-muted-foreground" : ""}`}
                 >
                   {appLabel(id)}
+                  <span className="block text-xs text-muted-foreground">
+                    {row ? connectionLabels[row.status] : "Loading…"}
+                  </span>
                 </span>
                 {stateBadges[state]}
               </button>
@@ -234,7 +239,7 @@ export function AiAppsWorkbench({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-sm font-medium">{label}</span>
         <div className="flex flex-wrap gap-2">
-          {!busy && todo.length > 0 && aiApps.some((id) => stateOf(id) === "connected") && (
+          {!busy && todo.length > 0 && aiApps.some((id) => stateOf(id) === "verified") && (
             <Button variant="ghost" onClick={() => skip(todo)}>
               Finish
             </Button>
@@ -261,6 +266,13 @@ export function AiAppsWorkbench({
           )}
         </div>
       </div>
+      {(connection?.status === "signed_out" || connection?.status === "needs_attention") && (
+        <p className="text-sm text-muted-foreground">
+          {engineNeedsConnect(current)
+            ? "Sign in from Connections to run checks."
+            : "Checks can run signed out. To use your account, sign in from Connections."}
+        </p>
+      )}
       {v && v.status !== "passed" && (
         <ol aria-label="Steps" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           {steps.map((step, index) => {
@@ -278,7 +290,7 @@ export function AiAppsWorkbench({
           })}
           <li data-state="pending" className={`flex items-center gap-2 ${stepText.pending}`}>
             {stepIcons.pending}
-            Connected
+            Check passed
           </li>
         </ol>
       )}

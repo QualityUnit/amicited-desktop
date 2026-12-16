@@ -676,7 +676,7 @@ it.each(["new", "existing"])(
           siteFiles: null,
         });
       await expect.element(screen.getByRole("region", { name: "AI apps" })).toBeVisible();
-      await expect.element(screen.getByText("3 of 5 connected", { exact: true })).toBeVisible();
+      await expect.element(screen.getByText("3 of 5 available", { exact: true })).toBeVisible();
       await expect
         .element(screen.getByRole("button", { name: "Continue", exact: true }))
         .toBeEnabled();

@@ -117,6 +117,11 @@ const signInOptional = new Set<string>(
 export function signInIsOptional(id: string) {
   return signInOptional.has(id);
 }
+export function probeOf(result: VisibilityResult): ProbeResult | null {
+  if (result.status === "blocked") return "captcha";
+  if (result.status === "logged_out") return "logged_out";
+  return result.session === "logged_in" || result.session === "logged_out" ? result.session : null;
+}
 export class BrowserConnections {
   private cancelledClosures = new Set<Promise<unknown>>();
   async drainCancellation() {
@@ -282,21 +287,22 @@ export class BrowserConnections {
       }
       active.tab = tab;
       this.setVerification(id, this.verification(id));
-      result = outcome(
-        await run.engine.run(
-          tab.page,
-          { prompt: run.prompt, brand: "", domain: "", country: run.country },
-          {
-            ...run.context,
-            signal,
-            step: (next) => {
-              step = next;
-              if (live()) this.setVerification(id, { ...started, step });
-            },
+      const response = await run.engine.run(
+        tab.page,
+        { prompt: run.prompt, brand: "", domain: "", country: run.country },
+        {
+          ...run.context,
+          signal,
+          step: (next) => {
+            step = next;
+            if (live()) this.setVerification(id, { ...started, step });
           },
-        ),
-        run.engine,
+        },
       );
+      if (!live()) return;
+      const probe = probeOf(response);
+      if (probe) this.report(key, probe);
+      result = outcome(response, run.engine);
     } catch (error) {
       if (!live()) return;
       result = {
@@ -377,11 +383,9 @@ export class BrowserConnections {
       status:
         result === "logged_in"
           ? "connected"
-          : result === "logged_out" && this.row(id).status !== "connected"
+          : result === "logged_out" && (this.row(id).status !== "connected" || signInIsOptional(id))
             ? "signed_out"
-            : result === "logged_out" && signInIsOptional(id)
-              ? "connected"
-              : "needs_attention",
+            : "needs_attention",
     });
   }
   check(id: ConnectionId) {
@@ -431,10 +435,15 @@ export class BrowserConnections {
         await tab.close();
         this.pending.delete(id);
         this.update(id, {
-          status: "connected",
+          status:
+            result === "logged_in"
+              ? "connected"
+              : result === "logged_out"
+                ? "signed_out"
+                : "needs_attention",
           lastChecked: new Date().toISOString(),
           signingIn: false,
-          reconnectedAt: new Date().toISOString(),
+          ...(result === "logged_in" ? { reconnectedAt: new Date().toISOString() } : {}),
         });
         for (const [key, r] of this.requests) if (r.connectionId === id) this.requests.delete(key);
         this.changed();
