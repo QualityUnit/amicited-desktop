@@ -164,6 +164,16 @@ export const layer = Layer.effect(
         return next;
       },
     };
+    const metadataPath = `${config.stateDir}/amicited-domains.json`;
+    const readDomains = async () => {
+      if (!(await run(fs.exists(metadataPath)))) return [];
+      return [...decodeDomains(JSON.parse(await run(fs.readFileString(metadataPath))))];
+    };
+    const projectsPath = `${config.stateDir}/amicited-projects.json`;
+    const readProjects = async () => {
+      if (!(await run(fs.exists(projectsPath)))) return [];
+      return [...decodeProjects(JSON.parse(await run(fs.readFileString(projectsPath))))];
+    };
     const accountPath = `${config.stateDir}/amicited-account.json`;
     cloud.account = new AccountConnections({
       read: async () => {
@@ -192,6 +202,12 @@ export const layer = Layer.effect(
         return client;
       },
       openExternal,
+      linkedWorkspaceIds: async () => {
+        const [domains, projects] = await Promise.all([readDomains(), readProjects()]);
+        return new Set(
+          [...domains, ...projects].map((row) => row.workspaceId).filter((id) => id !== undefined),
+        );
+      },
       domains: () => cloud.domains,
       userinfo: (token) =>
         readAccountUserinfo(
@@ -216,12 +232,8 @@ export const layer = Layer.effect(
     });
     // A locked keyring must not stop the server; the account screen reports it instead.
     yield* Effect.promise(() => cloud.account!.status().catch(() => undefined));
-    const metadataPath = `${config.stateDir}/amicited-domains.json`;
     cloud.domains = new DomainConnections({
-      read: async () => {
-        if (!(await run(fs.exists(metadataPath)))) return [];
-        return [...decodeDomains(JSON.parse(await run(fs.readFileString(metadataPath))))];
-      },
+      read: readDomains,
       write: async (rows) => {
         const temporary = `${metadataPath}.tmp`;
         await run(fs.writeFileString(temporary, JSON.stringify(rows)));
@@ -246,12 +258,8 @@ export const layer = Layer.effect(
       },
       account: cloud.account,
     });
-    const projectsPath = `${config.stateDir}/amicited-projects.json`;
     cloud.projects = new LocalProjects({
-      read: async () => {
-        if (!(await run(fs.exists(projectsPath)))) return [];
-        return [...decodeProjects(JSON.parse(await run(fs.readFileString(projectsPath))))];
-      },
+      read: readProjects,
       write: async (rows) => {
         await run(fs.writeFileString(`${projectsPath}.tmp`, JSON.stringify(rows)));
         await run(fs.rename(`${projectsPath}.tmp`, projectsPath));

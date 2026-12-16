@@ -19,7 +19,7 @@ export function CloudDashboard({
   compact = false,
 }: {
   url: string;
-  title: string;
+  title: ReactNode;
   description: string;
   action: string;
   /** A line under the action, such as when answers last synced. */

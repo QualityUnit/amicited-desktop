@@ -114,6 +114,7 @@ weekly merges and is selected only by tests and capture scripts (see
 - `apps/web/src/routes/_chat.index.tsx`: prevents draft creation on the marketer landing path and shows loading feedback while developer mode opens the workspace.
 - `apps/web/src/routes/_chat.new.tsx`: empty links open a task composer and invalid links offer recovery.
 - `apps/web/src/components/onboarding/WelcomeWizard.tsx`: exports a provider-filtered connection step for direct marketer sign-in.
+- `apps/web/src/components/ComposerPromptEditorTiptap.tsx` mounts remove controls beside inline file and image chips. Removal goes through the editor so Undo restores the attachment.
 - `apps/web/src/components/chat/ChatComposer.tsx`: provides the marketer composer prompt and portals website and connection controls to the composer header on a new chat, or to that context strip in a thread; disconnected assistants disable sending.
 - `apps/web/src/components/chat/ProviderModelPicker.tsx`: friendly subscription label; the existing popup retains advanced model selection.
 - `apps/web/src/components/chat/useThreadLifecycle.tsx`: labels completed marketer tasks Done.

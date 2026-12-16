@@ -1,3 +1,4 @@
+import { usePlanOffersHidden } from "~/amicited/usePlanOffersHidden";
 import { useRef } from "react";
 import { readDomain } from "../marketingDomainStore";
 import { domainByProject } from "@amicited/cloud-client/domainModel";
@@ -160,6 +161,7 @@ export function SyncStatus({
   /** Opens the synced answers in the AmICited dashboard; missing until the website is in one. */
   onOpenDashboard?: (() => void) | undefined;
 }) {
+  const hidden = usePlanOffersHidden();
   const synced = useRelativeTimeState(sync?.lastSyncedAt ?? null);
   if (!sync) return null;
   const overLimit = sync.overLimit ?? 0;
@@ -199,9 +201,11 @@ export function SyncStatus({
         <p>
           {overLimit === 1 ? "1 prompt isn't" : `${overLimit} prompts aren't`} in your AmICited
           dashboard: your plan's prompt limit is reached. They still run here.{" "}
-          <a href={upgradeUrl} target="_blank" rel="noreferrer">
-            Upgrade plan
-          </a>
+          {!hidden && (
+            <a href={upgradeUrl} target="_blank" rel="noreferrer">
+              Upgrade plan
+            </a>
+          )}
         </p>
       )}
     </>

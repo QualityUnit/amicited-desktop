@@ -23,7 +23,7 @@ export type ToolApprovalPresentation = {
   summaryArguments?: Readonly<Record<string, unknown>>;
   consequenceDetail?: string;
   amicited?: boolean;
-  destructive?: boolean;
+  oneTimeAction?: "Delete" | "Activate domain" | "Confirm";
 };
 
 export function humanizeToolName(name: string) {
@@ -34,7 +34,7 @@ export function humanizeToolName(name: string) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-function summarizeInput(label: string, value: unknown, destructive: boolean) {
+function summarizeInput(label: string, value: unknown, deleting: boolean) {
   if (typeof value === "string") return value.trim() || undefined;
   if (typeof value === "number") return String(value);
   if (typeof value === "boolean") return value ? "Yes" : "No";
@@ -42,7 +42,7 @@ function summarizeInput(label: string, value: unknown, destructive: boolean) {
   const count = value.length;
   const prompt = /prompt|^add$|^remove$|^delete$/i.test(label);
   return prompt
-    ? `${count} ${count === 1 ? "prompt" : "prompts"}${destructive ? " and their results" : ""}`
+    ? `${count} ${count === 1 ? "prompt" : "prompts"}${deleting ? " and their results" : ""}`
     : `${count} ${count === 1 ? "item" : "items"}`;
 }
 
@@ -87,7 +87,7 @@ export function ToolApprovalCard({
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const [failed, setFailed] = useState(false);
-  const { app, title, subtitle, arguments: args, amicited, destructive = false } = presentation;
+  const { app, title, subtitle, arguments: args, amicited, oneTimeAction } = presentation;
   const blocked = disabled || busy;
   const choose = async (choice: ToolApprovalChoice) => {
     if (blocked || submitting.current) return;
@@ -105,7 +105,7 @@ export function ToolApprovalCard({
   const rows = Object.entries(presentation.summaryArguments ?? args)
     .flatMap(([key, value]) => {
       const label = humanizeToolName(key);
-      const text = summarizeInput(label, value, destructive);
+      const text = summarizeInput(label, value, oneTimeAction === "Delete");
       return text === undefined ? [] : [{ key, label, text }];
     })
     .slice(0, 3);
@@ -119,7 +119,7 @@ export function ToolApprovalCard({
         if (
           event.key === "Enter" &&
           event.target === event.currentTarget &&
-          !destructive &&
+          !oneTimeAction &&
           keyboardAccept
         ) {
           event.preventDefault();
@@ -163,10 +163,10 @@ export function ToolApprovalCard({
         </Collapsible>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2 px-3 pt-2.5 pb-3">
-        {destructive && (
+        {oneTimeAction && (
           <span className="ms-[41px] me-auto flex items-center gap-1.5 text-xs text-muted-foreground">
             <Lock aria-hidden className="size-3" />
-            Deletes always ask
+            {oneTimeAction === "Delete" ? "Deletes always ask" : "Always requires confirmation"}
           </span>
         )}
         <Button
@@ -177,14 +177,14 @@ export function ToolApprovalCard({
         >
           Don’t allow
         </Button>
-        {destructive ? (
+        {oneTimeAction ? (
           <Button
             size="sm"
-            variant="destructive-outline"
+            variant={oneTimeAction === "Delete" ? "destructive-outline" : "default"}
             disabled={blocked}
             onClick={() => void choose("accept")}
           >
-            Delete
+            {oneTimeAction}
           </Button>
         ) : (
           <ButtonGroup aria-label="Allow options">

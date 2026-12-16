@@ -146,6 +146,11 @@ export class BrowserSession extends Context.Service<
       persistent?: boolean,
       namespace?: BrowserSessionPartitionNamespace,
     ) => Effect.Effect<string, BrowserSessionPartitionDerivationError>;
+    readonly confirmDownload: (
+      requester: WebContents,
+      fileName: string,
+      callback: (allowed: boolean) => void,
+    ) => void;
     readonly isPartition: (partition: string) => boolean;
     readonly getSession: (
       scope?: string,
@@ -372,6 +377,18 @@ export const make = Effect.gen(function* BrowserSessionMake() {
   });
 
   return BrowserSession.of({
+    confirmDownload: (requester, fileName, callback) => {
+      if (!previewHostWindow(requester)?.isVisible()) return callback(false);
+      promptPermission(
+        requester,
+        {
+          buttons: ["Save", "Cancel"],
+          message: "Save this file to Downloads?",
+          detail: truncateForPrompt(fileName),
+        },
+        (answer) => callback(answer === true),
+      );
+    },
     getPartition,
     isPartition: (partition) =>
       partition.startsWith(PREVIEW_PARTITION_PREFIX) ||

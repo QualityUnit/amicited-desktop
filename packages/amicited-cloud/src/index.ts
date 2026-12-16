@@ -250,15 +250,17 @@ export class CloudClient {
       const resources = this.resources.get(request.threadId);
       const title = cloudAction(request.tool, request.arguments, request.readOnly, resources);
       const consequence =
-        request.family === "platformConnections"
-          ? "Adds or updates a platform connection. Switching to a different account or property can erase imported history."
-          : request.family === "deletes"
-            ? "Changes your workspace."
-            : request.free
-              ? "Uses a few workspace credits. No paid plan needed; welcome credits cover new accounts."
-              : request.readOnly
-                ? "Uses workspace credits."
-                : "Changes your workspace and uses workspace credits.";
+        request.tool === "activate_domain"
+          ? "Switches the active domain for reports and new prompts in this workspace."
+          : request.family === "platformConnections"
+            ? "Adds or updates a platform connection. Switching to a different account or property can erase imported history."
+            : request.family === "deletes"
+              ? "Changes your workspace."
+              : request.free
+                ? "Uses a few workspace credits. No paid plan needed; welcome credits cover new accounts."
+                : request.readOnly
+                  ? "Uses workspace credits."
+                  : "Changes your workspace and uses workspace credits.";
       const summaryArguments = { ...record(request.arguments.request ?? request.arguments) };
       for (const key of ["domain_id", "prompt_id"]) {
         const id = summaryArguments[key];
@@ -1055,6 +1057,11 @@ export function cloudAction(
   resources?: ReadonlyMap<string, string>,
 ) {
   const input = record(args.request ?? args);
+  if (tool === "activate_domain") {
+    const domain =
+      typeof input.domain_id === "string" ? resources?.get(input.domain_id) : undefined;
+    return domain ? `Activate ${domain}` : "Activate domain";
+  }
   const free = tool.startsWith("free_");
   const action = tool
     .replace(/^free_/, "")

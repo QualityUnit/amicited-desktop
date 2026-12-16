@@ -38,8 +38,10 @@ export function BrandFavicon({ website, name }: { website?: string | undefined; 
 export function AmICitedMark() {
   return (
     <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-      <AmICitedLogo size={18} />
-      <strong>AmICited</strong>
+      <AmICitedLogo size={26} />
+      <strong>
+        Am<span>I</span>Cited<small className="hidden">by FlowHunt</small>
+      </strong>
     </span>
   );
 }

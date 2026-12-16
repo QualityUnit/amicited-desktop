@@ -360,3 +360,25 @@ describe("BrowserSession", () => {
     }).pipe(Effect.provide(layer)),
   );
 });
+
+it.effect("only offers visible pages a per-file confirmation before copying to Downloads", () =>
+  Effect.gen(function* () {
+    const sessions = yield* BrowserSession.BrowserSession;
+    const confirm = (page: typeof shownPage) =>
+      Effect.callback<boolean>((resume) => {
+        sessions.confirmDownload(page as Electron.WebContents, "report.pdf", (allowed) =>
+          resume(Effect.succeed(allowed)),
+        );
+      });
+    fromWebContents.mockImplementation((contents) => ({ isVisible: () => contents === shownPage }));
+    showMessageBox.mockClear();
+    assert.isFalse(yield* confirm(hiddenPage));
+    assert.strictEqual(showMessageBox.mock.calls.length, 0);
+    showMessageBox.mockReturnValueOnce(0).mockReturnValueOnce(1);
+    assert.isTrue(yield* confirm(shownPage));
+    assert.isFalse(yield* confirm(shownPage));
+    assert.strictEqual(showMessageBox.mock.calls.length, 2);
+    assert.strictEqual(showMessageBox.mock.calls[0]?.[0].defaultId, 1);
+    assert.strictEqual(showMessageBox.mock.calls[0]?.[0].cancelId, 1);
+  }).pipe(Effect.provide(layer)),
+);

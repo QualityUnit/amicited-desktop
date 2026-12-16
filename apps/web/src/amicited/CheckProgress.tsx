@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { useId, useState } from "react";
 import { Circle, CircleCheck, CircleDot, Hourglass } from "lucide-react";
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts";
@@ -263,7 +264,7 @@ export function CheckProgressCard({
           <Spinner size="sm" aria-hidden />
         </span>
         <h2 id={titleId} className="font-semibold">
-          Checking {hostname}
+          Checking <DomainName hostname={hostname} />
         </h2>
       </div>
       <CheckProgressBar done={done} total={run.total} />

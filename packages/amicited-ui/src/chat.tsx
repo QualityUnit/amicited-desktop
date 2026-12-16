@@ -8,11 +8,19 @@ import {
   MarketingDisclosure,
   type MarketingIconName,
 } from "./primitives.js";
-export const marketingStarters: readonly { prompt: string; icon: MarketingIconName }[] = [
-  { prompt: "Audit my website for AI search", icon: "seo.site.audit" },
-  { prompt: "Check whether ChatGPT and Claude mention my brand", icon: "ai.visibility.check" },
-  { prompt: "Write or repurpose a LinkedIn post", icon: "content.write" },
-  { prompt: "Find keyword and People Also Ask ideas", icon: "search" },
+export const marketingStarters: readonly {
+  label: string;
+  prompt: string;
+  icon: MarketingIconName;
+}[] = [
+  { label: "Run an audit", prompt: "Audit my website for AI search", icon: "seo.site.audit" },
+  {
+    label: "Check AI visibility",
+    prompt: "Check whether ChatGPT and Claude mention my brand",
+    icon: "ai.visibility.check",
+  },
+  { label: "Write content", prompt: "Write or repurpose a LinkedIn post", icon: "content.write" },
+  { label: "Find keywords", prompt: "Find keyword and People Also Ask ideas", icon: "search" },
 ];
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};

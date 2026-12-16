@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   stopVerify: (async () => {}) as (...args: unknown[]) => Promise<void>,
 }));
 const sites = ["chatgpt", "perplexity", "claude", "google"] as const;
-const connections = () => ({
+const connections = (status: "connected" | "signed_out" = "connected") => ({
   snapshot: {
     connections: sites.map((id) => {
       const verifications = Object.fromEntries(
@@ -22,7 +22,7 @@ const connections = () => ({
       );
       return {
         id,
-        status: "connected" as const,
+        status,
         lastChecked: null,
         lastUsed: null,
         usedBy: [],
@@ -187,9 +187,17 @@ it("steps through the apps, and Finish skips the rest", async () => {
     />,
   );
   const step = (name: string) => screen.getByRole("button", { name, exact: false });
-  await expect
-    .element(screen.getByRole("list", { name: "AI apps" }))
-    .toHaveTextContent("ChatGPTConnectedPerplexityGeminiClaudeGoogle AI Overviews");
+  await expect.element(step("ChatGPT").getByText("Connected")).toBeVisible();
+  await screen.rerender(
+    <AiAppsWorkbench
+      environmentId={environmentId}
+      connections={connections("signed_out")}
+      projectId="project"
+    />,
+  );
+  await expect.element(step("ChatGPT").getByText("Signed out")).toBeVisible();
+  await expect.element(step("ChatGPT").getByText("Check passed")).toBeVisible();
+  await expect.element(step("ChatGPT").getByText("Connected")).not.toBeInTheDocument();
   // ChatGPT passed, so the flow is on Perplexity.
   await expect.element(step("Perplexity")).toHaveAttribute("aria-current", "step");
   await screen.getByRole("button", { name: "Skip", exact: true }).click();

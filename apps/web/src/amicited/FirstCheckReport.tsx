@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited owns the report layout. */
 import type { Domain } from "@amicited/cloud-client/domains";
 import type { TrackingRun } from "@amicited/cloud-client/tracking";
@@ -102,11 +103,11 @@ export function FirstCheckReport({
           </p>
           <p>Competitors recommended instead: {competitors.join(", ") || "None identified"}</p>
           <p>
-            {domain.hostname} cited in {cited} of {answers.length} answers.
+            <DomainName hostname={domain.hostname} /> cited in {cited} of {answers.length} answers.
           </p>
           <p>
-            Possible next steps to discuss on {domain.hostname}. Ask your assistant to review the
-            evidence before drafting anything that goes live.
+            Possible next steps to discuss on <DomainName hostname={domain.hostname} />. Ask your
+            assistant to review the evidence before drafting anything that goes live.
           </p>
           {answers.length > 0 &&
             [
