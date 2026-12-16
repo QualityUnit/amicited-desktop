@@ -304,7 +304,7 @@ export class CloudClient {
     tool: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
-    /** "pre-approved" is the unattended audit: every call runs without asking, deletes included. */
+    /** "pre-approved" is the unattended audit: calls run without asking, except deletes and connection changes. */
     runtimeMode:
       | "pre-approved"
       | "full-access"
@@ -340,8 +340,9 @@ export class CloudClient {
           : "changes";
     if (signal?.aborted || generation !== this.generation) return this.approvalFailure("cancelled");
     if (
-      runtimeMode === "pre-approved" ||
-      (runtimeMode === "full-access" && !policy.destructive && !platformConnection) ||
+      ((runtimeMode === "pre-approved" || runtimeMode === "full-access") &&
+        !policy.destructive &&
+        !platformConnection) ||
       (family === "changes" && this.changeGrants.has(threadId)) ||
       (!free && readOnly && this.readGrants.has(threadId)) ||
       (free && !policy.needsApproval && !policy.destructive) ||
@@ -783,6 +784,8 @@ export class CloudClient {
     });
     // Attach a rejection handler before discovery so cancellation cannot become unhandled.
     void codePromise.catch(() => {});
+    // RFC 9207: set during discovery when the server promises to name itself in the callback.
+    let issuer: string | undefined;
     const server = NodeHttp.createServer((req, res) => {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
       if (url.pathname !== "/callback" || url.searchParams.get("state") !== state) {
@@ -790,11 +793,17 @@ export class CloudClient {
         return;
       }
       const code = url.searchParams.get("code");
-      if (!code || url.searchParams.has("error")) {
-        const error = new OAuthCallbackError(
-          url.searchParams.get("error") || "invalid_request",
-          url.searchParams.get("error_description") || "AmICited returned no sign-in approval.",
-        );
+      const refused = !code || url.searchParams.has("error");
+      if (refused || (issuer !== undefined && url.searchParams.get("iss") !== issuer)) {
+        const error = refused
+          ? new OAuthCallbackError(
+              url.searchParams.get("error") || "invalid_request",
+              url.searchParams.get("error_description") || "AmICited returned no sign-in approval.",
+            )
+          : new OAuthCallbackError(
+              "invalid_issuer",
+              "The sign-in approval came from another server.",
+            );
         console.warn("AmICited OAuth sign-in failed", {
           code: error.code,
           description: error.description,
@@ -835,17 +844,27 @@ export class CloudClient {
       const address = server.address();
       if (!address || typeof address === "string") throw new Error("Loopback unavailable");
       const redirect = `http://127.0.0.1:${address.port}/callback`;
-      const provider = this.provider(
-        credential,
-        redirect,
-        state,
-        async (url) => {
-          if (controller.signal.aborted || generation !== this.generation)
-            throw new Error("Authentication cancelled");
-          await this.options.openExternal(url);
+      const provider: OAuthClientProvider = {
+        ...this.provider(
+          credential,
+          redirect,
+          state,
+          async (url) => {
+            if (controller.signal.aborted || generation !== this.generation)
+              throw new Error("Authentication cancelled");
+            await this.options.openExternal(url);
+          },
+          async () => {},
+        ),
+        saveDiscoveryState: ({ authorizationServerMetadata: metadata }) => {
+          issuer =
+            metadata &&
+            "authorization_response_iss_parameter_supported" in metadata &&
+            metadata.authorization_response_iss_parameter_supported === true
+              ? metadata.issuer
+              : undefined;
         },
-        async () => {},
-      );
+      };
       await auth(provider, {
         serverUrl: this.endpoint(),
         scope: (this.options.account ? ACCOUNT_SCOPES : SCOPES).join(" "),

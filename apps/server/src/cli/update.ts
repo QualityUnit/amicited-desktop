@@ -33,6 +33,7 @@ import {
   pinnedRuntimeVersionsDir,
   prunePinnedRuntimes,
   recordPinnedRuntimeLauncher,
+  untracedReleaseQuery,
   windowsShimTarget,
 } from "../cloud/pinnedRuntime.ts";
 import { compareExactServiceVersions, isExactServiceVersion } from "../cloud/serviceProtocol.ts";
@@ -128,6 +129,7 @@ export const resolveMirrorVersion = Effect.fn("cli.update.resolve_mirror")(funct
       duration: RELEASE_INDEX_TIMEOUT,
       orElse: () => Effect.fail(unreadable),
     }),
+    untracedReleaseQuery,
   );
   const version = /^version:\s*["']?([^"'\s]+)/m.exec(body)?.[1];
   if (

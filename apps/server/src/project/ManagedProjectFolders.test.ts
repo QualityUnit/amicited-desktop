@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Scope from "effect/Scope";
+import { ChildProcessSpawner } from "effect/process";
 
 import * as ServerConfig from "../config.ts";
 import * as GitManager from "../git/GitManager.ts";
@@ -54,7 +55,7 @@ const layerRealGit = GitVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer));
 
 interface HarnessOptions {
   readonly vcsProcess?: Layer.Layer<VcsProcess.VcsProcess>;
-  readonly git?: Layer.Layer<GitVcsDriver.GitVcsDriver>;
+  readonly git?: typeof layerRealGit;
   readonly projects?: (
     real: ProjectService.ProjectService["Service"],
   ) => ProjectService.ProjectService["Service"];
@@ -153,6 +154,60 @@ it.effect("offers a Scratch folder when Git is not installed", () =>
             }),
           ),
       }),
+    },
+  ),
+);
+
+it.effect.each([
+  { name: "Git is not installed", reason: "NotFound" },
+  { name: "starting Git is denied", reason: "PermissionDenied" },
+] as const)("handles named project creation when $name", ({ reason }) =>
+  withScratch(
+    () =>
+      Effect.gen(function* () {
+        const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const projects = yield* ProjectService.ProjectService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+
+        const create = folders.createNamedProject({ name: "Example Website" });
+        if (reason === "PermissionDenied") {
+          const failure = yield* Effect.flip(create);
+          assert.equal(failure._tag, "NamedProjectFolderError");
+          assert.deepEqual(yield* fileSystem.readDirectory(folders.namedProjectsRoot), []);
+          return;
+        }
+        const project = yield* create;
+
+        assert.equal(
+          Option.getOrThrow(yield* projects.getById(project.projectId)).workspaceRoot,
+          project.workspaceRoot,
+        );
+        assert.deepEqual((yield* fileSystem.readDirectory(project.workspaceRoot)).sort(), [
+          "README.md",
+          "assets",
+        ]);
+        assert.isTrue(
+          yield* fileSystem.exists(path.join(project.workspaceRoot, "assets", "icon.svg")),
+        );
+        assert.isUndefined(project.commitError);
+      }),
+    {
+      git: layerRealGit.pipe(
+        Layer.provide(
+          Layer.mock(ChildProcessSpawner.ChildProcessSpawner)({
+            spawn: () =>
+              Effect.fail(
+                PlatformError.systemError({
+                  _tag: reason,
+                  module: "ChildProcess",
+                  method: "spawn",
+                  syscall: "spawn git",
+                }),
+              ),
+          }),
+        ),
+      ),
     },
   ),
 );

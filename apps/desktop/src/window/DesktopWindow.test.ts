@@ -93,6 +93,11 @@ function makeFakeBrowserWindow() {
     reloadIgnoringCache: vi.fn(),
     replaceMisspelling: vi.fn(),
     send: vi.fn(),
+    session: {
+      setPermissionRequestHandler: vi.fn(),
+      setPermissionCheckHandler: vi.fn(),
+      webRequest: { onBeforeRequest: vi.fn() },
+    },
     setBackgroundThrottling: vi.fn(),
     setWindowOpenHandler: vi.fn(),
     toggleDevTools: vi.fn(),
@@ -144,6 +149,7 @@ function makeFakeBrowserWindow() {
     toggleDevTools: webContents.toggleDevTools,
     navigationHistory: webContents.navigationHistory,
     send: webContents.send,
+    session: webContents.session,
     setZoomLevel: webContents.setZoomLevel,
     setWindowButtonPosition: window.setWindowButtonPosition,
     setBackgroundThrottling: webContents.setBackgroundThrottling,
@@ -1046,6 +1052,128 @@ describe("DesktopWindow", () => {
             height: 930,
           },
         ]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("grants permissions only to the app's own top frame", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        const requestHandler = fakeWindow.session.setPermissionRequestHandler.mock.lastCall?.[0];
+        const checkHandler = fakeWindow.session.setPermissionCheckHandler.mock.lastCall?.[0];
+        assert.isFunction(requestHandler);
+        assert.isFunction(checkHandler);
+        const request = (permission: string, requestingUrl: string, isMainFrame: boolean) => {
+          let granted: boolean | undefined;
+          requestHandler(
+            null,
+            permission,
+            (value: boolean) => {
+              granted = value;
+            },
+            { requestingUrl, isMainFrame },
+          );
+          return granted;
+        };
+        const check = (permission: string, requestingOrigin: string, isMainFrame: boolean) =>
+          checkHandler(null, permission, requestingOrigin, { isMainFrame });
+
+        for (const permission of ["notifications", "clipboard-read", "local-fonts", "media"]) {
+          assert.isTrue(request(permission, "amicited-dev://app/threads", true), permission);
+          assert.isTrue(check(permission, "amicited-dev://app", true), permission);
+        }
+        assert.isFalse(request("geolocation", "amicited-dev://app/threads", true));
+        for (const permission of ["media", "geolocation", "clipboard-read"]) {
+          assert.isFalse(request(permission, "amicited-dev://app/frame", false), permission);
+          assert.isFalse(request(permission, "http://127.0.0.1:3773/mcp-app", false), permission);
+          assert.isFalse(check(permission, "amicited-dev://app", false), permission);
+          assert.isFalse(request(permission, "https://mcp.example/app", true), permission);
+          assert.isFalse(check(permission, "https://mcp.example", true), permission);
+        }
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("attaches preview webviews only with the preview preload and a web page", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        const willAttach = fakeWindow.webContentsListeners.get("will-attach-webview");
+        if (!willAttach) {
+          return yield* Effect.die("will-attach-webview listener was not registered");
+        }
+        const attach = (src: string, preload?: string) => {
+          const preventDefault = vi.fn();
+          const webPreferences: Electron.WebPreferences = preload === undefined ? {} : { preload };
+          willAttach({ preventDefault }, webPreferences, {
+            partition: "persist:t3code-preview-test",
+            src,
+          });
+          return { prevented: preventDefault.mock.calls.length > 0, webPreferences };
+        };
+        const previewPreload = "/repo/apps/desktop/dist-electron/preview-pick-preload.cjs";
+        for (const src of ["about:blank", "https://example.com/", "http://localhost:5173/"]) {
+          const attached = attach(src, "/tmp/evil-preload.cjs");
+          assert.isFalse(attached.prevented, src);
+          assert.equal(attached.webPreferences.preload, previewPreload, src);
+        }
+        assert.equal(attach("https://example.com/").webPreferences.preload, previewPreload);
+        for (const src of ["file:///etc/passwd", "amicited-dev://app/", "javascript:alert(1)"]) {
+          assert.isTrue(attach(src).prevented, src);
+        }
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("keeps renderer requests off the backend port while the backend is not ready", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        const [filter, listener] =
+          fakeWindow.session.webRequest.onBeforeRequest.mock.lastCall ?? [];
+        assert.deepStrictEqual(filter, {
+          urls: ["http://127.0.0.1:3773/*", "ws://127.0.0.1:3773/*"],
+        });
+        const cancelled = () => {
+          let result: boolean | undefined;
+          listener({}, (response: { cancel: boolean }) => {
+            result = response.cancel;
+          });
+          return result;
+        };
+        assert.isFalse(cancelled());
+        yield* desktopWindow.handleBackendNotReady;
+        assert.isTrue(cancelled());
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        assert.isFalse(cancelled());
       }).pipe(Effect.provide(layer));
     }),
   );

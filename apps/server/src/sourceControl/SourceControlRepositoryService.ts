@@ -30,6 +30,7 @@ import {
   type GitCloneProgressLine,
 } from "../project/gitCloneProgress.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { isGitUnavailable } from "../vcs/isGitUnavailable.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -368,8 +369,9 @@ export const make = Effect.gen(function* () {
             new SourceControlRepositoryError({
               operation: "cloneRepository",
               provider: input.provider ?? SourceControlProviderKind.make("unknown"),
-              detail:
-                stderrTail.length > 0
+              detail: isGitUnavailable(cause)
+                ? "Cloning needs Git. Install Git and try again."
+                : stderrTail.length > 0
                   ? stderrTail.join(" ")
                   : "The repository could not be cloned.",
               cause,

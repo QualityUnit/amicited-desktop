@@ -20,6 +20,7 @@ import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes
 import {
   assertFullAccess,
   assertLiveCaller,
+  assertMayReachWeb,
   assertTargetWithinLimits,
   type Caller,
   loadCaller,
@@ -103,6 +104,21 @@ export const actsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A,
   declare((params: P) =>
     requireThreadCaller.pipe(
       Effect.andThen(writingCaller),
+      Effect.flatMap(() => handle(params)),
+    ),
+  );
+
+/** Acts as the caller on any address the agent picks, such as a browser page. */
+export const reachesWebAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
+  declare((params: P) =>
+    requireThreadCaller.pipe(
+      Effect.andThen(writingCaller),
+      Effect.tap((caller) =>
+        assertMayReachWeb(
+          caller.limits,
+          "This chat asks before acting, so this tool cannot load pages for it. Switch it to Full access or Auto to use it.",
+        ),
+      ),
       Effect.flatMap(() => handle(params)),
     ),
   );

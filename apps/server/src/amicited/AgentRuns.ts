@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import {
   ScheduledTaskRunObserver,
   type ScheduledTaskRunEvent,
@@ -126,6 +127,12 @@ export const layerObserver = Layer.effect(
   }),
 );
 
+interface SettledRun {
+  readonly task_id: string;
+  readonly trigger: string;
+  readonly status: string;
+}
+
 export const finishRuns = Effect.fn("AmicitedAgents.finishRuns")(function* (
   messageId: string | null,
 ) {
@@ -140,7 +147,7 @@ export const finishRuns = Effect.fn("AmicitedAgents.finishRuns")(function* (
   const candidates =
     messageId === null ? sql`status = 'running'` : sql`id = ${messageId} AND status = 'running'`;
   // The initiating message identifies the run even when several attempts share a chat.
-  const updated = yield* sql`
+  const updated = yield* sql<SettledRun>`
     UPDATE amicited_agent_runs AS agent
     SET thread_id = run.thread_id,
         finished_at = run.completed_at,
@@ -156,10 +163,35 @@ export const finishRuns = Effect.fn("AmicitedAgents.finishRuns")(function* (
     WHERE agent.id IN (SELECT id FROM amicited_agent_runs WHERE ${candidates})
       AND agent.id = message.message_id
       AND run.status IN ('completed', 'failed', 'interrupted')
-    RETURNING id
+    RETURNING task_id, trigger, status
   `;
+  yield* recordSettled(updated);
   return updated.length > 0;
 });
+
+/** Counts each finished agent or audit run once, where every run is settled. */
+const recordSettled = Effect.fn("AmicitedAgents.recordSettled")(
+  function* (runs: ReadonlyArray<SettledRun>) {
+    const analytics = yield* Effect.serviceOption(AnalyticsService.AnalyticsService);
+    if (Option.isNone(analytics) || runs.length === 0) return;
+    const sql = yield* SqlClient.SqlClient;
+    for (const run of runs) {
+      const [agent] = yield* sql`SELECT 1 FROM amicited_agents WHERE task_id = ${run.task_id}`;
+      // The issues feature creates the audits table; before that no task is an audit.
+      const [audit] = agent
+        ? [undefined]
+        : yield* sql`SELECT 1 FROM amicited_issue_audits WHERE task_id = ${run.task_id}`.pipe(
+            Effect.orElseSucceed(() => []),
+          );
+      if (!agent && !audit) continue;
+      yield* analytics.value.record(agent ? "amicited.agent.run" : "amicited.audit.run", {
+        trigger: run.trigger,
+        outcome: run.status,
+      });
+    }
+  },
+  Effect.ignoreCause({ log: true }),
+);
 
 export const recoverRuns = Effect.fn("AmicitedAgents.recoverRuns")(function* () {
   const sql = yield* SqlClient.SqlClient;

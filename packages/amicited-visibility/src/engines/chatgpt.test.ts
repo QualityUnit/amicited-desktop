@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { EngineContext } from "../engine.ts";
 import type { EnginePage, PageScript } from "../page.ts";
 import { answeredResult } from "../result.ts";
-import { ChatGptEngine, chatgptAnswer, cleanUrl } from "./chatgpt.ts";
+import { ChatGptEngine, chatgptAnswer, chatgptSearchQueries, cleanUrl } from "./chatgpt.ts";
 import { chatgptCitations, chatgptRead, chatgptStatus } from "./chatgpt.scripts.ts";
 
 // Signed-out answers saved from chatgpt.com (classes, icons and ids stripped).
@@ -162,6 +162,22 @@ describe("ChatGPT page scripts", () => {
         { url: "https://other.example/list", title: "Another list" },
       ],
     });
+  });
+
+  it("read the searches a conversation ran from its message metadata", () => {
+    expect(
+      chatgptSearchQueries([
+        [
+          { type: "search", q: "best CRM small business 2026" },
+          { type: "search", q: "HubSpot free CRM limits" },
+        ],
+        {
+          type: "search_model_queries",
+          queries: ["Best CRM small business 2026", "zoho crm price"],
+        },
+        "not a list",
+      ]),
+    ).toEqual(["best CRM small business 2026", "HubSpot free CRM limits", "zoho crm price"]);
   });
 
   it("normalise ChatGPT's tracking parameters only", async () => {

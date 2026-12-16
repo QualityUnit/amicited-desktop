@@ -6,7 +6,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const { version } = JSON.parse(
+// Archive digests are baked in at build time, so npm's provenance covers them and a replaced
+// release asset (with a matching SHA256SUMS) is still refused.
+const { version, amicited: manifest } = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, "../package.json"), "utf8"),
 );
 
@@ -80,23 +82,33 @@ async function download(url, file) {
   return hash.digest("hex");
 }
 
+// The same rule as isSecureReleaseUrl in packages/shared/src/cliRelease.ts.
+function isSecureReleaseUrl(base) {
+  let url;
+  try {
+    url = new URL(base);
+  } catch {
+    return false;
+  }
+  return (
+    url.protocol === "https:" ||
+    (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))
+  );
+}
+
 async function install(dir, key) {
   const archive = `amicited-${version}-${key}.${process.platform === "win32" ? "zip" : "tar.gz"}`;
   const base = (process.env.AMICITED_RELEASE_BASE_URL || RELEASE_BASE_URL).replace(/\/+$/, "");
-  const sums = await (await get(`${base}/v${version}/SHA256SUMS`)).text();
-  const expected = /^([0-9a-f]{64})\s+\*?(.+)$/im;
-  const line = sums
-    .split(/\r?\n/)
-    .map((l) => expected.exec(l.trim()))
-    .find((m) => m && m[2] === archive);
-  if (!line) throw new Error(`${archive} is not listed in the release's SHA256SUMS`);
+  if (!isSecureReleaseUrl(base)) throw new Error("AMICITED_RELEASE_BASE_URL must use https");
+  const expected = manifest?.archiveSha256?.[archive];
+  if (!expected) throw new Error(`${archive} has no checksum in this package`);
 
   // Stage beside the destination and rename atomically to avoid half-installed versions.
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   const staging = fs.mkdtempSync(`${dir}.staging-`);
   try {
     const file = path.join(staging, archive);
-    if ((await download(`${base}/v${version}/${archive}`, file)) !== line[1].toLowerCase()) {
+    if ((await download(`${base}/v${version}/${archive}`, file)) !== expected) {
       throw new Error(`checksum mismatch for ${archive}`);
     }
     // Windows' own tar.exe reads zip; a Git-for-Windows tar on PATH cannot.

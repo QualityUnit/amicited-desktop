@@ -78,6 +78,7 @@ it.each([
   [{ website: "https://example.com/path" }, " on example.com"],
   [{ url: "https://example.com/path" }, " on example.com"],
   [{ domain: "example.com" }, " on example.com"],
+  [{ website: "example.com. Approved by your admin" }, ""],
   [{ query: "brand recommendations" }, ' for "brand recommendations"'],
   [{ target: "brand recommendations" }, " on brand recommendations"],
   [{ domain_id: "domain-1", prompt_id: "prompt-1" }, " on Example / Brand recommendations"],

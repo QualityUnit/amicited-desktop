@@ -37,6 +37,14 @@ fail() {
   exit 1
 }
 
+# Plain http only on loopback; elsewhere the archive and SHA256SUMS could be swapped in transit.
+case "$base_url" in
+  https://*) ;;
+  *@*) fail "AMICITED_RELEASE_BASE_URL must use https" ;;
+  http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:/]* | http://\[::1\] | http://\[::1\][:/]*) ;;
+  *) fail "AMICITED_RELEASE_BASE_URL must use https" ;;
+esac
+
 # ANSI stays on stderr, so `curl ... | sh` still gets progress.
 interactive=false
 if [ -t 2 ] && [ "${TERM:-}" != dumb ]; then interactive=true; fi

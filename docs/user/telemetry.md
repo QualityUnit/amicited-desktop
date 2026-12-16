@@ -1,16 +1,17 @@
 # Product usage data
 
-The AmICited Desktop server sends product usage events to AmICited's PostHog Cloud project in
-the EU (`eu.i.posthog.com`), associated with a hashed account or installation identifier. To
-count how many installations one person uses, the server also sends hashed account identifiers:
-your OpenAI and Claude accounts when you are signed in, and a random identifier for each device
-that connects. Events include the provider, model, reasoning effort, permission mode, turn and
-request results, duration, release channel, and token counts when available. Child-agent token
-counts are reported separately from the main agent's. Model names are sent only when they appear
-in a provider's public model list.
+While you are signed in to an AmICited account, AmICited Desktop tells FlowHunt each time your
+workspace uses one of its features. FlowHunt adds these events to its Google Analytics 4 product
+usage property, next to your workspace's AmICited cloud usage, under your workspace ID. Events
+cover agent requests and runs by provider (for example Codex or Claude), local tool calls, AI
+Visibility, agent and audit runs, and actions such as forking a thread, and whether each one
+failed. Nothing is sent while you are signed out.
 
-Events do not include prompts, responses, file contents, authentication tokens, conversation IDs,
-raw provider events, or child-agent output.
+Events do not include prompts, responses, file contents, model names, token counts,
+authentication tokens, conversation IDs, or anything you type.
+
+Each event is sent as it happens. If FlowHunt cannot be reached, the app retries for about two
+minutes and then drops it; events are not stored on your computer.
 
 FlowHunt handles this data under its [privacy policy](https://www.flowhunt.io/privacy-policy/).
 
@@ -18,7 +19,7 @@ FlowHunt handles this data under its [privacy policy](https://www.flowhunt.io/pr
 
 Usage data is on by default. To turn it off, open **Settings → Maintenance → Privacy** and turn off
 **Usage analytics**. The switch applies to the selected environment's server. While it is off,
-nothing is sent, and events the server has not sent yet are dropped.
+nothing is sent, and retries of events not yet sent stop.
 
 You can also set `AMICITED_TELEMETRY_ENABLED=false` in the server's environment before starting
 it. The web app in a browser, including one the `amicited` CLI opens, does not read this variable.

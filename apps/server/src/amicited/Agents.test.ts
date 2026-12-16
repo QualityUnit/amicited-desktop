@@ -35,6 +35,7 @@ import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentRuns from "./AgentRuns.ts";
+import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as Agents from "./Agents.ts";
 import * as AgentsToolkit from "./AgentsToolkit.ts";
 import * as Cloud from "./Cloud.ts";
@@ -341,6 +342,13 @@ it.effect(
           scheduledAt: task.nextRunAt,
         });
         if (!manual || !timed) return yield* Effect.die("Attempts were not recorded");
+        yield* sql`INSERT INTO amicited_agents (task_id) VALUES (${task.id})`;
+        const recorded: Array<{ event: string; properties: unknown }> = [];
+        const analytics = AnalyticsService.AnalyticsService.of({
+          record: (event, properties) => Effect.sync(() => recorded.push({ event, properties })),
+          flush: Effect.void,
+          recordOwners: () => Effect.void,
+        });
 
         for (const [attempt, status] of [
           [manual, "completed"],
@@ -357,8 +365,20 @@ it.effect(
             (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
           VALUES (${attempt.id}, ${threadId}, ${attempt.id}, 'user', 0, ${at}, ${at}, '{}')
         `;
-          expect(yield* AgentRuns.finishRuns(attempt.id)).toBe(true);
+          expect(
+            yield* AgentRuns.finishRuns(attempt.id).pipe(
+              Effect.provideService(AnalyticsService.AnalyticsService, analytics),
+            ),
+          ).toBe(true);
+          // A settled run is counted once, even when the worker sees it settle again.
+          yield* AgentRuns.finishRuns(attempt.id).pipe(
+            Effect.provideService(AnalyticsService.AnalyticsService, analytics),
+          );
         }
+        expect(recorded).toEqual([
+          { event: "amicited.agent.run", properties: { trigger: "manual", outcome: "done" } },
+          { event: "amicited.agent.run", properties: { trigger: "scheduled", outcome: "failed" } },
+        ]);
         expect(yield* AgentRuns.readRuns(task.id, true)).toMatchObject([
           { id: timed.id, status: "failed", error: "The chat could not finish.", threadId },
           { id: manual.id, status: "done", error: null, threadId },

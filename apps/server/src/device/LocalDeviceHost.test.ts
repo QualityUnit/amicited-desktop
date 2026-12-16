@@ -13,6 +13,7 @@ import * as Stream from "effect/Stream";
 
 import * as LocalDeviceHost from "./LocalDeviceHost.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import type * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as NetService from "@t3tools/shared/Net";
@@ -47,6 +48,21 @@ const agentFixture = Effect.fn("agentFixture")(function* (
   const hub = { running: true, spawnFails: false };
   const stateDir = agentDeviceStateDir(path, path.join(baseDir, "userdata"));
   const daemonHealthy = yield* Ref.make(true);
+  const hubRequests: Array<{ url: string; authorization: string | undefined }> = [];
+  // expo-device-hub publishes the token it generates for --require-token in its state directory.
+  const publishHubToken = (command: ChildProcess.Command) => {
+    if (command._tag !== "StandardCommand" || !command.args.includes("--require-token")) {
+      return Effect.void;
+    }
+    const port = Number(command.args[command.args.indexOf("--port") + 1]);
+    const dir = String(command.options.env?.EXPO_DEVICE_HUB_STATE_DIR);
+    return fs
+      .writeFileString(
+        path.join(dir, `server-${port}.json`),
+        JSON.stringify({ pid: 123, port, url: `http://127.0.0.1:${port}`, token: "hub-token" }),
+      )
+      .pipe(Effect.orDie);
+  };
   for (const [name, version, entry] of [
     ["expo-device-hub", DEVICE_HUB_VERSION, "dist/server/cli.mjs"],
     ["agent-device", AGENT_DEVICE_VERSION, "bin/agent-device.mjs"],
@@ -64,7 +80,7 @@ const agentFixture = Effect.fn("agentFixture")(function* (
     Effect.provideService(HostProcess.Platform, "darwin"),
     Effect.provideService(
       ChildProcessSpawner.ChildProcessSpawner,
-      ChildProcessSpawner.make(() =>
+      ChildProcessSpawner.make((command) =>
         hub.spawnFails
           ? Effect.fail(
               PlatformError.systemError({
@@ -74,20 +90,22 @@ const agentFixture = Effect.fn("agentFixture")(function* (
                 description: "Hub entry missing",
               }),
             )
-          : Effect.succeed(
-              ChildProcessSpawner.makeHandle({
-                pid: ChildProcessSpawner.ProcessId(123),
-                stdout: Stream.empty,
-                stderr: Stream.empty,
-                all: Stream.empty,
-                exitCode: Effect.never,
-                isRunning: Effect.sync(() => hub.running),
-                kill: () => Effect.void,
-                stdin: Sink.drain,
-                getInputFd: () => Sink.drain,
-                getOutputFd: () => Stream.empty,
-                unref: Effect.succeed(Effect.void),
-              }),
+          : publishHubToken(command).pipe(
+              Effect.as(
+                ChildProcessSpawner.makeHandle({
+                  pid: ChildProcessSpawner.ProcessId(123),
+                  stdout: Stream.empty,
+                  stderr: Stream.empty,
+                  all: Stream.empty,
+                  exitCode: Effect.never,
+                  isRunning: Effect.sync(() => hub.running),
+                  kill: () => Effect.void,
+                  stdin: Sink.drain,
+                  getInputFd: () => Sink.drain,
+                  getOutputFd: () => Stream.empty,
+                  unref: Effect.succeed(Effect.void),
+                }),
+              ),
             ),
       ),
     ),
@@ -100,13 +118,21 @@ const agentFixture = Effect.fn("agentFixture")(function* (
     Effect.provideService(
       HttpClient.HttpClient,
       HttpClient.make((request) =>
-        Ref.get(daemonHealthy).pipe(
+        Effect.sync(() =>
+          hubRequests.push({ url: request.url, authorization: request.headers.authorization }),
+        ).pipe(
+          Effect.andThen(Ref.get(daemonHealthy)),
           Effect.map((healthy) =>
             HttpClientResponse.fromWeb(
               request,
-              new Response("ok", {
-                status: request.url.endsWith("/health") && !healthy ? 503 : 200,
-              }),
+              new Response(
+                request.url.endsWith("/api/devices")
+                  ? JSON.stringify({ simulators: [], emulators: [] })
+                  : "ok",
+                {
+                  status: request.url.endsWith("/health") && !healthy ? 503 : 200,
+                },
+              ),
             ),
           ),
         ),
@@ -114,7 +140,20 @@ const agentFixture = Effect.fn("agentFixture")(function* (
     ),
   );
   yield* host.ensureReady(() => Effect.void);
-  return { host, fs, stateDir, hub, daemonHealthy };
+  return { host, fs, stateDir, hub, daemonHealthy, hubRequests };
+});
+
+describe("device hub startup", () => {
+  it.effect("requires a session token and sends it on every hub request", () =>
+    Effect.gen(function* () {
+      const { host, hubRequests } = yield* agentFixture(() => Effect.succeed(processOutput(0)));
+      const ready = yield* host.current;
+      expect(ready?.hub.headers).toEqual({ authorization: "Bearer hub-token" });
+      yield* ready!.devices.list;
+      const listRequest = hubRequests.find((request) => request.url.endsWith("/api/devices"));
+      expect(listRequest?.authorization).toBe("Bearer hub-token");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });
 
 describe("AgentDevice startup", () => {

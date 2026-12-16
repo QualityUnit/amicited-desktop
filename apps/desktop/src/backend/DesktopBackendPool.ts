@@ -11,6 +11,8 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import * as FileSystem from "effect/FileSystem";
+import * as Mac from "effect/crypto/Mac";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -74,6 +76,8 @@ export type BackendInstanceFactoryRequirements =
   | FileSystem.FileSystem
   | ChildProcessSpawner.ChildProcessSpawner
   | HttpClient.HttpClient
+  | Mac.Mac
+  | SecureRandom.SecureRandom
   | DesktopObservability.DesktopBackendOutputLogFactory
   | DesktopTelemetryPublisher.DesktopTelemetryPublisher
   | DesktopBrowserHost.DesktopBrowserHost
@@ -178,7 +182,7 @@ export const layer = Layer.effect(
         electronDialog
           .showErrorBox(
             "This data directory is unavailable",
-            `Another ${PRODUCT_NAME} server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`${CLI_NAME} update\`. If the older launcher cannot update, run \`${CLI_NAME} service uninstall\` and optionally reinstall with \`${CLI_NAME} service install\` from a current CLI. Use \`npx ${CLI_NAME}@latest\` if \`${CLI_NAME}\` is missing or outdated, and pass \`--base-dir\` with the service's data directory to each command. Then reopen ${PRODUCT_NAME}. You can also set a separate T3CODE_HOME and pair with the running server.`,
+            `Another ${PRODUCT_NAME} server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`${CLI_NAME} update\`. If the older launcher cannot update, run \`${CLI_NAME} service uninstall\` and optionally reinstall with \`${CLI_NAME} service install\` from a current CLI. Pass \`--base-dir\` with the service's data directory to each command. Then reopen ${PRODUCT_NAME}. You can also set a separate T3CODE_HOME and pair with the running server.`,
           )
           .pipe(Effect.andThen(electronApp.quit)),
     });

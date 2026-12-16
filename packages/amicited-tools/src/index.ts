@@ -15,7 +15,7 @@ export function createMarketingTools(provider?: Generation) {
   registry.register(site.meta);
   registry.register(site.schema);
   registry.register(site.audit);
-  const content = contentTools(fetch, provider);
+  const content = contentTools(undefined, provider);
   registry.register(content.readable);
   registry.register(content.citable);
   registry.register(content.write);

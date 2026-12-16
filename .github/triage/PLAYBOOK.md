@@ -24,8 +24,7 @@ the database.
 
 Its triage CLI version (called "Installed version" in older context files) is only
 the version of the `amicited` that ran `amicited triage`. It is often not the build the bug
-happened on: `npx amicited triage` runs whatever `amicited` npm resolves, while the user may
-run the desktop app, the background service, or a nightly. The server process line
+happened on: the user may run the desktop app, the background service, or a nightly. The server process line
 gives the local server's version when the server recorded one.
 
 ## 3. Get the source
@@ -62,10 +61,10 @@ Diagnosis grounded in source beats guessing.
 First establish the shape of the install, because the same symptom points at
 different code depending on it:
 
-- How is AmICited running on this machine: `npx amicited serve` in a terminal, the
+- How is AmICited running on this machine: `amicited serve` in a terminal, the
   background service, or the desktop app?
 - Which surface is the user on: the desktop app, or a browser opened by
-  `npx amicited serve` on the same machine?
+  `amicited serve` on the same machine?
 
 Then work from evidence, not assumption. In rough order of value:
 
@@ -92,9 +91,10 @@ Check whether the problem is already fixed in a release newer than the version t
 bug happened on: compare versions, and read recent commits touching the relevant
 code in the clone, when you have one.
 
-If the user is behind and the fix likely shipped, say so plainly and give them the
-exact update command for how they run the CLI (the context file records how it was
-launched).
+If the user is behind and the fix likely shipped, say so plainly and tell them how to
+update: `amicited update` for the CLI and background service, or the desktop app's own
+updater. AmICited is not on npm, so never suggest `npx`, `npm install`, `pnpm dlx`, or
+`bunx` for it: whatever npm resolves for that name is not ours.
 
 ## 6. Offer outcomes
 

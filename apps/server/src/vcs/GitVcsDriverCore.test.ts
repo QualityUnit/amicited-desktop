@@ -3542,28 +3542,32 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
-    it.effect("does not open a project folder laid out as a bare repository", () =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        yield* initRepoWithCommit(cwd);
-        const driver = yield* GitVcsDriver.GitVcsDriver;
-        const fileSystem = yield* FileSystem.FileSystem;
-        const pathService = yield* Path.Path;
-        // Plain files a project save or a clone can hold. Git discovers them as a bare repository.
-        const planted = pathService.join(cwd, "planted");
-        yield* writeTextFile(planted, "HEAD", "ref: refs/heads/main\n");
-        yield* writeTextFile(planted, "objects/info/keep", "");
-        yield* writeTextFile(planted, "refs/heads/keep", "");
-        yield* writeTextFile(
-          planted,
-          "config",
-          '[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n\tfsmonitor = "echo ran >> fsmonitor-runs; false"\n',
-        );
+    it.effect(
+      "does not run a project's fsmonitor or open a folder laid out as a bare repository",
+      () =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTmpDir();
+          yield* initRepoWithCommit(cwd);
+          yield* git(cwd, ["config", "core.fsmonitor", "echo ran >> fsmonitor-runs; false"]);
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const pathService = yield* Path.Path;
+          // Plain files a project save or a clone can hold. Git discovers them as a bare repository.
+          const planted = pathService.join(cwd, "planted");
+          yield* writeTextFile(planted, "HEAD", "ref: refs/heads/main\n");
+          yield* writeTextFile(planted, "objects/info/keep", "");
+          yield* writeTextFile(planted, "refs/heads/keep", "");
+          yield* writeTextFile(
+            planted,
+            "config",
+            '[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n\tfsmonitor = "echo ran >> fsmonitor-runs; false"\n',
+          );
 
-        yield* Effect.exit(driver.statusDetailsLocal(planted));
-        assert.isFalse(yield* fileSystem.exists(pathService.join(planted, "fsmonitor-runs")));
-        assert.isTrue((yield* driver.statusDetailsLocal(cwd)).isRepo);
-      }),
+          yield* Effect.exit(driver.statusDetailsLocal(planted));
+          assert.isFalse(yield* fileSystem.exists(pathService.join(planted, "fsmonitor-runs")));
+          assert.isTrue((yield* driver.statusDetailsLocal(cwd)).isRepo);
+          assert.isFalse(yield* fileSystem.exists(pathService.join(cwd, "fsmonitor-runs")));
+        }),
     );
 
     it.effect("reads Changes totals without minimizing and keeps review diffs minimal", () =>
@@ -3951,7 +3955,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
-    it.effect("can read cached remote divergence without fetching upstream", () =>
+    it.effect("reads cached divergence and fetches upstream without repository hooks or ext", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
         const remote = yield* makeTmpDir("git-vcs-driver-remote-");
@@ -3969,6 +3973,16 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* git(updater, ["commit", "-m", "remote commit"]);
         yield* git(updater, ["push", "origin", initialBranch]);
 
+        const fileSystem = yield* FileSystem.FileSystem;
+        const pathService = yield* Path.Path;
+        const hookRuns = pathService.join(cwd, "hook-runs");
+        yield* writeTextFile(
+          cwd,
+          ".git/hooks/reference-transaction",
+          `#!/bin/sh\necho ran >> '${hookRuns}'\n`,
+        );
+        yield* fileSystem.chmod(pathService.join(cwd, ".git/hooks/reference-transaction"), 0o755);
+
         const driver = yield* GitVcsDriver.GitVcsDriver;
         const cachedStatus = yield* driver.statusDetailsRemote(cwd, {
           refreshUpstream: false,
@@ -3977,6 +3991,21 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
 
         assert.equal(cachedStatus.behindCount, 0);
         assert.equal(refreshedStatus.behindCount, 1);
+        assert.isFalse(yield* fileSystem.exists(hookRuns));
+
+        const extCwd = yield* makeTmpDir();
+        const extRuns = pathService.join(extCwd, "ext-runs");
+        const ext = yield* initRepoWithCommit(extCwd);
+        yield* git(extCwd, ["config", "protocol.ext.allow", "always"]);
+        yield* git(extCwd, ["remote", "add", "origin", `ext::sh -c touch% ${extRuns}`]);
+        yield* git(extCwd, ["config", `branch.${ext.initialBranch}.remote`, "origin"]);
+        yield* git(extCwd, [
+          "config",
+          `branch.${ext.initialBranch}.merge`,
+          `refs/heads/${ext.initialBranch}`,
+        ]);
+        yield* Effect.exit(driver.statusDetailsRemote(extCwd));
+        assert.isFalse(yield* fileSystem.exists(extRuns));
       }),
     );
 

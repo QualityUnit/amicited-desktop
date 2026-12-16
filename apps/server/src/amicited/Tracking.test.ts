@@ -137,6 +137,42 @@ const fixture = (recorded = false, blockAnswer = false, generation = false) => {
     clearCookies: async () => {},
   });
   const findings: Issue[] = [];
+  const extractionModels: string[] = [];
+  // A signed-in Codex whose small model reads brands the way the cloud's extractor does.
+  const codex = {
+    instanceId: ProviderInstanceId.make("codex"),
+    driverKind: "codex",
+    enabled: true,
+    snapshot: {
+      getSnapshot: Effect.succeed({
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+      }),
+    },
+    textGeneration: {
+      generateMarketingText: ({
+        prompt,
+        modelSelection,
+      }: {
+        prompt: string;
+        modelSelection: { model: string };
+      }) =>
+        Effect.sync(() => {
+          extractionModels.push(modelSelection.model);
+          return {
+            text: prompt.includes("extract every distinct brand")
+              ? JSON.stringify({
+                  brands: [
+                    { name: "Northwind", homepage: "https://northwind.example/" },
+                    { name: "One", homepage: "https://one.example/", tracked: true },
+                  ],
+                })
+              : "[]",
+          };
+        }),
+    },
+  };
   const deps = Layer.mergeAll(
     Layer.mock(Settings.ServerSettingsService)({
       getSettings: Effect.succeed({
@@ -148,6 +184,11 @@ const fixture = (recorded = false, blockAnswer = false, generation = false) => {
       } as ServerSettings),
     }),
     Layer.mock(Registry.ProviderInstanceRegistry)({
+      listInstances: Effect.succeed(
+        generation
+          ? [codex as unknown as import("@t3tools/provider-core/server/driver").ProviderInstance]
+          : [],
+      ),
       getInstance: () =>
         Effect.succeed(
           generation
@@ -205,6 +246,7 @@ const fixture = (recorded = false, blockAnswer = false, generation = false) => {
   );
   return {
     cloudCalls,
+    extractionModels,
     openedSites,
     visibleThreads,
     makeBrowserUnavailable: () => {
@@ -268,7 +310,7 @@ it.effect(
       assert.equal(concurrent.filter((r) => r.status === "saved").length, 1);
       assert.equal((yield* t.snapshot()).usage.used, 12);
       const sql = yield* SqlClient.SqlClient;
-      assert.equal((yield* sql`SELECT migration_id FROM amicited_tracking_migrations`).length, 1);
+      assert.equal((yield* sql`SELECT migration_id FROM amicited_tracking_migrations`).length, 2);
       assert.equal(
         (yield* sql`SELECT name FROM sqlite_master WHERE name = 'amicited_migrations'`).length,
         0,
@@ -470,8 +512,7 @@ it.effect(
         "current",
       );
       assert.equal(f.findings.find((i) => i.id === "legacy")?.status, "done");
-      assert.isTrue((yield* t.detail(id))!.answers[0]!.excerpt.length > 0);
-      assert.equal((yield* t.snapshot()).runs[0]!.answers[0]!.excerpt, "");
+      assert.notProperty((yield* t.detail(id))!.answers[0]!, "text");
       assert.equal((yield* t.snapshot()).usage.consumed, 1);
       yield* t.save({
         ...config("one", 1, country),
@@ -514,6 +555,30 @@ it.effect(
     }).pipe(Effect.provide(f.layer));
   },
 );
+it.effect("keeps a prompt's cloud id only while its text stays the same", () => {
+  const f = fixture();
+  return Effect.gen(function* () {
+    const t = yield* Tracking.Tracking;
+    const sql = yield* SqlClient.SqlClient;
+    const base = config("one", 3, (yield* t.snapshot()).country);
+    yield* t.save(base);
+    yield* sql`UPDATE amicited_tracking_config SET value = json_set(value, '$.prompts[0].cloudId', 'c0', '$.prompts[1].cloudId', 'c1') WHERE project_id = 'one'`;
+    const [same, renamed, fresh] = base.prompts;
+    yield* t.save({
+      ...base,
+      prompts: [
+        { ...same!, text: "  question 0 " },
+        { ...renamed!, text: "Another question", cloudId: "c1" },
+        { ...fresh!, cloudId: "sent-by-client" },
+      ],
+    });
+    const saved = (yield* t.snapshot()).configs.find((c) => c.projectId === "one")!.prompts;
+    assert.deepEqual(
+      saved.map((p) => p.cloudId),
+      ["c0", undefined, undefined],
+    );
+  }).pipe(Effect.provide(f.layer));
+});
 it.effect("excludes removed and ended workspaces from capacity and execution", () => {
   const f = fixture();
   return Effect.gen(function* () {
@@ -702,6 +767,8 @@ it.effect("groups engine findings and maps every Google engine to its connection
         { text: "1. **Acme** – fast", links: [] },
         { brand: "Northwind", domain: "northwind.io" },
       ),
+      undefined,
+      [{ name: "Acme", domain: null, tracked: false }],
     );
     const grouped = trackingFindings(
       [answer, { ...answer, promptId: "two", prompt: "Question two" }],
@@ -770,7 +837,7 @@ it.effect(
       const preserved = {
         ...partial.answers[0]!,
         status: "answered" as const,
-        excerpt: "Original saved answer",
+        browser: "Original saved answer",
       };
       const partialValue = yield* encodeTestRun({
         ...partial,
@@ -788,7 +855,7 @@ it.effect(
       );
       assert.equal((yield* t.detail(id))?.outcome, "ok");
       assert.equal(
-        (yield* t.detail(id))?.answers.find((a) => a.promptId === preserved.promptId)?.excerpt,
+        (yield* t.detail(id))?.answers.find((a) => a.promptId === preserved.promptId)?.browser,
         "Original saved answer",
       );
       const old = { ...(yield* t.detail(id))!, answers: [] };
@@ -815,7 +882,7 @@ it.effect(
 
 it.effect("generates website suggestions and persists assistant-written fixes", () => {
   const f = fixture(true, false, true);
-  return Effect.gen(function* () {
+  const check = Effect.gen(function* () {
     using _fetch = vi
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (url) =>
@@ -887,7 +954,29 @@ it.effect("generates website suggestions and persists assistant-written fixes", 
     );
     assert.deepEqual((yield* t.detail(id))?.fixes, ["Fix A", "Fix B", "Fix C"]);
     assert.equal((yield* t.detail(id))?.fixesSource, "assistant");
-  }).pipe(Effect.provide(f.layer));
+    // Luna read the answer's brands; the run keeps only how the ask ended.
+    assert.deepEqual(f.extractionModels, ["gpt-6-luna"]);
+    const [kept] = (yield* t.detail(id))!.answers;
+    assert.deepInclude(kept, { mentioned: true, position: 2, competitorsMentioned: ["Northwind"] });
+    assert.notProperty(kept, "text");
+    const sql = yield* SqlClient.SqlClient;
+    const queued = yield* sql<{ payload: string }>`SELECT payload FROM amicited_tracking_outbox`;
+    assert.lengthOf(queued, 1);
+    assert.deepInclude(JSON.parse(queued[0]!.payload), {
+      country: "US",
+      engine: "chatgpt",
+      status: "answered",
+      brand: { mentioned: true, position: 2 },
+      competitors: [{ name: "Northwind", position: 1, domain: "northwind.example" }],
+    });
+  });
+  return Effect.gen(function* () {
+    const locale = new Intl.DateTimeFormat().resolvedOptions();
+    using _location = vi
+      .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+      .mockReturnValue({ ...locale, timeZone: "America/New_York" });
+    yield* check.pipe(Effect.provide(f.layer));
+  });
 });
 
 it.effect(
@@ -936,45 +1025,3 @@ it.effect(
     }).pipe(Effect.provide(f.layer));
   },
 );
-
-it.effect("details one website's prompt from its stored runs only", () => {
-  const f = fixture();
-  const noon = DateTime.toDate(DateTime.makeUnsafe("2026-11-19T12:00:00Z"));
-  noon.setMinutes(noon.getMinutes() + noon.getTimezoneOffset());
-  const stored = (id: string, projectId: string, status: TrackingRun["status"]) =>
-    encodeTestRun({
-      id,
-      projectId,
-      day: "2026-11-18",
-      status,
-      total: 1,
-      answers: [
-        trackingAnswer(
-          "p",
-          answeredResult(
-            { engine: "chatgpt", prompt: "Q", capturedAt: "2026-11-18T09:00:00Z", country: "US" },
-            { text: "one is good.", links: [{ url: "https://one.example/a" }] },
-            { brand: "one", domain: "one.example", competitors: [] },
-          ),
-        ),
-      ],
-    });
-  return Effect.gen(function* () {
-    const t = yield* Tracking.Tracking;
-    yield* TestClock.setTime(noon.getTime());
-    const sql = yield* SqlClient.SqlClient;
-    for (const [id, projectId, status] of [
-      ["r1", "one", "complete"],
-      ["r2", "two", "complete"],
-    ] as const)
-      yield* sql`INSERT INTO amicited_tracking_runs VALUES (${id},${projectId},${"2026-11-18"},${status},${yield* stored(id, projectId, status)})`;
-    assert.deepInclude(yield* t.prompt("one", "p"), {
-      to: "2026-11-19",
-      answers: 1,
-      shareOfVoice: 100,
-      citations: 1,
-    });
-    assert.equal((yield* t.prompt("one", "p", 1))?.answers, 0);
-    assert.equal(yield* t.prompt("unknown", "p"), null);
-  }).pipe(Effect.provide(f.layer));
-});

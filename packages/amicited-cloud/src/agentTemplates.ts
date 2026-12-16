@@ -1,5 +1,5 @@
 const visibility =
-  "Call amicited_tracking with action results for this domain. If the data is incomplete, say what is missing. ";
+  "Read this domain's AI visibility in AmICited: find the prompt and answer tools with amicited_cloud_discover and call them with amicited_cloud_call. The answers, brands, citations and searches this computer checks are uploaded there. If the data is incomplete, say what is missing. ";
 const discover =
   "Use amicited_cloud_discover to find the relevant tools for this domain and amicited_cloud_call for tools returned by discovery. ";
 /** First, so every agent writes in the brand's voice and keeps to its allowed claims. */

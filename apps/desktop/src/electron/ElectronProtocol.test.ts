@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -18,7 +19,9 @@ vi.mock("electron", () => ({
 
 import * as ElectronProtocol from "./ElectronProtocol.ts";
 
-const layerProtocol = ElectronProtocol.layer.pipe(Layer.provide(NodeServices.layer));
+const layerProtocol = ElectronProtocol.layer.pipe(
+  Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+);
 
 describe("ElectronProtocol", () => {
   beforeEach(() => {
@@ -31,7 +34,10 @@ describe("ElectronProtocol", () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const directory = yield* fileSystem.makeTempDirectoryScoped();
-      yield* fileSystem.writeFileString(`${directory}/index.html`, "<html>app</html>");
+      const html =
+        '<html><script>boot()</script>app<script type="module" src="/app.js"></script>' +
+        "<script>\r\nloop()\r\n</script></html>";
+      yield* fileSystem.writeFileString(`${directory}/index.html`, html);
       yield* fileSystem.writeFileString(`${directory}/app.js`, "export default 1;");
       let handler: ((request: Request) => Promise<Response>) | undefined;
       handleMock.mockImplementation((_scheme, nextHandler) => {
@@ -46,12 +52,17 @@ describe("ElectronProtocol", () => {
         Effect.promise(() => handler!(new Request(`t3code://app${pathname}`, init)));
 
       const page = yield* request("/settings/connections");
-      assert.equal(yield* Effect.promise(() => page.text()), "<html>app</html>");
-      assert.include(page.headers.get("content-security-policy") ?? "", "default-src 'self'");
+      assert.equal(yield* Effect.promise(() => page.text()), html);
+      // Browsers hash inline scripts after normalizing CRLF to LF.
+      // Hashes from `printf 'boot()' | openssl dgst -sha256 -binary | base64`, and `\nloop()\n`.
+      assert.include(
+        page.headers.get("content-security-policy") ?? "",
+        "script-src 'self' 'sha256-MeZS89WlF0u+o0hCvHTBt4q1WHU+U+sJKgbdRUc36mY=' 'sha256-1Dn+E07TO7NMEnFK18ehmYDTf0pS32AlIGnplyYUlLc=' 'wasm-unsafe-eval';",
+      );
       const dottedRoute = yield* request("/environment/thread.with.dots", {
         headers: { accept: "text/html" },
       });
-      assert.equal(yield* Effect.promise(() => dottedRoute.text()), "<html>app</html>");
+      assert.equal(yield* Effect.promise(() => dottedRoute.text()), html);
 
       const script = yield* request("/app.js?v=1");
       assert.equal(yield* Effect.promise(() => script.text()), "export default 1;");

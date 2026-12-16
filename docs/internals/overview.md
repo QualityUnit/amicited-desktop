@@ -89,6 +89,12 @@ capture workspace state without adding commits to the user's branch. A revert mu
 workspace state with the provider conversation. A provider that cannot roll back its conversation
 must reject that operation before changing the filesystem.
 
+Git is optional on user machines, including when macOS has only the Git stub and no developer
+tools. Repository reads then report no repository, optional Git setup is skipped, and Git-only
+actions explain that they need Git. Runtime code outside the VCS layer launches Git through
+[VcsProcess](../../apps/server/src/vcs/VcsProcess.ts) so it shares that detection. Lint enforces
+the boundary, and the no-Git tests and CI job guard the fallback behavior.
+
 Thread settlement is server-owned. The
 [settlement service](../../apps/server/src/orchestration-v2/ThreadSettlementService.ts) evaluates PR
 and inactivity settings without a connected client. Merge notifications invalidate cached PR state

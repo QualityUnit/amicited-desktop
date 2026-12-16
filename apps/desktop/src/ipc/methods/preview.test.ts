@@ -52,7 +52,15 @@ describe("preview IPC methods", () => {
         });
         yield* ipc.handle(method);
         return yield* Effect.promise(async () =>
-          structuredClone(await listener!({ sender: { id: 7 } }, { tabId: "capture-tab" })),
+          structuredClone(
+            await listener!(
+              {
+                sender: { id: 7, getType: () => "window" },
+                senderFrame: { url: "amicited://app/", parent: null },
+              },
+              { tabId: "capture-tab" },
+            ),
+          ),
         );
       }).pipe(
         Effect.provideService(

@@ -21,7 +21,6 @@ export type BrowserSessionPartitionNamespace = "profile";
 // Electron's clipboard API uses clipboard-sanitized-write and checks both permission handlers.
 const ALLOWED_PREVIEW_PERMISSIONS: ReadonlySet<string> = new Set([
   "clipboard-sanitized-write",
-  "geolocation",
   // DesktopWindow confines HTML fullscreen to the guest's webview.
   "fullscreen",
   "pointerLock",
@@ -29,6 +28,12 @@ const ALLOWED_PREVIEW_PERMISSIONS: ReadonlySet<string> = new Set([
   "loopback-network",
   // Deny local-fonts to untrusted previews: it exposes installed-font fingerprints and file bytes.
   // Deny notifications: pages could impersonate T3 Code; app notifications use the default session.
+]);
+
+// Like Chrome, these ask once per origin; both answers last for the session.
+const PROMPTED_PREVIEW_PERMISSIONS: ReadonlyMap<string, string> = new Map([
+  ["clipboard-read", "wants to see text and images copied to the clipboard"],
+  ["geolocation", "wants to know your location"],
 ]);
 
 const NEVER_EXTERNAL_PROTOCOLS: ReadonlySet<string> = new Set([
@@ -286,19 +291,24 @@ export const make = Effect.gen(function* BrowserSessionMake() {
       return Effect.try({
         try: () => {
           const browserSession = session.fromPartition(partition);
-          // Like Chrome, clipboard reads ask once per origin; both answers last for the session.
-          const clipboardReadDecisions = new Map<string, boolean>();
-          const confirmClipboardRead = (
+          const decisions = new Map<string, boolean>();
+          const decisionKey = (permission: string, origin: string) => `${permission} ${origin}`;
+          // Hidden pages, such as AmICited's tracking checks, share the partition but nobody sees them.
+          const isShown = (contents: WebContents | null) =>
+            previewHostWindow(contents)?.isVisible() === true;
+          const confirmPerOrigin = (
             requester: WebContents,
+            permission: string,
+            message: string,
             rawUrl: string | undefined,
             callback: (granted: boolean) => void,
           ): void => {
             const origin = permissionOrigin(rawUrl);
-            if (origin === null) {
+            if (origin === null || !isShown(requester)) {
               callback(false);
               return;
             }
-            const remembered = clipboardReadDecisions.get(origin);
+            const remembered = decisions.get(decisionKey(permission, origin));
             if (remembered !== undefined) {
               callback(remembered);
               return;
@@ -307,10 +317,10 @@ export const make = Effect.gen(function* BrowserSessionMake() {
               requester,
               {
                 buttons: ["Allow", "Block"],
-                message: `${truncateForPrompt(origin)} wants to see text and images copied to the clipboard`,
+                message: `${truncateForPrompt(origin)} ${message}`,
               },
               (answer) => {
-                if (answer !== undefined) clipboardReadDecisions.set(origin, answer);
+                if (answer !== undefined) decisions.set(decisionKey(permission, origin), answer);
                 callback(answer === true);
               },
             );
@@ -326,9 +336,12 @@ export const make = Effect.gen(function* BrowserSessionMake() {
                 );
                 return;
               }
-              if (permission === "clipboard-read") {
-                confirmClipboardRead(
+              const promptMessage = PROMPTED_PREVIEW_PERMISSIONS.get(permission);
+              if (promptMessage !== undefined) {
+                confirmPerOrigin(
                   webContents,
+                  permission,
+                  promptMessage,
                   "requestingUrl" in details ? details.requestingUrl : undefined,
                   callback,
                 );
@@ -337,9 +350,11 @@ export const make = Effect.gen(function* BrowserSessionMake() {
               callback(ALLOWED_PREVIEW_PERMISSIONS.has(permission));
             },
           );
-          browserSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin) =>
-            permission === "clipboard-read"
-              ? clipboardReadDecisions.get(permissionOrigin(requestingOrigin) ?? "") === true
+          browserSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) =>
+            PROMPTED_PREVIEW_PERMISSIONS.has(permission)
+              ? isShown(webContents) &&
+                decisions.get(decisionKey(permission, permissionOrigin(requestingOrigin) ?? "")) ===
+                  true
               : ALLOWED_PREVIEW_PERMISSIONS.has(permission),
           );
           const next = new Map(sessions);

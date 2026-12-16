@@ -10,12 +10,17 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
-import * as ProcessRunner from "../processRunner.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
-import { explicitBareRepositoryEnv } from "../vcs/VcsProcess.ts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
 
 const DEFAULT_REPOSITORY_IDENTITY_CACHE_CAPACITY = 512;
+const GIT_PROBE_OPTIONS = {
+  command: "git",
+  timeoutMs: 60_000,
+  maxOutputBytes: 8 * 1024 * 1024,
+  outputMode: "error",
+  allowNonZeroExit: true,
+} as const;
 // Minute-by-minute sweeps need cached hits; clone, publish and PR discovery force refresh.
 const DEFAULT_POSITIVE_CACHE_TTL = Duration.minutes(15);
 const DEFAULT_NEGATIVE_CACHE_TTL = Duration.minutes(1);
@@ -139,12 +144,11 @@ class RepositoryIdentityCacheKey extends Data.Class<{
 
 const resolveRepositoryIdentityCacheKey = Effect.fn("RepositoryIdentityResolver.resolveCacheKey")(
   function* (cwd: string) {
-    const processRunner = yield* ProcessRunner.ProcessRunner;
+    const vcsProcess = yield* VcsProcess.VcsProcess;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const env = explicitBareRepositoryEnv(process.env, yield* HostProcess.Platform);
 
-    // `git -C` cannot enter a missing folder or a file, so every probe below would fail.
+    // A missing folder or a file cannot be the working directory for a probe.
     const isFolder = yield* fileSystem.stat(cwd).pipe(
       Effect.map((info) => info.type === "Directory"),
       Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
@@ -152,19 +156,18 @@ const resolveRepositoryIdentityCacheKey = Effect.fn("RepositoryIdentityResolver.
     );
     if (!isFolder) return null;
 
-    // git is always a real executable; cmd shell mode would split spaced paths on re-tokenization.
-    const topLevelResult = yield* processRunner
+    const topLevelResult = yield* vcsProcess
       .run({
-        command: "git",
-        args: ["-C", cwd, "rev-parse", "--show-toplevel"],
-        env,
-        timeoutBehavior: "timedOutResult",
+        operation: "RepositoryIdentityResolver.resolveCacheKey",
+        ...GIT_PROBE_OPTIONS,
+        cwd,
+        args: ["rev-parse", "--show-toplevel"],
       })
       .pipe(Effect.option);
-    if (topLevelResult._tag === "None" || topLevelResult.value.timedOut) {
+    if (topLevelResult._tag === "None") {
       return null;
     }
-    if (topLevelResult.value.code === 0) {
+    if (topLevelResult.value.exitCode === 0) {
       const rootPath = topLevelResult.value.stdout.trim();
       return rootPath.length > 0
         ? new RepositoryIdentityCacheKey({ rootPath, isBare: false })
@@ -191,23 +194,16 @@ const resolveRepositoryIdentityCacheKey = Effect.fn("RepositoryIdentityResolver.
         Effect.orElseSucceed(() => true),
       );
       if (!hasEntry) continue;
-      const bareResult = yield* processRunner
+      const bareResult = yield* vcsProcess
         .run({
-          command: "git",
-          args: [
-            "-C",
-            cwd,
-            `--git-dir=${gitDir}`,
-            "rev-parse",
-            "--is-bare-repository",
-            "--absolute-git-dir",
-          ],
-          env,
-          timeoutBehavior: "timedOutResult",
+          operation: "RepositoryIdentityResolver.resolveCacheKey",
+          ...GIT_PROBE_OPTIONS,
+          cwd,
+          args: [`--git-dir=${gitDir}`, "rev-parse", "--is-bare-repository", "--absolute-git-dir"],
         })
         .pipe(Effect.option);
-      if (bareResult._tag === "None" || bareResult.value.timedOut) return null;
-      if (bareResult.value.code !== 0) continue;
+      if (bareResult._tag === "None") return null;
+      if (bareResult.value.exitCode !== 0) continue;
 
       const [isBare, rootPath = ""] = bareResult.value.stdout
         .split("\n")
@@ -225,17 +221,17 @@ const resolveRepositoryIdentityFromCacheKey = Effect.fn(
   "RepositoryIdentityResolver.resolveFromCacheKey",
 )(function* (
   cacheKey: RepositoryIdentityCacheKey,
-): Effect.fn.Return<RepositoryIdentity | null, never, ProcessRunner.ProcessRunner> {
-  const processRunner = yield* ProcessRunner.ProcessRunner;
-  const remoteResult = yield* processRunner
+): Effect.fn.Return<RepositoryIdentity | null, never, VcsProcess.VcsProcess> {
+  const vcsProcess = yield* VcsProcess.VcsProcess;
+  const remoteResult = yield* vcsProcess
     .run({
-      command: "git",
-      args: ["-C", cacheKey.rootPath, ...(cacheKey.isBare ? ["--git-dir=."] : []), "remote", "-v"],
-      env: explicitBareRepositoryEnv(process.env, yield* HostProcess.Platform),
-      timeoutBehavior: "timedOutResult",
+      operation: "RepositoryIdentityResolver.resolveFromCacheKey",
+      ...GIT_PROBE_OPTIONS,
+      cwd: cacheKey.rootPath,
+      args: [...(cacheKey.isBare ? ["--git-dir=."] : []), "remote", "-v"],
     })
     .pipe(Effect.option);
-  if (remoteResult._tag === "None" || remoteResult.value.code !== 0) {
+  if (remoteResult._tag === "None" || remoteResult.value.exitCode !== 0) {
     return null;
   }
 
@@ -253,7 +249,7 @@ const resolveRepositoryIdentityFromCacheKey = Effect.fn(
 export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
   options: RepositoryIdentityResolverOptions = {},
 ) {
-  const processRunner = yield* ProcessRunner.ProcessRunner;
+  const vcsProcess = yield* VcsProcess.VcsProcess;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const cacheCapacity = options.cacheCapacity ?? DEFAULT_REPOSITORY_IDENTITY_CACHE_CAPACITY;
@@ -268,7 +264,7 @@ export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
   const repositoryRootCache = yield* Cache.makeWith<string, RepositoryIdentityCacheKey | null>(
     (cwd) =>
       resolveRepositoryIdentityCacheKey(cwd).pipe(
-        Effect.provideService(ProcessRunner.ProcessRunner, processRunner),
+        Effect.provideService(VcsProcess.VcsProcess, vcsProcess),
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
       ),
@@ -281,7 +277,7 @@ export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
   >(
     (cacheKey) =>
       resolveRepositoryIdentityFromCacheKey(cacheKey).pipe(
-        Effect.provideService(ProcessRunner.ProcessRunner, processRunner),
+        Effect.provideService(VcsProcess.VcsProcess, vcsProcess),
         Effect.filterOrElse(
           (identity): identity is null => identity === null,
           (identity) => refine(identity).pipe(Effect.orElseSucceed(() => identity)),
@@ -304,5 +300,5 @@ export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
 });
 
 export const layer = Layer.effect(RepositoryIdentityResolver, make()).pipe(
-  Layer.provide(ProcessRunner.layer),
+  Layer.provide(VcsProcess.layer),
 );

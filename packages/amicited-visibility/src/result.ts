@@ -77,6 +77,8 @@ export const VisibilityResult = Schema.Struct({
   search: Schema.optionalKey(SearchResults),
   /** Whether the engine searched the web for this answer, for engines that show it. */
   webSearch: Schema.optionalKey(Schema.Boolean),
+  /** The web searches the engine ran for this answer (its query fan-out), where it exposes them. */
+  searchQueries: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type VisibilityResult = typeof VisibilityResult.Type;
 
@@ -93,6 +95,7 @@ export interface RawAnswer {
     }[];
   };
   readonly webSearch?: boolean;
+  readonly searchQueries?: readonly string[];
 }
 export interface Subject {
   readonly brand: string;
@@ -214,6 +217,20 @@ export function analyzeAnswer(answer: RawAnswer, subject: Subject) {
   };
 }
 
+/** Trimmed, case-insensitively unique search queries, in the order the engine ran them. */
+export function uniqueQueries(queries: readonly unknown[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const query of queries) {
+    if (typeof query !== "string") continue;
+    const text = query.replace(/\s+/g, " ").trim();
+    if (!text || text.length > 2000 || seen.has(text.toLowerCase())) continue;
+    seen.add(text.toLowerCase());
+    out.push(text);
+  }
+  return out.slice(0, 100);
+}
+
 export interface ResultBase {
   readonly engine: EngineId;
   readonly prompt: string;
@@ -246,6 +263,7 @@ export function answeredResult(
     reason: null,
     ...analyzeAnswer(answer, subject),
     ...(answer.webSearch === undefined ? {} : { webSearch: answer.webSearch }),
+    ...(answer.searchQueries?.length ? { searchQueries: uniqueQueries(answer.searchQueries) } : {}),
   };
 }
 export function unansweredResult(

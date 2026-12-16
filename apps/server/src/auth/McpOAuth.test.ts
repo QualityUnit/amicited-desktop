@@ -71,7 +71,7 @@ const makeLayerRoutes = (capture: (auth: EnvironmentAuth.EnvironmentAuth["Servic
   );
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const ORIGIN = "https://box.example.ts.net";
+const ORIGIN = "http://box.example.ts.net";
 const REDIRECT = "http://localhost/callback";
 const verifier = "a".repeat(43) + "-verifier-for-tests";
 const challenge = "DeB41nTVkPwpbbYecrnqtVq7VXLezustdHAK4SWt13c";
@@ -79,6 +79,7 @@ const challenge = "DeB41nTVkPwpbbYecrnqtVq7VXLezustdHAK4SWt13c";
 const at = (path: string, init?: RequestInit) =>
   new Request(`http://127.0.0.1${path}`, {
     ...init,
+    // Ignored: no proxy sits in front of this server, so ORIGIN stays http.
     headers: { host: "box.example.ts.net", "x-forwarded-proto": "https", ...init?.headers },
   });
 const form = (body: Record<string, string>) => ({
@@ -186,7 +187,7 @@ it.live("derives discovery metadata from the origin the client reached", () =>
   ),
 );
 
-it.live("registers loopback and https clients and never redirects for an unverified client", () =>
+it.live("registers loopback and https clients and never redirects before the user approves", () =>
   withRoutes((handler) =>
     Effect.gen(function* () {
       for (const refused of [
@@ -222,6 +223,26 @@ it.live("registers loopback and https clients and never redirects for an unverif
       );
       expect(unregistered.status).toBe(400);
       expect(unregistered.headers.get("location")).toBeNull();
+
+      // A refused request never bounces the browser to a callback the user has not approved.
+      const callback = "https://bot.example/callback";
+      const httpsClient = (yield* json<unknown>(yield* register(handler, callback))) as {
+        client_id: string;
+      };
+      const malformedParams = {
+        ...authorizeParams(httpsClient.client_id, callback),
+        response_type: "token",
+      };
+      const malformed = yield* handler(
+        at(`/oauth/mcp/authorize?${new URLSearchParams(malformedParams)}`),
+      );
+      expect(malformed.status).toBe(400);
+      expect(malformed.headers.get("location")).toBeNull();
+      const malformedDetails = yield* handler(postJson("/oauth/mcp/approval", malformedParams));
+      expect(malformedDetails.status).toBe(400);
+      expect(yield* json<Record<string, unknown>>(malformedDetails)).not.toHaveProperty(
+        "redirectTo",
+      );
 
       const query = new URLSearchParams(authorizeParams(clientId)).toString();
       const handoff = yield* handler(at(`/oauth/mcp/authorize?${query}`));

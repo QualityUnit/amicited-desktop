@@ -123,6 +123,8 @@ const installTool = Effect.fn("DeviceToolchain.installTool")(function* (
       stagingDir,
       "--no-fund",
       "--no-audit",
+      // Neither pinned tree needs an install script; its native addon ships prebuilt.
+      "--ignore-scripts",
       `${spec.name}@${spec.version}`,
     ];
     const result = yield* runner

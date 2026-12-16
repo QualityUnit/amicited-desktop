@@ -212,6 +212,51 @@ export function isSameOriginRendererNavigation(input: {
   }
 }
 
+/** Preview tabs start blank or on a web page; anything else is not a tab the app opened. */
+function isPreviewWebviewSrc(src: string): boolean {
+  const protocol = URL.parse(src)?.protocol;
+  return src === "about:blank" || protocol === "http:" || protocol === "https:";
+}
+
+// Electron grants every permission when no handler is set, including to MCP App frames.
+const APP_TOP_FRAME_PERMISSIONS: ReadonlySet<string> = new Set([
+  "clipboard-read",
+  "clipboard-sanitized-write",
+  "fullscreen",
+  "local-fonts",
+  // Browser recording's getDisplayMedia asks for media before the display-media handler runs.
+  "media",
+  "notifications",
+]);
+
+function installMainSessionPermissions(session: Electron.Session, applicationUrl: string): void {
+  // Frames inside the app, such as MCP Apps, get nothing even when their URL is under the app's.
+  const granted = (permission: string, url: string | undefined, isMainFrame: boolean) =>
+    isMainFrame &&
+    url !== undefined &&
+    APP_TOP_FRAME_PERMISSIONS.has(permission) &&
+    isSameOriginRendererNavigation({ applicationUrl, navigationUrl: url });
+  session.setPermissionRequestHandler((_webContents, permission, callback, details) =>
+    callback(granted(permission, details.requestingUrl, details.isMainFrame)),
+  );
+  session.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) =>
+    granted(permission, requestingOrigin, details.isMainFrame),
+  );
+}
+
+// Another local account can bind the backend's port while it restarts. Until the new
+// backend proves its identity, keep the renderer's bearer token off that port.
+function installBackendRequestGate(
+  session: Electron.Session,
+  backendUrl: URL,
+  isBackendReady: () => boolean,
+): void {
+  session.webRequest.onBeforeRequest(
+    { urls: [`http://${backendUrl.host}/*`, `ws://${backendUrl.host}/*`] },
+    (_details, callback) => callback({ cancel: !isBackendReady() }),
+  );
+}
+
 function isRetryableDevelopmentRendererLoadFailure(input: {
   readonly applicationUrl: string;
   readonly errorCode: number;
@@ -317,6 +362,7 @@ export const make = Effect.gen(function* () {
   const electronApp = yield* ElectronApp.ElectronApp;
   const rendererHistory = yield* DesktopRendererHistory.DesktopRendererHistory;
   const backendReadyRef = yield* Ref.make(false);
+  let backendUrl: URL | undefined;
   let backendHasStarted = false;
   let mainClosedDuringStartup = false;
   const splashWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
@@ -426,6 +472,12 @@ export const make = Effect.gen(function* () {
     }
 
     pendingMainReveals.set(window, Effect.void);
+    installMainSessionPermissions(window.webContents.session, applicationUrl);
+    if (backendUrl !== undefined) {
+      installBackendRequestGate(window.webContents.session, backendUrl, () =>
+        Ref.getUnsafe(backendReadyRef),
+      );
+    }
     yield* rendererHistory.register(window.webContents, { surface: "main" });
     if (environment.platform === "darwin") {
       window.setAutoHideCursor(false);
@@ -525,11 +577,17 @@ export const make = Effect.gen(function* () {
     window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
       if (
         typeof params.partition !== "string" ||
-        !previewManager.isBrowserPartition(params.partition)
+        !previewManager.isBrowserPartition(params.partition) ||
+        !isPreviewWebviewSrc(params.src ?? "")
       ) {
         event.preventDefault();
         return;
       }
+      // The renderer picks these; pin the preload so only the preview's own one runs in the guest.
+      webPreferences.preload = environment.path.join(
+        environment.dirname,
+        "preview-pick-preload.cjs",
+      );
       webPreferences.sandbox = true;
       webPreferences.nodeIntegration = false;
       webPreferences.nodeIntegrationInSubFrames = false;
@@ -1030,6 +1088,7 @@ export const make = Effect.gen(function* () {
     showConnectingSplash,
     handleBackendReady: Effect.fn("desktop.window.handleBackendReady")(function* (httpBaseUrl) {
       backendHasStarted = true;
+      backendUrl = httpBaseUrl;
       yield* Ref.set(backendReadyRef, true);
       yield* logWindowInfo("backend ready", { source: "http", url: httpBaseUrl.href });
       if (!mainClosedDuringStartup) yield* createMainIfBackendReady;

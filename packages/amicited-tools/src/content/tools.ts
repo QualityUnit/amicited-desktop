@@ -27,7 +27,7 @@ export const sourceInput = Schema.Struct({
 export async function source(
   input: typeof sourceInput.Type,
   signal: AbortSignal,
-  fetcher: Fetcher,
+  fetcher?: Fetcher,
 ) {
   if (input.text?.trim()) return input.text;
   if (input.url) return get(input.url, signal, fetcher);
@@ -55,7 +55,7 @@ export function readability(text: string) {
     note: "Approximate English-language Flesch scores; syllables are estimated.",
   };
 }
-export function contentTools(fetcher: Fetcher = fetch, provider?: Generation) {
+export function contentTools(fetcher?: Fetcher, provider?: Generation) {
   const readable = define(
     "content.readability",
     "Readability check",

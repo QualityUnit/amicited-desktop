@@ -292,6 +292,7 @@ export const getTelemetryIdentityForHome = Effect.fn("getTelemetryIdentityForHom
   };
 });
 
+/** @public Unused since product usage counts workspaces; kept to keep upstream merges small. */
 export const getTelemetryIdentity = Effect.flatMap(
   HostProcess.HomeDirectory,
   getTelemetryIdentityForHome,

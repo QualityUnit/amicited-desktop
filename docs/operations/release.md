@@ -14,7 +14,8 @@ the version.
 - Workflow: `.github/workflows/release.yml`
 - Triggers:
   - manual `workflow_dispatch` with `channel=stable`, the normal way to ship stable. Stable
-    and nightly dispatches must select `main`; preview may select any branch. The channel defaults
+    and nightly dispatches must select `main`; preview may select any branch, and a branch other
+    than `main` waits for a maintainer to approve the `release-preview` environment. The channel defaults
     to preview so an omitted selection cannot publish a stable release.
   - push tag matching `v*.*.*` for a stable release of an explicit commit
   - scheduled nightly check every 30 minutes
@@ -53,7 +54,8 @@ the version.
   - nightly releases publish npm dist-tag `nightly`
   - preview releases publish npm dist-tag `preview`, which nothing resolves unless asked for by name
   - one-time setup: package `t3` needs a trusted publisher registered for this workflow file (see below).
-- Signing is optional and auto-detected per platform from secrets.
+- Signing is optional and auto-detected per platform from secrets. The secrets are environment
+  secrets; see [Signing environments](#signing-environments).
 
 ## Pull request macOS previews
 
@@ -67,9 +69,9 @@ split so the Developer ID certificate never shares a job with PR code:
 - `.github/workflows/desktop-macos-preview.yml` runs on `pull_request` with no secrets and builds
   only the JS bundle from the PR (the same `js-bundle` artifact `release.yml` produces).
 - `.github/workflows/desktop-macos-preview-publish.yml` runs on `workflow_run` from `main`. It
-  refuses unless the PR is open, still labeled, its head is the built commit, and the author is a
-  bot, a collaborator, or listed in `.github/VOUCHED.td` (read from the default branch, so a PR cannot vouch
-  for itself). It then packages and signs the bundle through `release-desktop.yml` checked out at
+  refuses unless the PR is open, still labeled, its head is the built commit, and the author is
+  listed in `.github/VOUCHED.td` (read from the default branch, so a PR cannot vouch for itself).
+  Write access alone does not qualify: collaborators need an entry too. It then packages and signs the bundle through `release-desktop.yml` checked out at
   `main`, so packaging, native helpers, and the Electron/desktop dependencies come from `main`, not
   the PR. Only the version is read from the PR commit, as data. A PR that changes
   packaging must use the `channel=preview` release train above instead.
@@ -84,15 +86,37 @@ when the label is removed by hand before a build consumed it, and never checks o
 
 ## Required release credentials
 
-Stable releases require these GitHub Actions secrets in addition to the platform and deployment
-credentials documented below:
+Stable releases require these secrets in the protected `release` environment, in addition to the
+platform and deployment credentials documented below:
 
 - `RELEASE_APP_ID`
 - `RELEASE_APP_PRIVATE_KEY`
 
-The finalize job uses them to commit and push aligned package versions to `main` as the Release App.
+The finalize job uses them to commit and push aligned package versions to `main` as the Release App,
+which must be the only bypass actor (mode **Always**) on the `main` ruleset. Keep the key out of
+repository secrets: any branch's workflow can read those and would inherit the bypass. Restrict the
+environment's deployments to `main` (and `v*` tags only once a tag ruleset limits who creates and moves them)
+before adding the secrets, and add `RELEASE_APP_ID` last, since it switches finalize to the App.
+Without these secrets finalize pushes with the workflow token, which fails once `main` is protected.
+The release job creates nightly and `channel=stable` tags with the workflow token, so a tag ruleset
+that restricts creation of those tags breaks both paths.
 GitHub Release publication uses the repository-scoped workflow token so it has a rate-limit quota
 independent from the shared Release App installation.
+
+## Signing environments
+
+Signing and publishing credentials (Apple, Azure, AUR) are secrets of two GitHub environments, never
+repository secrets: any writer can push a workflow that reads repository secrets from any branch.
+
+- `release`: deployment branches and tags limited to `main` and `v*.*.*` tags. Nightly, stable,
+  `main` previews, and PR macOS previews (which run from `main`) use it without waiting.
+- `release-preview`: same secrets, any branch, required reviewers with self-review prevented and
+  administrator bypass off. Only `channel=preview` dispatches from other branches use it, so they
+  wait for a second maintainer.
+
+`release-desktop.yml`'s build job picks between them by ref; `publish-aur.yml` uses `release` only.
+That choice is a convenience: the protection is the environments' own rules, so `main` and `v*`
+tags must also be protected against direct pushes by writers.
 
 ## Marketing site deployment
 
@@ -228,7 +252,8 @@ blockmaps, with a 60 MB maximum for a representative sidecar-to-sidecar update.
 
 ## 0) npm OIDC trusted publishing setup (CLI)
 
-After the GitHub Release is published, the workflow runs `node scripts/build-npm-launcher.ts`, then
+After the GitHub Release is published, the workflow runs `node scripts/build-npm-launcher.ts`, which
+bakes the release's archive checksums into the launcher's `package.json`, then
 `node apps/server/scripts/cli.ts publish --packages-dir npm-packages`, which runs `npm publish` on
 `t3.tgz`. That is the only package published per release.
 
@@ -263,7 +288,7 @@ platform artifacts unsigned; it does not prevent publication.
 
 ## 2) Apple signing + notarization setup (macOS)
 
-Required secrets used by the workflow:
+Required secrets used by the workflow, in both [signing environments](#signing-environments):
 
 - `CSC_LINK`
 - `CSC_KEY_PASSWORD`
@@ -314,7 +339,7 @@ Notes:
 
 ## 3) Azure Trusted Signing setup (Windows)
 
-Required secrets used by the workflow:
+Required secrets used by the workflow, in both [signing environments](#signing-environments):
 
 - `AZURE_TENANT_ID`
 - `AZURE_CLIENT_ID`
@@ -335,7 +360,7 @@ Checklist:
 3. Create/choose an Entra app registration (service principal).
 4. Grant service principal permissions required by Trusted Signing.
 5. Create a client secret for the service principal.
-6. Add Azure secrets listed above in GitHub Actions secrets.
+6. Add the Azure secrets listed above to both signing environments.
 7. Re-run a tag release and confirm Windows installer is signed.
 
 ## 4) Ongoing release checklist

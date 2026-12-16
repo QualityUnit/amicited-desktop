@@ -20,11 +20,9 @@ const answer = (
   promptId: "p",
   engine,
   status,
-  excerpt: "",
   mentioned,
   position: null,
   competitorsMentioned: [],
-  citations: [],
 });
 const run = (projectId: string, day: string, answers: TrackingAnswer[]): TrackingRun => ({
   id: `${projectId}-${day}`,

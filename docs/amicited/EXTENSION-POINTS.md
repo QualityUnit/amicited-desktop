@@ -25,9 +25,12 @@ No patch files are required; this supersedes section 2 of the specification.
 - `scripts/release-smoke.ts`: copies the @amicited package manifests into the lockfile-free install fixture; add each new @amicited package there.
 - `pnpm-lock.yaml`: workspace importer entries for the new packages and their consumers only.
 - `.gitignore`: excludes local journey captures.
-- `apps/server/src/telemetry/AnalyticsService.ts`: defaults product analytics to AmICited's PostHog Cloud EU project instead of T3's ingest, and sends nothing while the `usageAnalyticsEnabled` server setting is off.
-- `apps/server/src/telemetry/AnalyticsService.test.ts`: provides test server settings and covers the settings opt-out.
-- `apps/server/src/server.ts`: gives the analytics layer the shared server settings.
+- `apps/server/src/telemetry/AnalyticsService.ts`: keeps upstream's `record` interface and opt-out gates, and replaces T3's PostHog delivery with one FlowHunt request per occurrence from `amicited/ProductUsage.ts`. `flush` and `recordOwners` do nothing. Nothing is sent while the `usageAnalyticsEnabled` server setting is off.
+- `apps/server/src/telemetry/AnalyticsService.test.ts`: replaced by tests of the opt-out, missing account consent, the event's exact fields, one request per occurrence, and retries that reuse the event id only for transient failures.
+- `apps/server/src/server.ts`: gives the analytics layer the shared server settings, and the same AmICited cloud layer RPC uses, for the signed-in workspace and its token.
+- `apps/server/src/telemetry/FeatureUsage.ts`: merges the person-started AmICited RPCs from `amicited/FeatureUsage.ts` into the feature allowlist.
+- `apps/server/src/mcp/McpHttpServer.ts`: also records successful calls of AmICited's own agent tools (`AMICITED_COUNTED_TOOLS` in `amicited/FeatureUsage.ts`), so product usage sees them.
+- `docs/internals/product-analytics.md`: describes the GA4 product usage pipeline instead of T3's PostHog one.
 - `apps/server/src/server.ts` and `apps/server/src/http.ts`: the local backend refuses foreign Host and Origin headers through `amicited/RequestOriginGuard.ts`, and packaged CORS names the desktop renderer instead of `*`, because no web client reaches it cross-origin since remote access was removed. Signed asset and webhook URLs stay open, since sandboxed previews and tunnels reach them.
 - `packages/contracts/src/settings.ts`: adds `usageAnalyticsEnabled` (default on) to server settings and their patch.
 - `apps/web/src/components/settings/SettingsPanels.tsx` and `settingsSearch.ts`: Privacy switch under Maintenance; usage-data copy names the product.
@@ -232,7 +235,9 @@ upstream `/settings/*` paths; developer-only paths open General.
 `routes/_chat.settings.tsx` renders nothing in marketer mode so the marketing
 boundary can show this dialog over the page that opened it. The avatar comes from
 FlowHunt `/v2/auth/me`, since OAuth userinfo has no picture. Connections stays its
-own page at `/marketing-settings`. Home shows the cloud summary when connected
+own page at `/marketing-settings`. `routes/_chat.usage.tsx` does the same for
+`/usage`, so marketers get T3's own Usage dialog (cost, tokens and plan limits)
+from the sidebar footer. Home shows the cloud summary when connected
 and a quiet connection link after a persisted first win otherwise.
 
 - `apps/web/src/amicited/MarketerSettings.tsx` and `apps/web/src/components/settings/ProviderSettingsPanel.tsx`: mount the shared Tool approvals section in AI assistant and Providers settings for the selected environment.
@@ -731,7 +736,7 @@ run use GitHub-hosted labels:
 
 - `.github/workflows/ci.yml`: `runs-on` is `ubuntu-24.04` or `macos-26`; job timeouts are raised for the 4 vCPU hosted runners.
 - `.github/workflows/windows-tests.yml`: `runs-on` is `windows-2025`.
-- `.github/workflows/release.yml`: `runs-on` and the desktop `runner` inputs are `ubuntu-24.04`, `ubuntu-24.04-arm` or `macos-26`; preflight, test and bundle timeouts are raised. The `finalize` job pushes the stable version bump to `main` with the workflow's `GITHUB_TOKEN` instead of upstream's release GitHub App, which needs `main` to stay without branch protection. `release-desktop.yml`: the packaging timeout is raised.
+- `.github/workflows/release.yml`: `runs-on` and the desktop `runner` inputs are `ubuntu-24.04`, `ubuntu-24.04-arm` or `macos-26`; preflight, test and bundle timeouts are raised. The `finalize` job runs in the `release` environment and falls back to the workflow's `GITHUB_TOKEN` when upstream's Release App secrets are not set. `release-desktop.yml`: the packaging timeout is raised.
 - `scripts/prepare-server-compile-cache.cjs`: an Intel macOS cache timeout under Rosetta discards partial bytecode and allows packaging to finish. `scripts/lib/server-compile-cache.test.ts` covers the fallback.
 
 Workflows we do not run are also disabled in repository settings. That state is not

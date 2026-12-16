@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./service": "./src/service.ts",
+    "./public-address": "./src/publicAddress.ts",
     "./visibility-schema": "./src/ai-visibility/schema.ts"
   },
   "scripts": {

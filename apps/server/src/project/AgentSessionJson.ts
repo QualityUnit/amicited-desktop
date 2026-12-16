@@ -51,8 +51,9 @@ export function createTranscriptJsonReader(
   selectPath: (path: JsonPath) => boolean,
   options?: { readonly maxDepth?: number },
 ) {
-  // 3.6.0 omits the synchronous tokenizer from types; parser() adds an unnecessary async generator.
-  const { jsonParser } = StreamJson as typeof StreamJson & {
+  // parser() adds an unnecessary async generator. Its flushable tokenizer also takes `none`
+  // to flush, which the declared TokenSource input type leaves out.
+  const { jsonParser } = StreamJson as Omit<typeof StreamJson, "jsonParser"> & {
     jsonParser: (
       options: ParserOptions,
     ) => (input: string | typeof none) => Many<Token> | typeof none;

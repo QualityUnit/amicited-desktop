@@ -128,11 +128,14 @@ export const gitConfigEnv = (
 };
 
 /**
- * A project can contain a fake bare repository whose config runs commands such as `core.fsmonitor`.
- * Require `--git-dir` or `GIT_DIR` to open bare repositories; Git before 2.38 ignores this setting.
+ * A project folder can ship its own `.git` config, or a fake bare repository, whose `core.fsmonitor`
+ * runs a command on every status. Never run it, and require `--git-dir` or `GIT_DIR` to open bare
+ * repositories (Git before 2.38 ignores that setting).
  */
-export const explicitBareRepositoryEnv = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) =>
-  gitConfigEnv(env, "safe.bareRepository", "explicit", platform);
+export const projectGitConfigGuardEnv = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => {
+  const bare = gitConfigEnv(env, "safe.bareRepository", "explicit", platform);
+  return { ...bare, ...gitConfigEnv({ ...env, ...bare }, "core.fsmonitor", "false", platform) };
+};
 
 const classifyNonZeroExit = (
   stderr: string,
@@ -211,7 +214,7 @@ export const make = Effect.gen(function* () {
         ...(input.onStdoutChunk !== undefined ? { onStdoutChunk: input.onStdoutChunk } : {}),
         env: {
           ...input.env,
-          ...explicitBareRepositoryEnv({ ...process.env, ...input.env }, hostPlatform),
+          ...projectGitConfigGuardEnv({ ...process.env, ...input.env }, hostPlatform),
         },
         timeout: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         maxOutputBytes: input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,

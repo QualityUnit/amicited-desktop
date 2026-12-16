@@ -31,7 +31,8 @@ It accepts loopback redirect URIs for agents on the user's machine and any
 HTTPS redirect for hosted agents (ChatGPT, bots). An HTTPS redirect means a
 link someone else sends the owner can deliver access to that someone, so the
 approval page names the host access goes to and approving stays the owner's
-call. Every client is public and proves itself with PKCE; a client that asks
+call. A request the server refuses gets an error page, never a redirect, so
+the browser reaches a registered redirect only after the owner decides. Every client is public and proves itself with PKCE; a client that asks
 for a secret is registered without one. Client registration is stateless, so an unauthenticated caller cannot grow server
 state. Approval spends a one-time pairing code, or uses a browser session with
 `access:write`.
@@ -49,9 +50,8 @@ above its ceiling. Inside MCP the credential sets the limits and tool
 parameters only pick targets; see
 [threadAccess](../../apps/server/src/mcp/threadAccess.ts).
 
-Issuer and resource URLs come from the request's Host and
-`X-Forwarded-Proto`. A proxy that rewrites Host or drops the protocol header
-breaks sign-in.
+Issuer and resource URLs come from the request's Host. No proxy sits in front of
+the server, so it trusts no `X-Forwarded-*` header.
 
 Bearer clients obtain short-lived WebSocket tickets through authenticated HTTP so
 long-lived tokens stay out of socket URLs. A ticket names the route it opens: the

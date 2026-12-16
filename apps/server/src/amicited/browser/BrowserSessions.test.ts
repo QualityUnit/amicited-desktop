@@ -33,6 +33,7 @@ it.effect("signs in and checks in the desktop app's browser, or the server's wit
         Layer.mergeAll(
           Layer.succeed(BrowserBridge, {
             port: 47615,
+            pairingUrl: () => "http://127.0.0.1:47615/#pairing",
             current: Effect.succeed(firefox),
             awaitConnection: () => Effect.succeed(firefox),
             subscribe: () => () => {},
@@ -94,6 +95,7 @@ it.effect("uses the connector once chosen, remembers it, and relaunches the brow
       Layer.mergeAll(
         Layer.succeed(BrowserBridge, {
           port: 47615,
+          pairingUrl: () => "http://127.0.0.1:47615/#pairing",
           current: Effect.sync(() => connector),
           awaitConnection: () =>
             Effect.sync(() => {
@@ -129,6 +131,7 @@ it.effect("uses the connector once chosen, remembers it, and relaunches the brow
     yield* session((s) =>
       Effect.gen(function* () {
         yield* s.use("connector");
+        assert.deepEqual(launched, ["http://127.0.0.1:47615/#pairing"]);
         connector = firefox;
         assert.equal((yield* s.open("perplexity")).page.browser, "Firefox 156.0");
         assert.equal((yield* s.mode).use, "connector");
@@ -138,14 +141,20 @@ it.effect("uses the connector once chosen, remembers it, and relaunches the brow
     connector = null;
     const relaunched = yield* session((s) => s.open("perplexity"));
     assert.equal(relaunched.page.driver, "extension");
-    assert.deepEqual(launched, ["http://127.0.0.1:47615/"]);
+    assert.deepEqual(launched, [
+      "http://127.0.0.1:47615/#pairing",
+      "http://127.0.0.1:47615/#pairing",
+    ]);
 
     // A connector in a browser that is not the default reconnects on its own; wait for it.
     connector = null;
     defaultBrowser = "google-chrome.desktop";
     const reconnected = yield* session((s) => s.open("perplexity"));
     assert.equal(reconnected.page.driver, "extension");
-    assert.deepEqual(launched, ["http://127.0.0.1:47615/"]);
+    assert.deepEqual(launched, [
+      "http://127.0.0.1:47615/#pairing",
+      "http://127.0.0.1:47615/#pairing",
+    ]);
 
     // A chosen connector that never connects fails the ask instead of using other sign-ins.
     connector = null;
@@ -198,6 +207,7 @@ const managedOnly = (
       Layer.mergeAll(
         Layer.succeed(BrowserBridge, {
           port: 47615,
+          pairingUrl: () => "http://127.0.0.1:47615/#pairing",
           current: Effect.succeed(null),
           awaitConnection: () => Effect.succeed(null),
           subscribe: () => () => {},

@@ -344,3 +344,44 @@ export const chatgptCitations = pageScript(
     return [...found.values()];
   },
 );
+
+/**
+ * The search metadata of the open conversation, from the API the signed-in app itself uses.
+ * The signed-out page (`/uc/<id>`) has no such API, so it returns an empty list.
+ */
+export const chatgptSearchMetadata = pageScript(
+  "chatgptSearchMetadata",
+  async (_arg: Record<string, never>): Promise<unknown[]> => {
+    const w = globalThis as unknown as {
+      readonly location: { readonly href: string };
+      fetch(url: string, init?: object): Promise<{ ok: boolean; json(): Promise<unknown> }>;
+    };
+    const id = /\/c\/([0-9a-f-]{8,})/i.exec(new URL(w.location.href).pathname)?.[1];
+    if (!id) return [];
+    try {
+      const session = await w.fetch(new URL("/api/auth/session", w.location.href).href, {
+        credentials: "include",
+      });
+      const token = session.ok
+        ? (((await session.json()) as { accessToken?: unknown } | null)?.accessToken ?? null)
+        : null;
+      if (typeof token !== "string") return [];
+      const response = await w.fetch(
+        new URL(`/backend-api/conversation/${id}`, w.location.href).href,
+        { credentials: "include", headers: { authorization: `Bearer ${token}` } },
+      );
+      if (!response.ok) return [];
+      const body = (await response.json()) as {
+        mapping?: Record<string, { message?: { metadata?: Record<string, unknown> } }>;
+      } | null;
+      return Object.values(body?.mapping ?? {}).flatMap((node) => {
+        const metadata = node.message?.metadata;
+        return metadata
+          ? [metadata.search_queries, metadata.search_model_queries].filter((v) => v != null)
+          : [];
+      });
+    } catch {
+      return [];
+    }
+  },
+);

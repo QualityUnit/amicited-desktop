@@ -1979,10 +1979,6 @@ export const layerWsRpc = (
         "amicited.tracking.detail": ({ runId, threadId }) =>
           tracking.detail(runId ?? threadId ?? ""),
         "amicited.tracking.subscribe": () => tracking.subscribe(),
-        "amicited.tracking.visibility": ({ projectId, days }) =>
-          tracking.visibility(projectId, days),
-        "amicited.tracking.prompt": ({ projectId, promptId, days }) =>
-          tracking.prompt(projectId, promptId, days),
         "amicited.tracking.save": ({ config, replacePromptId }) =>
           tracking.save(config, replacePromptId),
         "amicited.tracking.suggest": (input) => tracking.suggest(input),
@@ -2001,8 +1997,8 @@ export const layerWsRpc = (
           connections.run((e) => e.cancel(connectionId)),
         "amicited.connections.finish": ({ connectionId }) =>
           connections.run((e) => e.finish(connectionId)),
-        "amicited.connections.connect": ({ connectionId, threadId }) =>
-          connections.run((e) => e.connect(connectionId, threadId)),
+        "amicited.connections.connect": ({ connectionId }) =>
+          connections.run((e) => e.connect(connectionId)),
         "amicited.connections.useBrowser": ({ use }) => connections.useBrowser(use),
         "amicited.connections.verify": (input) => tracking.verify(input),
         "amicited.connections.stopVerify": ({ engine }) =>
@@ -2111,14 +2107,19 @@ export const layerWsRpc = (
               new DomainFailure({ message: "Could not read your domains. Please try again." }),
           }).pipe(Effect.tap((domains) => Effect.forkDetach(domainFavicons.sync(domains)))),
         "amicited.domains.inspect": ({ path }) =>
-          Effect.tryPromise({
-            try: () => inspectSiteFiles(path),
-            catch: () =>
-              new DomainFailure({
-                message:
-                  "Could not read this folder. Check that it exists on this computer and try again.",
+          gitWorkflow.isRepository(path).pipe(
+            Effect.orElseSucceed(() => false),
+            Effect.flatMap((git) =>
+              Effect.tryPromise({
+                try: () => inspectSiteFiles(path, git),
+                catch: () =>
+                  new DomainFailure({
+                    message:
+                      "Could not read this folder. Check that it exists on this computer and try again.",
+                  }),
               }),
-          }),
+            ),
+          ),
         "amicited.domains.detectPlatform": ({ website }) =>
           Effect.promise(() => detectSitePlatform(website)),
         "amicited.domains.save": ({ projectId, website, brand, ...metadata }) =>

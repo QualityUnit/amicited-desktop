@@ -71,13 +71,15 @@ exit 7
     env: { PATH: (yield* HostProcess.Environment).PATH },
   });
   assert.equal(tar.exitCode, 0, tar.stderr);
-  const archive = yield* fs.readFile(path.join(root, "release", archiveName));
-  let checksum = NodeCrypto.createHash("sha256").update(archive).digest("hex");
+  let archive: Uint8Array = yield* fs.readFile(path.join(root, "release", archiveName));
+  const sha256 = (bytes: Uint8Array) => NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+  const checksumsPath = path.join(root, "release", "SHA256SUMS");
+  yield* fs.writeFileString(checksumsPath, `${sha256(archive)}  ${archiveName}\n`);
   const requests: Array<string> = [];
   const server = NodeHttp.createServer((request, response) => {
     requests.push(request.url ?? "");
     if (request.url === `/v${VERSION}/SHA256SUMS`) {
-      response.end(`${checksum}  ${archiveName}\n`);
+      response.end(`${sha256(archive)}  ${archiveName}\n`);
     } else if (request.url === `/v${VERSION}/${archiveName}`) {
       response.writeHead(200, { "Content-Length": archive.length }).end(archive);
     } else {
@@ -97,9 +99,11 @@ exit 7
   if (address === null || typeof address === "string") return yield* Effect.die("no TCP address");
   return {
     baseUrl: `http://127.0.0.1:${address.port}`,
+    checksumsPath,
     requests,
-    corruptChecksum: () => {
-      checksum = "0".repeat(64);
+    /** Swaps the archive and the release's SHA256SUMS together, as a release writer could. */
+    replaceArchive: () => {
+      archive = new TextEncoder().encode("replaced archive");
     },
   };
 });
@@ -112,9 +116,11 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "amicited-npm-launcher-test-" });
+        const release = yield* serveFakeRelease(root);
         const output = yield* buildNpmLauncher({
           version: VERSION,
           outputDir: path.join(root, "out"),
+          checksums: release.checksumsPath,
         });
 
         const manifest = yield* decodeManifest(
@@ -142,7 +148,6 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         assert.equal(unpack.exitCode, 0, unpack.stderr);
         const packageDir = path.join(installed, "package");
 
-        const release = yield* serveFakeRelease(root);
         const home = path.join(root, "home");
         const env = {
           PATH: (yield* HostProcess.Environment).PATH,
@@ -338,7 +343,18 @@ fs.readFileSync = (file, ...rest) => {
           [VERSION],
         );
 
-        release.corruptChecksum();
+        const plainHttp = yield* run(process.execPath, [launcher, "--version"], {
+          cwd: root,
+          env: {
+            ...env,
+            AMICITED_HOME: path.join(root, "http-home"),
+            AMICITED_RELEASE_BASE_URL: "http://127.0.0.1:80@releases.example",
+          },
+        });
+        assert.equal(plainHttp.exitCode, 1);
+        assert.include(plainHttp.stderr, "AMICITED_RELEASE_BASE_URL must use https");
+
+        release.replaceArchive();
         const corrupt = yield* run(process.execPath, [launcher, "--version"], {
           cwd: root,
           env: { ...env, AMICITED_HOME: path.join(root, "other-home") },
@@ -366,11 +382,12 @@ fs.readFileSync = (file, ...rest) => {
           const root = yield* fs.makeTempDirectoryScoped({
             prefix: "amicited-npm-validation-test-",
           });
+          const release = yield* serveFakeRelease(root, executable);
           const output = yield* buildNpmLauncher({
             version: VERSION,
             outputDir: path.join(root, "out"),
+            checksums: release.checksumsPath,
           });
-          const release = yield* serveFakeRelease(root, executable);
           const home = path.join(root, "home");
           const dir = path.join(home, "runtime/versions", VERSION);
           const probeTimeoutHook = path.join(root, "probe-timeout.mjs");

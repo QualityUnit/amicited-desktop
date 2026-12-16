@@ -588,16 +588,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           );
 
         yield* upgrade({ origin: "http://192.168.1.50:3773" });
-        yield* upgrade({
-          origin: "https://box.tail1234.ts.net",
-          "x-forwarded-host": "box.tail1234.ts.net",
-        });
         yield* upgrade({ origin: "amicited://app" });
         yield* upgrade({ origin: "http://localhost:5733" });
         yield* upgrade({});
 
         const otherPort = yield* Effect.flip(upgrade({ origin: "http://192.168.1.50:8080" }));
         expect(otherPort._tag).toBe("ServerAuthInvalidCredentialError");
+        // No proxy sits in front of this server, so X-Forwarded-Host vouches for nothing.
+        const forwarded = yield* Effect.flip(
+          upgrade({
+            origin: "https://box.tail1234.ts.net",
+            "x-forwarded-host": "box.tail1234.ts.net",
+          }),
+        );
+        expect(forwarded._tag).toBe("ServerAuthInvalidCredentialError");
         const opaque = yield* Effect.flip(upgrade({ origin: "null" }));
         expect(opaque._tag).toBe("ServerAuthInvalidCredentialError");
       }).pipe(

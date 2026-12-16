@@ -1,5 +1,5 @@
 diff --git a/dist/src/connection/spawn.d.ts b/dist/src/connection/spawn.d.ts
-index b67e690eae07748e6aee2c8ee59bbfef13b2eea8..581ef3e9184da89cde8471a8fe03c86209ac7c81 100644
+index 8367320..5d4f847 100644
 --- a/dist/src/connection/spawn.d.ts
 +++ b/dist/src/connection/spawn.d.ts
 @@ -20,6 +20,8 @@ export interface SpawnMspConnectionOptions {
@@ -8,23 +8,23 @@ index b67e690eae07748e6aee2c8ee59bbfef13b2eea8..581ef3e9184da89cde8471a8fe03c862
      readonly shutdownTimeoutMs?: number;
 +    /** Raw process exit, before inherited stdio drains and `exited` settles. */
 +    readonly onProcessExit?: (exit: ProcessExit) => void;
- }
- /**
-  * How the host process ended: its exit code, or the signal that ended it.
-@@ -74,6 +76,8 @@ export interface MuseServeChildOptions {
+     /** See {@link MuseServeChildOptions.spawnFn}. */
+     readonly spawnFn?: MuseServeChildOptions["spawnFn"];
+     /**
+@@ -96,6 +98,8 @@ export interface MuseServeChildOptions {
       * `0..2147483647`; anything else throws `RangeError` at spawn.
       */
      readonly shutdownTimeoutMs?: number;
 +    /** Raw process exit, before inherited stdio drains and `exited` settles. */
 +    readonly onProcessExit?: (exit: ProcessExit) => void;
      /**
-      * Deterministic-test seam; production always uses `child_process.spawn`.
-      * A stub here observes the exact options the call site passes, so a
+      * Replaces `child_process.spawn`, e.g. with an in-memory fake host. It is
+      * called once as `spawnFn(museBin, args, options)` with the exact options
 diff --git a/dist/src/connection/spawn.js b/dist/src/connection/spawn.js
-index 28aeb6246ba937c5321f1393dc120eface0707f3..0c835bb9d45a73eacd6a35b5e589191f04104537 100644
+index fa9f5e0..b158b02 100644
 --- a/dist/src/connection/spawn.js
 +++ b/dist/src/connection/spawn.js
-@@ -390,7 +390,10 @@ export class MuseServeChild {
+@@ -461,7 +461,10 @@ export class MuseServeChild {
              detached: ownsProcessGroup,
          });
          const spawnChild = options.spawnFn ?? spawn;
@@ -36,8 +36,8 @@ index 28aeb6246ba937c5321f1393dc120eface0707f3..0c835bb9d45a73eacd6a35b5e589191f
      }
      get stderrTail() {
          return this.#tail.lines();
-@@ -414,6 +417,7 @@ export class MspHandshake {
-     constructor(options) {
+@@ -491,6 +494,7 @@ export class MspHandshake {
+             throw abortError(options.signal.reason);
          this.child = MuseServeChild.spawn({
              museBin: options.command,
 +            ...(options.onProcessExit === undefined ? {} : { onProcessExit: options.onProcessExit }),

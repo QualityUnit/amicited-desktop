@@ -1,5 +1,5 @@
 import { SERVICE_NAME } from "@amicited/identity";
-import { sha256 } from "@noble/hashes/sha2";
+import { sha256 } from "@noble/hashes/sha2.js";
 
 export interface DesktopAppControlAddress {
   readonly address: string;

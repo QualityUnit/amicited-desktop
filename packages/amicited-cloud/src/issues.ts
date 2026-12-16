@@ -136,7 +136,7 @@ export function analyzeVisibilityPrompt(hostname: string): string {
   return [
     `Analyze the AI visibility of ${hostname} and file Issues for what to change on the website.`,
     "",
-    "The data is this computer's daily answers from AI apps to the website's tracked prompts. Read it with amicited_tracking (action results), and read the existing Issues with issues_list (status all).",
+    "The data is the website's AI answers in AmICited, including the ones this computer checks daily and uploads. Find the prompt and answer tools with amicited_cloud_discover and read them with amicited_cloud_call, and read the existing Issues with issues_list (status all).",
     "",
     "Look at:",
     `- prompts where ${hostname} is not cited or ranks low`,

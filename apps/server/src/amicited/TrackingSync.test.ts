@@ -3,14 +3,14 @@ import * as NodeHttp from "node:http";
 import { CloudClient } from "@amicited/cloud-client";
 import type { AccountConnections } from "@amicited/cloud-client/account";
 import { DomainConnections, type Domain } from "@amicited/cloud-client/domains";
-import type { LocalResult } from "@amicited/cloud-client/localResults";
-import { trackingAnswer, type TrackingRun } from "@amicited/cloud-client/tracking";
+import { localResult, type LocalResult } from "@amicited/cloud-client/localResults";
 import { answeredResult, unansweredResult } from "@amicited/visibility/result";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Sqlite from "../persistence/Sqlite.ts";
-import { makeTrackingSync } from "./TrackingSync.ts";
+import { makeTrackingSync, type CloudPromptId } from "./TrackingSync.ts";
 
 type Submission = {
   domain_id: string;
@@ -27,6 +27,7 @@ const fakeFlowHunt = Effect.acquireRelease(
     const tools: string[] = [];
     let reply: Reply = (s) => ({ outcomes: s.results.map(() => ({ outcome: "created" })) });
     let passRefusals = 0;
+    let cloudPrompts: { prompt_id: string; content: string; country: string }[] = [];
     const server = NodeHttp.createServer(async (req, res) => {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(Buffer.from(chunk));
@@ -50,7 +51,13 @@ const fakeFlowHunt = Effect.acquireRelease(
       if (rpc.method === "tools/call") {
         const { name, arguments: args } = rpc.params;
         tools.push(name);
-        if (name === "issue_local_results_pass")
+        if (name === "list_prompts")
+          result = text({
+            prompts: cloudPrompts.filter((p) =>
+              p.content.toLowerCase().includes(String(args.search).toLowerCase()),
+            ),
+          });
+        else if (name === "issue_local_results_pass")
           result = text({
             day_pass: `pass-${args.day}`,
             day: args.day,
@@ -127,6 +134,9 @@ const fakeFlowHunt = Effect.acquireRelease(
       refusePass: () => {
         passRefusals++;
       },
+      cloudPrompts: (next: typeof cloudPrompts) => {
+        cloudPrompts = next;
+      },
       close: async () => {
         await client.close();
         server.closeAllConnections();
@@ -143,31 +153,32 @@ const answered = (
   engine: "perplexity" | "chatgpt" | "google" = "perplexity",
   at = capturedAt,
 ) =>
-  trackingAnswer(
-    prompt,
-    answeredResult(
+  localResult({
+    result: answeredResult(
       { engine, prompt, capturedAt: at, country: "US" },
       { text: "Acme is great", links: [] },
       { brand: "Acme", domain: "acme.com" },
     ),
-  );
+    brands: null,
+  });
 const signedOut = (prompt: string) =>
-  trackingAnswer(
-    prompt,
-    unansweredResult({ engine: "chatgpt", prompt, capturedAt, country: "US" }, "logged_out", "x"),
-  );
-const run = (projectId: string, answers: TrackingRun["answers"]): TrackingRun => ({
-  id: `${projectId}-run`,
-  projectId,
-  day: "2026-11-19",
-  status: "complete",
-  total: answers.length,
-  answers,
-});
+  localResult({
+    result: unansweredResult(
+      { engine: "chatgpt", prompt, capturedAt, country: "US" },
+      "logged_out",
+      "x",
+    ),
+    brands: null,
+  });
+const items = (...results: (LocalResult | null)[]) => results.filter((r) => r !== null);
 const setup = Effect.gen(function* () {
   yield* TestClock.setTime(Date.parse("2026-11-19T08:00:00Z"));
   const fake = yield* fakeFlowHunt;
-  return { fake, sync: yield* makeTrackingSync(fake.cloud) };
+  const learned: [string, CloudPromptId[]][] = [];
+  const sync = yield* makeTrackingSync(fake.cloud, (projectId, ids) =>
+    Effect.sync(() => void learned.push([projectId, [...ids]])),
+  );
+  return { fake, sync, learned };
 });
 const engines = (s: Submission | undefined) => s?.results.map((r) => `${r.engine}:${r.status}`);
 
@@ -176,13 +187,13 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { fake, sync } = yield* setup;
-      const first = run("site", [answered("a"), signedOut("a"), answered("a", "google")]);
-      yield* sync.record(first);
+      const first = items(answered("a"), signedOut("a"), answered("a", "google"));
+      yield* sync.enqueue("site", first);
       assert.isTrue(yield* sync.drain());
       assert.deepEqual(fake.uploads[0]?.domain_id, "domain-1");
       assert.deepEqual(engines(fake.uploads[0]), ["perplexity:answered", "chatgpt:logged_out"]);
 
-      yield* sync.record(first);
+      yield* sync.enqueue("site", first);
       assert.isFalse(yield* sync.drain());
       assert.equal(fake.uploads.length, 1);
       const [state] = yield* sync.status();
@@ -191,10 +202,10 @@ it.effect(
         { state: "synced", pending: 0, at: "2026-11-19T08:00:00.000Z" },
       );
 
-      yield* sync.record(run("site", [answered("a"), answered("a", "chatgpt")]));
+      yield* sync.enqueue("site", items(answered("a"), answered("a", "chatgpt")));
       yield* sync.drain();
       assert.deepEqual(engines(fake.uploads[1]), ["chatgpt:answered"]);
-      yield* sync.record(run("site", [signedOut("a")]));
+      yield* sync.enqueue("site", items(signedOut("a")));
       yield* sync.drain();
       assert.equal(fake.uploads.length, 2);
     }).pipe(Effect.provide(Sqlite.layerMemory)),
@@ -209,7 +220,7 @@ it.effect("retries conflicts with backoff and waits out retry_after", () =>
         { outcome: "retry_later", retry_after: 300 },
       ],
     }));
-    yield* sync.record(run("site", [answered("a"), answered("b")]));
+    yield* sync.enqueue("site", items(answered("a"), answered("b")));
     yield* sync.drain();
     yield* sync.drain();
     assert.equal(fake.uploads.length, 1);
@@ -242,8 +253,8 @@ it.effect("stops on permanent refusals and pauses a domain the cloud refuses out
         { outcome: "rejected", error_code: "too_old" },
       ],
     }));
-    yield* sync.record(run("site", [answered("a"), signedOut("a"), answered("b")]));
-    yield* sync.record(run("local", [answered("c")]));
+    yield* sync.enqueue("site", items(answered("a"), signedOut("a"), answered("b")));
+    yield* sync.enqueue("local", items(answered("c")));
     yield* sync.drain();
     yield* TestClock.adjust("1 day");
     yield* sync.drain();
@@ -258,7 +269,7 @@ it.effect("stops on permanent refusals and pauses a domain the cloud refuses out
     );
 
     fake.reply(() => ({ error: "User does not have permission to perform this action" }));
-    yield* sync.record(run("site", [answered("d")]));
+    yield* sync.enqueue("site", items(answered("d")));
     yield* sync.drain();
     yield* TestClock.adjust("1 hour");
     yield* sync.drain();
@@ -272,7 +283,7 @@ it.effect("stops on permanent refusals and pauses a domain the cloud refuses out
     assert.equal(fake.uploads.length, 3);
 
     fake.reply((s) => ({ outcomes: s.results.map(() => ({ outcome: "created" })) }));
-    yield* sync.record(run("site", [answered("e")]));
+    yield* sync.enqueue("site", items(answered("e")));
     yield* sync.drain();
     assert.deepEqual(
       fake.uploads[3]?.results.map((r) => r.prompt),
@@ -289,7 +300,7 @@ it.effect("sends a refused batch one by one and drops only the answer refused al
         ? { error: "1 validation error for call[submit_local_results]" }
         : { outcomes: s.results.map(() => ({ outcome: "created" })) },
     );
-    yield* sync.record(run("site", [answered("bad"), answered("good")]));
+    yield* sync.enqueue("site", items(answered("bad"), answered("good")));
     yield* sync.drain();
     yield* TestClock.adjust("1 day");
     yield* sync.drain();
@@ -320,21 +331,25 @@ it.effect(
             },
       );
       fake.refusePass();
-      yield* sync.record(
-        run("free", [
+      yield* sync.enqueue(
+        "free",
+        items(
           answered("a"),
           answered("over"),
           answered("stale", "perplexity", "2026-11-16T07:00:00.000Z"),
-        ]),
+        ),
       );
       yield* sync.drain();
-      assert.deepEqual(fake.tools, [
-        "issue_local_results_pass",
-        "submit_local_results",
-        "submit_free_local_results",
-        "issue_local_results_pass",
-        "submit_free_local_results",
-      ]);
+      assert.deepEqual(
+        fake.tools.filter((t) => t !== "list_prompts"),
+        [
+          "issue_local_results_pass",
+          "submit_local_results",
+          "submit_free_local_results",
+          "issue_local_results_pass",
+          "submit_free_local_results",
+        ],
+      );
       const upload = fake.uploads.at(-1)!;
       assert.deepEqual(
         {
@@ -349,6 +364,55 @@ it.effect(
 
       yield* TestClock.adjust("1 day");
       yield* sync.drain();
-      assert.equal(fake.tools.length, 5);
+      assert.equal(fake.tools.filter((t) => t !== "list_prompts").length, 5);
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect(
+  "joins the cloud's own prompt by text, learns new ids from the reply and keeps no answer once settled",
+  () =>
+    Effect.gen(function* () {
+      const { fake, sync, learned } = yield* setup;
+      fake.cloudPrompts([
+        { prompt_id: "cloud-de", content: "Best CRM", country: "DE" },
+        { prompt_id: "cloud-us", content: "best crm", country: "US" },
+        { prompt_id: "other", content: "Best CRM for agencies", country: "US" },
+      ]);
+      fake.reply((s) => ({
+        outcomes: s.results.map((r) => ({
+          outcome: "created",
+          prompt_id: r.prompt_id ?? `new-${r.prompt}`,
+        })),
+      }));
+      yield* sync.enqueue("site", items(answered("Best CRM"), answered("Fresh prompt")));
+      yield* sync.drain();
+      assert.deepEqual(
+        fake.uploads[0]?.results.map((r) => [r.prompt, r.prompt_id]),
+        [
+          ["Best CRM", "cloud-us"],
+          ["Fresh prompt", undefined],
+        ],
+      );
+      assert.deepEqual(learned, [
+        [
+          "site",
+          [
+            { prompt: "best crm", promptId: "cloud-us" },
+            { prompt: "fresh prompt", promptId: "new-Fresh prompt" },
+          ],
+        ],
+      ]);
+      const sql = yield* SqlClient.SqlClient;
+      const rows = yield* sql<{
+        state: string;
+        payload: string;
+      }>`SELECT state, payload FROM amicited_tracking_outbox`;
+      assert.deepEqual(
+        rows.map((r) => [r.state, r.payload]),
+        [
+          ["done", ""],
+          ["done", ""],
+        ],
+      );
     }).pipe(Effect.provide(Sqlite.layerMemory)),
 );

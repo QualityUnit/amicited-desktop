@@ -30,7 +30,7 @@ it.effect("applies a domain's live favicon once and keeps the user's later choic
     const fs = yield* FileSystem.FileSystem;
     const requests: Array<string> = [];
     const shells = new Map<string, OrchestrationProjectShell>(
-      ["site", "custom"].map((id) => [
+      ["site", "custom", "ip"].map((id) => [
         id,
         {
           id: ProjectId.make(id),
@@ -67,6 +67,7 @@ it.effect("applies a domain's live favicon once and keeps the user's later choic
     const domains = [
       { projectId: "site", hostname: "site.com" },
       { projectId: "custom", hostname: "custom.com" },
+      { projectId: "ip", hostname: "192.168.1.1" },
     ];
 
     yield* favicons.sync(domains);

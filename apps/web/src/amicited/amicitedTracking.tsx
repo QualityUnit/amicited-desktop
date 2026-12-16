@@ -98,18 +98,21 @@ export function useTracking(destination?: EnvironmentId) {
     detail,
   };
 }
-/** One collected answer: its excerpt or failure reason, and the links it cited. */
+/** How one ask ended; the answer itself, with its sources, is read in AmICited. */
 export function AnswerDialog({
   answer,
+  cloudUrl,
   onClose,
 }: {
   answer: TrackingAnswer | null;
+  /** The prompt's answers in AmICited; missing until the website is in a workspace. */
+  cloudUrl?: string | undefined;
   onClose(): void;
 }) {
   const popup = useRef<HTMLDivElement>(null);
+  const answered = answer?.status === "answered";
   return (
     <Dialog open={answer !== null} onOpenChange={(open) => !open && onClose()}>
-      {/* Focusing the first source link would scroll a long answer to its end. */}
       <DialogPopup ref={popup} initialFocus={popup}>
         <DialogHeader>
           <DialogTitle>{answer ? engineLabel(answer.engine) : "Answer"}</DialogTitle>
@@ -120,18 +123,24 @@ export function AnswerDialog({
             {answerStatus(answer ?? undefined)}
             {answer?.capturedAt && ` · ${new Date(answer.capturedAt).toLocaleString()}`}
           </p>
-          <p className="whitespace-pre-wrap">
-            {answer?.text || answer?.excerpt || answer?.reason || "No answer was collected."}
-          </p>
-          {[...new Set(answer?.sources?.map((source) => source.url) ?? answer?.citations)]
-            .filter((url) => /^https?:\/\//i.test(url))
-            .map((url) => (
-              <p key={url}>
-                <a href={url} target="_blank" rel="noreferrer">
-                  {url}
-                </a>
-              </p>
-            ))}
+          {answered ? (
+            <p>
+              {answer.mentioned
+                ? `Your brand is named${answer.position ? `, #${answer.position} of the brands it lists` : ""}${answer.cited ? ", and your site is cited" : ""}.`
+                : answer.cited
+                  ? "Your site is cited, but your brand is not named."
+                  : "Your brand is not named."}
+              {answer.competitorsMentioned.length > 0 &&
+                ` Also named: ${answer.competitorsMentioned.slice(0, 8).join(", ")}.`}
+            </p>
+          ) : (
+            <p className="whitespace-pre-wrap">{answer?.reason ?? "No answer was collected."}</p>
+          )}
+          {answered && cloudUrl && (
+            <MarketingLink href={cloudUrl}>
+              Read the answer and its sources in AmICited
+            </MarketingLink>
+          )}
           {answer?.status === "needs_sign_in" && (
             <MarketingLink href="/marketing-settings">Sign in again in Connections</MarketingLink>
           )}

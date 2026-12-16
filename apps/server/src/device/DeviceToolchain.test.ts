@@ -29,12 +29,15 @@ it.effect("failed installation cleans staging and exposes only a safe failure me
       stdoutInvalidUtf8: false,
       stderrInvalidUtf8: false,
     };
+    const installs: Array<ReadonlyArray<string>> = [];
     const error = yield* ensureDeviceHub(baseDir).pipe(
       Effect.provideService(ProcessRunner.ProcessRunner, {
-        run: () => Effect.succeed(result),
+        run: (input) => Effect.sync(() => installs.push(input.args)).pipe(Effect.as(result)),
       }),
       Effect.flip,
     );
+    // No package in the pinned trees needs an install script, so none may run.
+    expect(installs).toEqual([expect.arrayContaining(["install", "--ignore-scripts"])]);
     expect(error.message).toBe(
       "Installing expo-device-hub failed while running npm install (exit code 1).",
     );

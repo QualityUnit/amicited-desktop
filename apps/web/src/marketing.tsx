@@ -24,7 +24,7 @@ import { ToggleGroup, Toggle } from "./components/ui/toggle-group";
 import { SettingsGroup } from "./components/settings/SettingsGroup";
 import { SettingsRow } from "./components/settings/settingsLayout";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "./components/ui/collapsible";
-import { ChevronRight, PlugZap } from "lucide-react";
+import { ChartNoAxesColumnIcon, ChevronRight, PlugZap } from "lucide-react";
 import { ActivityShimmerOverlay } from "./components/chat/TimelineRowParts";
 import {
   WorkspaceBreadcrumb,
@@ -110,6 +110,7 @@ import { IssuesSidebarRow } from "./marketingIssues";
 import { Spotlight } from "./amicited/Spotlight";
 import { AgentsSidebarRow } from "./amicited/AgentsPage";
 import { MarketerSettingsDialog } from "./amicited/MarketerSettings";
+import { UsagePage } from "./components/usage/UsagePage";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
 
 const KitButton = ({
@@ -300,11 +301,12 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
   const path = useLocation({ select: (location) => location.pathname });
   const hash = useLocation({ select: (location) => location.hash });
   const navigate = useNavigate();
-  // Settings opens as a dialog over the page that opened it, as in T3.
+  // Settings and Usage open as dialogs over the page that opened them, as in T3.
   const settingsOpen = path === "/settings" || path.startsWith("/settings/");
+  const usageOpen = path === "/usage";
   const [mainPath, setMainPath] = useState(path);
-  if (!settingsOpen && mainPath !== path) setMainPath(path);
-  const page = settingsOpen ? mainPath : path;
+  if (!settingsOpen && !usageOpen && mainPath !== path) setMainPath(path);
+  const page = settingsOpen || usageOpen ? mainPath : path;
   return mode === "marketer" ? (
     <MarketingUiContext value={marketingUi}>
       <MarketingSetupHost>
@@ -356,6 +358,7 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   {[
                     ["Settings", "/settings/general", Settings],
                     ["Connections", "/marketing-settings", PlugZap],
+                    ["Usage", "/usage", ChartNoAxesColumnIcon],
                   ].map(([label, href, Icon]) => (
                     <SidebarMenuItem key={String(label)} className="shrink-0">
                       <SidebarMenuButton
@@ -380,6 +383,7 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
           <DomainMigration />
           <Spotlight />
           {settingsOpen && <MarketerSettingsDialog path={path} />}
+          {usageOpen && <UsagePage />}
           <MarketerShell
             externalSidebar
             desktop={isElectron}
@@ -409,17 +413,6 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
               <AiVisibilityPage />
             ) : page === "/marketing-settings" ? (
               <ConnectionsHub />
-            ) : page === "/usage" ? (
-              <div className="am-page">
-                <h1>Your AI plan usage</h1>
-                <p>
-                  These limits come from your AI subscriptions. Local website checks do not use your
-                  AI allowance.
-                </p>
-                <section className="am-card">
-                  <MarketingSubscriptions usageLink={false} />
-                </section>
-              </div>
             ) : ["/pull-requests", "/source-control"].includes(page) ? (
               <MarketingHome />
             ) : (

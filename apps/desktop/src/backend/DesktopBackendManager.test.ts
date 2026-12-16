@@ -6,6 +6,8 @@ import {
   DesktopTelemetryControlMessage,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { desktopBackendIdentityProof } from "@t3tools/shared/desktopBootstrapToken";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -154,6 +156,7 @@ function makeTestInstance(input: MakeInstanceInput) {
     }),
     input.spawnerLayer,
     input.httpClientLayer ?? layerHealthyHttpClient,
+    NodeCrypto.layer,
     Layer.succeed(DesktopObservability.DesktopBackendOutputLogFactory, {
       forInstance: () => Effect.succeed(stubLog),
     } satisfies DesktopObservability.DesktopBackendOutputLogFactory["Service"]),
@@ -230,6 +233,87 @@ describe("DesktopBackendManager", () => {
         yield* instance.stop();
         assert.isFalse(yield* instance.waitForReady(Duration.seconds(15)));
       }),
+    ),
+  );
+
+  it.effect("is ready only once the listener proves it holds the bootstrap secret", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const secret = "bootstrap-secret";
+        const genuine = yield* Ref.make(false);
+        const nonces: Array<string> = [];
+        const exit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+        const instance = yield* makeTestInstance({
+          config: {
+            ...baseConfig,
+            bootstrap: { ...baseConfig.bootstrap, desktopBootstrapSecret: secret },
+          },
+          spawnerLayer: Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() =>
+              Effect.acquireRelease(
+                Effect.succeed(makeProcess({ exitCode: Deferred.await(exit) })),
+                () => Deferred.succeed(exit, ChildProcessSpawner.ExitCode(0)),
+              ),
+            ),
+          ),
+          httpClientLayer: layerHttpClient((request) =>
+            Effect.gen(function* () {
+              const nonce = new URL(request.url).searchParams.get("nonce") ?? "";
+              nonces.push(nonce);
+              // A port squatter answers 200 but cannot sign the nonce.
+              if (!(yield* Ref.get(genuine))) {
+                return HttpClientResponse.fromWeb(request, new Response("{}"));
+              }
+              const proof = yield* desktopBackendIdentityProof(secret, 3773, nonce);
+              return HttpClientResponse.fromWeb(request, new Response(proof));
+            }).pipe(Effect.provide(NodeCrypto.layer)),
+          ),
+        });
+        yield* instance.start;
+        const squatted = yield* instance.waitForReady(Duration.seconds(1)).pipe(Effect.forkChild);
+        yield* TestClock.adjust(Duration.seconds(1));
+        assert.isFalse(yield* Fiber.join(squatted));
+        assert.isAbove(nonces.length, 1);
+        assert.isTrue(nonces.every((nonce) => /^[0-9a-f]{32}$/.test(nonce)));
+
+        yield* Ref.set(genuine, true);
+        const verified = yield* instance.waitForReady(Duration.seconds(1)).pipe(Effect.forkChild);
+        yield* TestClock.adjust(Duration.seconds(1));
+        assert.isTrue(yield* Fiber.join(verified));
+      }).pipe(Effect.provide(TestClock.layer())),
+    ),
+  );
+
+  it.effect("reports a ready backend's exit before its output finishes draining", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const ready = yield* Deferred.make<void>();
+        const shutdown = yield* Deferred.make<void>();
+        const exit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+        const instance = yield* makeTestInstance({
+          spawnerLayer: Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() =>
+              // A grandchild holding stdout open keeps the drain waiting after the exit.
+              Effect.succeed(makeProcess({ stdout: Stream.never, exitCode: Deferred.await(exit) })),
+            ),
+          ),
+          onReady: Deferred.succeed(ready, undefined).pipe(Effect.asVoid),
+          onShutdown: Deferred.succeed(shutdown, undefined).pipe(Effect.asVoid),
+        });
+        yield* instance.start;
+        yield* Deferred.await(ready);
+
+        yield* Deferred.succeed(exit, ChildProcessSpawner.ExitCode(1));
+        const notified = yield* Deferred.await(shutdown).pipe(
+          Effect.timeoutOption(Duration.seconds(1)),
+          Effect.forkChild,
+        );
+        yield* TestClock.adjust(Duration.seconds(1));
+        assert.isTrue(Option.isSome(yield* Fiber.join(notified)));
+        assert.isFalse((yield* instance.snapshot).ready);
+      }).pipe(Effect.provide(TestClock.layer())),
     ),
   );
 
@@ -334,7 +418,10 @@ describe("DesktopBackendManager", () => {
       const exit = yield* DesktopBackendManager.runBackendProcess({
         ...baseConfig,
         desktopTelemetryStream: Stream.empty,
-      }).pipe(Effect.scoped, Effect.provide(Layer.merge(layerSpawner, layerHealthyHttpClient)));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.mergeAll(layerSpawner, layerHealthyHttpClient, NodeCrypto.layer)),
+      );
 
       assert.deepEqual(exit, { code: Option.none(), reason: "killed by SIGKILL" });
     }),
@@ -366,7 +453,7 @@ describe("DesktopBackendManager", () => {
           desktopTelemetryStream: Stream.empty,
           onExitObserved: () => Deferred.succeed(exitObserved, void 0).pipe(Effect.asVoid),
         }).pipe(
-          Effect.provide(Layer.merge(layerSpawner, layerHealthyHttpClient)),
+          Effect.provide(Layer.mergeAll(layerSpawner, layerHealthyHttpClient, NodeCrypto.layer)),
           Effect.forkChild,
         );
 
@@ -376,6 +463,46 @@ describe("DesktopBackendManager", () => {
         yield* Deferred.succeed(finishOutputDrain, void 0);
         assert.equal((yield* Fiber.join(runFiber)).code.pipe(Option.getOrUndefined), 1);
       }),
+    ),
+  );
+
+  it.effect("drops a readiness answer that arrives after the backend exited", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const probeSent = yield* Deferred.make<void>();
+        const exitObserved = yield* Deferred.make<void>();
+        const exit = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+        const readyCalls = yield* Ref.make(0);
+        const layerSpawner = Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.succeed(makeProcess({ stdout: Stream.never, exitCode: Deferred.await(exit) })),
+          ),
+        );
+        // The answer was in flight when the backend died.
+        const layerLateHttpClient = layerHttpClient((request) =>
+          Deferred.succeed(probeSent, undefined).pipe(
+            Effect.andThen(Deferred.await(exitObserved)),
+            Effect.as(responseForRequest(request, 200)),
+          ),
+        );
+
+        const run = yield* DesktopBackendManager.runBackendProcess({
+          ...baseConfig,
+          desktopTelemetryStream: Stream.empty,
+          outputDrainTimeout: Duration.seconds(1),
+          onExitObserved: () => Deferred.succeed(exitObserved, undefined).pipe(Effect.asVoid),
+          onReady: () => Ref.update(readyCalls, (n) => n + 1),
+        }).pipe(
+          Effect.provide(Layer.mergeAll(layerSpawner, layerLateHttpClient, NodeCrypto.layer)),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(probeSent);
+        yield* Deferred.succeed(exit, ChildProcessSpawner.ExitCode(1));
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* Fiber.join(run);
+        assert.strictEqual(yield* Ref.get(readyCalls), 0);
+      }).pipe(Effect.provide(TestClock.layer())),
     ),
   );
 

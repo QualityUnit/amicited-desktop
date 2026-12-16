@@ -436,13 +436,20 @@ async function waitForReplayDelay(afterMs: number, signal: AbortSignal): Promise
 function stableClaudeQueryOptions(
   options: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions,
 ): ClaudeAdapterV2.ClaudeAgentSdkQueryOptions {
+  // Hook trust comes from the host's Claude trust record, not from the recorded scenario.
+  const { disableAllHooks: _hookTrust, ...settings } =
+    typeof options.settings === "object" ? options.settings : {};
   const stable = {
     model: options.model,
     tools: options.tools,
     permissionMode: options.permissionMode,
     ...(options.allowedTools === undefined ? {} : { allowedTools: options.allowedTools }),
     ...(options.disallowedTools === undefined ? {} : { disallowedTools: options.disallowedTools }),
-    ...(options.settings === undefined ? {} : { settings: options.settings }),
+    ...(typeof options.settings === "string"
+      ? { settings: options.settings }
+      : Object.keys(settings).length === 0
+        ? {}
+        : { settings }),
     ...(options.allowDangerouslySkipPermissions === true
       ? { allowDangerouslySkipPermissions: true }
       : {}),

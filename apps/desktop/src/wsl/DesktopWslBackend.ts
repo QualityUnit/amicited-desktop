@@ -129,7 +129,7 @@ export const layer = Layer.effect(
                 Ref.set(
                   preflightErrorRef,
                   Option.some(
-                    `Another ${PRODUCT_NAME} server is using this distro's data directory, or an older background service is set up for it. Stop that server or pair with it, or try \`${CLI_NAME} update\` in the distro. If the older launcher cannot update, run \`${CLI_NAME} service uninstall\` and optionally reinstall with \`${CLI_NAME} service install\` from a current CLI in the distro. Use \`npx ${CLI_NAME}@latest\` if \`${CLI_NAME}\` is missing or outdated, and pass \`--base-dir\` with the service's data directory to each command.`,
+                    `Another ${PRODUCT_NAME} server is using this distro's data directory, or an older background service is set up for it. Stop that server or pair with it, or try \`${CLI_NAME} update\` in the distro. If the older launcher cannot update, run \`${CLI_NAME} service uninstall\` and optionally reinstall with \`${CLI_NAME} service install\` from a current CLI in the distro. Pass \`--base-dir\` with the service's data directory to each command.`,
                   ),
                 ),
               ),

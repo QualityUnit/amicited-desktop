@@ -13,8 +13,12 @@ import { AmicitedIssues } from "./Issues.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import { liveThreadShell, liveThreadsLayer } from "../mcp/McpToolAccess.testkit.ts";
-const noAudits = Layer.mock(AmicitedIssues)({ isAuditThread: () => Effect.succeed(false) });
+import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+const noAudits = Layer.mock(AmicitedIssues)({ isAuditRun: () => Effect.succeed(false) });
+const liveThreadsLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
+  getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
+  getThreadRecords: () => Effect.succeed({ runs: [], messages: [] } as never),
+});
 const encodeCall = Schema.encodeUnknownEffect(
   Schema.toCodecJson(Schema.toEncoded(CloudToolkit.tools.amicited_cloud_call.successSchema)),
 );
@@ -240,7 +244,7 @@ it.effect("encodes cloud data, refusals and unreadable results at the MCP bounda
   }),
 );
 
-it.effect("asks before an AmICited write unless the thread is the unattended audit", () =>
+it.effect("asks before a delete, and before any write the audit run did not make", () =>
   Effect.gen(function* () {
     const cloud = new CloudClient({
       secrets: { read: async () => undefined, write: async () => {}, clear: async () => {} },
@@ -275,11 +279,17 @@ it.effect("asks before an AmICited write unless the thread is the unattended aud
       }),
       Layer.succeed(AmicitedCloud, cloud),
       Layer.mock(AmicitedIssues)({
-        isAuditThread: (threadId) => Effect.succeed(audit && threadId === "cloud-test"),
+        isAuditRun: (taskId) => Effect.succeed(taskId === "audit-task"),
       }),
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: (id) =>
           Effect.succeed(liveThreadShell(id, { runtimeMode: "approval-required" })),
+        // Whatever thread the audit task is bound to, only a run it started is the audit.
+        getThreadRecords: () =>
+          Effect.succeed({
+            runs: [{ id: "run:mcp-test", userMessageId: "message" }],
+            messages: [{ id: "message", ...(audit ? { scheduledTaskId: "audit-task" } : {}) }],
+          } as never),
       }),
       Layer.succeed(McpInvocationContext.McpInvocationContext, {
         environmentId: EnvironmentId.make("cloud-test"),
@@ -317,11 +327,14 @@ it.effect("asks before an AmICited write unless the thread is the unattended aud
         .pipe(Stream.unwrap, Stream.runCollect);
       expect(pending).toBeUndefined();
       expect(unattended.at(-1)?.result).toMatchObject({ result: { content: [{ text: "done" }] } });
-      yield* toolkit
-        .handle("amicited_cloud_call", { tool: "delete_prompt", arguments: {} })
-        .pipe(Stream.unwrap, Stream.runCollect);
-      expect(pending).toBeUndefined();
-      expect(calls).toEqual(["paid_write", "delete_prompt"]);
+      for (const tool of ["delete_prompt", "platform_upsert_domain_connection"]) {
+        pending = undefined;
+        yield* toolkit
+          .handle("amicited_cloud_call", { tool, arguments: {} })
+          .pipe(Stream.unwrap, Stream.runCollect);
+        expect(pending).toMatchObject({ tool, threadId: "cloud-test" });
+      }
+      expect(calls).toEqual(["paid_write"]);
     }).pipe(
       Effect.provide(
         McpToolAccess.HandlersLayer.layer(layer).pipe(Layer.provideMerge(dependencies)),

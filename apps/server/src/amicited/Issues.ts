@@ -14,12 +14,15 @@ import {
 } from "@amicited/cloud-client/issues";
 import {
   ProjectId,
+  resolveProjectProviderInstanceEnabled,
   ScheduledTaskId,
   type ModelSelection,
   type ScheduledTask,
   type ThreadId,
 } from "@t3tools/contracts";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -38,6 +41,7 @@ import type * as SqlError from "effect/sql/SqlError";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -90,8 +94,8 @@ export class AmicitedIssues extends Context.Service<
     readonly runAudit: (projectId: string) => Effect.Effect<IssueAudit, IssueFailure>;
     /** Starts the daily audit for a connected domain that never had one; a turned-off audit stays off. */
     readonly ensureAudit: (projectId: string) => Effect.Effect<void, IssueFailure>;
-    /** Audit threads may use every non-destructive AmICited tool without asking. */
-    readonly isAuditThread: (threadId: string) => Effect.Effect<boolean, IssueFailure>;
+    /** Audit runs may use every non-destructive AmICited tool without asking. */
+    readonly isAuditRun: (scheduledTaskId: string) => Effect.Effect<boolean, IssueFailure>;
     /** Turns the daily audit on when a domain connects and off when it disconnects. */
     readonly setConnected: (
       projectId: string,
@@ -146,7 +150,7 @@ const migrations: ReadonlyArray<
   [
     2,
     "Audit model",
-    // 0 marks audits saved before they had their own model; startup moves those once.
+    // No longer read: every audit now follows settings and provider availability.
     (sql) => sql`ALTER TABLE amicited_issue_audits ADD COLUMN model_set INTEGER NOT NULL DEFAULT 0`,
   ],
   [3, "Issue evidence", (sql) => sql`ALTER TABLE amicited_issues ADD COLUMN evidence TEXT`],
@@ -225,7 +229,6 @@ interface AuditRow {
   readonly project_id: string;
   readonly task_id: string;
   readonly instructions: string;
-  readonly model_set: number;
 }
 
 function canonicalIssue(issue: Issue, domains: readonly Domain[]) {
@@ -272,14 +275,13 @@ function auditPrompt(hostname: string, instructions: string): string {
   const lines = [
     `Daily AmICited audit for ${hostname}.`,
     "",
-    "Keep this domain's Issues list complete, current and ranked so the user can fix problems one by one. Every AmICited tool is pre-approved in this thread, so run them without asking.",
+    "Keep this domain's Issues list complete, current and ranked so the user can fix problems one by one. AmICited checks, reads and setup are pre-approved in this thread, so run them without asking.",
     "",
     "1. Call issues_list with status all to see what is already tracked.",
     "2. If it returns no cloud audit issues (ignore Local website audit and local prompt tracking), this is the first audit: set the account up before reading reports. Skip a step that fails and say why in the summary.",
-    `   a. Run the free local website audit: marketing_tools_run with seo.site.audit for https://${hostname}.`,
-    `   b. Start the free cloud checks for ${hostname} with amicited_cloud_call: free_site_health_start, free_llms_txt_start, free_brand_visibility_start and free_query_fanout_start. Read each schema with describe_tool first.`,
-    `   c. AI visibility: call list_prompts for this domain. If it has none, create ${SETUP_PROMPTS} prompts a real buyer would ask an AI assistant when looking for what this business offers, with create_prompt. If the plan refuses prompts, call amicited_tracking with action results instead, and start a run with action run when it has saved prompts.`,
-    "   d. Continue with step 3 while they run. Then read each started check with its matching _get tool until it finishes, and turn every real problem it found into an issue as in step 4. If a check is still running once everything else is done, say so; the next audit reads it.",
+    `   a. Start the free cloud checks for ${hostname} with amicited_cloud_call: free_site_health_start, free_llms_txt_start, free_brand_visibility_start and free_query_fanout_start. Read each schema with describe_tool first.`,
+    `   b. AI visibility: call list_prompts for this domain. If it has none, create ${SETUP_PROMPTS} prompts a real buyer would ask an AI assistant when looking for what this business offers, with create_prompt. If the plan refuses prompts, call amicited_tracking with action results instead, and start a run with action run when it has saved prompts.`,
+    "   c. Continue with step 3 while they run. Then read each started check with its matching _get tool until it finishes, and turn every real problem it found into an issue as in step 4. If a check is still running once everything else is done, say so; the next audit reads it.",
     "3. Call amicited_cloud_discover with list_toolsets, then go through EVERY AmICited report for this domain. Do not stop early.",
     "4. For a report that is not connected or not set up (for example Search Console, Analytics or prompt tracking), call issue_upsert with kind connect and priority high, saying what connecting unlocks.",
     "5. For a connected report, read it with read-only amicited_cloud_call tools. For each real problem call issue_upsert with kind fix: a concrete title, a body with the evidence (URLs, numbers) and the steps to fix it, the report name, priority and effort.",
@@ -299,6 +301,7 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const cloud = yield* AmicitedCloud;
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  const providers = yield* ProviderRegistry.ProviderRegistry;
   const changes = yield* PubSub.sliding<void>(1);
   const notify = PubSub.publish(changes, undefined);
   const saveIssue = (write: Effect.Effect<string, IssueFailure>) =>
@@ -646,36 +649,66 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const resolveModel = Effect.fn("AmicitedIssues.resolveModel")(function* (projectId: string) {
-    const project = yield* projects
-      .getById(ProjectId.make(projectId))
-      .pipe(Effect.mapError(fail("This domain no longer exists.")));
-    if (Option.isNone(project))
-      return yield* new IssueFailure({ message: "This domain no longer exists." });
+  // Settings' default model picks the provider, then its fallback model; the audit runs that
+  // provider's strongest model at high effort. Providers that are off or signed out are skipped.
+  // With neither set, Claude goes first, as in the assistant picker; the background text model
+  // defaults to Codex, so it is not a choice.
+  const auditModel = Effect.fn("AmicitedIssues.auditModel")(function* (projectId: ProjectId) {
     const current = yield* settings.getSettings.pipe(
       Effect.mapError(fail("Could not read settings.")),
     );
-    const selection: ModelSelection =
-      project.value.defaultModelSelection ??
-      current.defaultModelSelection ??
-      current.textGenerationModelSelection;
-    return selection;
+    const project = yield* projects
+      .getById(projectId)
+      .pipe(Effect.mapError(fail("This domain no longer exists.")));
+    const effective = resolveProjectSettings(
+      current,
+      projectId,
+      Option.getOrNull(project),
+    ).settings;
+    const preferred = [effective.defaultModelSelection, effective.fallbackModelSelection].filter(
+      (selection): selection is ModelSelection => selection != null,
+    );
+    const usable = new Map<string, ModelSelection | undefined>();
+    for (const instance of yield* instances.listInstances) {
+      if (
+        resolveProjectProviderInstanceEnabled(current, projectId, instance.instanceId) &&
+        (yield* canRun(instance))
+      )
+        usable.set(instance.instanceId, auditModelFor(instance.instanceId, instance.driverKind));
+    }
+    const strongest = [...usable.values()].filter((selection) => selection !== undefined);
+    const model =
+      preferred.map((selection) => usable.get(selection.instanceId)).find(Boolean) ??
+      strongest.find((selection) => selection.model === AUDIT_MODELS.claudeAgent) ??
+      strongest[0] ??
+      preferred.find((selection) => usable.has(selection.instanceId));
+    return model
+      ? { model, runnable: true }
+      : { model: preferred[0] ?? effective.textGenerationModelSelection, runnable: false };
   });
 
-  // The user's own assistant goes first when it can run; otherwise Claude, then Codex.
-  const auditModel = Effect.fn("AmicitedIssues.auditModel")(function* (projectId: string) {
-    const preferred = yield* resolveModel(projectId);
-    const usable: Array<ModelSelection> = [];
-    for (const instance of yield* instances.listInstances) {
-      const selection = auditModelFor(instance.instanceId, instance.driverKind);
-      if (selection && (yield* canRun(instance))) usable.push(selection);
-    }
-    return (
-      usable.find((selection) => selection.instanceId === preferred.instanceId) ??
-      usable.find((selection) => selection.model === AUDIT_MODELS.claudeAgent) ??
-      usable[0] ??
-      preferred
-    );
+  const saveAuditModel = Effect.fn("AmicitedIssues.saveAuditModel")(function* (
+    task: ScheduledTask,
+    modelSelection: ModelSelection,
+  ) {
+    if (modelSelectionsEqual(task.modelSelection, modelSelection)) return;
+    yield* scheduled
+      .upsert({
+        id: task.id,
+        requireExisting: true,
+        title: task.title,
+        prompt: task.prompt,
+        enabled: task.enabled,
+        schedule: task.schedule,
+        projectId: task.projectId,
+        threadMode: "fresh_session",
+        workspaceStrategy: task.workspaceStrategy,
+        modelSelection,
+        runtimeMode: task.runtimeMode,
+        interactionMode: task.interactionMode,
+        creationSource: task.creationSource,
+      })
+      .pipe(Effect.mapError((error) => new IssueFailure({ message: error.message })));
   });
 
   // The audit reads AmICited reports, so without a connection it has nothing to check.
@@ -706,8 +739,8 @@ const make = Effect.gen(function* () {
     const domain = domainByProject(yield* allDomains, input.projectId);
     const host = domain?.hostname ?? "this domain";
     const chatProjectId = domain?.chatProjectId ?? input.projectId;
-    const modelSelection =
-      task && existing?.model_set ? task.modelSelection : yield* auditModel(input.projectId);
+    const audit = yield* auditModel(ProjectId.make(chatProjectId));
+    const modelSelection = task && !audit.runnable ? task.modelSelection : audit.model;
     const result = yield* sql
       .withTransaction(
         Effect.gen(function* () {
@@ -727,9 +760,9 @@ const make = Effect.gen(function* () {
             })
             .pipe(Effect.mapError((error) => new IssueFailure({ message: error.message })));
           yield* sql`
-      INSERT INTO amicited_issue_audits (project_id, task_id, instructions, model_set)
-      VALUES (${input.projectId}, ${result.task.id}, ${instructions}, 1)
-      ON CONFLICT (project_id) DO UPDATE SET task_id = excluded.task_id, instructions = excluded.instructions, model_set = 1
+      INSERT INTO amicited_issue_audits (project_id, task_id, instructions)
+      VALUES (${input.projectId}, ${result.task.id}, ${instructions})
+      ON CONFLICT (project_id) DO UPDATE SET task_id = excluded.task_id, instructions = excluded.instructions
     `.pipe(Effect.mapError(fail("Could not save the audit.")));
           return result;
         }),
@@ -744,7 +777,7 @@ const make = Effect.gen(function* () {
     if (task === undefined && input.enabled)
       yield* scheduled.runNow({ id: result.task.id }).pipe(Effect.ignoreCause({ log: true }));
     return toAudit(
-      { project_id: input.projectId, task_id: result.task.id, instructions, model_set: 1 },
+      { project_id: input.projectId, task_id: result.task.id, instructions },
       (yield* tasks).get(result.task.id) ?? result.task,
     );
   });
@@ -753,6 +786,15 @@ const make = Effect.gen(function* () {
     yield* requireConnection(projectId);
     const row = yield* auditRow(projectId);
     if (!row) return yield* configureAudit({ projectId, enabled: true });
+    const task = (yield* tasks).get(row.task_id);
+    if (task) {
+      const audit = yield* auditModel(task.projectId);
+      if (!audit.runnable)
+        return yield* new IssueFailure({
+          message: "No assistant can run the audit. Turn on Claude or Codex in Settings.",
+        });
+      yield* saveAuditModel(task, audit.model);
+    }
     yield* scheduled
       .runNow({ id: ScheduledTaskId.make(row.task_id) })
       .pipe(Effect.mapError((error) => new IssueFailure({ message: error.message })));
@@ -778,11 +820,9 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const isAuditThread = Effect.fn("AmicitedIssues.isAuditThread")(function* (threadId: string) {
-    const rows = yield* auditRows;
-    if (rows.length === 0) return false;
-    const byId = yield* tasks;
-    return rows.some((row) => byId.get(row.task_id)?.threadId === threadId);
+  // Agents can rebind the audit task over MCP, so a run counts by the task that started it.
+  const isAuditRun = Effect.fn("AmicitedIssues.isAuditRun")(function* (scheduledTaskId: string) {
+    return (yield* auditRows).some((row) => row.task_id === scheduledTaskId);
   });
 
   const setConnected = Effect.fn("AmicitedIssues.setConnected")(function* (
@@ -817,39 +857,32 @@ const make = Effect.gen(function* () {
     yield* notify;
   });
 
-  // Audits saved before they had their own model may still run on the fast background model.
-  const moveOldAudits = Effect.gen(function* () {
-    const rows = yield* sql<AuditRow>`SELECT * FROM amicited_issue_audits WHERE model_set = 0`;
+  // Daily runs start without asking, so each settings or provider change moves audits to an
+  // assistant that can run them now.
+  const syncAuditModels = Effect.gen(function* () {
     const byId = yield* tasks;
-    const move = Effect.fn("AmicitedIssues.moveOldAudit")(function* (row: AuditRow) {
+    const sync = Effect.fn("AmicitedIssues.syncAuditModel")(function* (row: AuditRow) {
       const task = byId.get(row.task_id);
-      if (task?.schedule.type === "fixed_time") {
-        const modelSelection = yield* auditModel(row.project_id);
-        // Retried next start, once a Claude or Codex assistant is ready.
-        if (!Object.values(AUDIT_MODELS).includes(modelSelection.model)) return;
-        yield* scheduled.upsert({
-          id: task.id,
-          requireExisting: true,
-          title: task.title,
-          prompt: task.prompt,
-          enabled: task.enabled,
-          schedule: task.schedule,
-          projectId: task.projectId,
-          threadMode: "fresh_session",
-          workspaceStrategy: task.workspaceStrategy,
-          modelSelection,
-          runtimeMode: task.runtimeMode,
-          interactionMode: task.interactionMode,
-        });
-      }
-      yield* sql`UPDATE amicited_issue_audits SET model_set = 1 WHERE project_id = ${row.project_id}`;
+      if (!task) return;
+      const audit = yield* auditModel(task.projectId);
+      if (audit.runnable) yield* saveAuditModel(task, audit.model);
     });
-    yield* Effect.forEach(rows, (row) => move(row).pipe(Effect.ignoreCause({ log: true })), {
-      discard: true,
-    });
-  });
+    yield* Effect.forEach(
+      yield* auditRows,
+      (row) => sync(row).pipe(Effect.ignoreCause({ log: true })),
+      { discard: true },
+    );
+  }).pipe(Effect.ignoreCause({ log: true }));
   // Forked so provider checks never hold up server startup.
-  yield* moveOldAudits.pipe(Effect.ignoreCause({ log: true }), Effect.forkScoped);
+  yield* syncAuditModels.pipe(
+    Effect.andThen(
+      Stream.merge(settings.streamChanges, providers.streamChanges).pipe(
+        Stream.debounce("1 second"),
+        Stream.runForEach(() => syncAuditModels),
+      ),
+    ),
+    Effect.forkScoped,
+  );
 
   return AmicitedIssues.of({
     snapshot,
@@ -864,7 +897,7 @@ const make = Effect.gen(function* () {
     configureAudit,
     runAudit,
     ensureAudit,
-    isAuditThread,
+    isAuditRun,
     configureAuditScoped: Effect.fn("AmicitedIssues.configureAuditScoped")(function* (
       input: AuditConfig,
     ) {

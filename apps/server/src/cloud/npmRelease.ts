@@ -3,7 +3,7 @@ import {
   ServerNpmReleaseInput,
   type ServerNpmRelease,
 } from "@t3tools/contracts";
-import { NPM_PACKAGE_NAME } from "@amicited/identity/cli";
+import { NPM_PACKAGE_NAME, NPM_PACKAGE_PUBLISHED } from "@amicited/identity/cli";
 import { npmReleaseDatabaseMigration } from "@t3tools/shared/cliRelease";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Cache from "effect/Cache";
@@ -130,6 +130,7 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
           () => new ServerNpmReleaseError({ reason: "Invalid release version or track." }),
         ),
       );
+      if (!NPM_PACKAGE_PUBLISHED) return null;
       return yield* Cache.get(cache, spec);
     }),
   });

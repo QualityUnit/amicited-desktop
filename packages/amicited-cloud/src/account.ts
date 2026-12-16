@@ -195,6 +195,14 @@ export class AccountConnections {
   currentId() {
     return this.saved.currentWorkspaceId;
   }
+  /** The workspace product usage is counted for: the selected one of a live account sign-in. */
+  async usageWorkspace() {
+    if (!this.options.accountSignIn) return undefined;
+    await this.load();
+    const id = this.saved.currentWorkspaceId ?? this.saved.workspaces[0]?.id;
+    const workspace = this.saved.workspaces.find((w) => w.id === id);
+    return workspace && !workspace.sessionEnded ? workspace.id : undefined;
+  }
   private secretsFor(id: string) {
     return this.options.secrets(this.options.accountSignIn ? ACCOUNT_SECRET : id);
   }

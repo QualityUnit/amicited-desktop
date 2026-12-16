@@ -3,6 +3,12 @@ import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  CommandResolutionCache,
+  SpawnExecutableResolution,
+  XcodeGitLocation,
+} from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -59,6 +65,14 @@ function processOutput(): GitVcsDriver.ExecuteGitResult {
     stderrTruncated: false,
   };
 }
+
+const layerRealGit = GitVcsDriver.layer.pipe(
+  Layer.provide(
+    ServerConfig.layerTest(process.cwd(), {
+      prefix: "t3-clone-options-config-",
+    }),
+  ),
+);
 
 function layer(input: {
   readonly provider?: SourceControlProvider.SourceControlProvider["Service"];
@@ -220,14 +234,7 @@ it.effect.each(["--bare", "source.git"])(
       }).pipe(Effect.provide(layer({ git: { execute: git.execute } })));
     }).pipe(
       Effect.provide(
-        GitVcsDriver.layer.pipe(
-          Layer.provide(
-            ServerConfig.layerTest(process.cwd(), {
-              prefix: "t3-clone-options-config-",
-            }),
-          ),
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        ),
+        layerRealGit.pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
       ),
     ),
 );
@@ -339,6 +346,50 @@ const cloneInTemporaryDirectory = (
       });
     }).pipe(Effect.provide(layer({ git }).pipe(Layer.orDie)));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+it.effect.each([
+  { name: "Git is not installed", macosShim: false },
+  { name: "the macOS Git shim has no developer tools", macosShim: true },
+])("explains how to clone when $name", ({ macosShim }) => {
+  const gitLayer = macosShim
+    ? layerRealGit
+    : layerRealGit.pipe(
+        Layer.provide(
+          Layer.mock(ChildProcessSpawner.ChildProcessSpawner)({
+            spawn: () =>
+              Effect.fail(
+                PlatformError.systemError({
+                  _tag: "NotFound",
+                  module: "ChildProcess",
+                  method: "spawn",
+                  syscall: "spawn git",
+                }),
+              ),
+          }),
+        ),
+      );
+  const check = Effect.gen(function* () {
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const error = yield* Effect.flip(
+      cloneInTemporaryDirectory({ execute: git.execute }, { remoteUrl: CLONE_URLS.sshUrl }),
+    );
+    assert.strictEqual(error.detail, "Cloning needs Git. Install Git and try again.");
+  }).pipe(
+    Effect.provide(
+      gitLayer.pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    ),
+  );
+  return macosShim
+    ? check.pipe(
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(CommandResolutionCache, new Map()),
+        Effect.provideService(SpawnExecutableResolution, (command) =>
+          command === "git" ? "/usr/bin/git" : undefined,
+        ),
+        Effect.provideService(XcodeGitLocation, () => undefined),
+      )
+    : check;
+});
 
 it.effect("retries a clone over HTTPS when the SSH login is refused", () =>
   Effect.gen(function* () {

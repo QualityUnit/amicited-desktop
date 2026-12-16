@@ -703,7 +703,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "usage-analytics",
     title: "Usage analytics",
     to: "/settings/maintenance",
-    searchTerms: ["telemetry analytics usage data tracking privacy opt out posthog"],
+    searchTerms: ["telemetry analytics usage data tracking privacy opt out google analytics ga4"],
     scope: "environment-defaults",
   },
   {

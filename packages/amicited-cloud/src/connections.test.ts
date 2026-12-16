@@ -17,13 +17,17 @@ function fixture() {
   let site: FakeSite = { loggedIn: true };
   const closed: string[] = [];
   const cleared: string[][] = [];
+  const visibleThreads: (string | undefined)[] = [];
   const engine = new BrowserConnections({
-    open: async (id) => ({
-      page: new FakePage(site),
-      close: async () => {
-        closed.push(id);
-      },
-    }),
+    open: async (id, visibleThread) => {
+      visibleThreads.push(visibleThread);
+      return {
+        page: new FakePage(site),
+        close: async () => {
+          closed.push(id);
+        },
+      };
+    },
     clearCookies: async (domains) => {
       cleared.push([...domains]);
     },
@@ -32,6 +36,7 @@ function fixture() {
     engine,
     closed,
     cleared,
+    visibleThreads,
     setSite: (value: FakeSite) => {
       site = value;
     },
@@ -47,7 +52,7 @@ it("completes or cancels sign-in, tracks logout and clears only site cookies", a
   const f = fixture();
   const row = () => f.engine.snapshot().connections.find((r) => r.id === "chatgpt")!;
   expect(row().status).toBe("not_set_up");
-  await f.engine.connect("chatgpt", "thread");
+  await f.engine.connect("chatgpt");
   expect(row().signingIn).toBe(true);
   await f.engine.finish("chatgpt");
   expect(row()).toMatchObject({ status: "connected", signingIn: false });
@@ -55,17 +60,17 @@ it("completes or cancels sign-in, tracks logout and clears only site cookies", a
   f.setSite({ state: "logged_out" });
   await f.engine.check("chatgpt");
   expect(row().status).toBe("connected");
-  await f.engine.connect("chatgpt", "thread");
+  await f.engine.connect("chatgpt");
   await f.engine.finish("chatgpt");
   expect(row()).toMatchObject({ status: "connected", signingIn: false });
   // A site that needs a login keeps its sign-in open until there is one, and flags a lost one.
   const claude = () => f.engine.snapshot().connections.find((r) => r.id === "claude")!;
-  await f.engine.connect("claude", "thread");
+  await f.engine.connect("claude");
   await f.engine.finish("claude");
   expect(claude()).toMatchObject({ status: "signed_out", signingIn: true });
   await f.engine.cancel("claude");
   f.setSite({ loggedIn: true });
-  await f.engine.connect("claude", "thread");
+  await f.engine.connect("claude");
   await f.engine.finish("claude");
   expect(claude()).toMatchObject({ status: "connected", signingIn: false });
   f.setSite({ state: "logged_out" });
@@ -73,7 +78,7 @@ it("completes or cancels sign-in, tracks logout and clears only site cookies", a
   expect(claude().status).toBe("needs_attention");
   await f.engine.withSiteSession("chatgpt", async () => ({ value: null, probe: "captcha" }));
   expect(row().status).toBe("needs_attention");
-  await f.engine.connect("chatgpt", "thread");
+  await f.engine.connect("chatgpt");
   await f.engine.cancel("chatgpt");
   expect(row().signingIn).toBe(false);
   await f.engine.disconnect("chatgpt");
@@ -129,7 +134,7 @@ it("serialises a site's work while another site continues and recovers after err
   expect(await engine.withSiteSession("chatgpt", async () => ({ value: 3, probe: null }))).toBe(3);
 });
 it("replaces dependencies by identity, removes them, and resolves chat requests on sign-in", async () => {
-  const { engine } = fixture();
+  const { engine, visibleThreads } = fixture();
   engine.registerUsage("google", { id: "tracking:a", label: "Tracking a" });
   engine.registerUsage("google", { id: "tracking:a", label: "Tracking a: 12 prompts" });
   engine.registerUsage("google", { id: "tracking:b", label: "Tracking b" });
@@ -140,7 +145,9 @@ it("replaces dependencies by identity, removes them, and resolves chat requests 
   engine.requestConnection("t", "google", "Reconnect Google");
   engine.requestConnection("t", "google", "Reconnect Google");
   expect(engine.snapshot().requests).toHaveLength(1);
-  await engine.connect("google", "t");
+  await engine.connect("google");
+  // The requesting agent's thread never holds the signed-in tab.
+  expect(visibleThreads).toEqual(["amicited-connections"]);
   await engine.finish("google");
   expect(engine.snapshot().requests).toEqual([]);
   await expect(
@@ -152,7 +159,7 @@ it("restores metadata without reviving an abandoned sign-in tab", async () => {
   const first = fixture();
   first.engine.registerUsage("google", { id: "tracking:a", label: "Tracking a" });
   await first.engine.withSiteSession("google", async () => ({ value: 1, probe: "logged_in" }));
-  await first.engine.connect("google", "old-thread");
+  await first.engine.connect("google");
   const second = fixture();
   second.engine.restore(first.engine.snapshot().connections);
   expect(second.engine.snapshot().connections.find((r) => r.id === "google")).toMatchObject({
@@ -427,7 +434,7 @@ it("publishes a pass before its tab closes, and keeps a stopped check through sh
   await (
     await f.engine.verify(f.run())
   ).done;
-  await f.engine.connect("chatgpt", "amicited-connections");
+  await f.engine.connect("chatgpt");
   await f.engine.close();
   expect(f.row()).toMatchObject({ signingIn: false });
   expect(f.check()).toMatchObject({ status: "failed" });

@@ -877,8 +877,12 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         const resolveHost = (input: {
           readonly connected: boolean;
           readonly env?: Record<string, string>;
+          readonly host?: string;
         }) =>
-          resolveServerConfig(minimalWebFlags(baseDir), Option.none()).pipe(
+          resolveServerConfig(
+            { ...minimalWebFlags(baseDir), host: Option.fromUndefinedOr(input.host) },
+            Option.none(),
+          ).pipe(
             Effect.map(({ host }) => host),
             Effect.provide(
               Layer.mergeAll(
@@ -909,6 +913,18 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
           "127.0.0.1",
         );
         expect(yield* resolveHost({ connected: false })).toBeUndefined();
+        expect(yield* resolveHost({ connected: false, host: "::1" })).toBe("::1");
+        // Remote access was removed: no flag or variable binds beyond loopback.
+        for (const host of ["0.0.0.0", "::", "192.168.1.50"]) {
+          const flagError = yield* Effect.flip(resolveHost({ connected: false, host }));
+          expect(flagError.message).toContain("loopback");
+          const envError = yield* Effect.flip(
+            resolveHost({ connected: false, env: { T3CODE_HOST: host } }),
+          );
+          expect(envError.message).toContain("loopback");
+        }
+        const everyInterface = yield* Effect.flip(resolveHost({ connected: false, host: "" }));
+        expect(everyInterface.message).toContain("loopback");
       }),
   );
 });

@@ -1,6 +1,7 @@
 import { expect } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as ServerConfig from "../config.ts";
@@ -87,5 +88,19 @@ it.effect("loads and updates site metadata without an independent supervision re
       resolveFileManagerRevealKind: () => Effect.undefined,
     }),
     Effect.provide(NodeServices.layer),
+  ),
+);
+
+it.effect("honours the FlowHunt override only in dev builds", () =>
+  Effect.gen(function* () {
+    expect(yield* Cloud.flowhuntOverride("dev")).toBe("http://localhost:8000");
+    for (const channel of ["stable", "nightly", "preview"] as const)
+      expect(yield* Cloud.flowhuntOverride(channel)).toBe("");
+  }).pipe(
+    Effect.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnv({ env: { AMICITED_FLOWHUNT_URL: " http://localhost:8000/ " } }),
+      ),
+    ),
   ),
 );

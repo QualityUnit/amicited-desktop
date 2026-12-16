@@ -36,10 +36,7 @@ const noStore = HttpEffect.appendPreResponseHandler((_request, response) =>
 const requestUrls = Effect.map(HttpServerRequest.HttpServerRequest, McpOAuth.requestUrls);
 const decodeAuthorizationRequest = Schema.decodeEffect(AuthMcpAuthorizationRequest);
 
-/**
- * An unverified client or redirect is reported, never redirected; any other problem goes back to
- * the agent through its (verified) redirect URI.
- */
+/** A refused request is reported, never redirected: only the user's decision reaches the callback. */
 const forwardedAuthorization =
   /* Request instrumentation already owns the span; keep this helper in that context. */
   Effect.fnUntraced(function* (
@@ -51,8 +48,6 @@ const forwardedAuthorization =
       Effect.catchTags({
         McpOAuthPageError: (error) =>
           Effect.fail(new AuthMcpApprovalError({ message: error.description })),
-        McpOAuthRedirectError: (error) =>
-          Effect.succeed({ redirectTo: McpOAuth.redirectForError(error, urls.issuer) }),
       }),
     );
   });
@@ -98,22 +93,16 @@ export const layer = HttpApiBuilder.group(
           if (Result.isSuccess(authorization)) {
             return HttpServerResponse.redirect(`${APPROVAL_PAGE_PATH}${url.search}`, { headers });
           }
-          const error = authorization.failure;
-          return error._tag === "McpOAuthPageError"
-            ? HttpServerResponse.text(renderErrorPage(error.description), {
-                status: 400,
-                contentType: "text/html; charset=utf-8",
-                headers: PAGE_HEADERS,
-              })
-            : HttpServerResponse.redirect(McpOAuth.redirectForError(error, urls.issuer), {
-                headers,
-              });
+          return HttpServerResponse.text(renderErrorPage(authorization.failure.description), {
+            status: 400,
+            contentType: "text/html; charset=utf-8",
+            headers: PAGE_HEADERS,
+          });
         }),
       )
       .handle("approval", ({ payload, request }) =>
         Effect.gen(function* () {
           const resolved = yield* forwardedAuthorization(oauth, payload);
-          if ("redirectTo" in resolved) return resolved;
           const urls = yield* requestUrls;
           const session = yield* oauth.approvingBrowserSession(request, resolved);
           yield* noStore;
@@ -138,7 +127,6 @@ export const layer = HttpApiBuilder.group(
       .handle("decision", ({ payload, request }) =>
         Effect.gen(function* () {
           const resolved = yield* forwardedAuthorization(oauth, payload.authorization);
-          if ("redirectTo" in resolved) return resolved;
           yield* noStore;
           const { decision } = payload;
           if (decision._tag === "deny") return { redirectTo: oauth.deny(resolved) };

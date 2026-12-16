@@ -69,7 +69,7 @@ line to add. The installer reads these environment variables:
 | `AMICITED_CHANNEL`          | Release train to follow: `stable` (default) or `nightly`. |
 | `AMICITED_VERSION`          | Exact version to install; overrides `AMICITED_CHANNEL`.   |
 | `AMICITED_INSTALL_BIN_DIR`  | Where the `amicited` link goes (default `~/.local/bin`).  |
-| `AMICITED_RELEASE_BASE_URL` | Mirror for release downloads (default: GitHub Releases).  |
+| `AMICITED_RELEASE_BASE_URL` | Https mirror for release downloads (default: GitHub).     |
 
 | Task                                             | Command                                                                       |
 | ------------------------------------------------ | ----------------------------------------------------------------------------- |

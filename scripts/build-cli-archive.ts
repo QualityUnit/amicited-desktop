@@ -25,8 +25,8 @@ import serverPackageJson from "../apps/server/package.json" with { type: "json" 
 import {
   createStagePatchedDependencies,
   createStageWorkspaceConfig,
+  installStageDependencies,
   resolveFffNativeDependencies,
-  STAGE_INSTALL_ARGS,
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
@@ -194,16 +194,22 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
     yield* fs.copy(path.join(input.repoRoot, "patches"), path.join(input.stageDir, "patches"));
   }
 
-  const install = yield* resolveSpawnCommand("vp", [...STAGE_INSTALL_ARGS]);
-  yield* runCommand(
-    ChildProcess.make(install.command, install.args, {
-      cwd: input.stageDir,
-      shell: install.shell,
-      stdout: "inherit",
-      stderr: "inherit",
+  yield* installStageDependencies({
+    repoRoot: input.repoRoot,
+    stageDir: input.stageDir,
+    runVp: Effect.fn("stageRuntimeExternals.runVp")(function* (args: ReadonlyArray<string>) {
+      const command = yield* resolveSpawnCommand("vp", [...args]);
+      yield* runCommand(
+        ChildProcess.make(command.command, command.args, {
+          cwd: input.stageDir,
+          shell: command.shell,
+          stdout: "inherit",
+          stderr: "inherit",
+        }),
+        `vp ${args.join(" ")} (cli archive runtime externals)`,
+      );
     }),
-    "vp install --prod (cli archive runtime externals)",
-  );
+  });
 
   const platformKey = cliArchivePlatformKey(input.platform, input.arch);
   const prebuildsDir = path.join(input.stageDir, "node_modules/node-pty/prebuilds");

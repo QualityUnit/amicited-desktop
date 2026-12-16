@@ -22,6 +22,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import { Argument, Flag } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
+import { isRemoteReachableHost } from "../auth/utils.ts";
 import { readBootstrapEnvelope } from "../bootstrap.ts";
 import * as ServerConfig from "../config.ts";
 import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
@@ -261,6 +262,13 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
       ? yield* readBootstrapEnvelope(DesktopBackendBootstrap, bootstrapFd)
       : Option.none();
   const bootstrap = Option.getOrUndefined(bootstrapEnvelope);
+  // Remote access was removed; only the desktop app's own bootstrap (its WSL backend) binds wider.
+  const userHost = resolveOptionPrecedence(normalizedFlags.host, Option.fromUndefinedOr(env.host));
+  if (Option.isSome(userHost) && isRemoteReachableHost(userHost.value)) {
+    return yield* new CliError.UserError({
+      cause: `AmICited only listens on this machine, so --host and AMICITED_HOST must be a loopback address (127.0.0.1, ::1, or localhost), not "${userHost.value}".`,
+    });
+  }
 
   const mode: ServerConfig.RuntimeMode = Option.getOrElse(
     resolveOptionPrecedence(

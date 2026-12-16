@@ -13,6 +13,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { CLI_NAME, PRODUCT_SHORT_NAME } from "@amicited/identity";
 import { NPM_PACKAGE_NAME } from "@amicited/identity/cli";
+import { parseChecksums } from "@t3tools/shared/cliRelease";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
@@ -32,8 +33,21 @@ export class NpmLauncherCommandFailedError extends Schema.TaggedError<NpmLaunche
   }
 }
 
+export class NpmLauncherChecksumsMissingError extends Schema.TaggedError<NpmLauncherChecksumsMissingError>()(
+  "NpmLauncherChecksumsMissingError",
+  { version: Schema.String },
+) {
+  override get message(): string {
+    return `The checksums file lists no ${CLI_NAME}-${this.version}-* archives.`;
+  }
+}
+
 /** engines requires import.meta.dirname and fetch. `amicited` is read back by npmReleaseDatabaseMigration. */
-export function npmLauncherPackageManifest(version: string, databaseMigration: number) {
+export function npmLauncherPackageManifest(
+  version: string,
+  databaseMigration: number,
+  archiveSha256: Readonly<Record<string, string>>,
+) {
   return {
     name: NPM_LAUNCHER_PACKAGE_NAME,
     version,
@@ -43,7 +57,7 @@ export function npmLauncherPackageManifest(version: string, databaseMigration: n
     bin: { [CLI_NAME]: `./bin/${CLI_NAME}.mjs` },
     files: ["bin", "dist"],
     engines: { node: ">=20.11" },
-    amicited: { databaseMigration },
+    amicited: { databaseMigration, archiveSha256 },
   };
 }
 
@@ -64,11 +78,21 @@ const latestServerMigrationId = Effect.fn("latestServerMigrationId")(function* (
 export const buildNpmLauncher = Effect.fn("buildNpmLauncher")(function* (input: {
   readonly version: string;
   readonly outputDir: string;
+  /** The release's SHA256SUMS. */
+  readonly checksums: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const sourceDir = yield* path.fromFileUrl(new URL("./npm-launcher/", import.meta.url));
+  const archiveSha256 = Object.fromEntries(
+    [...parseChecksums(yield* fs.readFileString(input.checksums))].filter(([name]) =>
+      name.startsWith(`${CLI_NAME}-${input.version}-`),
+    ),
+  );
+  if (Object.keys(archiveSha256).length === 0) {
+    return yield* new NpmLauncherChecksumsMissingError({ version: input.version });
+  }
 
   yield* fs.makeDirectory(input.outputDir, { recursive: true });
   const scratch = yield* fs.makeTempDirectoryScoped({
@@ -81,7 +105,7 @@ export const buildNpmLauncher = Effect.fn("buildNpmLauncher")(function* (input: 
   yield* fs.writeFileString(
     path.join(stageDir, "package.json"),
     `${yield* encodePackageJson(
-      npmLauncherPackageManifest(input.version, yield* latestServerMigrationId()),
+      npmLauncherPackageManifest(input.version, yield* latestServerMigrationId(), archiveSha256),
     )}\n`,
   );
   yield* fs.copyFile(
@@ -123,6 +147,9 @@ const command = Command.make(
       Flag.withDescription("Exact release version; the launcher downloads this version's archive."),
     ),
     outputDir: Flag.String("output-dir").pipe(Flag.withDefault("npm-packages")),
+    checksums: Flag.String("checksums").pipe(
+      Flag.withDescription("The release's SHA256SUMS; the launcher verifies archives against it."),
+    ),
   },
   buildNpmLauncher,
 ).pipe(Command.withDescription(`Build the ${NPM_PACKAGE_NAME} npm launcher package.`));

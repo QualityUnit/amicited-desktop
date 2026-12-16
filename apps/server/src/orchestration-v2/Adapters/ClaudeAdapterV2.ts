@@ -3002,6 +3002,14 @@ const decodeClaudeEnvSettings = Schema.decodeUnknownEffect(
     ),
   ),
 );
+const decodeClaudeGlobalConfigProjects = Schema.decodeUnknownEffect(
+  fromLenientJson(
+    Schema.StructWithRest(
+      Schema.Struct({ projects: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)) }),
+      [Schema.Record(Schema.String, Schema.Unknown)],
+    ),
+  ),
+);
 
 function claudeBypassAvailability(
   settings: typeof ClaudeBypassSettings.Type,
@@ -5028,6 +5036,83 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       }
       if (path.dirname(directory) === directory) return cwd;
     }
+  });
+  // The Claude CLI runs a folder's own hooks only after its trust dialog, which SDK sessions never
+  // show. Mirror its record: a trusted ancestor counts, home trust is never recorded, and a
+  // worktree follows its main checkout. Anything unreadable counts as untrusted.
+  const claudeGlobalConfigPath = path.join(
+    adapterOptions.settings.homePath.trim().length > 0 ||
+      (adapterOptions.environment.CLAUDE_CONFIG_DIR?.trim() ?? "").length > 0
+      ? homePath
+      : yield* HostProcess.HomeDirectory,
+    ".claude.json",
+  );
+  // A worktree's .git file is the folder's own content, so trust follows it only when the main
+  // checkout's .git/worktrees entry points back at this worktree.
+  const registeredMainCheckout = Effect.fn("ClaudeAdapterV2.registeredMainCheckout")(
+    function* (folder: string) {
+      for (let directory = folder; ; directory = path.dirname(directory)) {
+        const dotGit = path.join(directory, ".git");
+        if (yield* fileSystem.exists(dotGit)) {
+          const pointer = yield* fileSystem.readFileString(dotGit);
+          const gitDir = /^gitdir:\s*(.+)$/m.exec(pointer)?.[1]?.trim();
+          if (gitDir === undefined) return null;
+          const worktreeGitDir = yield* fileSystem.realPath(path.resolve(directory, gitDir));
+          const commonDir = path.dirname(path.dirname(worktreeGitDir));
+          if (
+            path.basename(path.dirname(worktreeGitDir)) !== "worktrees" ||
+            path.basename(commonDir) !== ".git"
+          ) {
+            return null;
+          }
+          const registered = yield* fileSystem.readFileString(path.join(worktreeGitDir, "gitdir"));
+          const registeredDotGit = path.resolve(worktreeGitDir, registered.trim());
+          // Resolve the parent only: following a symlinked .git would match any folder.
+          const registeredEntry = path.join(
+            yield* fileSystem.realPath(path.dirname(registeredDotGit)),
+            path.basename(registeredDotGit),
+          );
+          return registeredEntry === dotGit ? path.dirname(commonDir) : null;
+        }
+        if (path.dirname(directory) === directory) return null;
+      }
+    },
+    Effect.orElseSucceed(() => null),
+  );
+  const claudeFolderTrusted = Effect.fn("ClaudeAdapterV2.claudeFolderTrusted")(function* (
+    cwd: string | null,
+  ) {
+    const projects: Readonly<Record<string, unknown>> = yield* fileSystem
+      .readFileString(claudeGlobalConfigPath)
+      .pipe(
+        Effect.flatMap(decodeClaudeGlobalConfigProjects),
+        Effect.map((config) => config.projects ?? {}),
+        Effect.orElseSucceed(() => ({})),
+      );
+    const home = yield* HostProcess.HomeDirectory;
+    const windows = (yield* HostProcess.Platform) === "win32";
+    const folder = yield* fileSystem.realPath(cwd ?? ".").pipe(Effect.orElseSucceed(() => cwd));
+    if (folder === null) return false;
+    const trusted = (start: string) => {
+      for (let directory = start; ; directory = path.dirname(directory)) {
+        // Claude Code keys Windows paths with forward slashes.
+        const entry =
+          directory === home
+            ? undefined
+            : (projects[directory] ??
+              (windows ? projects[directory.replaceAll("\\", "/")] : undefined));
+        if (
+          Predicate.hasProperty(entry, "hasTrustDialogAccepted") &&
+          entry.hasTrustDialogAccepted === true
+        ) {
+          return true;
+        }
+        if (path.dirname(directory) === directory) return false;
+      }
+    };
+    if (trusted(folder)) return true;
+    const mainCheckout = yield* registeredMainCheckout(folder);
+    return mainCheckout !== null && trusted(mainCheckout);
   });
   // Settings env beats the process env, --settings over local over project over user, and a local
   // file an older Claude Code left in cwd applies under the root one. resolveSettings reads local
@@ -10935,16 +11020,19 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             launchArgSettings === undefined
               ? undefined
               : claudeSdkLaunchArgSettings(launchArgSettings);
+          const hookSettings = (yield* claudeFolderTrusted(turnInput.runtimePolicy.cwd))
+            ? existingSdkSettings
+            : { ...existingSdkSettings, disableAllHooks: true };
           const sdkSettings =
             mcpOverrides.askRules === undefined
-              ? existingSdkSettings
+              ? hookSettings
               : {
-                  ...existingSdkSettings,
+                  ...hookSettings,
                   permissions: {
-                    ...existingSdkSettings?.permissions,
+                    ...hookSettings?.permissions,
                     ask: [
                       ...new Set([
-                        ...(existingSdkSettings?.permissions?.ask ?? []),
+                        ...(hookSettings?.permissions?.ask ?? []),
                         ...mcpOverrides.askRules,
                       ]),
                     ],

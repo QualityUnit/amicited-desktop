@@ -4,10 +4,17 @@ import { CommandId, ProjectId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Option from "effect/Option";
-import type { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
+import * as Schema from "effect/Schema";
+import {
+  NamedProjectFolderError,
+  type ManagedProjectFolders,
+} from "../project/ManagedProjectFolders.ts";
 import type { ProjectService } from "../project/ProjectService.ts";
 import { WorkspacePaths } from "../workspace/WorkspacePaths.ts";
 import type { AmicitedCloud } from "./Cloud.ts";
+import { logSetupFailure, SetupRequestError } from "./logSetupFailure.ts";
+
+const isNamedProjectFolderError = Schema.is(NamedProjectFolderError);
 
 export const configureDomain = Effect.fn("AmicitedCloud.configureDomain")(function* (
   input: typeof ConfigureDomain.Type,
@@ -21,11 +28,14 @@ export const configureDomain = Effect.fn("AmicitedCloud.configureDomain")(functi
   const run = Effect.runPromiseWith(context);
   const siteFiles = input.siteFiles
     ? yield* workspacePaths.normalizeWorkspaceRoot(input.siteFiles).pipe(
-        Effect.mapError(
-          () =>
-            new DomainFailure({
-              message: "Could not read this folder. Check the path and try again.",
-            }),
+        Effect.catch((error) =>
+          logSetupFailure("Could not normalize the domain site folder.", error).pipe(
+            Effect.andThen(
+              new DomainFailure({
+                message: "Could not read this folder. Check the path and try again.",
+              }),
+            ),
+          ),
         ),
       )
     : null;
@@ -59,12 +69,16 @@ export const configureDomain = Effect.fn("AmicitedCloud.configureDomain")(functi
         return { projectId: project.id, siteFiles: project.workspaceRoot };
       });
     },
-    catch: (error) =>
-      new DomainFailure({
-        message:
-          error instanceof CloudDomainError
-            ? error.message
-            : "Could not save this domain. Check the website and site folder and try again.",
-      }),
-  });
+    catch: (cause) => new SetupRequestError({ cause }),
+  }).pipe(
+    Effect.catch(({ cause }) => {
+      if (cause instanceof CloudDomainError) {
+        return Effect.fail(new DomainFailure({ message: cause.message }));
+      }
+      const message = isNamedProjectFolderError(cause)
+        ? "Could not create the project folder for this domain. Please try again."
+        : "Could not save this domain. Check the website and site folder and try again.";
+      return logSetupFailure(message, cause).pipe(Effect.andThen(new DomainFailure({ message })));
+    }),
+  );
 });

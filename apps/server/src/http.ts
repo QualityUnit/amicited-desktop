@@ -5,6 +5,10 @@ import {
   EnvironmentHttpApi,
 } from "@t3tools/contracts";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
+import {
+  DESKTOP_BACKEND_IDENTITY_PATH,
+  desktopBackendIdentityProof,
+} from "@t3tools/shared/desktopBootstrapToken";
 import { injectMcpAppCookieBootstrap, injectMcpAppThemeBootstrap } from "@t3tools/shared/mcpApp";
 import { decodeOtlpTraceRecords } from "@t3tools/shared/observability";
 import * as ByteSize from "effect/ByteSize";
@@ -98,9 +102,10 @@ export function assetResponseHeaders(
     readonly mimeType?: string;
   },
 ): Record<string, string> {
-  const lowerPath = filePath.toLowerCase();
+  // HttpServerResponse.file serves this type when no Content-Type is set.
+  const pathMimeType = Option.getOrUndefined(Mime.getType(filePath));
   const inlineMimeType = options?.mimeType?.split(";", 1)[0]?.trim();
-  return {
+  const headers: Record<string, string> = {
     "Cache-Control": "private, max-age=3600",
     "X-Content-Type-Options": "nosniff",
     ...(options?.download
@@ -124,16 +129,18 @@ export function assetResponseHeaders(
                 ? { "Content-Security-Policy": HTML_CONTENT_SECURITY_POLICY }
                 : {}),
             }
-          : lowerPath.endsWith(".html") || lowerPath.endsWith(".htm")
+          : pathMimeType === "text/html"
             ? {
                 "Content-Type": "text/html; charset=utf-8",
                 "Content-Security-Policy": HTML_CONTENT_SECURITY_POLICY,
               }
             : {}),
-    ...(!options?.download && lowerPath.endsWith(".svg")
-      ? { "Content-Security-Policy": SVG_CONTENT_SECURITY_POLICY }
-      : {}),
   };
+  const servedMimeType = headers["Content-Type"] ?? pathMimeType ?? "";
+  if (!options?.download && /\/xml(?:$|-)|\+xml$/i.test(servedMimeType)) {
+    headers["Content-Security-Policy"] = SVG_CONTENT_SECURITY_POLICY;
+  }
+  return headers;
 }
 
 function assetByteRange(header: string, size: bigint) {
@@ -334,6 +341,26 @@ export const layerServerEnvironmentHttpApi = HttpApiBuilder.group(
         return yield* serverEnvironment.getDescriptor;
       }),
     );
+  }),
+);
+
+const DESKTOP_IDENTITY_NONCE = /^[0-9a-f]{32,128}$/;
+
+// The desktop's readiness probe: only the backend it started knows the secret.
+export const layerDesktopIdentityRoute = HttpRouter.add(
+  "GET",
+  DESKTOP_BACKEND_IDENTITY_PATH,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const nonce = Option.getOrUndefined(requestUrl(request))?.searchParams.get("nonce");
+    const secret = config.desktopBootstrapSecret;
+    if (secret === undefined || !nonce || !DESKTOP_IDENTITY_NONCE.test(nonce)) {
+      return HttpServerResponse.empty({ status: 404 });
+    }
+    return HttpServerResponse.text(yield* desktopBackendIdentityProof(secret, config.port, nonce), {
+      headers: { "cache-control": "no-store" },
+    });
   }),
 );
 
@@ -673,8 +700,13 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
           }
         : {};
     };
+    // A page on another localhost port is same-site and gets the session cookie in its frames.
+    const frameHeaders = isHtml
+      ? { "Content-Security-Policy": "frame-ancestors 'none'", "X-Frame-Options": "DENY" }
+      : {};
     const headers: Record<string, string> = {
       "Cache-Control": cacheControl,
+      ...frameHeaders,
       ...validators(fileInfo),
     };
     const etag = headers.ETag;
@@ -711,6 +743,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
       return HttpServerResponse.uint8Array(bytes, {
         headers: {
           "Cache-Control": cacheControl,
+          ...frameHeaders,
           ...validators({ ...info, size: ByteSize.bytes(bytes.byteLength) }),
         },
         contentType,

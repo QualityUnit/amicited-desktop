@@ -31,11 +31,9 @@ uses subscription allowance. Default runs remain free. Additional scenarios
 cover terminal failures, pending approvals, the website popover, collapsed
 navigation and returning a result question to its originating chat.
 
-Wave 20 verifies the real Haiku → marketing_tools_run → seo.site.audit path
-against example.com using the normal user HOME and isolated T3 state. The
-captured audit returned 41/100. Recovery-card captures are component fixtures,
-not a claim that this authenticated turn failed. Capture styles disable
-transitions before every theme capture.
+Recovery-card captures are component fixtures, not a claim that an
+authenticated turn failed. Capture styles disable transitions before every
+theme capture.
 
 To reuse a stopped journey home for native evidence, run the journey with
 `AMICITED_KEEP_HOME=1`, then set `AMICITED_CAPTURE_HOME` to the path in the

@@ -16,7 +16,7 @@ it("supplies the current website as context while preserving the user's stored t
     marketingWebsiteInstructions(
       withMarketingWebsite(undefined, undefined, false, true)?.records ?? [],
     ),
-  ).toContain("For marketing tasks");
+  ).toContain("Call amicited_connection");
   const cmsContext = withMarketingWebsite(undefined, "https://acme.example", false, true, {
     cms: "wordpress",
   });

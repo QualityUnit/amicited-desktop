@@ -11,9 +11,11 @@ export function normalizeDomain(website: string, brand = "") {
     .toLowerCase()
     .replace(/^www\./, "")
     .replace(/\.$/, "");
+  // URL has already rewritten IPv4 forms such as 127.1; a TLD never starts with a digit.
   if (
     hostname.length > 253 ||
-    hostname.split(".").some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+    hostname.split(".").some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ||
+    !/\.[a-z][^.]*$/.test(hostname)
   )
     throw new Error("Enter a website like example.com.");
   return { hostname, brand: brand.trim() };

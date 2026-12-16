@@ -50,9 +50,20 @@ const layer = BrowserSession.layer.pipe(
   Layer.provide(Layer.merge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer), layerDialog)),
 );
 
+// Prompted permissions need a window someone can see.
+const shownPage = { isDestroyed: () => false };
+const hiddenPage = { isDestroyed: () => false };
+
 describe("BrowserSession", () => {
   beforeEach(() => {
     sessions.clear();
+    fromWebContents.mockImplementation((contents) =>
+      contents === shownPage
+        ? { isVisible: () => true }
+        : contents === hiddenPage
+          ? { isVisible: () => false }
+          : null,
+    );
     fromPartition.mockReset();
     fromPartition.mockImplementation((partition: string) => {
       const browserSession = {
@@ -171,7 +182,6 @@ describe("BrowserSession", () => {
 
       for (const permission of [
         "clipboard-sanitized-write",
-        "geolocation",
         "fullscreen",
         "pointerLock",
         "loopback-network",
@@ -234,7 +244,13 @@ describe("BrowserSession", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("asks once per origin before a page reads the clipboard", () =>
+  it.effect.each([
+    {
+      permission: "clipboard-read",
+      message: "wants to see text and images copied to the clipboard",
+    },
+    { permission: "geolocation", message: "wants to know your location" },
+  ])("asks once per origin before granting $permission", ({ permission, message }) =>
     Effect.gen(function* () {
       const browserSessions = yield* BrowserSession.BrowserSession;
       const partition = yield* browserSessions.getPartition("scope-a");
@@ -246,40 +262,78 @@ describe("BrowserSession", () => {
       assert.isFunction(requestHandler);
       assert.isFunction(checkHandler);
 
-      const readClipboard = (requestingUrl: string) =>
+      const request = (requestingUrl: string, requester: unknown = shownPage) =>
         Effect.callback<boolean>((resume) => {
           requestHandler(
-            null,
-            "clipboard-read",
+            requester,
+            permission,
             (granted: boolean) => resume(Effect.succeed(granted)),
             { requestingUrl, isMainFrame: true },
           );
         });
-      const checkClipboard = (origin: string): boolean =>
-        checkHandler(null, "clipboard-read", origin, {}) as boolean;
+      const check = (origin: string, requester: unknown = shownPage): boolean =>
+        checkHandler(requester, permission, origin, {}) as boolean;
 
       showMessageBox.mockReset();
       showMessageBox.mockReturnValueOnce(0).mockReturnValueOnce(1);
 
-      assert.isFalse(checkClipboard("https://allowed.test"));
-      assert.isTrue(yield* readClipboard("https://allowed.test/page"));
+      assert.isFalse(check("https://allowed.test"));
+      assert.isTrue(yield* request("https://allowed.test/page"));
       assert.strictEqual(showMessageBox.mock.calls.length, 1);
       assert.strictEqual(
         showMessageBox.mock.calls[0]?.[0].message,
-        "https://allowed.test wants to see text and images copied to the clipboard",
+        `https://allowed.test ${message}`,
       );
       assert.deepStrictEqual(showMessageBox.mock.calls[0]?.[0].buttons, ["Allow", "Block"]);
       // Enter must not accept a prompt the page raised while the user was typing.
       assert.strictEqual(showMessageBox.mock.calls[0]?.[0].defaultId, 1);
 
-      assert.isTrue(yield* readClipboard("https://allowed.test/other"));
-      assert.isTrue(checkClipboard("https://allowed.test"));
+      assert.isTrue(yield* request("https://allowed.test/other"));
+      assert.isTrue(check("https://allowed.test"));
 
-      assert.isFalse(yield* readClipboard("https://blocked.test/"));
-      assert.isFalse(yield* readClipboard("https://blocked.test/again"));
-      assert.isFalse(checkClipboard("https://blocked.test"));
-      assert.isTrue(checkClipboard("https://allowed.test"));
+      assert.isFalse(yield* request("https://blocked.test/"));
+      assert.isFalse(yield* request("https://blocked.test/again"));
+      assert.isFalse(check("https://blocked.test"));
+      assert.isTrue(check("https://allowed.test"));
       assert.strictEqual(showMessageBox.mock.calls.length, 2);
+
+      // Hidden or ownerless pages, such as AmICited's tracking checks, get no prompt and no grant.
+      for (const requester of [hiddenPage, null]) {
+        assert.isFalse(yield* request("https://hidden.test/", requester));
+        assert.isFalse(yield* request("https://allowed.test/page", requester));
+        assert.isFalse(check("https://allowed.test", requester));
+      }
+      assert.isTrue(yield* request("https://allowed.test/page"));
+      assert.isTrue(check("https://allowed.test"));
+      assert.strictEqual(showMessageBox.mock.calls.length, 2);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("remembers each permission separately for an origin", () =>
+    Effect.gen(function* () {
+      const browserSessions = yield* BrowserSession.BrowserSession;
+      const partition = yield* browserSessions.getPartition("scope-a");
+      yield* browserSessions.getSession("scope-a");
+      const browserSession = sessions.get(partition);
+      assert.isDefined(browserSession);
+      const requestHandler = browserSession.setPermissionRequestHandler.mock.calls[0]?.[0];
+      const checkHandler = browserSession.setPermissionCheckHandler.mock.calls[0]?.[0];
+      assert.isFunction(requestHandler);
+      assert.isFunction(checkHandler);
+
+      showMessageBox.mockReset();
+      showMessageBox.mockReturnValueOnce(0);
+      const granted = yield* Effect.callback<boolean>((resume) => {
+        requestHandler(
+          shownPage,
+          "clipboard-read",
+          (value: boolean) => resume(Effect.succeed(value)),
+          { requestingUrl: "https://site.test/", isMainFrame: true },
+        );
+      });
+      assert.isTrue(granted);
+      assert.isTrue(checkHandler(shownPage, "clipboard-read", "https://site.test", {}) as boolean);
+      assert.isFalse(checkHandler(shownPage, "geolocation", "https://site.test", {}) as boolean);
     }).pipe(Effect.provide(layer)),
   );
 

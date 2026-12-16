@@ -67,6 +67,8 @@ export class AgentDeviceStartError extends Schema.TaggedError<AgentDeviceStartEr
 
 export interface DeviceHubEndpoint {
   readonly origin: string;
+  /** Credentials the hub requires, added to every proxied request. */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export interface AgentDeviceEndpoint {

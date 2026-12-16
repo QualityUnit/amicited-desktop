@@ -49,6 +49,7 @@ async function fixture(clientSecret?: string) {
         response_types_supported: ["code"],
         code_challenge_methods_supported: ["S256"],
         token_endpoint_auth_methods_supported: ["none"],
+        authorization_response_iss_parameter_supported: true,
       });
     if (url.pathname === "/register") {
       registeredScope = JSON.parse(body).scope;
@@ -212,6 +213,7 @@ async function fixture(clientSecret?: string) {
             const callback = new URL(url.searchParams.get("redirect_uri")!);
             callback.searchParams.set("code", "fixture-code");
             callback.searchParams.set("state", url.searchParams.get("state")!);
+            callback.searchParams.set("iss", origin);
             const wrongState = new URL(callback);
             wrongState.searchParams.set("state", "wrong");
             const invalid = await fetch(wrongState);
@@ -228,12 +230,13 @@ async function fixture(clientSecret?: string) {
     setToken(value: string) {
       token = value;
     },
-    async authorize(value: string) {
+    async authorize(value: string, iss = origin) {
       const url = new URL(value);
       challenge = url.searchParams.get("code_challenge") ?? "";
       const callback = new URL(url.searchParams.get("redirect_uri")!);
       callback.searchParams.set("code", "fixture-code");
       callback.searchParams.set("state", url.searchParams.get("state")!);
+      if (iss) callback.searchParams.set("iss", iss);
       await fetch(callback);
     },
     get registeredScope() {
@@ -788,6 +791,16 @@ it.each([
     expect(fake.stored).toBeUndefined();
   },
 );
+
+it.each([
+  ["missing", ""],
+  ["another server", "https://other.example"],
+])("refuses a sign-in code whose issuer is %s (RFC 9207)", async (_, iss) => {
+  await using fake = await fixture();
+  const cloud = fake.make((value) => fake.authorize(value, iss));
+  expect(await cloud.connectOAuth()).toMatchObject({ state: "error", code: "invalid_issuer" });
+  expect(fake.stored).toBeUndefined();
+});
 
 it("builds an authorization request satisfying FlowHunt resource, registration and PKCE checks", async () => {
   // FlowHunt mcp_resources.py:174-182 and oauth_services.py:62-74, 298-331.

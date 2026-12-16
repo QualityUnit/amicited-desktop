@@ -1,5 +1,5 @@
 import { PRODUCT_NAME } from "@amicited/identity";
-import { NPM_PACKAGE_NAME } from "@amicited/identity/cli";
+import { NPM_PACKAGE_NAME, NPM_PACKAGE_PUBLISHED } from "@amicited/identity/cli";
 import type {
   EnvironmentId,
   ServerConfig,
@@ -100,7 +100,8 @@ export function supportsDesktopAppUpdate(
 export function manualServerUpdateCommand(
   targetVersion: string,
   installation?: ServerInstallation,
-): string {
+): string | null {
+  if (!NPM_PACKAGE_PUBLISHED) return null;
   if (installation?.kind === "npm-global") {
     const prefix = `'${installation.prefix.replaceAll("'", "'\\''")}'`;
     return `npm install --global --prefix ${prefix} ${NPM_PACKAGE_NAME}@${targetVersion}`;

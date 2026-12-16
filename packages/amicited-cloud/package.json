@@ -31,10 +31,9 @@
   },
   "dependencies": {
     "@amicited/identity": "workspace:*",
-    "@amicited/tools": "workspace:*",
     "@amicited/tools-core": "workspace:*",
     "@amicited/visibility": "workspace:*",
-    "@modelcontextprotocol/sdk": "1.32.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "effect": "catalog:"
   },
   "devDependencies": {

@@ -783,7 +783,18 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
     gitCommand(vcsProcess, "GitVcsDriver.initRepository", input.cwd, ["init"], {
       timeoutMs: 10_000,
       maxOutputBytes: 64 * 1024,
-    }).pipe(Effect.asVoid);
+    }).pipe(
+      Effect.asVoid,
+      Effect.catchIf(isMissingExecutable, () =>
+        Effect.fail(
+          new VcsUnsupportedOperationError({
+            operation: "GitVcsDriver.initRepository",
+            kind: "git",
+            detail: "Git is not installed on this computer. Install Git and try again.",
+          }),
+        ),
+      ),
+    );
 
   const resolveHeadCommit = (cwd: string) =>
     execute({

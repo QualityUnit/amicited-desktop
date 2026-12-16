@@ -62,10 +62,10 @@ const fixture = (
           currentReadiness: () =>
             Effect.succeed({
               hostId: LOCAL_DEVICE_HOST_ID,
-              hub: { origin: "http://hub.test" },
+              hub: { origin: "http://hub.test", headers: { authorization: "Bearer hub-token" } },
               ...(upstream ? { upstream } : {}),
             }),
-        } as DeviceService.DeviceService["Service"]),
+        } as unknown as DeviceService.DeviceService["Service"]),
       ),
       Layer.provideMerge(Layer.succeed(HttpClient.HttpClient, client)),
     ),
@@ -77,13 +77,16 @@ const fixture = (
 
 describe("device hub proxy", () => {
   it("releases the upstream response after forwarding its body and strips tickets", async () => {
-    const { handler, requests, finalized } = fixture([AuthOrchestrationReadScope]);
+    const { handler, requests, headers, finalized } = fixture([AuthOrchestrationReadScope]);
     const response = await handler(
-      new Request("http://t3.test/api/device-hub/api/devices?wsTicket=secret"),
+      new Request("http://t3.test/api/device-hub/api/devices?wsTicket=secret", {
+        headers: { authorization: "Bearer environment-token" },
+      }),
     );
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("frame");
     expect(requests).toEqual(["http://hub.test/api/devices"]);
+    expect(headers[0]?.authorization).toBe("Bearer hub-token");
     expect(finalized()).toBe(1);
   });
 

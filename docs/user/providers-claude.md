@@ -94,6 +94,15 @@ can still be started by you. Invoke those one per message: Claude directly runs
 only the last named skill and may try to start earlier ones through its Skill
 tool, which refuses skills reserved for manual invocation.
 
+## Hooks
+
+Claude hooks run only in folders that Claude Code trusts, so a downloaded or
+cloned project cannot run commands as soon as you chat in it. In other folders
+only hooks from managed settings run, not the ones in your own Claude settings.
+To trust a folder, run `claude` in it once, with the instance's
+`CLAUDE_CONFIG_DIR` if it sets one, and accept the trust prompt. A worktree is
+trusted when its main checkout is.
+
 ## Task lists
 
 To show Claude task lists in the web and desktop apps, add

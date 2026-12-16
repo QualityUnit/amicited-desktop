@@ -65,6 +65,11 @@ const HubStateFile = Schema.Struct({
 const decodeHubStateFile = Schema.decodeUnknownEffect(Schema.fromJsonString(HubStateFile));
 const encodeHubStateFile = Schema.encodeUnknownEffect(Schema.fromJsonString(HubStateFile));
 
+// The state file expo-device-hub writes (mode 0600) after it starts listening.
+const decodeHubSession = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ pid: Schema.Int, token: Schema.String })),
+);
+
 const AgentDeviceDaemonFile = Schema.Struct({
   httpPort: Schema.Int,
   token: Schema.String,
@@ -91,8 +96,12 @@ interface HubProcess {
   readonly child: ChildProcessSpawner.ChildProcessHandle;
   readonly scope: Scope.Closeable;
   readonly origin: string;
+  /** Session token the hub requires on every request but its readiness probes. */
+  readonly token: string;
   readonly startedAtMillis: number;
 }
+
+const hubHeaders = (hub: HubProcess) => ({ authorization: `Bearer ${hub.token}` });
 
 interface RunningHost {
   readonly hub: HubProcess;
@@ -421,6 +430,8 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
               String(port),
               "--host",
               "127.0.0.1",
+              // Other local users and pages in the preview browser can reach loopback.
+              "--require-token",
               "--hide-sidebar",
               "--hide-boot-device",
               ...hubPlatformArguments(hostPlatform),
@@ -431,12 +442,15 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
               shell: false,
               stdout: "pipe",
               stderr: "pipe",
-              env: yield* hubEnvironment(hostEnvironment).pipe(
-                Effect.provideService(FileSystem.FileSystem, fs),
-                Effect.provideService(Path.Path, path),
-                Effect.provideService(ProcessRunner.ProcessRunner, runner),
-                Effect.provideService(HostProcess.Platform, hostPlatform),
-              ),
+              env: {
+                ...(yield* hubEnvironment(hostEnvironment).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fs),
+                  Effect.provideService(Path.Path, path),
+                  Effect.provideService(ProcessRunner.ProcessRunner, runner),
+                  Effect.provideService(HostProcess.Platform, hostPlatform),
+                )),
+                EXPO_DEVICE_HUB_STATE_DIR: agentDeviceStateDir(path, config.stateDir),
+              },
             },
           ),
         )
@@ -452,8 +466,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
           ),
         );
       const startedAtMillis = yield* Clock.currentTimeMillis;
-      const hub: HubProcess = { child, scope, origin, startedAtMillis, nodePath };
-      yield* Effect.forkIn(observeHubOutput(hub), scope);
+      yield* Effect.forkIn(observeHubOutput(child), scope);
       yield* waitForHttpReady({
         baseUrl: origin,
         path: "/readyz",
@@ -465,20 +478,48 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
             cause: info.cause,
           }),
       }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+      const session = yield* fs
+        .readFileString(
+          path.join(agentDeviceStateDir(path, config.stateDir), `server-${port}.json`),
+        )
+        .pipe(
+          Effect.flatMap(decodeHubSession),
+          Effect.filterOrFail(
+            (file) => file.pid === Number(child.pid),
+            () => new Error("The device hub state file belongs to another process"),
+          ),
+          Effect.mapError(
+            (cause) =>
+              new DeviceHost.DeviceHostError({
+                hostId,
+                step: "reading the device hub session token",
+                cause,
+              }),
+          ),
+        );
+      const hub: HubProcess = {
+        child,
+        scope,
+        origin,
+        token: session.token,
+        startedAtMillis,
+        nodePath,
+      };
       yield* recordHub(hub, hubTool);
       yield* Effect.logInfo("Device hub started", { pid: Number(child.pid), port });
       return hub;
     }).pipe(Effect.onError(() => Scope.close(scope, Exit.void).pipe(Effect.ignore)));
   });
 
-  const observeHubOutput = (hub: HubProcess) =>
-    hub.child.all.pipe(
+  const observeHubOutput = (child: ChildProcessSpawner.ChildProcessHandle) =>
+    child.all.pipe(
       Stream.decodeText(),
       Stream.splitLines,
-      Stream.map((line) => line.trim()),
+      // The startup banner prints the session token in its link.
+      Stream.map((line) => line.trim().replace(/token=[^\s&]+/g, "token=<redacted>")),
       Stream.filter((line) => line.length > 0),
       Stream.runForEach((line) =>
-        Effect.logDebug("Device hub output", { pid: Number(hub.child.pid), output: line }),
+        Effect.logDebug("Device hub output", { pid: Number(child.pid), output: line }),
       ),
       Effect.ignoreCause,
     );
@@ -817,10 +858,14 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
       );
 
   const toReady = (running: RunningHost): DeviceHost.DeviceHostReady => ({
-    hub: { origin: running.hub.origin } satisfies DeviceHost.DeviceHubEndpoint,
+    hub: {
+      origin: running.hub.origin,
+      headers: hubHeaders(running.hub),
+    } satisfies DeviceHost.DeviceHubEndpoint,
     devices: makeDeviceHubOperations({
       hostId,
       origin: running.hub.origin,
+      headers: hubHeaders(running.hub),
       http: httpClient,
       run,
       androidAvailable: platformAvailability("android").pipe(

@@ -1,7 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { EnvironmentId } from "@t3tools/contracts";
 import type { TrackingAnswer, TrackingRun } from "@amicited/cloud-client/tracking";
-import type { DomainVisibility } from "@amicited/cloud-client/visibility";
 import { analyzeVisibilityPrompt } from "@amicited/cloud-client/issues";
 import { render } from "../../test/render";
 import { AiVisibilityDashboard } from "./AiVisibilityDashboard";
@@ -21,52 +20,29 @@ vi.mock("../previewStateStore", async (original) => ({
 }));
 const environmentId = EnvironmentId.make("fixture");
 
-const days = ["2026-11-27", "2026-11-28", "2026-11-29"];
-const visibility = (overrides: Partial<DomainVisibility> = {}): DomainVisibility => ({
-  projectId: "project",
-  from: "2026-10-31",
-  to: "2026-11-29",
-  answers: 12,
-  lastDay: "2026-11-29",
-  shareOfVoice: 3,
-  previousShareOfVoice: 2.2,
-  shareOfCitation: 2.9,
-  previousShareOfCitation: 2.2,
-  position: 4,
-  previousPosition: 4.1,
-  citedPromptShare: 37.3,
-  previousCitedPromptShare: 46.2,
-  days: days.map((day) => ({ day, shareOfVoice: 3, shareOfCitation: 2.9 })),
-  brands: [
-    { name: "Zendesk", share: 9.2, you: false, days: days.map((day) => ({ day, share: 9 })) },
-    { name: "Northwind", share: 3, you: true, days: days.map((day) => ({ day, share: 3 })) },
-  ],
-  domains: [
-    { domain: "zendesk.com", count: 31, you: false },
-    { domain: "northwind.io", count: 15, you: true },
-  ],
-  prompts: [
-    {
-      promptId: "p1",
-      prompt: "best help desk",
-      engines: [],
-      citations: 2,
-      rank: 1,
-      shareOfVoice: 40,
-      competitors: ["Zendesk"],
-    },
-    {
-      promptId: "p2",
-      prompt: "zendesk pricing",
-      engines: [],
-      citations: 0,
-      rank: null,
-      shareOfVoice: null,
-      competitors: ["Zendesk", "Freshdesk"],
-    },
-  ],
+const answer = (overrides: Partial<TrackingAnswer> = {}): TrackingAnswer => ({
+  promptId: "p1",
+  prompt: "Best help desk",
+  engine: "chatgpt",
+  status: "answered",
+  mentioned: true,
+  position: 1,
+  competitorsMentioned: [],
   ...overrides,
 });
+const checked: TrackingRun = {
+  id: "r0",
+  projectId: "project",
+  day: "2026-11-28",
+  status: "complete",
+  total: 4,
+  answers: [
+    answer(),
+    answer({ promptId: "p2", prompt: "Affordable service desk", mentioned: false, position: null }),
+    answer({ engine: "perplexity", status: "failed", mentioned: false, position: null }),
+  ],
+};
+const summary = "Brand named in 1 of 2 answers · 2 of 4 checks returned an answer · last check";
 
 const prompts = [
   { id: "p1", text: "Best help desk" },
@@ -98,11 +74,9 @@ const progressCard = (
 
 const props = () => ({
   environmentId,
+  projectId: "project",
   hostname: "northwind.io",
-  visibility: visibility(),
-  loading: false,
-  failed: false,
-  onRetry: vi.fn(),
+  runs: [checked],
   trackedPromptIds: ["p1", "p2"],
   running: false,
   onAddPrompts: vi.fn(),
@@ -120,7 +94,7 @@ it("leads with the AmICited dashboard and opens it in the browser", async () => 
   expect(open).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
   // The numbers are the dashboard's; this computer only reports what it checked.
   await expect.element(screen.getByText("Share of voice")).not.toBeInTheDocument();
-  await expect.element(screen.getByText("12 collected answers")).toBeVisible();
+  await expect.element(screen.getByText(summary, { exact: false })).toBeVisible();
   // Without a cloud domain there is nothing to link to.
   await screen.rerender(<AiVisibilityDashboard {...props()} />);
   await expect
@@ -161,16 +135,14 @@ it("shows one line for each empty state", async () => {
   const analyze = screen.getByRole("button", { name: "Analyze with agent" });
   await expect.element(analyze).not.toBeInTheDocument();
 
-  const none = visibility({ answers: 0 });
-  await screen.rerender(<AiVisibilityDashboard {...props()} visibility={none} />);
+  await screen.rerender(<AiVisibilityDashboard {...props()} runs={[]} />);
   await expect.element(screen.getByText("No answers yet")).toBeVisible();
   await expect.element(analyze).not.toBeInTheDocument();
 
   await screen.rerender(
     <AiVisibilityDashboard
       {...props()}
-      visibility={none}
-      loading
+      runs={[runningRun]}
       running
       progress={progressCard(runningRun)}
     />,
@@ -179,24 +151,13 @@ it("shows one line for each empty state", async () => {
     .element(screen.getByRole("heading", { name: "Checking northwind.io" }))
     .toBeVisible();
   await expect.element(screen.getByText("No answers yet")).not.toBeInTheDocument();
-  await expect.element(screen.getByText("Loading results…")).not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("region", { name: "Finished asks" }))
     .not.toBeInTheDocument();
 });
 
 it("shows live check progress between the cloud dashboard and local results", async () => {
-  const answered: TrackingAnswer = {
-    promptId: "p1",
-    prompt: "Best help desk",
-    engine: "chatgpt",
-    status: "answered",
-    excerpt: "",
-    mentioned: true,
-    position: null,
-    competitorsMentioned: [],
-    citations: [],
-  };
+  const answered = answer({ position: null });
   const run: TrackingRun = {
     ...runningRun,
     answers: [
@@ -236,7 +197,7 @@ it("shows live check progress between the cloud dashboard and local results", as
   await expect.element(finished.nth(1).getByText("Best help desk")).toBeVisible();
   await expect.element(finished.nth(1).getByText("Named", { exact: true })).toBeVisible();
   const cloudCard = screen.getByRole("region", { name: "AmICited dashboard" });
-  const localSummary = screen.getByText("12 collected answers");
+  const localSummary = screen.getByText(summary, { exact: false });
   expect(cloudCard.element().compareDocumentPosition(card.element())).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );

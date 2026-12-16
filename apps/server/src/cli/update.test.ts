@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
+import * as Tracer from "effect/Tracer";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { afterEach, vi } from "vite-plus/test";
@@ -73,8 +74,16 @@ it.effect("reads the newest version from the update feed file a mirror publishes
     const requested: string[] = [];
     const mirror = {
       organization: "Example Corp",
-      feedUrl: "https://updates.example.com/t3code/?token=abc",
+      feedUrl: "https://updates.example.com/t3code/?access_token=abc",
     };
+    const spans: Array<unknown> = [];
+    const tracer = Tracer.make({
+      span: (options) => {
+        const span = new Tracer.NativeSpan(options);
+        spans.push(span.attributes);
+        return span;
+      },
+    });
     const resolve = (
       channel: "stable" | "nightly" | "preview",
       platform: NodeJS.Platform,
@@ -93,6 +102,7 @@ it.effect("reads the newest version from the update feed file a mirror publishes
             return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(feed)));
           }),
         ),
+        Effect.withTracer(tracer),
       );
 
     assert.equal(
@@ -104,9 +114,13 @@ it.effect("reads the newest version from the update feed file a mirror publishes
       "1.5.0-nightly.20261101.2",
     );
     assert.deepStrictEqual(requested, [
-      "https://updates.example.com/t3code/latest-mac.yml?token=abc",
-      "https://updates.example.com/t3code/nightly-linux-arm64.yml?token=abc",
+      "https://updates.example.com/t3code/latest-mac.yml?access_token=abc",
+      "https://updates.example.com/t3code/nightly-linux-arm64.yml?access_token=abc",
     ]);
+    const recorded = JSON.stringify(spans, (_key, value) =>
+      value instanceof Map ? [...value] : value,
+    );
+    assert.notInclude(recorded, "access_token=abc");
     // A feed for the wrong track is not trusted to mean the requested one.
     assert.include(
       yield* resolve("stable", "win32", "x64", "version: 1.5.0-nightly.20261101.2\n"),

@@ -24,6 +24,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type { ReleaseChannel } from "@t3tools/shared/releaseResource";
 
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as ServerConfig from "../config.ts";
@@ -50,6 +51,16 @@ const decodeAccount = Schema.decodeUnknownSync(
 );
 const decodeDomains = Schema.decodeUnknownSync(Schema.Array(DomainRecord));
 const decodeProjects = Schema.decodeUnknownSync(Schema.Array(LocalProjectRecord));
+
+// Release builds ignore these: whoever can set the app's environment would receive its tokens.
+const devOverride = (name: string, channel: ReleaseChannel = ServerConfig.telemetryChannel) =>
+  channel === "dev" ? Config.String(name).pipe(Config.withDefault("")) : Config.succeed("");
+
+/** Another FlowHunt, such as a local one, for development; empty in release builds. */
+export const flowhuntOverride = (channel: ReleaseChannel = ServerConfig.telemetryChannel) =>
+  devOverride("AMICITED_FLOWHUNT_URL", channel).pipe(
+    Config.map((value) => value.trim().replace(/\/+$/, "")),
+  );
 
 export class AmicitedCloud extends Context.Service<AmicitedCloud, CloudClient>()(
   "t3/amicited/Cloud/AmicitedCloud",
@@ -78,17 +89,12 @@ export const layer = Layer.effect(
     };
     const missing = (error: unknown) =>
       /NoEntry|no (matching )?entry|not found/i.test(String(error));
-    const capture = yield* Config.String("T3CODE_DEV_REPLAY_CAPTURE").pipe(Config.withDefault(""));
-    const endpoint = yield* Config.String("T3CODE_DEV_AMICITED_ENDPOINT").pipe(
-      Config.withDefault(""),
-    );
+    const capture = yield* devOverride("T3CODE_DEV_REPLAY_CAPTURE");
+    const endpoint = yield* devOverride("T3CODE_DEV_AMICITED_ENDPOINT");
     const oauthLog = yield* Config.String("AMICITED_OAUTH_CAPTURE_URL").pipe(
       Config.withDefault(""),
     );
-    // Points the app at another FlowHunt, such as a local one, for development.
-    const flowhunt = (yield* Config.String("AMICITED_FLOWHUNT_URL").pipe(Config.withDefault("")))
-      .trim()
-      .replace(/\/+$/, "");
+    const flowhunt = yield* flowhuntOverride();
     const accountSignIn = accountSignInEnabled(
       Option.getOrUndefined(yield* Config.String("AMICITED_ACCOUNT_SIGNIN").pipe(Config.option)),
     );

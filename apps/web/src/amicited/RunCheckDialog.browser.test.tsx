@@ -91,11 +91,9 @@ const answer = (
   promptId,
   engine,
   status: "answered",
-  excerpt: "",
   mentioned: true,
   position: null,
   competitorsMentioned: [],
-  citations: [],
   ...extra,
 });
 const run = (extra: Partial<TrackingRun>): TrackingRun => ({

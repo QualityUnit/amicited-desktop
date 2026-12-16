@@ -5,6 +5,48 @@
       "query_str": "What are the best CRM tools for small businesses?",
       "blocks": [
         {
+          "intended_usage": "pro_search_steps",
+          "plan_block": {
+            "progress": "DONE",
+            "goals": [
+              {
+                "description": "Compare CRM tools for small businesses"
+              }
+            ],
+            "steps": [
+              {
+                "step_type": "SEARCH_WEB",
+                "search_web_content": {
+                  "queries": [
+                    {
+                      "engine": "web",
+                      "query": "best CRM for small business 2026",
+                      "limit": 8
+                    },
+                    {
+                      "engine": "web",
+                      "query": "HubSpot vs Zoho CRM pricing",
+                      "limit": 8
+                    }
+                  ]
+                }
+              },
+              {
+                "step_type": "SEARCH_WEB",
+                "search_web_content": {
+                  "queries": [
+                    {
+                      "engine": "web",
+                      "query": "best crm for small business 2026",
+                      "limit": 8
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
           "intended_usage": "ask_text",
           "markdown_block": {
             "progress": "DONE",
@@ -63,7 +105,11 @@
         },
         {
           "intended_usage": "pro_search_steps",
-          "plan_block": { "progress": "DONE", "goals": [], "final": true }
+          "plan_block": {
+            "progress": "DONE",
+            "goals": [],
+            "final": true
+          }
         }
       ]
     }

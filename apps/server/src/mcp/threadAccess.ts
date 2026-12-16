@@ -151,6 +151,12 @@ export function assertLiveCaller({ caller, scope }: Caller) {
       );
 }
 
+/** Below Auto the user approves each side effect, so no tool may send data to an address the agent picks. */
+export const assertMayReachWeb = (limits: CallerLimits, message: string) =>
+  limits.runtimeMode === "auto" || limits.runtimeMode === "full-access"
+    ? Effect.void
+    : Effect.fail(new OrchestratorMcpFailure({ code: "capability_denied", message }));
+
 export const assertFullAccess = (context: Caller, message: string) =>
   context.limits.runtimeMode === "full-access" && context.limits.interactionMode === "default"
     ? Effect.void

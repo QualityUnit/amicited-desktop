@@ -15,7 +15,8 @@ import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 
 const MAX_FAVICON_BYTES = 256 * 1024;
 const SAFE_PROJECT_ID = /^[\w-]+$/;
-const SAFE_HOSTNAME = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
+// The last label must start with a letter, so no IPv4 form (192.168.1.1, 0x7f.1) is fetched.
+const SAFE_HOSTNAME = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/;
 
 /** Sites often answer /favicon.ico with an HTML page, so the bytes decide the type. */
 export function faviconExtension(bytes: Uint8Array): string | null {

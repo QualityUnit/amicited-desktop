@@ -39,6 +39,7 @@ export const ComposerImageThumbnail = memo(function ComposerImageThumbnail({
       cached === undefined
     ) {
       localUrl = URL.createObjectURL(file);
+      // oxlint-disable-next-line react/set-state-in-effect -- Shows the local object URL at once; this effect's cleanup revokes it.
       setPreview({ file, src: localUrl });
     }
     if (cached === undefined) {

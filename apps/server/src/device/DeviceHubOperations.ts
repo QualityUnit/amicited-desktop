@@ -61,13 +61,17 @@ const vendorPrefix = (platform: DevicePlatform) =>
 export const makeDeviceHubOperations = (options: {
   readonly hostId: DeviceHostId;
   readonly origin: string;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly http: HttpClient.HttpClient;
   readonly run: DeviceHostReady["run"];
   /** Whether to list AVDs, which the hub does not report until they boot. */
   readonly androidAvailable: Effect.Effect<boolean>;
 }): DeviceOperations => {
   const { hostId, origin, run } = options;
-  const httpClient = options.http.pipe(HttpClient.withScope);
+  const httpClient = options.http.pipe(
+    HttpClient.mapRequest(HttpClientRequest.setHeaders(options.headers ?? {})),
+    HttpClient.withScope,
+  );
 
   const hubJson = <A, I>(
     request: HttpClientRequest.HttpClientRequest,
