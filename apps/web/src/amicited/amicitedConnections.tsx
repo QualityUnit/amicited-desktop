@@ -240,19 +240,23 @@ export function ConnectAiAppsGrid({
         Apps that answer without a sign-in are on already. Connect the others to track them; your
         sign-ins stay on this computer. You can manage them later in Connections.
       </p>
-      <h2 className="am-section-label">Available with AmICited</h2>
-      <div className="am-engine-grid">
-        {["Meta Muse", "Grok", "DeepSeek"].map((label) => (
-          <article className="am-engine-tile" key={label}>
-            <strong>{label}</strong>
-            {plan.tier === "paid" && <small>Included in your {plan.name} plan</small>}
-            <AmicitedPlanLink plan={plan} trialLabel="🔒 AmICited" />
-          </article>
-        ))}
-      </div>
-      <p className="am-muted">
-        These can't be reached from a personal sign-in. AmICited checks them in the cloud.
-      </p>
+      {(!plan.offersHidden || plan.tier === "paid") && (
+        <>
+          <h2 className="am-section-label">Available with AmICited</h2>
+          <div className="am-engine-grid">
+            {["Meta Muse", "Grok", "DeepSeek"].map((label) => (
+              <article className="am-engine-tile" key={label}>
+                <strong>{label}</strong>
+                {plan.tier === "paid" && <small>Included in your {plan.name} plan</small>}
+                <AmicitedPlanLink plan={plan} trialLabel="🔒 AmICited" />
+              </article>
+            ))}
+          </div>
+          <p className="am-muted">
+            These can't be reached from a personal sign-in. AmICited checks them in the cloud.
+          </p>
+        </>
+      )}
       <ConnectionSignIn state={state} />
     </section>
   );
@@ -356,7 +360,11 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
           </Button>
         </section>
       ) : (
-        ["tracking", "cloud", ...(!onboarding ? ["social"] : [])].map((group) =>
+        [
+          "tracking",
+          ...(paid || !plan.offersHidden ? ["cloud"] : []),
+          ...(!onboarding ? ["social"] : []),
+        ].map((group) =>
           group === "cloud" ? (
             <section className="am-card" key={group}>
               <h2>Available with AmICited</h2>
@@ -383,7 +391,11 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
                 }
               </h2>
               {connectionCatalogue
-                .filter((c) => c.group === group)
+                .filter(
+                  (c) =>
+                    c.group === group &&
+                    (paid || !plan.offersHidden || c.availability !== "locked"),
+                )
                 .map((c) => {
                   const r = state.snapshot.connections.find((r) => r.id === c.id);
                   return (

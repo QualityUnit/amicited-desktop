@@ -3,7 +3,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { EnvironmentId } from "@t3tools/contracts";
 import type { TrackingAnswer, TrackingConfig, TrackingRun } from "@amicited/cloud-client/tracking";
-import { render } from "../../test/render";
+import { createUpsellGate } from "@amicited/cloud-client/upsell";
+import { act, render } from "../../test/render";
 import { AiVisibilityPrompts } from "./AiVisibilityPrompts";
 
 type Result = { _tag: "Success"; value: unknown };
@@ -203,6 +204,21 @@ it.each([
   const notice = screen.getByRole("alert");
   await expect.element(notice).toMatchTextContent(/^No free prompts left today/);
   await expect.element(notice.getByRole("link", { name: link })).toHaveAttribute("href", url);
+  const gate = createUpsellGate(localStorage, sessionStorage);
+  try {
+    await act(() => {
+      gate.dismiss();
+    });
+    await expect.element(notice).toMatchTextContent(/^No free prompts left today/);
+    if (plan === "Enterprise") {
+      await expect.element(notice.getByRole("link", { name: link })).toBeVisible();
+    } else {
+      await expect.element(screen.getByRole("link", { name: link })).not.toBeInTheDocument();
+    }
+  } finally {
+    await act(() => gate.restore());
+  }
+  await expect.element(notice.getByRole("link", { name: link })).toBeVisible();
   if (plan !== "Free")
     await expect
       .element(screen.getByRole("link", { name: /Start 7-day trial/ }))
