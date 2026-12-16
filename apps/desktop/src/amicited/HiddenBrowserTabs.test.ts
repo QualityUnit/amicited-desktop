@@ -82,6 +82,7 @@ it.effect(
           Layer.provideMerge(DesktopBrowserHost.layer),
           Layer.provide(
             Layer.mock(BrowserSession.BrowserSession)({
+              confirmDownload: (_requester, _name, callback) => callback(false),
               isPartition: () => true,
               getSession: () => Effect.succeed({} as Electron.Session),
               getPartition: (scope, _persistent, namespace) =>
