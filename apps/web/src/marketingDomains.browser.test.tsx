@@ -773,6 +773,29 @@ const otherWebsite = {
   domainId: "side-domain",
 };
 
+it("leaves empty workspace setup without completing it and lets the user reopen it", async () => {
+  using _fixture = setupWebsitePicker();
+  const { cache, lastDomains } = await import("./marketingDomainStore");
+  const { MarketingSetupHost } = await import("./marketingSetup");
+  cache.clear();
+  lastDomains.clear();
+  state.loadWebsites = async () => ({ _tag: "Success", value: [] });
+  await using screen = await render(
+    <MarketingSetupHost>
+      <section>Workspace home</section>
+    </MarketingSetupHost>,
+  );
+  const leave = screen.getByRole("button", { name: "Back to app" });
+  await expect.element(leave).toBeVisible();
+  await leave.click();
+  await expect.element(screen.getByText("Workspace home")).toBeVisible();
+  window.dispatchEvent(new Event("amicited-run-setup"));
+  await expect.element(leave).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(screen.getByText("Workspace home")).toBeVisible();
+  expect(state.requests.some((r) => r.label === "setup:write")).toBe(false);
+});
+
 it("finds websites added to an empty workspace when onboarding regains focus", async () => {
   using _fixture = setupWebsitePicker();
   const { cache } = await import("./marketingDomainStore");
@@ -878,7 +901,7 @@ it("searches six workspaces and loads websites only for the chosen workspace", a
   expect(state.requests.filter((request) => request.label === "setup:cloud-websites")).toEqual([
     { label: "setup:cloud-websites", workspaceId: "side" },
   ]);
-  await screen.getByRole("button", { name: "Workspaces", exact: true }).click();
+  await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect.element(screen.getByRole("heading", { name: "Pick a workspace" })).toBeVisible();
 });
 

@@ -135,6 +135,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
   const createThread = useFirstCheckChat();
   const navigate = useNavigate();
   const [step, setStep] = useState<"website" | "cloud" | "apps" | "prompts" | null>(null);
+  const [dismissed, setDismissed] = useState(false);
   const [finished, setFinished] = useState<boolean | null>(null);
   const route = useThreadRouteTarget();
   const thread = useThreadShell(route?.kind === "server" ? route.threadRef : null);
@@ -155,21 +156,11 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     setupAfterWebsite(workspaceOf(projectId)?.access),
   );
   const runAgain = useEffectEvent(() => {
+    setDismissed(false);
     const selected = environmentId && lastDomains.get(environmentId);
     setSetupDomainId(selected || null);
     setStep(selected ? stepAfterWebsite(selected) : "website");
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Composer and Settings invoke the shared assistant/setup dialogs through shell events.
-  useEffect(() => {
-    const setup = () => setAssistant(true);
-    const again = () => runAgain();
-    window.addEventListener("amicited-assistant-setup", setup);
-    window.addEventListener("amicited-run-setup", again);
-    return () => {
-      window.removeEventListener("amicited-assistant-setup", setup);
-      window.removeEventListener("amicited-run-setup", again);
-    };
-  }, []);
   const saveSetup = useEffectEvent(save);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist the last viewed domain in the environment so New chat survives client profile resets.
   useEffect(() => {
@@ -244,6 +235,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
           setSetupDomainId((previous) => previous ?? result.value.lastDomain ?? null);
         }
         if (
+          !dismissed &&
           shouldShowSetup(
             true,
             domains.rows.length,
@@ -258,7 +250,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     return () => {
       active = false;
     };
-  }, [environmentId, phase, domains.loaded, domains.rows.length]);
+  }, [environmentId, phase, domains.loaded, domains.rows.length, dismissed]);
 
   const completeWebsite = (projectId: string) => {
     const website = selectedWebsite;
@@ -333,6 +325,48 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
       active = false;
     };
   }, [step, environmentId, summaryProjectId]);
+  const back = () => {
+    setError("");
+    if (step !== "website") {
+      setStep(step === "prompts" ? "apps" : "website");
+    } else if (selectedWebsite || addingWebsite) {
+      setSelectedWebsite(undefined);
+      setAddingWebsite(null);
+      setDomainReady(false);
+    } else if (selectedWorkspaceId) {
+      setSelectedWorkspaceId(null);
+      setWebsiteQuery("");
+    } else {
+      setDismissed(true);
+      setStep(null);
+    }
+  };
+  const escape = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      !step ||
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.repeat ||
+      document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')
+    )
+      return;
+    event.preventDefault();
+    back();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Composer and Settings invoke the shared assistant/setup dialogs through shell events.
+  useEffect(() => {
+    const setup = () => setAssistant(true);
+    const again = () => runAgain();
+    window.addEventListener("keydown", escape);
+    window.addEventListener("amicited-assistant-setup", setup);
+    window.addEventListener("amicited-run-setup", again);
+    return () => {
+      window.removeEventListener("keydown", escape);
+      window.removeEventListener("amicited-assistant-setup", setup);
+      window.removeEventListener("amicited-run-setup", again);
+    };
+  }, []);
   if (finished === null && domains.rows.length === 0)
     return (
       <main data-am="am-setup-loading">
@@ -381,7 +415,6 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     : selectedWorkspace
       ? `${selectedWorkspace.name} · ${selectedWorkspace.plan}`
       : "These websites are already in your AmICited account.";
-  const back = () => setStep(step === "prompts" ? "apps" : "website");
   const engines = availableEngines(connections.snapshot.connections).filter(
     (engine) => !excludedEngines.includes(engine),
   );
@@ -395,14 +428,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
         <SetupSteps step={step} paid={domainWorkspace?.access === "full"} />
         <header>
           {step === "website" && !showAddWebsite && selectedWorkspace && (
-            <Button
-              type="button"
-              variant="link"
-              onClick={() => {
-                setSelectedWorkspaceId(null);
-                setWebsiteQuery("");
-              }}
-            >
+            <Button type="button" variant="link" onClick={back}>
               <ChevronLeft aria-hidden="true" /> Workspaces
             </Button>
           )}
@@ -559,8 +585,10 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
         </div>
         {step !== "prompts" && (
           <footer data-am="am-setup-footer">
-            <Button variant="ghost" disabled={step === "website"} onClick={back}>
-              Back
+            <Button variant="ghost" onClick={back}>
+              {step === "website" && !selectedWebsite && !addingWebsite && !selectedWorkspaceId
+                ? "Back to app"
+                : "Back"}
             </Button>
             <div className="flex items-center gap-2">
               {step === "apps" && (
