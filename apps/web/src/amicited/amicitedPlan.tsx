@@ -136,6 +136,7 @@ export function CountryMenu({
   name,
   plan,
   left,
+  limit = 20,
   trigger,
   children,
 }: {
@@ -143,6 +144,7 @@ export function CountryMenu({
   name: string;
   plan: WorkspacePlan;
   left?: number;
+  limit?: number;
   trigger: ReactElement;
   children: ReactNode;
 }) {
@@ -165,14 +167,16 @@ export function CountryMenu({
               </span>
               <span className="text-xs text-muted-foreground">
                 {left === undefined
-                  ? "Free · 20 prompts a day"
+                  ? `Free · ${limit} prompts a day`
                   : left > 0
-                    ? `Free · ${left} of 20 left today`
+                    ? `Free · ${left} of ${limit} left today`
                     : "No free prompts left today"}
               </span>
             </span>
           </MenuItem>
-          {showCloud && left === 0 && <OfferItem plan={plan} label="More than 20 prompts a day" />}
+          {showCloud && left === 0 && (
+            <OfferItem plan={plan} label={`More than ${limit} prompts a day`} />
+          )}
         </MenuGroup>
         {showCloud && (
           <>

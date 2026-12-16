@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { EnvironmentId } from "@t3tools/contracts";
 import { render } from "../../test/render";
 import { SetupTrackingPrompts } from "./SetupTrackingPrompts";
@@ -111,4 +111,20 @@ it("stops adding at the shared limit and says why finishing is blocked", async (
   await expect
     .element(screen.getByRole("status").filter({ hasText: "Choose at least one prompt to track." }))
     .toBeVisible();
+});
+
+it("updates the country menu as selections fill or free the shared allowance", async () => {
+  const props = setup({ usedElsewhere: 19 });
+  await using screen = await render(<SetupTrackingPrompts {...props} />);
+  const country = screen.getByRole("button", { name: /Asked from/ });
+  await country.click();
+  const local = page.getByRole("menuitem", { name: /this computer/ });
+  const more = page.getByRole("menuitem", { name: /More than 20 prompts/ });
+  await expect.element(local).toMatchTextContent(/No free prompts left today/);
+  await expect.element(more).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await screen.getByRole("checkbox", { name: /Which analytics/ }).click();
+  await country.click();
+  await expect.element(local).toMatchTextContent(/1 of 20 left today/);
+  await expect.element(more).not.toBeInTheDocument();
 });
