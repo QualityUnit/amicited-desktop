@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { useState, type ReactNode } from "react";
 import { ChevronDown, ScanEye } from "lucide-react";
 import { Tabs } from "@base-ui/react/tabs";
@@ -51,6 +52,7 @@ interface VisibilitySearch {
   add?: boolean | undefined;
   /** The check an Issue links to; kept so its link still names it. */
   run?: string | undefined;
+  issue?: string | undefined;
 }
 /** Website, tab and dialog live in the URL so a reload or a link keeps them. */
 export function parseVisibilitySearch(search: Record<string, unknown>): VisibilitySearch {
@@ -59,11 +61,13 @@ export function parseVisibilitySearch(search: Record<string, unknown>): Visibili
   const tab = tabs.find((t) => t === search.tab);
   const site = text(search.site);
   const run = text(search.run);
+  const issue = text(search.issue);
   return {
     ...(site ? { site } : {}),
     ...(tab ? { tab } : {}),
     ...(search.add === true || text(search.add) === "1" ? { add: true } : {}),
     ...(run ? { run } : {}),
+    ...(run && issue ? { issue } : {}),
   };
 }
 
@@ -107,7 +111,7 @@ export function AiVisibilitySidebarRow({
         )
       : undefined;
   return (
-    <div className="px-2 pb-1">
+    <div className="@container px-2 pb-1">
       <SidebarMenuButton
         data-spotlight="visibility"
         isActive={active}
@@ -137,7 +141,7 @@ export function AiVisibilitySidebarRow({
             aria-label="Checking AI visibility"
             className="flex shrink-0 items-center gap-1.5 text-xs text-info-foreground"
           >
-            <Spinner size="xs" aria-hidden />
+            <Spinner size="xs" aria-hidden className="hidden @min-[14rem]:block" />
             Checking
           </span>
         ) : needsSetup ? (
@@ -149,11 +153,17 @@ export function AiVisibilitySidebarRow({
               aria-label={`Named by ${summary.namedEngines} of ${summary.checkedEngines} AI assistants`}
               className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums text-foreground"
             >
-              {summary.namedEngines} of {summary.checkedEngines}
+              <span className="hidden @min-[14rem]:inline">
+                Named by {summary.namedEngines}/{summary.checkedEngines}
+              </span>
+              <span className="@min-[14rem]:hidden">
+                {summary.namedEngines}/{summary.checkedEngines}{" "}
+                {summary.checkedEngines === 1 ? "app" : "apps"}
+              </span>
               <SignalMark
                 size={16}
                 levels={summary.engines.map(engineLevel)}
-                className="shrink-0"
+                className="hidden shrink-0 @min-[14rem]:block"
               />
             </span>
           )
@@ -243,8 +253,7 @@ export function AiVisibilityPage() {
   const watching = ready && watchedProjectId === domain.projectId;
   const rows = connections.snapshot.connections;
   const connected = supportedEngines.filter(
-    (id) =>
-      rows.find((r) => r.id === engineConnection(id))?.verifications?.[id]?.status === "passed",
+    (id) => rows.find((r) => r.id === engineConnection(id))?.status === "connected",
   ).length;
   const attention = aiAppsAttention(rows);
   const toDashboard = () => go({ tab: "dashboard" });
@@ -269,7 +278,7 @@ export function AiVisibilityPage() {
             {domains.rows.length > 1 ? (
               <Menu>
                 <MenuTrigger render={<Button variant="ghost" size="xs" />}>
-                  {domain.hostname}
+                  <DomainName hostname={domain.hostname} />
                   <ChevronDown />
                 </MenuTrigger>
                 <MenuPopup align="start">
@@ -281,14 +290,16 @@ export function AiVisibilityPage() {
                         go({ site: d.projectId, ...(search.tab ? { tab: search.tab } : {}) });
                       }}
                     >
-                      {d.hostname}
+                      <DomainName hostname={d.hostname} />
                     </MenuItem>
                   ))}
                 </MenuPopup>
               </Menu>
             ) : (
               // Right padding matches the xs buttons after it, so the dots sit evenly.
-              <span className="pr-2 font-medium text-foreground">{domain.hostname}</span>
+              <span className="pr-2 font-medium text-foreground">
+                <DomainName hostname={domain.hostname} />
+              </span>
             )}
             <span aria-hidden>·</span>
             <CountryMenu
@@ -382,10 +393,11 @@ export function AiVisibilityPage() {
               go({
                 tab: "prompts",
                 ...(open ? { add: true } : {}),
-                ...(search.run ? { run: search.run } : {}),
+                ...(search.run ? { run: search.run, issue: search.issue } : {}),
               })
             }
             evidenceRunId={search.run}
+            evidenceIssueId={search.issue}
             onCloseEvidence={() => go({ tab: "prompts" })}
           />
         </Tabs.Panel>

@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { createContext, use, useState, type ReactNode } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -203,9 +204,8 @@ export function RunCheckButton({
           >
             <DialogHeader>
               <DialogTitle>
-                {!shown || shownRunning
-                  ? `Checking ${domain.hostname}`
-                  : `Checked ${domain.hostname}`}
+                {!shown || shownRunning ? "Checking" : "Checked"}{" "}
+                <DomainName hostname={domain.hostname} />
               </DialogTitle>
               <CheckProgressBar done={done} total={total} />
             </DialogHeader>

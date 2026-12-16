@@ -30,7 +30,7 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "../hooks/useLiveRefresh";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useWorkspaceSearch } from "./workspaceSearch";
-import { DomainLogo } from "./DomainLogo";
+import { DomainLogo, DomainName } from "./DomainLogo";
 
 const listCloud = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.domains.listCloud",
@@ -496,7 +496,10 @@ export function AlreadyElsewhereNotice({
       <Info aria-hidden="true" size={18} />
       <div>
         <p role="status">
-          <strong>{hostname}</strong> is already in <strong>{match.workspaceName}</strong>.
+          <strong>
+            <DomainName hostname={hostname} />
+          </strong>{" "}
+          is already in <strong>{match.workspaceName}</strong>.
         </p>
         <div className="am-website-notice-actions">
           <Button

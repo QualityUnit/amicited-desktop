@@ -156,6 +156,7 @@ const make = Effect.gen(function* () {
           projectId: task.projectId,
           name: task.title,
           instruction: task.prompt,
+          modelSelection: task.modelSelection,
           enabled: task.enabled,
           ...metadata,
           schedule: task.schedule,
@@ -201,7 +202,7 @@ const make = Effect.gen(function* () {
       const project = yield* projects.getById(input.projectId);
       if (Option.isNone(project)) return yield* fail("This domain is unavailable.");
       const current = yield* settings.getSettings;
-      const model =
+      const defaultModel =
         project.value.defaultModelSelection ??
         current.defaultModelSelection ??
         current.textGenerationModelSelection;
@@ -248,7 +249,10 @@ const make = Effect.gen(function* () {
               prompt: input.instruction,
               enabled: existing?.enabled ?? true,
               schedule,
-              modelSelection: model,
+              modelSelection:
+                input.modelSelection === undefined
+                  ? (existing?.modelSelection ?? defaultModel)
+                  : (input.modelSelection ?? defaultModel),
               runtimeMode: "approval-required",
               interactionMode: "default",
               workspaceStrategy: { type: "root" },

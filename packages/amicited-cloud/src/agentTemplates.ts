@@ -1,10 +1,7 @@
 const visibility =
-  "Read this domain's AI visibility in AmICited: find the prompt and answer tools with amicited_cloud_discover and call them with amicited_cloud_call. The answers, brands, citations and searches this computer checks are uploaded there. If the data is incomplete, say what is missing. ";
-const discover =
-  "Use amicited_cloud_discover to find the relevant tools for this domain and amicited_cloud_call for tools returned by discovery. ";
-/** First, so every agent writes in the brand's voice and keeps to its allowed claims. */
+  "Review this domain’s AI Visibility results in AmICited, including tracked questions, answers, brand mentions, citations and searches. If any data is missing, say what’s missing. ";
 const brand =
-  "First read the Brand Book: call amicited_cloud_call with brandbook_get_skill, and follow its voice, words to avoid, allowed claims and output format in everything you write. ";
+  "First, read this domain’s Brand Book in AmICited. Follow its tone, wording and format, and use only approved claims. ";
 const draftOnly = " Leave the result in this chat for review.";
 
 export const agentColors = [
@@ -64,7 +61,6 @@ export const agentTemplates = [
     instruction:
       brand +
       visibility +
-      discover +
       "Pick one tracked question with a recent answer that did not cite the brand. Check existing content. Write a sourced, useful article draft that directly answers the question. If there is no supported citation gap, explain why you skipped the draft." +
       draftOnly,
     schedule: { type: "fixed_time", timeOfDay: "07:00", weekdays: [1, 2, 3, 4, 5] },
@@ -91,7 +87,6 @@ export const agentTemplates = [
     instruction:
       brand +
       visibility +
-      discover +
       "Compare competitors cited in recent tracked answers with the prior week where data exists. Give example questions and source links, and suggest one response. Flag any comparison that lacks enough data." +
       draftOnly,
     schedule: { type: "fixed_time", timeOfDay: "09:00", weekdays: [3] },
@@ -105,7 +100,6 @@ export const agentTemplates = [
       "Find pages that compete with each other or bloat the index, and propose what to cut.",
     instruction:
       brand +
-      discover +
       "Search for and run the cannibalization report and the index bloat report for this domain. Group pages that compete for the same queries and pages that are indexed without earning traffic, clicks or citations. For each candidate, recommend one action: merge into a named stronger page with a 301 redirect, noindex, or remove. Never recommend cutting a page that earns AI citations, links or conversions; mark those keep. If a report is unavailable, say which one and stop." +
       draftOnly,
     schedule: { type: "fixed_time", timeOfDay: "09:00", weekdays: [2] },
@@ -120,7 +114,6 @@ export const agentTemplates = [
     instruction:
       brand +
       visibility +
-      discover +
       "Find the third-party pages AI assistants cite most often for this domain's tracked questions, and rank them by how many questions and assistants cite them. Skip competitors, directories and pages that already link to this domain. For the top five, find the author or editor and a public contact address on the page or site, pick the most relevant page on this domain for that topic, and draft a short, specific email offering it as a source. Do not invent contacts. Send only through an email tool connected in this chat, and only after I approve each email; otherwise leave the drafts here." +
       draftOnly,
     schedule: { type: "fixed_time", timeOfDay: "10:00", weekdays: [3] },
@@ -147,7 +140,6 @@ export const agentTemplates = [
     instruction:
       brand +
       visibility +
-      discover +
       "Find recurring tracked questions that the domain's existing FAQ does not answer well. Verify facts against the site and the brand book. Draft up to three concise answers with source links and suggest where each answer belongs." +
       draftOnly,
     schedule: { type: "fixed_time", timeOfDay: "09:00", weekdays: [4] },

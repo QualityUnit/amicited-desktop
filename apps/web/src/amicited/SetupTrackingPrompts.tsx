@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { LockIcon } from "lucide-react";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited owns the setup layout. */
 import { useState, useEffect, useEffectEvent } from "react";
@@ -146,11 +147,19 @@ function TrackingPromptsSetupForm({
   return (
     <section className="am-prompt-setup">
       <p className="am-muted">
-        {initialPrompts.length
-          ? `We started with the ${initialPrompts.length} prompts you already have in AmICited for ${domain.hostname}.`
-          : suggesting
-            ? `Drafting suggestions from ${domain.hostname}. You can add your own prompts now.`
-            : "Choose questions your buyers might ask AI."}
+        {initialPrompts.length ? (
+          <>
+            We started with the {initialPrompts.length} prompts you already have in AmICited for{" "}
+            <DomainName hostname={domain.hostname} />.
+          </>
+        ) : suggesting ? (
+          <>
+            Drafting suggestions from <DomainName hostname={domain.hostname} />. You can add your
+            own prompts now.
+          </>
+        ) : (
+          "Choose questions your buyers might ask AI."
+        )}
       </p>
       <p>
         {used} of {limit} free prompts a day · One limit for this computer, across workspaces
@@ -213,19 +222,21 @@ function TrackingPromptsSetupForm({
       <Button variant="ghost" disabled={hasBlank || used >= limit} onClick={addPrompt}>
         Add a prompt
       </Button>
-      <p>
-        Other countries and more than {limit} prompts a day run in the cloud.{" "}
-        <AmicitedPlanLink
-          plan={plan}
-          className="inline-flex items-center gap-1"
-          trialLabel={
-            <>
-              <LockIcon aria-hidden className="size-3.5" />
-              <span>AmICited</span> · Start 7-day trial
-            </>
-          }
-        />
-      </p>
+      {(!plan.offersHidden || plan.tier === "paid") && (
+        <p>
+          Other countries and more than {limit} prompts a day run in the cloud.{" "}
+          <AmicitedPlanLink
+            plan={plan}
+            className="inline-flex items-center gap-1"
+            trialLabel={
+              <>
+                <LockIcon aria-hidden className="size-3.5" />
+                <span>AmICited</span> · Start 7-day trial
+              </>
+            }
+          />
+        </p>
+      )}
       {engines.length === 0 && <p role="status">Choose at least one AI app to track.</p>}
       {promptProblem && <p role="status">{promptProblem}</p>}
       {error && (

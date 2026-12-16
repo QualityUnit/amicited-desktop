@@ -1,3 +1,4 @@
+import { DomainName } from "~/amicited/DomainLogo";
 import { OpenAI, ClaudeAI } from "../components/Icons";
 import { aiAppIcons } from "./aiAppIcons";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../state/server";
@@ -13,6 +14,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { connectionCatalogue, signInIsOptional } from "@amicited/cloud-client/connections";
 import {
+  engineConnection,
   engineNeedsConnect,
   supportedEngines,
   type TrackingEngine,
@@ -41,7 +43,7 @@ import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../components
 import { MarketingLink } from "@amicited/ui-marketing";
 import { BudgetBar } from "./amicitedTracking";
 import { AmicitedPlanLink, useWorkspacePlan } from "./amicitedPlan";
-import { engineLabel } from "./trackingPresentation";
+import { engineLabel, connectionLabels as labels } from "./trackingPresentation";
 import { Checkbox } from "../components/ui/checkbox";
 import { useDomains } from "../marketingDomains";
 import {
@@ -173,12 +175,6 @@ export function useConnections(destination?: EnvironmentId) {
     stopVerify,
   };
 }
-const labels = {
-  connected: "Connected",
-  signed_out: "Signed out",
-  needs_attention: "Needs attention",
-  not_set_up: "Not set up",
-};
 /** @public Onboarding composes this grid in slice 4. */
 export function ConnectAiAppsGrid({
   excluded,
@@ -196,7 +192,7 @@ export function ConnectAiAppsGrid({
       <h2 className="am-section-label">AI apps to track</h2>
       <div className="am-engine-grid">
         {supportedEngines.map((engine) => {
-          const id = ["gemini", "google_overviews"].includes(engine) ? "google" : engine;
+          const id = engineConnection(engine);
           const row = state.snapshot.connections.find((r) => r.id === id);
           const signInFree = !engineNeedsConnect(engine);
           const connected = signInFree || row?.status === "connected";
@@ -213,7 +209,7 @@ export function ConnectAiAppsGrid({
                     checked={!excluded.includes(engine)}
                     onCheckedChange={() => onToggle(engine)}
                   />{" "}
-                  Connected
+                  {row ? labels[row.status] : "Not set up"}
                 </label>
               ) : (
                 <Button
@@ -240,19 +236,23 @@ export function ConnectAiAppsGrid({
         Apps that answer without a sign-in are on already. Connect the others to track them; your
         sign-ins stay on this computer. You can manage them later in Connections.
       </p>
-      <h2 className="am-section-label">Available with AmICited</h2>
-      <div className="am-engine-grid">
-        {["Meta Muse", "Grok", "DeepSeek"].map((label) => (
-          <article className="am-engine-tile" key={label}>
-            <strong>{label}</strong>
-            {plan.tier === "paid" && <small>Included in your {plan.name} plan</small>}
-            <AmicitedPlanLink plan={plan} trialLabel="🔒 AmICited" />
-          </article>
-        ))}
-      </div>
-      <p className="am-muted">
-        These can't be reached from a personal sign-in. AmICited checks them in the cloud.
-      </p>
+      {(!plan.offersHidden || plan.tier === "paid") && (
+        <>
+          <h2 className="am-section-label">Available with AmICited</h2>
+          <div className="am-engine-grid">
+            {["Meta Muse", "Grok", "DeepSeek"].map((label) => (
+              <article className="am-engine-tile" key={label}>
+                <strong>{label}</strong>
+                {plan.tier === "paid" && <small>Included in your {plan.name} plan</small>}
+                <AmicitedPlanLink plan={plan} trialLabel="🔒 AmICited" />
+              </article>
+            ))}
+          </div>
+          <p className="am-muted">
+            These can't be reached from a personal sign-in. AmICited checks them in the cloud.
+          </p>
+        </>
+      )}
       <ConnectionSignIn state={state} />
     </section>
   );
@@ -356,7 +356,11 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
           </Button>
         </section>
       ) : (
-        ["tracking", "cloud", ...(!onboarding ? ["social"] : [])].map((group) =>
+        [
+          "tracking",
+          ...(paid || !plan.offersHidden ? ["cloud"] : []),
+          ...(!onboarding ? ["social"] : []),
+        ].map((group) =>
           group === "cloud" ? (
             <section className="am-card" key={group}>
               <h2>Available with AmICited</h2>
@@ -383,7 +387,11 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
                 }
               </h2>
               {connectionCatalogue
-                .filter((c) => c.group === group)
+                .filter(
+                  (c) =>
+                    c.group === group &&
+                    (paid || !plan.offersHidden || c.availability !== "locked"),
+                )
                 .map((c) => {
                   const r = state.snapshot.connections.find((r) => r.id === c.id);
                   return (
@@ -479,7 +487,8 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
           <h2>Website and CMS</h2>
           {domains.rows.map((d) => (
             <p key={d.projectId}>
-              {d.hostname} · {d.siteFiles ? "Site files connected" : "Site files not connected"} ·{" "}
+              <DomainName hostname={d.hostname} /> ·{" "}
+              {d.siteFiles ? "Site files connected" : "Site files not connected"} ·{" "}
               <MarketingLink href="/marketing-settings">Connection details</MarketingLink>
             </p>
           ))}

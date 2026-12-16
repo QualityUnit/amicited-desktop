@@ -1135,6 +1135,7 @@ describe("DesktopWindow", () => {
           const attached = attach(src, "/tmp/evil-preload.cjs");
           assert.isFalse(attached.prevented, src);
           assert.equal(attached.webPreferences.preload, previewPreload, src);
+          assert.isTrue(attached.webPreferences.contextIsolation, src);
         }
         assert.equal(attach("https://example.com/").webPreferences.preload, previewPreload);
         for (const src of ["file:///etc/passwd", "amicited-dev://app/", "javascript:alert(1)"]) {

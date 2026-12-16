@@ -62,7 +62,11 @@ const install = (respond: (channel: string) => unknown) => {
   vi.stubGlobal("AuthenticatorAssertionResponse", FakeAssertionResponse);
 
   const invoke = vi.fn(async (channel: string, _publicKey: unknown) => respond(channel));
-  installPasskeyBridge(invoke);
+  vi.stubGlobal("amicitedPasskeys", {
+    create: (input: unknown) => invoke(PASSKEY_CREATE_CHANNEL, input),
+    get: (input: unknown) => invoke(PASSKEY_GET_CHANNEL, input),
+  });
+  installPasskeyBridge();
   return {
     invoke,
     nativeCreate,

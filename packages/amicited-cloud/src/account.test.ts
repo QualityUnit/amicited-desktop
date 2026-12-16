@@ -8,7 +8,6 @@ import {
   readAccountUserinfo,
   readAccountWorkspacePlan,
   readAccountWorkspaces,
-  workspaceName,
 } from "./account.ts";
 import { detectCountry } from "./tracking.ts";
 import type { CloudClient } from "./index.ts";
@@ -25,12 +24,47 @@ const workspace = (id: string) => ({
   attentionCount: 0,
   websites: [],
 });
-it("formats confirmed plans and only disambiguates clashing workspace labels", () => {
-  const first = workspace("one");
-  const second = workspace("two");
-  expect(workspaceName(first, [first])).toBe("Personal workspace");
-  expect(workspaceName(first, [first, second])).toBe("Personal workspace");
-  expect(workspaceName(second, [first, second])).toBe("Personal workspace (2)");
+it("keeps the active, linked and known workspaces from a large legacy account", async () => {
+  const workspaces = Array.from({ length: 59168 }, (_, i) => ({
+    ...workspace(String(i)),
+    access: i >= 59146 ? ("full" as const) : ("unknown" as const),
+    plan: i >= 59146 ? "Pro" : "Unknown",
+  }));
+  const read = vi.fn(async () => "connected");
+  const workspacePlan = vi.fn(async () => undefined);
+  const account = new AccountConnections({
+    read: async () => ({ workspaces, currentWorkspaceId: "501" }),
+    linkedWorkspaceIds: async () => new Set(["502", "503"]),
+    secrets: () => ({ read }),
+    domains: () => ({
+      metadata: async () => [{ workspaceId: "502", hostname: "site.example", projectId: "site" }],
+    }),
+    client: () => ({
+      call: async () => ({ structuredContent: { workspaces: [] } }),
+      status: async () => ({ state: "connected" }),
+      accountAccessToken: async () => "fixture",
+    }),
+    userinfo: async () => ({}),
+    accountSignIn: { mcpUrl: "https://flowhunt.test/mcp/amicited", workspacePlan },
+  } as unknown as ConstructorParameters<typeof AccountConnections>[0]);
+  const status = await account.status();
+  expect(status.currentWorkspaceId).toBe("501");
+  expect(status.workspaces).toHaveLength(35);
+  expect(status.workspaces.slice(0, 2).map((w) => w.name)).toEqual([
+    "Personal workspace",
+    "Personal workspace (2)",
+  ]);
+  expect(status.workspaces.find((w) => w.id === "502")).toMatchObject({
+    websites: ["site.example"],
+    projectIds: ["site"],
+  });
+  expect(account.workspaceIds()).toContain("503");
+  expect(account.workspaceIds()).toContain("59167");
+  expect(read).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(workspacePlan).toHaveBeenCalledTimes(35));
+});
+
+it("formats confirmed plans", () => {
   expect(formatPlanLabel("unknown", "Pro")).toBe("Pro");
   expect(formatPlanLabel("full", "Paid")).toBe("Unknown");
   expect(formatPlanLabel("full", "Pro")).toBe("Pro");

@@ -1,0 +1,171 @@
+@font-face {
+  font-family: "Instrument Sans";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./assets/instrument-sans.woff2") format("woff2");
+}
+
+:root:has([data-amicited-shell], [data-am="am-setup"]) {
+  --font-sans: "Instrument Sans", system-ui, sans-serif;
+}
+
+:root:not(.dark):not([data-theme-id]):has([data-amicited-shell], [data-am="am-setup"]) {
+  --foreground: #101c40;
+  --primary: #2848ff;
+  --primary-foreground: white;
+  --ring: #2848ff;
+  --accent: #e8eeff;
+  --accent-foreground: #1b31c4;
+  --muted: #f3f6ff;
+  --muted-foreground: #556788;
+  --border: #d7e1fb;
+  --input: #c9d6fb;
+  --card: white;
+  --card-foreground: var(--foreground);
+  --message-surface: #e2eaff;
+  --message-foreground: #263758;
+
+  & [data-app-sidebar] {
+    --sidebar: #f7f9ff;
+    --sidebar-foreground: #23375c;
+    --sidebar-muted-foreground: #485c80;
+    --sidebar-border: #dbe3fa;
+    --sidebar-row-hover: #e9efff;
+    --accent: #e5ebff;
+  }
+
+  & [data-sidebar="menu-button"][data-active="true"] {
+    background: var(--accent);
+    color: var(--primary);
+  }
+
+  & [data-workspace-area="conversation"],
+  & [data-am="am-setup"],
+  & [data-chat-composer-overlay]:has([data-am-hero]),
+  & .am-wide-page:has([data-am-hero]) {
+    background: linear-gradient(180deg, white 21%, #edf2ff 56%, #f8faff);
+    min-height: 0;
+  }
+  & [data-am="am-setup"] {
+    --control-radius: 9999px;
+  }
+  & [data-am="am-setup-cloud"] {
+    background: white;
+    padding: 1.5rem;
+    border-radius: 1.25rem;
+    border: 1px solid var(--border);
+  }
+  & [data-am="am-setup"] h1 {
+    font-size: clamp(2rem, 4vw, 2.7rem);
+    font-weight: 700;
+    letter-spacing: -0.05em;
+  }
+  & [data-slot="composer-shell"] {
+    --chat-composer-outline: #b4c5ff;
+    --shadow-composer: 0 10px 32px #2445b112;
+  }
+  & :is([data-am-hero="home"], [data-am-hero="issues"])::after {
+    content: "";
+    width: min(30%, 23vh, 220px);
+    aspect-ratio: 1;
+    flex: none;
+    background: url("./assets/mark.webp") center / contain no-repeat;
+    mix-blend-mode: multiply;
+    mask-image: radial-gradient(ellipse, black 62%, transparent 72%);
+  }
+  & [data-am-hero="issues"]::after {
+    width: min(28%, 16vh, 156px);
+    background-image: url("./assets/tools.webp");
+  }
+}
+
+[data-amicited-brand] svg {
+  color: var(--primary);
+  transform: rotate(-8deg);
+}
+[data-amicited-brand] strong {
+  font-size: 19px;
+  line-height: 1;
+  letter-spacing: -0.06em;
+}
+[data-amicited-brand] strong span {
+  color: var(--primary);
+}
+[data-amicited-brand] small {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: normal;
+}
+[data-am-hero] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-inline: auto;
+  width: 100%;
+  max-width: var(--chat-content-max-width);
+  text-align: left;
+}
+[data-am-hero="issues"] {
+  max-width: none;
+}
+:is([data-am-hero="home"], [data-am-hero="issues"]) h1 {
+  font-size: clamp(1.9rem, min(4vw, 6vh), 3.5rem);
+  font-weight: 700;
+  letter-spacing: -0.055em;
+  line-height: 1.03;
+  text-align: left;
+}
+[data-am-hero="issues"] h1 {
+  font-size: clamp(1.8rem, 3.5vw, 2.8rem);
+}
+[data-am-eyebrow] {
+  color: var(--primary);
+  font-size: 0.9375rem;
+  font-weight: 650;
+  margin-bottom: 0.75rem;
+  overflow-wrap: anywhere;
+}
+[data-am-eyebrow]::before {
+  content: "";
+  display: inline-block;
+  margin-right: 0.65rem;
+  width: 10px;
+  height: 10px;
+  transform: rotate(15deg);
+  border-radius: 3px;
+  background: #ff8316;
+}
+.am-wide-page:has([data-am-hero]) {
+  --control-radius: 9999px;
+}
+@media (max-width: 640px), (max-height: 580px) {
+  [data-am-hero]::after {
+    display: none;
+  }
+  .am-wide-page:has([data-am-hero]) {
+    padding: 16px;
+  }
+}
+
+[data-amicited-shell] [data-chat-composer-overlay]:has([data-am-hero]) {
+  overflow-y: auto;
+  pointer-events: auto;
+  align-items: safe center;
+  padding-block: 1.25rem;
+}
+[data-amicited-shell] [data-chat-composer-stack] > :has(> div > [data-am-hero]) {
+  position: static;
+}
+[data-amicited-shell] [data-chat-composer-overlay]:has([data-am-hero]) .am-composer-strip::before {
+  display: none;
+}
+[data-amicited-brand].text-white :is(svg, strong span) {
+  color: inherit;
+}
+[data-am="am-setup-brand"] > span svg {
+  color: var(--primary);
+  transform: rotate(-8deg);
+}

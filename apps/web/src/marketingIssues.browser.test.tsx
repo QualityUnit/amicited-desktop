@@ -12,20 +12,20 @@ const state = vi.hoisted(() => ({
   newThread: vi.fn(
     async (_project: unknown, _options: { prompt: string; sendImmediately: boolean }) => null,
   ),
-  threadId: null as string | null,
   finding: null as Issue | null,
-}));
-vi.mock("./marketingContext", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./marketingContext")>()),
-  hasReadyMarketingAssistant: () => true,
+  threadId: null as string | null,
 }));
 vi.mock("./localApi", () => ({
   createLocalApi: () => ({ shell: { openExternal: state.openExternal } }),
 }));
 vi.mock("./hooks/useHandleNewThread", () => ({ useNewThreadHandler: () => state.newThread }));
+vi.mock("./marketingContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./marketingContext")>()),
+  hasReadyMarketingAssistant: () => true,
+}));
 vi.mock("./hooks/useMediaQuery", () => ({ useMediaQuery: () => false }));
 vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => async () => ({}) }));
-vi.mock("./state/entities", () => ({ useThreadShells: () => [] }));
+vi.mock("./state/entities", () => ({ useThreadShells: () => [], useProjects: () => [] }));
 vi.mock("./state/environments", () => ({
   usePrimaryEnvironmentId: () => EnvironmentId.make("fixture"),
   useEnvironmentProviders: () => new Map(),
@@ -51,7 +51,10 @@ vi.mock("./marketingDomains", () => ({
 }));
 vi.mock("./amicited/siteAuditState", () => ({
   useIssues: () => ({
-    issues: [state.finding ?? { ...searchConsole, threadId: state.threadId }],
+    issues: [
+      state.finding ?? { ...searchConsole, threadId: state.threadId },
+      { ...searchConsole, id: "dismissed", title: "Old finding", status: "dismissed" },
+    ],
     audits: [],
   }),
 }));
@@ -84,24 +87,6 @@ function setup(hasDraft: boolean) {
     .mockReturnValue(hasDraft ? DraftId.make("existing-draft") : null);
 }
 
-it.each([
-  { hasDraft: false, action: "Domain settings" },
-  { hasDraft: true, action: "Open chat" },
-])("routes a cloud connect issue via $action", async ({ hasDraft, action }) => {
-  using _draft = setup(hasDraft);
-  await using screen = await render(<IssuesPage />, { router: "/issues" });
-  await userEvent.click(screen.getByRole("button", { name: action }));
-  if (hasDraft) {
-    expect(screen.router?.state.location.pathname).toBe("/draft/existing-draft");
-    expect(state.openExternal).not.toHaveBeenCalled();
-  } else {
-    expect(state.openExternal).toHaveBeenCalledWith(
-      "https://app.flowhunt.io/amicited/data-sources?ws=workspace&domainId=domain",
-    );
-  }
-  expect(state.newThread).not.toHaveBeenCalled();
-});
-
 it("opens a reviewable draft with the automated finding quoted separately", async () => {
   using _draft = setup(false);
   state.finding = {
@@ -123,4 +108,33 @@ it("opens a reviewable draft with the automated finding quoted separately", asyn
   } finally {
     state.finding = null;
   }
+});
+
+it.each([
+  { hasDraft: false, action: "Domain settings" },
+  { hasDraft: true, action: "Open chat" },
+])("routes a cloud connect issue via $action", async ({ hasDraft, action }) => {
+  using _draft = setup(hasDraft);
+  await using screen = await render(<IssuesPage />, { router: "/issues" });
+  await userEvent.click(screen.getByRole("button", { name: action }));
+  if (hasDraft) {
+    expect(screen.router?.state.location.pathname).toBe("/draft/existing-draft");
+    expect(state.openExternal).not.toHaveBeenCalled();
+  } else {
+    expect(state.openExternal).toHaveBeenCalledWith(
+      "https://app.flowhunt.io/amicited/data-sources?ws=workspace&domainId=domain",
+    );
+  }
+  expect(state.newThread).not.toHaveBeenCalled();
+});
+
+it("keeps a dismissed issue reachable from its link and filters it out of open work", async () => {
+  using _draft = setup(false);
+  await using screen = await render(<IssuesPage issueId="dismissed" />, { router: "/issues" });
+  await expect.element(screen.getByText("Old finding")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "All open 1" }));
+  await expect.element(screen.getByText("Old finding")).not.toBeInTheDocument();
+  await expect.element(screen.getByText(searchConsole.title)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Dismissed 1" }));
+  await expect.element(screen.getByRole("button", { name: "Restore" })).toBeVisible();
 });

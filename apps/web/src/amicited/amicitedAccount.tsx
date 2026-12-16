@@ -1,3 +1,4 @@
+import { usePlanOffersHidden } from "~/amicited/usePlanOffersHidden";
 import { WindowDragStrip } from "./WindowDragStrip";
 import { AccountGateScreen, BrowserSignInPreview } from "./AccountGateScreen";
 import { useIssues } from "./siteAuditState";
@@ -232,6 +233,7 @@ export function AccountSettings() {
   const actions = useAccountActions();
   const [confirming, setConfirming] = useState(false);
   const { account, current } = actions;
+  const hidden = usePlanOffersHidden();
   if (!account || !current) return null;
   const full = current.access === "full";
   const offer = planOffer(current.plan);
@@ -266,7 +268,7 @@ export function AccountSettings() {
               : "20 prompts a day on this computer. Cloud tracking needs a plan."
           }
           control={
-            offer && !full ? (
+            offer && !full && !hidden ? (
               <Button size="xs" onClick={() => openCloudSubscription(actions.environmentId)}>
                 {offer.label}
               </Button>

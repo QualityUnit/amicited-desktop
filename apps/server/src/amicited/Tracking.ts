@@ -9,7 +9,8 @@ import type { VisibilityEngine } from "@amicited/visibility/engine";
 import { askOrder, defaultPacing, retryDelay, SitePacer } from "@amicited/visibility/pacing";
 import { unansweredResult, type VisibilityResult } from "@amicited/visibility/result";
 import { localDay, planDailyRun } from "@amicited/visibility/schedule";
-import type { ProbeResult, SiteId } from "@amicited/visibility/sites";
+import { probeOf } from "@amicited/cloud-client/connections";
+import type { SiteId } from "@amicited/visibility/sites";
 import {
   ConnectionFailure,
   type ConnectionId,
@@ -124,17 +125,6 @@ const encodeRun = Schema.encodeEffect(Schema.fromJsonString(TrackingRun));
 export const TrackingEngines = Context.Reference<EngineRegistry>("t3/amicited/TrackingEngines", {
   defaultValue: () => engines,
 });
-/** The sign-in state an engine result shows, or null when it says nothing about the sign-in. */
-const probeOf = (result: VisibilityResult, engine: VisibilityEngine): ProbeResult | null =>
-  result.status === "blocked"
-    ? "captcha"
-    : result.status === "logged_out"
-      ? "logged_out"
-      : result.session === "logged_in"
-        ? "logged_in"
-        : result.session === "logged_out" && engine.requiresLogin
-          ? "logged_out"
-          : null;
 export class Tracking extends Context.Service<
   Tracking,
   {
@@ -659,7 +649,7 @@ export const layer = Layer.effect(
                   );
                   return {
                     value: { result, browser: page.browser },
-                    probe: probeOf(result, implementation),
+                    probe: probeOf(result),
                   };
                 },
                 signal,
