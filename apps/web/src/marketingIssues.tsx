@@ -74,7 +74,12 @@ import {
   useDomains,
 } from "./marketingDomains";
 import { useEnvironmentProviders, usePrimaryEnvironmentId } from "./state/environments";
-import { useThreadShells } from "./state/entities";
+import { SiteChangeReview } from "./amicited/SiteChangeReview";
+import {
+  useThreadProjection,
+  useThreadCheckpointSummaries,
+  useThreadShells,
+} from "./state/entities";
 import { useAtomCommand } from "./state/use-atom-command";
 
 import { domainByProject } from "@amicited/cloud-client/domainModel";
@@ -163,7 +168,7 @@ function useIssueActions(
     if (stage === "working" || stage === "input") return "Open chat";
     if (stage === "approval") return "Review approval";
     if (stage === "failed") return "Open run";
-    if (stage === "review") return long ? "Review changes" : "Review";
+    if (stage === "review") return "Open chat";
     return null;
   };
   const setStatus = async (issue: Issue, status: Issue["status"]) => {
@@ -221,7 +226,7 @@ function useIssueActions(
       toastManager.add({ type: "error", title: "Could not link this chat to the issue." });
     if (!ready) toastManager.add({ type: "info", title: "Choose an assistant to start this fix." });
   };
-  return { start, setStatus, label, threads };
+  return { start, setStatus, label, threads, domains };
 }
 
 function priorityBadge(issue: Issue): ReactNode {
@@ -237,7 +242,7 @@ const stageLabel: Record<IssueStage, string> = {
   approval: "Needs approval",
   input: "Needs your reply",
   failed: "Run did not finish",
-  review: "Ready for review",
+  review: "Assistant replied",
   done: "Done",
   dismissed: "Dismissed",
 };
@@ -285,7 +290,7 @@ function issueProgress(issue: Issue, stage: IssueStage): string | null {
   if (stage === "approval") return "waiting for approval";
   if (stage === "input") return "waiting for your reply";
   if (stage === "failed") return "run did not finish";
-  if (stage === "review") return "assistant finished · live status unverified";
+  if (stage === "review") return "assistant replied";
   if (stage === "done") {
     if (issue.resolution === "audit") return "verified by the audit";
     if (issue.resolution === "settled") return "chat settled · unverified";
@@ -372,6 +377,44 @@ function FixWithInstructions({
   );
 }
 
+function IssueResult({
+  thread,
+  actions,
+  issue,
+}: {
+  thread: EnvironmentThreadShell;
+  actions: ReturnType<typeof useIssueActions>;
+  issue: Issue;
+}) {
+  const ref = scopeThreadRef(thread.environmentId, thread.id);
+  const detail = useThreadProjection(ref);
+  const checkpoints = useThreadCheckpointSummaries(ref);
+  const runId = thread.latestRun?.runId;
+  if (!runId) return null;
+  const reply = detail?.projection.messages.findLast(
+    (message) => message.role === "assistant" && message.runId === runId && message.text.trim(),
+  )?.text;
+  const changed = checkpoints.some(
+    (entry) => entry.runId === runId && entry.status === "ready" && entry.files.length > 0,
+  );
+  if (changed)
+    return (
+      <p className="text-xs text-muted-foreground">
+        Local file changes are ready to review in chat.
+      </p>
+    );
+  return (
+    <SiteChangeReview
+      key={runId}
+      threadRef={ref}
+      domain={domainByProject(actions.domains, issue.projectId)}
+      reply={reply}
+      changedRun={undefined}
+      canOpenPreview={false}
+    />
+  );
+}
+
 function IssueDetail({
   issue,
   stage,
@@ -386,6 +429,7 @@ function IssueDetail({
   const day = (value: string) =>
     new Date(value).toLocaleDateString(undefined, { dateStyle: "medium" });
   const primary = actions.label(issue, stage, true);
+  const thread = issue.threadId ? actions.threads.get(issue.threadId) : undefined;
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {embedded ? null : (
@@ -422,7 +466,11 @@ function IssueDetail({
           </Button>
         </div>
       ) : null}
-      <p className="text-xs text-muted-foreground">{issueProgress(issue, stage)}</p>
+      {stage === "review" && issue.kind === "fix" && thread ? (
+        <IssueResult thread={thread} actions={actions} issue={issue} />
+      ) : (
+        <p className="text-xs text-muted-foreground">{issueProgress(issue, stage)}</p>
+      )}
       {issue.status === "open" ? (
         <div className="flex flex-wrap items-center gap-2 border-t pt-4">
           {!embedded && primary ? (
@@ -803,7 +851,7 @@ const emptyLane: Record<(typeof boardColumns)[number], string> = {
   approval: "No approvals pending.",
   input: "No replies needed.",
   failed: "No unfinished runs.",
-  review: "Finished work waits here until you check it.",
+  review: "Open the chat to see what the assistant did or suggested.",
   done: "Fixed issues land here.",
 };
 const doneLanePreview = 4;
