@@ -52,6 +52,7 @@ interface VisibilitySearch {
   add?: boolean | undefined;
   /** The check an Issue links to; kept so its link still names it. */
   run?: string | undefined;
+  issue?: string | undefined;
 }
 /** Website, tab and dialog live in the URL so a reload or a link keeps them. */
 export function parseVisibilitySearch(search: Record<string, unknown>): VisibilitySearch {
@@ -60,11 +61,13 @@ export function parseVisibilitySearch(search: Record<string, unknown>): Visibili
   const tab = tabs.find((t) => t === search.tab);
   const site = text(search.site);
   const run = text(search.run);
+  const issue = text(search.issue);
   return {
     ...(site ? { site } : {}),
     ...(tab ? { tab } : {}),
     ...(search.add === true || text(search.add) === "1" ? { add: true } : {}),
     ...(run ? { run } : {}),
+    ...(run && issue ? { issue } : {}),
   };
 }
 
@@ -391,10 +394,11 @@ export function AiVisibilityPage() {
               go({
                 tab: "prompts",
                 ...(open ? { add: true } : {}),
-                ...(search.run ? { run: search.run } : {}),
+                ...(search.run ? { run: search.run, issue: search.issue } : {}),
               })
             }
             evidenceRunId={search.run}
+            evidenceIssueId={search.issue}
             onCloseEvidence={() => go({ tab: "prompts" })}
           />
         </Tabs.Panel>
