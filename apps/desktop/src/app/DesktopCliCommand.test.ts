@@ -93,6 +93,30 @@ const fakePowerShell = (initial: string) => {
 };
 
 it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
+  it.effect("installs the macOS command only in a user bin directory", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const bin = `${home}/bin`;
+      const local = (file: string) => file.startsWith(`${home}/`);
+      const command = yield* commandIn({
+        home,
+        platform: "darwin",
+        env: { PATH: `/opt/homebrew/bin:/usr/local/bin:${bin}` },
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          readLink: (file) => fs.readLink(local(file) ? file : `${home}/absent`),
+          symlink: (target, file) =>
+            local(file) ? fs.symlink(target, file) : Effect.die("Not a user bin"),
+          makeDirectory: (file, options) =>
+            local(file) ? fs.makeDirectory(file, options) : Effect.die("Not a user directory"),
+        }),
+      );
+      expect((yield* command.install).installedPath).toBe(`${bin}/amicited`);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("links the launcher onto PATH and removes only that link", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

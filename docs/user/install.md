@@ -22,9 +22,14 @@ update fails. Download the new `.deb` and install it the same way.
 
 The desktop app includes the `amicited` command-line tool. To run it from any
 terminal, open **Settings → About** and choose **Install** next to
-**amicited command**. On macOS and Linux it adds an `amicited` link to a folder on your
-`PATH`; on Windows it adds the app's command folder to your `PATH`. Open a new
+**amicited command**. On macOS and Linux the app links the command in
+`~/.local/bin` or `~/bin`. Add the displayed folder to your `PATH` if needed.
+On Windows it adds the app's command folder to your `PATH`. Open a new
 terminal afterwards. **Remove** takes it off again.
+
+Run the desktop command as your own user, without `sudo`. If an older macOS
+installation shows a link in `/opt/homebrew/bin` or `/usr/local/bin`, choose
+**Remove** and then **Install** to move the link to your home directory.
 
 ### Windows Subsystem for Linux
 
