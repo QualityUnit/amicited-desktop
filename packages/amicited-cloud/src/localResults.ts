@@ -97,6 +97,9 @@ const hostOf = (url: unknown) => {
 };
 const brandKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
 
+const categoryName =
+  /^(?:(?:ai|agent|automation|workflow|marketing|seo|chatbot|no code|low code|generative|powered) )+(?:builders?|platforms?|tools?|software|solutions?|services?|agents?)$/;
+
 /** The model's brands in answer order, or null when its reply is not the JSON asked for. */
 export function parseBrandExtraction(
   text: string,
@@ -117,8 +120,15 @@ export function parseBrandExtraction(
     const r = (row && typeof row === "object" ? row : {}) as Record<string, unknown>;
     const name = typeof r.name === "string" ? r.name.trim() : "";
     if (!name || name.length > 200 || seen.has(brandKey(name))) continue;
-    seen.add(brandKey(name));
     const domain = hostOf(r.homepage);
+    const key = brandKey(name);
+    if (
+      !domain &&
+      key !== brandKey(subject.brand) &&
+      categoryName.test(key.replace(/[-–—]/g, " ").replace(/[:.]+$/, ""))
+    )
+      continue;
+    seen.add(key);
     brands.push({
       name,
       domain,

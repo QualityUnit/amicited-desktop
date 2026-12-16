@@ -220,3 +220,26 @@ it("names why a whole upload was refused", () => {
   ]);
   expect(uploadOutcomes({ detail: "nope" })).toBeNull();
 });
+
+it("drops generic answer headings before competitor ranking and keeps named products in order", () => {
+  const reply = JSON.stringify({
+    brands: [
+      { name: "AI agent builders" },
+      { name: "Automation platforms" },
+      { name: "No-code AI tools:" },
+      { name: "n8n" },
+      { name: "Relevance AI" },
+      { name: "FlowHunt" },
+      { name: "AI Agent Builders", homepage: "https://builders.example" },
+    ],
+  });
+  expect(
+    parseBrandExtraction(reply, { brand: "FlowHunt", domain: "flowhunt.io" })?.map((b) => b.name),
+  ).toEqual(["n8n", "Relevance AI", "FlowHunt", "AI Agent Builders"]);
+  expect(
+    parseBrandExtraction('[{"name":"Automation Platforms"}]', {
+      brand: "Automation Platforms",
+      domain: "example.com",
+    }),
+  ).toEqual([{ name: "Automation Platforms", domain: null, tracked: true }]);
+});
