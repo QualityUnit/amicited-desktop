@@ -1109,7 +1109,13 @@ it("picks an existing domain first and adds a new one only on request", async ()
   using _fixture = setupWebsitePicker();
   state.emptyDomains = false;
   state.workspaces[1] = { id: "test", name: "Acme", plan: "Agency" };
-  const names = ["a", "northwind", "c", "d", "e", "f", "g", "h", "i", "j", "k", "last"];
+  const names = [
+    "a",
+    "northwind",
+    "c",
+    ...Array.from({ length: 17 }, (_, i) => `site${i}`),
+    "last",
+  ];
   state.loadWebsites = async () => ({
     _tag: "Success",
     value: names.map((name) => ({
@@ -1125,11 +1131,32 @@ it("picks an existing domain first and adds a new one only on request", async ()
     .element(domains.getByRole("button", { name: /^a\.example/ }))
     .not.toBeInTheDocument();
   await expect.element(domains.getByText("last.example")).not.toBeInTheDocument();
-  await domains.getByRole("button", { name: "Show more domains" }).click();
-  await expect.element(domains.getByText("last.example")).toBeVisible();
-  await expect
-    .element(domains.getByRole("button", { name: "Show more domains" }))
-    .not.toBeInTheDocument();
+  const rows = domains.getByText("site6.example").element().closest(".am-domain-rows")!;
+  rows.scrollTop = rows.scrollHeight;
+  await expect.element(domains.getByText("site16.example")).toBeInTheDocument();
+  await expect.element(domains.getByText("last.example")).not.toBeInTheDocument();
+  const next = state.loadWebsites;
+  let finishPage!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finishPage = resolve;
+  });
+  const loadPage = vi.fn(async () => {
+    await pending;
+    return { _tag: "Failure" as const };
+  });
+  state.loadWebsites = loadPage;
+  rows.scrollTop = rows.scrollHeight;
+  const loading = domains.getByRole("status", { name: "Loading more domains" });
+  await expect.element(loading).toBeVisible();
+  expect(loadPage).toHaveBeenCalledTimes(1);
+  finishPage();
+  const retry = domains.getByRole("button", { name: "Retry" });
+  await expect.element(retry).toBeVisible();
+  state.loadWebsites = next;
+  await retry.click();
+  await expect.element(domains.getByText("last.example")).toBeInTheDocument();
+  rows.scrollTop = rows.scrollHeight;
+  await expect.element(loading).not.toBeInTheDocument();
   await screen.getByRole("textbox", { name: "Search domains" }).fill("north");
   await expect.element(domains.getByRole("button", { name: /c\.example/ })).not.toBeInTheDocument();
   await domains.getByRole("button", { name: /northwind\.example/ }).click();
