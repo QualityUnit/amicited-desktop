@@ -96,6 +96,15 @@ it("scans only the assigned public page and returns complete, conditional, and b
         response.write(Buffer.alloc(PARTNER_SCAN_MAX_BYTES, " "));
         response.end("<p>more</p>");
         return;
+      case "/invalid-validators":
+        response
+          .writeHead(200, {
+            "content-type": "text/html",
+            etag: "unquoted",
+            "last-modified": "Wed, 31 Feb 2016 07:28:00 GMT",
+          })
+          .end(page("<p>Valid page</p>"));
+        return;
       case "/empty-body":
         response.writeHead(200, { "content-type": "text/html" }).end();
         return;
@@ -221,6 +230,10 @@ it("scans only the assigned public page and returns complete, conditional, and b
       scan_status: "incomplete",
       links: [],
     });
+    const invalidValidators = await scanner("/invalid-validators");
+    expect(invalidValidators.scan_status).toBe("complete");
+    expect(invalidValidators).not.toHaveProperty("etag");
+    expect(invalidValidators).not.toHaveProperty("last_modified");
     await expect(scanner("/valid-empty")).resolves.toMatchObject({
       scan_status: "complete",
       links: [],
@@ -249,6 +262,7 @@ it("scans only the assigned public page and returns complete, conditional, and b
       "/long-url",
       "/oversize",
       "/empty-body",
+      "/invalid-validators",
       "/valid-empty",
       "/slow",
     ]);

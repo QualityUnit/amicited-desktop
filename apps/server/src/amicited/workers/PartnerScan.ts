@@ -122,6 +122,15 @@ function readLinks(html: string, source: URL): PartnerScanResult["links"] {
 const validator = (value: string | undefined | null, pattern: RegExp) =>
   value && value.length <= 256 && pattern.test(value) ? value : undefined;
 
+function lastModifiedHeader(value: string | undefined | null): string | undefined {
+  const valid = validator(value, HTTP_DATE);
+  if (!valid) return undefined;
+  const timestamp = Date.parse(valid);
+  return Number.isFinite(timestamp) && new Date(timestamp).toUTCString() === valid
+    ? valid
+    : undefined;
+}
+
 function retryAfter(value: string | undefined): number | undefined {
   if (!value) return undefined;
   if (/^\d+$/.test(value)) return Math.min(Number(value), MAX_RETRY_SECONDS);
@@ -196,7 +205,7 @@ export async function scanPartnerPage(
   if (!addresses) return result("denied");
 
   const etag = validator(previous.etag, ETAG);
-  const lastModified = validator(previous.last_modified, HTTP_DATE);
+  const lastModified = lastModifiedHeader(previous.last_modified);
   const headers = {
     accept: "text/html, application/xhtml+xml;q=0.9",
     "accept-encoding": "identity",
@@ -221,7 +230,7 @@ export async function scanPartnerPage(
       const retry = retryAfter(response.headers["retry-after"]);
       const backoff = retry === undefined ? undefined : { retry_after_seconds: retry };
       const nextETag = validator(response.headers.etag, ETAG);
-      const nextModified = validator(response.headers["last-modified"], HTTP_DATE);
+      const nextModified = lastModifiedHeader(response.headers["last-modified"]);
       const validators = {
         ...(nextETag === undefined ? {} : { etag: nextETag }),
         ...(nextModified === undefined ? {} : { last_modified: nextModified }),
