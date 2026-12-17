@@ -14,6 +14,7 @@ import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
+import { Route as ChatAdLibraryRouteImport } from './routes/_chat.ad-library'
 import { Route as ChatAgentsRouteImport } from './routes/_chat.agents'
 import { Route as ChatHomeRouteImport } from './routes/_chat.home'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
@@ -80,6 +81,11 @@ const WelcomeRoute = WelcomeRouteImport.update({
 const ChatIndexRoute = ChatIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatAdLibraryRoute = ChatAdLibraryRouteImport.update({
+  id: '/ad-library',
+  path: '/ad-library',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatAgentsRoute = ChatAgentsRouteImport.update({
@@ -309,6 +315,7 @@ export interface FileRoutesByFullPath {
   '/connect-agent': typeof ConnectAgentRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/ad-library': typeof ChatAdLibraryRoute
   '/agents': typeof ChatAgentsRoute
   '/home': typeof ChatHomeRoute
   '/issues': typeof ChatIssuesRoute
@@ -357,6 +364,7 @@ export interface FileRoutesByTo {
   '/connect-agent': typeof ConnectAgentRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/ad-library': typeof ChatAdLibraryRoute
   '/agents': typeof ChatAgentsRoute
   '/home': typeof ChatHomeRoute
   '/issues': typeof ChatIssuesRoute
@@ -408,6 +416,7 @@ export interface FileRoutesById {
   '/connect-agent': typeof ConnectAgentRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/_chat/ad-library': typeof ChatAdLibraryRoute
   '/_chat/agents': typeof ChatAgentsRoute
   '/_chat/home': typeof ChatHomeRoute
   '/_chat/issues': typeof ChatIssuesRoute
@@ -460,6 +469,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/pair'
     | '/welcome'
+    | '/ad-library'
     | '/agents'
     | '/home'
     | '/issues'
@@ -508,6 +518,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/pair'
     | '/welcome'
+    | '/ad-library'
     | '/agents'
     | '/home'
     | '/issues'
@@ -558,6 +569,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/pair'
     | '/welcome'
+    | '/_chat/ad-library'
     | '/_chat/agents'
     | '/_chat/home'
     | '/_chat/issues'
@@ -648,6 +660,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof ChatIndexRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/ad-library': {
+      id: '/_chat/ad-library'
+      path: '/ad-library'
+      fullPath: '/ad-library'
+      preLoaderRoute: typeof ChatAdLibraryRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/agents': {
@@ -1019,6 +1038,7 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
 )
 
 interface ChatRouteChildren {
+  ChatAdLibraryRoute: typeof ChatAdLibraryRoute
   ChatAgentsRoute: typeof ChatAgentsRoute
   ChatHomeRoute: typeof ChatHomeRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
@@ -1037,6 +1057,7 @@ interface ChatRouteChildren {
 }
 
 const ChatRouteChildren: ChatRouteChildren = {
+  ChatAdLibraryRoute: ChatAdLibraryRoute,
   ChatAgentsRoute: ChatAgentsRoute,
   ChatHomeRoute: ChatHomeRoute,
   ChatIssuesRoute: ChatIssuesRoute,

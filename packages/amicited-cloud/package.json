@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./setup": "./src/setup.ts",
     "./rpc": "./src/rpc.ts",
+    "./adLibrary": "./src/adLibrary.ts",
     "./issues": "./src/issues.ts",
     "./upsell": "./src/upsell.ts",
     "./plans": "./src/plans.ts",

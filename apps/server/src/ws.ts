@@ -8,6 +8,7 @@ import { CloudDomainError } from "@amicited/cloud-client/domains";
 import { DomainFailure, CloudApprovalExpired } from "@amicited/cloud-client/rpc";
 import * as MarketingToolsLive from "./marketing/MarketingToolsLive.ts";
 import * as AmicitedCloud from "./amicited/Cloud.ts";
+import { AdLibraryClient, adLibraryErrorMessage } from "./amicited/AdLibrary.ts";
 import * as AmicitedDomainFavicons from "./amicited/DomainFavicons.ts";
 import * as AmicitedAgents from "./amicited/Agents.ts";
 import * as AmicitedIssues from "./amicited/Issues.ts";
@@ -1954,6 +1955,10 @@ export const layerWsRpc = (
       const workers = yield* Workers;
       const tracking = yield* AmicitedTracking.Tracking;
       const cloud = yield* AmicitedCloud.AmicitedCloud;
+      const adLibrary = new AdLibraryClient(
+        (yield* AmicitedCloud.flowhuntOverride()) || "https://api.flowhunt.io",
+        cloud.account,
+      );
       const domainFavicons = yield* AmicitedDomainFavicons.DomainFavicons;
       const agents = yield* AmicitedAgents.AmicitedAgents;
       const issues = yield* AmicitedIssues.AmicitedIssues;
@@ -2011,6 +2016,16 @@ export const layerWsRpc = (
         "amicited.connections.verify": (input) => tracking.verify(input),
         "amicited.connections.stopVerify": ({ engine }) =>
           connections.run((e) => e.stopVerify(engine)),
+        "amicited.adLibrary.start": (input) =>
+          Effect.tryPromise({
+            try: (signal) => adLibrary.start(input, signal),
+            catch: (cause) => new DomainFailure({ message: adLibraryErrorMessage(cause) }),
+          }),
+        "amicited.adLibrary.poll": (input) =>
+          Effect.tryPromise({
+            try: (signal) => adLibrary.poll(input, signal),
+            catch: (cause) => new DomainFailure({ message: adLibraryErrorMessage(cause) }),
+          }),
         "amicited.account.status": () =>
           Effect.tryPromise({
             try: () => cloud.account!.status(),

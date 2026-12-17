@@ -413,52 +413,49 @@ export async function meta(request: ProviderRequest, term: string, domain: strin
     : incomplete();
 }
 
+const googleField = (node: Html.Node, name: string) => {
+  const fields = [...visible(node)].filter(
+    (child): child is Html.Element =>
+      "tagName" in child && (attr(child, "class") ?? "").split(/\s+/).includes(name),
+  );
+  return fields.length === 1 ? cardData(fields[0]!).text : undefined;
+};
+
 export async function google(request: ProviderRequest, _term: string, domain: string | null) {
   if (!domain) return incomplete();
   const raw = await request(target(origins.google, paths.google, { domain, region: "US" }));
-  if (raw.length > 1_500_000) return incomplete();
-  const document = parse(raw);
-  const ads = [];
-  for (const card of visible(document)) {
-    if (!("tagName" in card) || !isArticle(card)) continue;
-    const { links } = cardData(card);
-    const creatives = links.flatMap((link) => {
-      const url = parseHttps(attr(link, "href"), origins.google);
-      const match = url?.origin === origins.google ? googleId.exec(url.pathname) : null;
-      return match ? [{ account: match[1]!, id: match[2]! }] : [];
-    });
-    const creative = creatives[0];
+  if (raw.length > 500_000) return incomplete();
+  const ads = new Map<string, ReturnType<typeof ad>>();
+  for (const grid of visible(parse(raw))) {
     if (
-      !creative ||
-      creatives.some(
-        (candidate) => candidate.id !== creative.id || candidate.account !== creative.account,
-      )
+      !("tagName" in grid) ||
+      grid.tagName !== "creative-grid" ||
+      googleField(grid, "domain-title")?.toLowerCase() !== domain
     )
       continue;
-    const link = links.find((link) => {
-      const url = parseHttps(attr(link, "href"), origins.google);
-      return url?.origin === origins.google && url.pathname === `/advertiser/${creative.account}`;
-    });
-    const advertiser = link && field(cardData(link).text, 160);
-    const host = links
-      .map((entry) => landingHost(attr(entry, "href")))
-      .find((entry) => matchesHost(entry, domain));
-    if (!advertiser || !host) continue;
-    ads.push(
-      ad({
-        platform: "google",
-        ad_id: creative.id,
-        advertiser,
-        domain: host,
-        title: `${advertiser} Google ad`,
-        format: "ad",
-        source_url: target(
-          origins.google,
-          `/advertiser/${creative.account}/creative/${creative.id}`,
-        ),
-      }),
-    );
-    if (ads.length === 20) break;
+    for (const card of visible(grid)) {
+      if (!("tagName" in card) || card.tagName !== "creative-preview" || card.parentNode !== grid)
+        continue;
+      const { links } = cardData(card);
+      if (links.length !== 1) continue;
+      const link = parseHttps(attr(links[0]!, "href"), origins.google);
+      const match = link?.origin === origins.google ? googleId.exec(link.pathname) : null;
+      const advertiser = field(googleField(card, "advertiser-name"), 160);
+      if (!match || !advertiser || ads.has(match[2]!)) continue;
+      ads.set(
+        match[2]!,
+        ad({
+          platform: "google",
+          ad_id: match[2]!,
+          advertiser,
+          domain,
+          title: `${advertiser} Google ad`,
+          format: "ad",
+          source_url: target(origins.google, match[0], { region: "US" }),
+        }),
+      );
+      if (ads.size === 20) return [...ads.values()];
+    }
   }
-  return ads.length ? ads : incomplete();
+  return ads.size ? [...ads.values()] : incomplete();
 }

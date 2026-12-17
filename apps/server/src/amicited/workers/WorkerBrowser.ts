@@ -5,6 +5,7 @@ import type { BrowserContext, Page } from "playwright-core";
 
 import { adBrowserRequest, escapeAdPreview } from "./AdBrowser.ts";
 import { discoverAds, isAdRequestAllowed } from "./AdProviders.ts";
+import { googleBrowserRequest } from "./GoogleBrowser.ts";
 import { metaBrowser, type OpenMetaWorkerPage } from "./MetaBrowser.ts";
 import { scanPartnerPage } from "./PartnerScan.ts";
 import {
@@ -87,7 +88,7 @@ export interface WorkerBrowser {
 }
 
 export const workerBrowser = (
-  openContext: () => Promise<BrowserContext>,
+  openContext: (render?: "google") => Promise<BrowserContext>,
   openMetaPage?: OpenMetaWorkerPage,
 ): WorkerBrowser => ({
   async execute(assignment, signal, report, budget, metaProfile) {
@@ -128,7 +129,8 @@ export const workerBrowser = (
       );
     }
     report("loading");
-    const context = await openContext();
+    const renderGoogle = kind === "ads.discover" && discovery?.platform === "google";
+    const context = await openContext(renderGoogle ? "google" : undefined);
     const close = () => context.close().catch(() => undefined);
     const cancel = () => void close();
     signal.addEventListener("abort", cancel, { once: true });
@@ -161,28 +163,24 @@ export const workerBrowser = (
         report("rendering");
         let result: AdDiscoveryResult = { ads: [], unavailable: true };
         try {
-          const request = await adBrowserRequest(
-            page,
-            discoverySignal,
-            budget,
-            (url, body) => {
-              const parsed = URL.parse(url);
-              return (
-                parsed !== null &&
-                parsed.protocol === "https:" &&
-                !parsed.username &&
-                !parsed.password &&
-                !parsed.port &&
-                !parsed.hash &&
-                isAdRequestAllowed(discovery.platform, url, body)
-              );
-            },
-            discovery.platform === "google" ? "text/html" : "application/json",
-          );
+          const request = renderGoogle
+            ? await googleBrowserRequest(page, discoverySignal, budget, close)
+            : await adBrowserRequest(page, discoverySignal, budget, (url, body) => {
+                const parsed = URL.parse(url);
+                return (
+                  parsed !== null &&
+                  parsed.protocol === "https:" &&
+                  !parsed.username &&
+                  !parsed.password &&
+                  !parsed.port &&
+                  !parsed.hash &&
+                  isAdRequestAllowed(discovery.platform, url, body)
+                );
+              });
           const discovered = await discoverAds(discovery, async (url, body) => {
             const response = await request(url, body);
-            renderedUrl = page.url();
-            report("extracting", viewerAllowed ? view : undefined);
+            if (!renderGoogle) renderedUrl = page.url();
+            report("extracting", viewerAllowed && !renderGoogle ? view : undefined);
             return response;
           });
           const decoded = decodeAdDiscoveryResult(discovered);

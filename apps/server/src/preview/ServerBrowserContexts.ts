@@ -192,13 +192,13 @@ export class ServerBrowserContexts {
     );
   }
 
-  async workerContext(installedExecutable?: string) {
+  async workerContext(installedExecutable?: string, render?: "google") {
     if (this.closing || sandboxDisabled(this.options.env ?? process.env)) {
       throw new Error("A sandboxed browser is required for background workers.");
     }
     return (await this.sharedBrowser(installedExecutable)).newContext({
       acceptDownloads: false,
-      javaScriptEnabled: false,
+      javaScriptEnabled: render === "google",
       serviceWorkers: "block",
       viewport: { width: 900, height: 600 },
     });

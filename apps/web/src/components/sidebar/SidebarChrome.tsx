@@ -40,7 +40,9 @@ import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
+import { AdLibrarySidebarRow } from "~/amicited/AdLibrary";
 import { WorkerSidebar } from "~/amicited/workers/WorkerSidebar";
+import { isElectron } from "~/env";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -295,9 +297,25 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   );
 });
 
+function DesktopAdLibraryEntry() {
+  const active = useLocation({ select: (location) => location.pathname === "/ad-library" });
+  const navigate = useNavigate();
+  const { isMobile, setOpenMobile } = useSidebar();
+  return (
+    <AdLibrarySidebarRow
+      active={active}
+      onOpen={() => {
+        if (isMobile) setOpenMobile(false);
+        void navigate({ to: "/ad-library" });
+      }}
+    />
+  );
+}
+
 export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
   return (
     <SidebarFooter>
+      {isElectron && <DesktopAdLibraryEntry />}
       <WorkerSidebar />
       <SidebarProviderUpdatePill />
       <SidebarUpdateArchitectureWarning />

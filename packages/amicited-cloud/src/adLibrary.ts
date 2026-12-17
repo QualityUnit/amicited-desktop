@@ -1,0 +1,47 @@
+import * as Schema from "effect/Schema";
+
+const Id = Schema.String.check(Schema.isPattern(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i));
+const Platform = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,31}$/));
+
+export const AdLibrarySearch = Schema.Struct({
+  workspaceId: Id,
+  query: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200)),
+  platform: Schema.optionalKey(Platform),
+  requestId: Id,
+});
+export const AdLibraryPoll = Schema.Struct({ workspaceId: Id, searchId: Id });
+
+const Creative = Schema.Struct({
+  platform: Platform,
+  ad_id: Schema.String,
+  advertiser: Schema.String,
+  domain: Schema.NullOr(Schema.String),
+  title: Schema.String,
+  text: Schema.NullOr(Schema.String),
+  format: Schema.String,
+  country: Schema.NullOr(Schema.String),
+  first_seen: Schema.NullOr(Schema.String),
+  last_seen: Schema.NullOr(Schema.String),
+  source_url: Schema.String,
+  provenance: Schema.Literal("live"),
+  image_url: Schema.NullOr(Schema.String),
+});
+const Source = Schema.Struct({
+  platform: Platform,
+  name: Schema.String,
+  url: Schema.String,
+  status: Schema.Literals(["live", "external", "unavailable"]),
+  note: Schema.String,
+});
+
+export const AdLibraryResponse = Schema.Struct({
+  search_id: Id,
+  state: Schema.Literals(["queued", "running", "complete"]),
+  query: Schema.String,
+  ads: Schema.Array(Creative),
+  sources: Schema.Array(Source),
+});
+export type AdLibrarySearch = typeof AdLibrarySearch.Type;
+export type AdLibraryPoll = typeof AdLibraryPoll.Type;
+export type AdLibraryResponse = typeof AdLibraryResponse.Type;
+export type AdLibraryCreative = typeof Creative.Type;

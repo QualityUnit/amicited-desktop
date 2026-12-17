@@ -116,6 +116,7 @@ import { MarketerSettingsDialog } from "./amicited/MarketerSettings";
 import { UsagePage } from "./components/usage/UsagePage";
 import { WorkerSidebar } from "./amicited/workers/WorkerSidebar";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
+import { AdLibraryPage, AdLibrarySidebarRow } from "./amicited/AdLibrary";
 
 const KitButton = ({
   variant = "outline",
@@ -363,6 +364,15 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   void navigate({ to: "/visibility" });
                 }}
               />
+              {isElectron && (
+                <AdLibrarySidebarRow
+                  active={page === "/ad-library"}
+                  onOpen={() => {
+                    setArchived(false);
+                    void navigate({ to: "/ad-library" });
+                  }}
+                />
+              )}
               <AgentsSidebarRow
                 active={path === "/agents" || path.startsWith("/agents/")}
                 onOpen={() => {
@@ -414,9 +424,11 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   ? "Connections"
                   : page.startsWith("/visibility") || page.startsWith("/prompts")
                     ? "AI Visibility"
-                    : path === "/agents" || path.startsWith("/agents/")
-                      ? "Agents"
-                      : undefined
+                    : page === "/ad-library"
+                      ? "Ad Library"
+                      : path === "/agents" || path.startsWith("/agents/")
+                        ? "Agents"
+                        : undefined
             }
             mode={mode}
             taskView={taskTarget !== null}
@@ -431,6 +443,8 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
               <MarketingArchive />
             ) : page === "/visibility" ? (
               <AiVisibilityPage />
+            ) : page === "/ad-library" ? (
+              <AdLibraryPage />
             ) : page === "/marketing-settings" ? (
               <ConnectionsHub />
             ) : ["/pull-requests", "/source-control"].includes(page) ? (

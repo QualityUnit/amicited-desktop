@@ -45,6 +45,8 @@ export const RPC_REQUIRED_SCOPES = {
   "amicited.workers.frame": AuthSettingsWriteScope,
   "amicited.connections.status": AuthOrchestrationReadScope,
   "amicited.connections.subscribe": AuthOrchestrationReadScope,
+  "amicited.adLibrary.start": AuthOrchestrationOperateScope,
+  "amicited.adLibrary.poll": AuthOrchestrationReadScope,
   "amicited.account.status": AuthOrchestrationReadScope,
   "amicited.account.subscribe": AuthOrchestrationReadScope,
   "amicited.account.searchWorkspaces": AuthOrchestrationReadScope,

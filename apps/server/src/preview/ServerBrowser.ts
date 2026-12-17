@@ -258,7 +258,7 @@ export class ServerBrowser extends Context.Service<
       readonly downloadId: string;
     }) => Effect.Effect<Option.Option<{ readonly path: string; readonly fileName: string }>>;
 
-    readonly workerContext?: () => Promise<BrowserContext>;
+    readonly workerContext?: (render?: "google") => Promise<BrowserContext>;
     readonly workerMetaPage?: (
       slot: number,
       signal: AbortSignal,
@@ -2952,11 +2952,11 @@ const make = Effect.gen(function* () {
 
   return ServerBrowser.of({
     attachViewer,
-    workerContext: async () => {
+    workerContext: async (render) => {
       const installed = await runPromise(previewBrowser.installed);
       if (Option.isNone(installed))
         throw new Error("Set up the internal browser before running workers.");
-      return contexts.workerContext(installed.value);
+      return contexts.workerContext(installed.value, render);
     },
     workerMetaPage,
     connectionContext: Effect.tryPromise({

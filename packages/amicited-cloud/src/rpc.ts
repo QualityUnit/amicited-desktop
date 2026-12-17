@@ -142,11 +142,22 @@ export const AccountStatus = Schema.Struct({
   accountWide: Schema.optionalKey(Schema.Boolean),
   error: Schema.optionalKey(Schema.String),
 });
+import { AdLibraryPoll, AdLibraryResponse, AdLibrarySearch } from "./adLibrary.ts";
 import { connectionRpcs } from "./connectionsRpc.ts";
 import { workerRpcs } from "./workers.ts";
 export const cloudRpcs = [
   ...connectionRpcs,
   ...workerRpcs,
+  Rpc.make("amicited.adLibrary.start", {
+    payload: AdLibrarySearch,
+    success: AdLibraryResponse,
+    error: DomainFailure,
+  }),
+  Rpc.make("amicited.adLibrary.poll", {
+    payload: AdLibraryPoll,
+    success: AdLibraryResponse,
+    error: DomainFailure,
+  }),
   Rpc.make("amicited.account.status", { success: AccountStatus, error: DomainFailure }),
   Rpc.make("amicited.account.subscribe", { success: AccountStatus, stream: true }),
   Rpc.make("amicited.account.searchWorkspaces", {

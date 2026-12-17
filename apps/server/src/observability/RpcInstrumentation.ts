@@ -39,6 +39,8 @@ const RPC_AGGREGATES = {
   "amicited.connections.useBrowser": "amicited",
   "amicited.connections.verify": "amicited",
   "amicited.connections.stopVerify": "amicited",
+  "amicited.adLibrary.start": "amicited",
+  "amicited.adLibrary.poll": "amicited",
   "amicited.account.status": "amicited",
   "amicited.account.subscribe": "amicited",
   "amicited.account.addWorkspace": "amicited",
