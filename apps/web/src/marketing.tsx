@@ -114,6 +114,7 @@ import { Spotlight } from "./amicited/Spotlight";
 import { AgentsSidebarRow } from "./amicited/AgentsPage";
 import { MarketerSettingsDialog } from "./amicited/MarketerSettings";
 import { UsagePage } from "./components/usage/UsagePage";
+import { WorkerSidebar } from "./amicited/workers/WorkerSidebar";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
 
 const KitButton = ({
@@ -371,6 +372,7 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
               />
               <MarketingHistory archived={archived} setArchived={setArchived} />
               <SidebarFooter>
+                <WorkerSidebar />
                 <SidebarUpdateArchitectureWarning />
                 <SidebarMenu className="flex-row items-center">
                   {[

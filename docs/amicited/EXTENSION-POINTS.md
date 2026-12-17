@@ -942,3 +942,11 @@ on the changed line only.
 - `apps/web/src/components/chat/TimelineWorkGroupRows.tsx`: the quiet thinking row reads Working beside the mark.
 - `apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`: the mark replaces the shield beside Needs your OK.
 - `apps/web/src/components/chat/DraftHeroHeadline.tsx`: the marketer heading yields to `amicited/VisibilityHero.tsx` when the draft's website has an answered check.
+
+## Desktop workers
+
+- `packages/amicited-cloud/src/workers.ts` defines worker settings, live status, earnings and commands. The package export and `src/rpc.ts` register the protocol. `packages/client-runtime/src/rpc/client.ts` subscribes to status updates.
+- `packages/contracts/src/clientRpcPermissions.ts`, `apps/server/src/auth/RpcAuthorization.ts` and `apps/server/src/observability/RpcInstrumentation.ts` register worker permissions and instrumentation.
+- `apps/server/src/preview/ServerBrowser.ts` and `ServerBrowserContexts.ts` provide disposable, isolated browser contexts to `apps/server/src/amicited/workers/`.
+- `apps/web/src/marketing.tsx`, `components/sidebar/SidebarChrome.tsx` and `components/AppSidebarLayout.tsx` mount the worker controls. `amicited/MarketerSettings.tsx` and `components/settings/SettingsPanels.tsx` expose participation and resource limits. `components/usage/UsagePage.tsx` shows worker credits alongside agent spending.
+- `apps/server/src/server.ts` and `apps/server/src/ws.ts` connect the scheduler to the local authenticated session. `packages/amicited-cloud/src/account.ts` identifies the signed-in account and selected workspace for local state isolation.

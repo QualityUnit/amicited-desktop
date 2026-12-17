@@ -143,8 +143,10 @@ export const AccountStatus = Schema.Struct({
   error: Schema.optionalKey(Schema.String),
 });
 import { connectionRpcs } from "./connectionsRpc.ts";
+import { workerRpcs } from "./workers.ts";
 export const cloudRpcs = [
   ...connectionRpcs,
+  ...workerRpcs,
   Rpc.make("amicited.account.status", { success: AccountStatus, error: DomainFailure }),
   Rpc.make("amicited.account.subscribe", { success: AccountStatus, stream: true }),
   Rpc.make("amicited.account.searchWorkspaces", {

@@ -1,0 +1,1010 @@
+import {
+  defaultWorkerSettings,
+  WorkerActivity,
+  WorkerEarnings,
+  WorkerHistory,
+  type WorkerProfileName,
+  WorkerSettings,
+  WorkerSnapshot,
+} from "@amicited/cloud-client/workers";
+import * as Schema from "effect/Schema";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import type { WorkerBrowser, WorkerView } from "./WorkerBrowser.ts";
+import type { WorkerHostSnapshot } from "./WorkerHost.ts";
+import {
+  CloudEarnings,
+  WORKER_EXCHANGE_LIMIT,
+  WORKER_INPUT_LIMIT,
+  WorkerAssignment,
+  WorkerAssignmentRef,
+  WorkerExchangeResponse,
+  WorkerSubmission,
+} from "./WorkerProtocol.ts";
+import { type Direction, WorkerNetworkError, workerTransport } from "./WorkerTransport.ts";
+
+const HISTORY_LIMIT = 100;
+const NETWORK_TICK_MS = 1_000;
+const MIN_CLAIM_BYTES = 4_096;
+const MAX_INPUT_BYTES = WORKER_EXCHANGE_LIMIT * WORKER_INPUT_LIMIT;
+const SUBMISSION_RECOVERY_MS = 48 * 60 * 60 * 1_000;
+const EARNINGS_INTERVAL_MS = 30_000;
+
+const Pending = Schema.Struct({
+  workspace: Schema.String,
+  assignment: Schema.Struct({
+    assignment_id: Schema.String,
+    slot: Schema.Int,
+    expires_at: Schema.String,
+    kind: WorkerAssignment.fields.kind,
+    community: Schema.Boolean,
+  }),
+  submission: WorkerSubmission,
+});
+type Pending = typeof Pending.Type;
+const Ledger = Schema.Record(Schema.String, Schema.Number);
+export const WorkerState = Schema.Struct({
+  deviceId: Schema.String.check(Schema.isUUID(4)),
+  owner: Schema.NullOr(Schema.String),
+  settings: WorkerSettings,
+  running: Schema.Boolean,
+  bytes: Ledger,
+  pending: Schema.Array(Pending),
+  history: Schema.Record(Schema.String, Schema.Array(WorkerHistory)),
+  earnings: Schema.Record(Schema.String, WorkerEarnings),
+});
+export type WorkerState = typeof WorkerState.Type;
+
+const profiles = WorkerSettings.fields.profiles;
+const StoredWorkerSettings = Schema.Struct({
+  ...WorkerSettings.fields,
+  profile: Schema.Union([WorkerSettings.fields.profile, Schema.Literal("ethernet")]),
+  profiles: Schema.Struct({
+    ...profiles.fields,
+    ethernet: Schema.optionalKey(profiles.fields.wifi),
+  }),
+});
+const decodeStoredState = Schema.decodeUnknownSync(
+  Schema.Struct({ ...WorkerState.fields, settings: StoredWorkerSettings }),
+);
+
+const lowerLimit = (first: number | null, second: number | null) =>
+  first === null ? second : second === null ? first : Math.min(first, second);
+
+export function decodeWorkerState(value: unknown): { state: WorkerState; migrated: boolean } {
+  const stored = decodeStoredState(value);
+  const { mobile, wifi, ethernet } = stored.settings.profiles;
+  const previousProfile = stored.settings.profile;
+  const bytes = new Map(Object.entries(stored.bytes));
+  let migrated = ethernet !== undefined || previousProfile === "ethernet";
+  for (const [key, count] of Object.entries(stored.bytes)) {
+    if (!key.endsWith(":ethernet")) continue;
+    const canonical = `${key.slice(0, -":ethernet".length)}:wifi`;
+    bytes.set(canonical, (bytes.get(canonical) ?? 0) + count);
+    bytes.delete(key);
+    migrated = true;
+  }
+  return {
+    migrated,
+    state: {
+      ...stored,
+      settings: {
+        ...stored.settings,
+        profile: previousProfile === "ethernet" ? "wifi" : previousProfile,
+        profiles: {
+          mobile,
+          wifi: ethernet
+            ? {
+                enabled: wifi.enabled && ethernet.enabled,
+                downloadMbps: lowerLimit(wifi.downloadMbps, ethernet.downloadMbps),
+                uploadMbps: lowerLimit(wifi.uploadMbps, ethernet.uploadMbps),
+                dailyMb: lowerLimit(wifi.dailyMb, ethernet.dailyMb),
+                workers: Math.min(wifi.workers, ethernet.workers),
+              }
+            : wifi,
+        },
+      },
+      bytes: Object.fromEntries(bytes),
+    },
+  };
+}
+
+type Active = {
+  activity: WorkerActivity;
+  assignment: WorkerAssignment;
+  controller: AbortController;
+  view?: WorkerView;
+};
+
+interface WorkerAccount {
+  readonly id: string;
+  readonly owner: string;
+}
+
+interface Options {
+  readonly supported: boolean;
+  readonly state: WorkerState;
+  readonly write: (state: WorkerState) => Promise<void>;
+  readonly publish: (snapshot: WorkerSnapshot) => void;
+  readonly host: () => Promise<WorkerHostSnapshot>;
+  readonly workspace: () => Promise<WorkerAccount | undefined>;
+  readonly token: (workspace: string) => Promise<string | undefined>;
+  readonly transport: ReturnType<typeof workerTransport>;
+  readonly browser: WorkerBrowser;
+  readonly browserReady?: () => Promise<boolean>;
+  readonly now: () => number;
+  readonly timezone: () => string;
+  readonly jitter: () => number;
+}
+
+const unknownHost: WorkerHostSnapshot = {
+  profile: "unknown",
+  metered: false,
+  idle: false,
+  onPower: false,
+  cpuPercent: null,
+  memoryMb: null,
+  online: false,
+};
+
+const isCommunity = (assignment: WorkerAssignment) =>
+  (assignment.estimated_reward_credits ?? 0) > 0;
+const isEligible = (settings: WorkerSettings, kind: WorkerAssignment["kind"], community: boolean) =>
+  settings.categories.includes(kind) && (community ? settings.community : settings.personal);
+
+const isWorkerNetworkError = Schema.is(WorkerNetworkError);
+const decodeExchange = Schema.decodeUnknownSync(WorkerExchangeResponse);
+const decodeAssignment = Schema.decodeUnknownOption(WorkerAssignment);
+const decodeAssignmentRef = Schema.decodeUnknownOption(WorkerAssignmentRef);
+const decodeEarnings = Schema.decodeUnknownSync(CloudEarnings);
+
+export const initialWorkerState = (deviceId: string): WorkerState => ({
+  deviceId,
+  owner: null,
+  settings: defaultWorkerSettings,
+  running: false,
+  bytes: {},
+  pending: [],
+  history: {},
+  earnings: {},
+});
+
+export class WorkerRuntime {
+  private state: WorkerState;
+  private host = unknownHost;
+  private browserReady: boolean;
+  private account: WorkerAccount | undefined;
+  private readonly options: Options;
+  private exchangeAt = 0;
+  private earningsAt = 0;
+  private earningsStatus: WorkerSnapshot["earningsStatus"] = "unavailable";
+  private transfer: AbortController | undefined;
+  private storage = Promise.resolve();
+  private taskRuns = new Set<Promise<void>>();
+  private active = new Map<number, Active>();
+  private latest = new Map<number, WorkerActivity>();
+  private releases = new Set<string>();
+  private failures = 0;
+  private taskFailed = false;
+  private error: string | null = null;
+  private bytes = { upload: 0, download: 0 };
+  private rates = { upload: 0, download: 0 };
+  private lastRateAt: number;
+  private accountRead = 0;
+  private lastHostAt = Number.NEGATIVE_INFINITY;
+  private observedDay: string;
+  private closed = false;
+  private refreshing = false;
+  private lastSnapshot: string | undefined;
+
+  constructor(options: Options) {
+    this.options = options;
+    this.browserReady = !options.browserReady && options.supported;
+    this.state = options.state;
+    this.lastRateAt = options.now();
+    this.observedDay = this.day();
+  }
+
+  private get workspace() {
+    return this.account?.id;
+  }
+
+  private get partition() {
+    return this.account && `${this.account.owner}:${this.account.id}`;
+  }
+
+  private day() {
+    return new Intl.DateTimeFormat("sv-SE", { timeZone: this.options.timezone() }).format(
+      this.options.now(),
+    );
+  }
+
+  private profile(): WorkerProfileName | "unknown" {
+    const { profile, metered } = this.state.settings;
+    if (profile !== "auto") return profile;
+    if (this.host.profile === "unknown" && !metered) return "unknown";
+    if (metered || this.host.metered) return "mobile";
+    return this.host.profile === "ethernet" ? "wifi" : this.host.profile;
+  }
+
+  private get limits() {
+    const profile = this.profile();
+    return profile === "unknown" ? undefined : this.state.settings.profiles[profile];
+  }
+
+  private get remaining() {
+    const allowance = this.limits?.dailyMb;
+    return allowance == null
+      ? null
+      : Math.max(0, Math.floor(allowance * 1_000_000) - this.dailyBytes);
+  }
+
+  private get dailyBytes() {
+    return this.state.bytes[`${this.day()}:${this.profile()}`] ?? 0;
+  }
+
+  private get optedIn() {
+    return this.state.settings.personal || this.state.settings.community;
+  }
+
+  private transportBlock() {
+    if (!this.workspace) return "Sign in to an AmICited workspace.";
+    if (!this.host.online) return "This device is offline.";
+    if (!this.limits?.enabled) {
+      return this.profile() === "unknown"
+        ? "Select a connection profile to allow work on this network."
+        : "Background work is off for this connection profile.";
+    }
+    if (this.remaining !== null && this.remaining < 1_024)
+      return "The remaining daily allowance is too small for worker requests.";
+    return null;
+  }
+
+  private executionBlock() {
+    const transportBlock = this.transportBlock();
+    if (transportBlock) return transportBlock;
+    const settings = this.state.settings;
+    if (!this.browserReady)
+      return "Set up the internal browser in Settings to run background workers.";
+    if (settings.categories.length === 0) return "Enable a task category to start work.";
+    if (settings.powerOnly && !this.host.onPower) return "Waiting for external power.";
+    if (settings.idleOnly && !this.host.idle) return "Waiting for this device to become idle.";
+    if (
+      settings.maxCpuPercent !== null &&
+      (this.host.cpuPercent === null || this.host.cpuPercent >= settings.maxCpuPercent)
+    ) {
+      return "Waiting for CPU usage to fall below your limit.";
+    }
+    if (
+      settings.maxMemoryMb !== null &&
+      (this.host.memoryMb === null || this.host.memoryMb >= settings.maxMemoryMb)
+    ) {
+      return "Waiting for memory usage to fall below your limit.";
+    }
+    return null;
+  }
+
+  snapshot(): WorkerSnapshot {
+    const partition = this.partition;
+    const earnings = partition ? (this.state.earnings[partition] ?? null) : null;
+    const enabled = this.options.supported;
+    const running = enabled && this.state.running && this.optedIn;
+    const blocked = running ? this.executionBlock() : null;
+    const maxWorkers = enabled ? (this.limits?.workers ?? 0) : 0;
+    const slots = new Set([
+      ...Array.from({ length: maxWorkers }, (_, index) => index + 1),
+      ...this.active.keys(),
+      ...(earnings?.slots.map(({ slot }) => slot) ?? []),
+    ]);
+    const day = this.day();
+    return {
+      supported: enabled,
+      browserReady: this.browserReady,
+      running,
+      settings: this.state.settings,
+      status: !running
+        ? "paused"
+        : blocked
+          ? "blocked"
+          : this.active.size
+            ? "active"
+            : this.error || this.taskFailed
+              ? "failed"
+              : "waiting",
+      reason: !enabled
+        ? "Background workers are available in the desktop app."
+        : !this.optedIn
+          ? "Choose how this device can participate."
+          : (blocked ??
+            (running
+              ? (this.error ?? (this.taskFailed ? "A worker could not finish its task." : null))
+              : null)),
+      profile: this.profile(),
+      bytesToday: this.dailyBytes,
+      remainingBytes: this.remaining,
+      uploadMbps: this.rates.upload,
+      downloadMbps: this.rates.download,
+      maxWorkers,
+      workers: [...slots]
+        .toSorted((left, right) => left - right)
+        .map(
+          (slot) =>
+            this.active.get(slot)?.activity ??
+            this.latest.get(slot) ?? {
+              slot,
+              assignmentId: null,
+              kind: null,
+              step: "waiting",
+              startedAt: null,
+              viewerAllowed: false,
+            },
+        ),
+      earnings,
+      cpuPercent: this.host.cpuPercent,
+      memoryMb: this.host.memoryMb,
+      earningsStatus:
+        this.earningsStatus === "fresh" && earnings?.day !== day ? "stale" : this.earningsStatus,
+      history: partition ? (this.state.history[partition] ?? []) : [],
+    };
+  }
+
+  private publish() {
+    const snapshot = this.snapshot();
+    const serialized = JSON.stringify(snapshot);
+    if (serialized === this.lastSnapshot) return;
+    this.lastSnapshot = serialized;
+    this.options.publish(snapshot);
+  }
+
+  private persist() {
+    const next = this.state;
+    const saved = this.storage.then(() => this.options.write(next));
+    this.storage = saved.catch(() => undefined);
+    return saved;
+  }
+
+  private cancelActive(
+    release: boolean,
+    matches: (assignment: WorkerAssignment) => boolean = () => true,
+  ) {
+    for (const [slot, active] of this.active) {
+      if (!matches(active.assignment)) continue;
+      if (active.activity.step === "submitting") {
+        this.active.delete(slot);
+        continue;
+      }
+      if (release) this.releases.add(active.assignment.assignment_id);
+      active.controller.abort();
+      this.active.delete(slot);
+      this.latest.delete(slot);
+      this.record(active.assignment, "cancelled");
+    }
+  }
+
+  private stopTransfer() {
+    this.transfer?.abort();
+  }
+
+  private resetExchange() {
+    this.exchangeAt = 0;
+    this.error = null;
+    this.failures = 0;
+    this.taskFailed = false;
+  }
+
+  private enforce() {
+    if (this.state.running && this.optedIn && !this.executionBlock()) return;
+    this.stopTransfer();
+    this.cancelActive(true);
+  }
+
+  async update(settings: WorkerSettings): Promise<WorkerSnapshot> {
+    this.requireDesktop();
+    const previous = this.state.settings;
+    const previousProfile = this.profile();
+    const previousLimits = this.limits;
+    this.state = {
+      ...this.state,
+      settings,
+      running: this.state.running && (settings.personal || settings.community),
+    };
+    const limitsChanged =
+      previousProfile !== this.profile() ||
+      JSON.stringify(previousLimits) !== JSON.stringify(this.limits);
+    const consentChanged =
+      previous.personal !== settings.personal ||
+      previous.community !== settings.community ||
+      previous.categories.join() !== settings.categories.join();
+    if (limitsChanged || consentChanged) this.stopTransfer();
+    if (
+      (previous.personal && !settings.personal) ||
+      (previous.community && !settings.community) ||
+      previous.categories.some((category) => !settings.categories.includes(category))
+    ) {
+      this.cancelActive(
+        true,
+        (assignment) => !isEligible(settings, assignment.kind, isCommunity(assignment)),
+      );
+      this.clearRevokedPending(settings);
+    }
+    this.enforce();
+    if (!this.optedIn && this.partition && this.state.earnings[this.partition])
+      this.earningsStatus = "stale";
+    this.resetExchange();
+    this.publish();
+    await this.persistOrPause();
+    return this.snapshot();
+  }
+
+  async run(running: boolean): Promise<WorkerSnapshot> {
+    this.requireDesktop();
+    if (running && !this.optedIn)
+      throw new Error("Choose how this device can participate before starting.");
+    this.state = { ...this.state, running };
+    this.enforce();
+    this.resetExchange();
+    this.publish();
+    await this.persistOrPause();
+    return this.snapshot();
+  }
+
+  private requireDesktop() {
+    if (!this.options.supported || this.closed)
+      throw new Error("Background workers are available in the desktop app.");
+  }
+
+  private async persistOrPause() {
+    try {
+      await this.persist();
+    } catch (error) {
+      this.state = { ...this.state, running: false };
+      this.enforce();
+      this.publish();
+      throw error;
+    }
+  }
+
+  async frame(slot: number, assignmentId: string) {
+    const active = this.active.get(slot);
+    const view = active?.activity.assignmentId === assignmentId ? active.view : undefined;
+    const dataUrl = await view?.capture();
+    return {
+      assignmentId,
+      dataUrl: active === this.active.get(slot) && view === active?.view ? (dataUrl ?? null) : null,
+    };
+  }
+
+  async review(assignmentId: string) {
+    this.requireDesktop();
+    if (this.transfer || this.transportBlock())
+      throw new Error("Connect to a permitted network and try again.");
+    const workspace = this.workspace;
+    const partition = this.partition;
+    if (!workspace || !partition) throw new Error("Sign in to request review.");
+    await this.request(workspace, "earnings/review", { assignment_id: assignmentId });
+    if (partition === this.partition && !this.transportBlock()) {
+      this.earningsAt = this.options.now() + EARNINGS_INTERVAL_MS;
+      await this.refreshEarnings(workspace, partition);
+      this.publish();
+    }
+    return this.snapshot();
+  }
+
+  private record(
+    assignment: Pick<WorkerAssignment, "assignment_id" | "slot" | "kind">,
+    status: WorkerHistory["status"],
+  ) {
+    const partition = this.partition;
+    if (!partition) return;
+    const event: WorkerHistory = {
+      assignmentId: assignment.assignment_id,
+      slot: assignment.slot,
+      kind: assignment.kind,
+      status,
+      finishedAt: DateTime.formatIso(DateTime.makeUnsafe(this.options.now())),
+    };
+    this.state = {
+      ...this.state,
+      history: {
+        ...this.state.history,
+        [partition]: [event, ...(this.state.history[partition] ?? [])].slice(0, HISTORY_LIMIT),
+      },
+    };
+    void this.persist().catch(() => undefined);
+  }
+
+  private clearRevokedPending(settings: WorkerSettings) {
+    const partition = this.partition;
+    if (!partition) return;
+    const revoked = (pending: Pending) =>
+      pending.workspace === partition &&
+      !isEligible(settings, pending.assignment.kind, pending.assignment.community);
+    const current = this.state.pending.filter(revoked);
+    this.state = {
+      ...this.state,
+      pending: this.state.pending.filter((pending) => !revoked(pending)),
+    };
+    for (const pending of current) {
+      this.releases.add(pending.assignment.assignment_id);
+      this.active.delete(pending.assignment.slot);
+      this.record(pending.assignment, "cancelled");
+    }
+  }
+
+  async refreshAccount() {
+    if (!this.options.supported || this.closed) return;
+    const read = ++this.accountRead;
+    const account = await this.options.workspace();
+    if (
+      read !== this.accountRead ||
+      this.closed ||
+      (account?.id === this.account?.id && account?.owner === this.account?.owner)
+    )
+      return;
+    this.stopTransfer();
+    this.cancelActive(false);
+    this.active.clear();
+    this.latest.clear();
+    this.releases.clear();
+    this.resetExchange();
+    this.account = account;
+    if (account && this.state.owner !== account.owner) {
+      this.state = {
+        ...this.state,
+        owner: account.owner,
+        ...(this.state.owner
+          ? {
+              running: false,
+              settings: { ...this.state.settings, personal: false, community: false },
+            }
+          : {}),
+      };
+      await this.persistOrPause();
+    }
+    const partition = this.partition;
+    this.earningsAt = 0;
+    this.earningsStatus = partition && this.state.earnings[partition] ? "stale" : "unavailable";
+    this.publish();
+  }
+
+  async refreshBrowser() {
+    if (!this.options.browserReady || this.closed) return;
+    const ready = await this.options.browserReady().catch(() => false);
+    if (this.browserReady !== ready) {
+      this.browserReady = ready;
+      this.publish();
+    }
+  }
+
+  async sampleHost() {
+    if (!this.options.supported || this.closed) return;
+    const now = this.options.now();
+    if (!this.optedIn && now - this.lastHostAt < 10_000) return;
+    this.lastHostAt = now;
+    const [host] = await Promise.all([
+      this.options.host().catch(() => unknownHost),
+      this.refreshBrowser(),
+    ]);
+    if (this.closed) return;
+    const previousProfile = this.profile();
+    const wasOnline = this.host.online;
+    this.host = host;
+    if (this.profile() !== previousProfile || host.online !== wasOnline) {
+      this.stopTransfer();
+      this.resetExchange();
+      this.earningsAt = 0;
+    }
+    if (this.state.running && this.optedIn) this.enforce();
+    else if (this.transportBlock()) this.stopTransfer();
+    const partition = this.partition;
+    if (this.transportBlock() && partition && this.state.earnings[partition])
+      this.earningsStatus = "stale";
+    const day = this.day();
+    if (day !== this.observedDay) {
+      this.observedDay = day;
+      this.earningsAt = 0;
+      this.resetExchange();
+    }
+    for (const active of this.active.values()) {
+      if (
+        active.activity.step !== "submitting" &&
+        Date.parse(active.assignment.expires_at) <= now
+      ) {
+        active.controller.abort();
+        this.finish(active.assignment, "failed");
+      }
+    }
+    const duration = now - this.lastRateAt;
+    if (duration >= NETWORK_TICK_MS) {
+      this.rates = {
+        upload: Math.round((this.bytes.upload * 8) / duration / 10) / 100,
+        download: Math.round((this.bytes.download * 8) / duration / 10) / 100,
+      };
+      this.bytes = { upload: 0, download: 0 };
+      this.lastRateAt = now;
+    }
+    this.publish();
+  }
+
+  async tick() {
+    if (!this.options.supported || this.closed || this.refreshing) return;
+    this.refreshing = true;
+    try {
+      await this.refreshAccount();
+      const workspace = this.workspace;
+      const partition = this.partition;
+      if (!workspace || !partition || this.transfer || this.transportBlock()) return;
+      const now = this.options.now();
+      if (this.state.running && this.optedIn && !this.executionBlock() && now >= this.exchangeAt) {
+        const profile = this.profile();
+        const settings = this.state.settings;
+        try {
+          await this.exchange(workspace, partition);
+        } catch (error) {
+          if (
+            partition !== this.partition ||
+            !this.state.running ||
+            this.executionBlock() ||
+            this.closed ||
+            profile !== this.profile() ||
+            settings !== this.state.settings
+          )
+            return;
+          this.failures += 1;
+          this.error = "Unable to reach the worker queue. Retrying automatically.";
+          const retryAfter = isWorkerNetworkError(error) ? error.retryAfterSeconds * 1000 : 0;
+          this.exchangeAt =
+            now +
+            Math.max(
+              retryAfter,
+              Math.min(60_000, 1_000 * 2 ** this.failures) * (1 + this.options.jitter()),
+            );
+        }
+      }
+      if (partition !== this.partition || this.transfer || this.transportBlock() || this.closed)
+        return;
+      if (this.earningsAt <= now && this.optedIn) {
+        this.earningsAt = now + EARNINGS_INTERVAL_MS;
+        await this.refreshEarnings(workspace, partition);
+      }
+    } catch {
+      this.error = "Unable to update background worker state.";
+    } finally {
+      this.refreshing = false;
+      this.publish();
+    }
+  }
+
+  private async request(
+    workspace: string,
+    path: string,
+    data?: unknown,
+    params: Record<string, string> = {},
+  ) {
+    if (this.closed || this.transfer) throw new Error("Another worker request is running.");
+    const controller = new AbortController();
+    const account = this.account;
+    const profile = this.profile();
+    const limits = this.limits;
+    this.transfer = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]);
+    try {
+      const token = await this.options.token(workspace);
+      signal.throwIfAborted();
+      if (!token || this.account !== account) throw new Error("Worker sign-in is unavailable.");
+      return await this.options.transport(
+        path,
+        { workspace_id: workspace, ...params },
+        token,
+        signal,
+        {
+          speed: (direction) =>
+            (direction === "upload" ? limits?.uploadMbps : limits?.downloadMbps) ?? null,
+          charge: (bytes, direction) =>
+            this.charge(bytes, direction, signal, profile, limits?.dailyMb ?? null),
+        },
+        data,
+      );
+    } finally {
+      if (this.transfer === controller) this.transfer = undefined;
+    }
+  }
+
+  private async charge(
+    bytes: number,
+    direction: Direction,
+    signal: AbortSignal,
+    profile: ReturnType<WorkerRuntime["profile"]>,
+    limit: number | null,
+  ) {
+    if (direction === "upload") signal.throwIfAborted();
+    const key = `${this.day()}:${profile}`;
+    const previous = this.state.bytes[key] ?? 0;
+    const remaining = limit === null ? null : Math.max(0, Math.floor(limit * 1_000_000) - previous);
+    if (direction === "upload" && remaining !== null && bytes > remaining) {
+      throw new Error("The daily data allowance cannot fit the next upload.");
+    }
+    const ledger = Object.fromEntries(
+      Object.entries(this.state.bytes)
+        .toSorted(([a], [b]) => b.localeCompare(a))
+        .slice(0, 28),
+    );
+    this.state = { ...this.state, bytes: { ...ledger, [key]: previous + bytes } };
+    this.bytes[direction] += bytes;
+    await this.persistOrPause();
+    if (remaining !== null && bytes > remaining) {
+      this.enforce();
+      throw new Error("The daily data allowance has been reached.");
+    }
+  }
+
+  private async refreshEarnings(workspace: string, partition: string) {
+    if (!this.state.earnings[partition]) {
+      this.earningsStatus = "loading";
+      this.publish();
+    }
+    const day = this.day();
+    try {
+      const response = decodeEarnings(
+        await this.request(workspace, "earnings", undefined, { timezone: this.options.timezone() }),
+      );
+      if (partition !== this.partition || day !== this.day()) {
+        this.earningsAt = 0;
+        return;
+      }
+      const deviceId = this.state.deviceId;
+      const slots = response.slots
+        .filter((slot) => slot.device_id === deviceId)
+        .map((slot) => ({
+          slot: slot.slot,
+          earnedToday: slot.earned_today,
+          earnedAllTime: slot.earned_all_time,
+        }));
+      const total = (key: "earnedToday" | "earnedAllTime") =>
+        slots.reduce((sum, slot) => sum + Math.round(slot[key] * 1_000_000), 0) / 1_000_000;
+      this.state = {
+        ...this.state,
+        earnings: {
+          ...this.state.earnings,
+          [partition]: {
+            day,
+            earnedToday: total("earnedToday"),
+            earnedAllTime: total("earnedAllTime"),
+            available: response.available ?? 0,
+            pending: response.pending ?? 0,
+            held: response.held ?? 0,
+            slots,
+            history: (response.history ?? [])
+              .filter((row) => row.device_id === deviceId)
+              .map((row) => ({
+                assignmentId: row.assignment_id,
+                taskId: row.task_id,
+                slot: row.slot,
+                status: row.status,
+                credits: row.credits,
+                createdAt: row.created_at,
+                releaseAt: row.release_at ?? null,
+                reason: row.reason ?? null,
+              })),
+          },
+        },
+      };
+      await this.persistOrPause();
+      if (partition === this.partition) this.earningsStatus = "fresh";
+    } catch {
+      if (partition === this.partition)
+        this.earningsStatus = this.state.earnings[partition] ? "stale" : "unavailable";
+    }
+  }
+
+  private async exchange(workspace: string, partition: string) {
+    const now = this.options.now();
+    const limit = this.limits?.workers ?? 0;
+    const registered = Array.from({ length: limit }, (_, index) => index + 1);
+    const expired = this.state.pending.filter(
+      (entry) =>
+        entry.workspace === partition &&
+        Date.parse(entry.assignment.expires_at) + SUBMISSION_RECOVERY_MS <= now,
+    );
+    for (const { assignment } of expired) this.finish(assignment, "failed");
+    const queued = this.state.pending.filter((entry) => entry.workspace === partition);
+    const pending = queued.slice(0, WORKER_EXCHANGE_LIMIT);
+    const occupied = new Set([
+      ...this.active.keys(),
+      ...queued.map((entry) => entry.assignment.slot),
+    ]);
+    const remaining = this.remaining ?? Infinity;
+    const available = Math.max(
+      0,
+      Math.min(
+        WORKER_EXCHANGE_LIMIT,
+        limit - occupied.size,
+        Math.floor((remaining - MIN_CLAIM_BYTES) / MIN_CLAIM_BYTES),
+      ),
+    );
+    const slots = registered.filter((slot) => !occupied.has(slot)).slice(0, available);
+    const maxInputBytes = Math.max(0, Math.min(MAX_INPUT_BYTES, remaining - MIN_CLAIM_BYTES));
+    const releases = [...this.releases].slice(0, WORKER_EXCHANGE_LIMIT);
+    const revision = this.state.settings;
+    const response = decodeExchange(
+      await this.request(workspace, "exchange", {
+        device_id: this.state.deviceId,
+        enabled: true,
+        personal_enabled: revision.personal,
+        community_enabled: revision.community,
+        slots,
+        registered_slots: registered,
+        capabilities: [...new Set(revision.categories)].map((kind) => ({ kind, version: 1 })),
+        max_input_bytes: maxInputBytes,
+        submissions: pending.map((entry) => entry.submission),
+        releases,
+        renewals: [...this.active.values()]
+          .filter((entry) => entry.activity.step !== "submitting")
+          .toSorted(
+            (left, right) =>
+              Date.parse(left.assignment.expires_at) - Date.parse(right.assignment.expires_at),
+          )
+          .slice(0, WORKER_EXCHANGE_LIMIT)
+          .map((entry) => entry.assignment.assignment_id),
+      }),
+    );
+    if (partition !== this.partition || this.closed) return;
+    this.resetExchange();
+    this.exchangeAt =
+      this.options.now() +
+      Math.max(NETWORK_TICK_MS, response.retry_after_seconds * 1000) * (1 + this.options.jitter());
+    for (const id of releases) this.releases.delete(id);
+    for (const acknowledgement of response.acknowledgements) {
+      const entry = pending.find(
+        (item) => item.assignment.assignment_id === acknowledgement.assignment_id,
+      );
+      if (
+        entry &&
+        this.state.pending.some(
+          (item) => item.assignment.assignment_id === acknowledgement.assignment_id,
+        )
+      ) {
+        this.finish(
+          entry.assignment,
+          acknowledgement.status === "accepted" ? "completed" : "failed",
+        );
+        this.earningsAt = 0;
+        this.exchangeAt = 0;
+      }
+    }
+    for (const renewed of response.renewals ?? []) {
+      for (const active of this.active.values()) {
+        if (active.assignment.assignment_id === renewed.assignment_id) {
+          active.assignment = { ...active.assignment, expires_at: renewed.expires_at };
+        }
+      }
+    }
+    for (const raw of response.assignments) {
+      const decoded = decodeAssignment(raw);
+      if (Option.isNone(decoded)) {
+        const ref = decodeAssignmentRef(raw);
+        if (Option.isSome(ref)) this.releases.add(ref.value.assignment_id);
+        this.taskFailed = true;
+        continue;
+      }
+      const assignment = decoded.value;
+      if (
+        !this.state.running ||
+        this.executionBlock() ||
+        !slots.includes(assignment.slot) ||
+        this.active.has(assignment.slot) ||
+        assignment.slot > (this.limits?.workers ?? 0) ||
+        this.active.size >= (this.limits?.workers ?? 0) ||
+        !isEligible(this.state.settings, assignment.kind, isCommunity(assignment)) ||
+        !(Date.parse(assignment.expires_at) > this.options.now())
+      ) {
+        this.releases.add(assignment.assignment_id);
+        continue;
+      }
+      this.start(
+        isCommunity(assignment) && assignment.input.viewer_allowed
+          ? { ...assignment, input: { ...assignment.input, viewer_allowed: false } }
+          : assignment,
+        partition,
+      );
+    }
+    await this.persistOrPause();
+  }
+
+  private finish(
+    assignment: Pick<WorkerAssignment, "assignment_id" | "slot" | "kind">,
+    status: WorkerHistory["status"],
+  ) {
+    if (status === "failed") this.taskFailed = true;
+    this.state = {
+      ...this.state,
+      pending: this.state.pending.filter(
+        (pending) => pending.assignment.assignment_id !== assignment.assignment_id,
+      ),
+    };
+    this.record(assignment, status);
+    const { slot } = assignment;
+    const active = this.active.get(slot);
+    if (active && active.assignment.assignment_id !== assignment.assignment_id) return;
+    this.active.delete(slot);
+    this.latest.set(slot, {
+      slot,
+      assignmentId: null,
+      kind: assignment.kind,
+      step: status === "completed" ? "finished" : "failed",
+      startedAt: null,
+      viewerAllowed: false,
+    });
+  }
+
+  private start(assignment: WorkerAssignment, partition: string) {
+    this.taskFailed = false;
+    const { slot, kind, assignment_id } = assignment;
+    const controller = new AbortController();
+    const active: Active = {
+      assignment,
+      controller,
+      activity: {
+        slot,
+        kind,
+        assignmentId: assignment_id,
+        step: "loading",
+        startedAt: DateTime.formatIso(DateTime.makeUnsafe(this.options.now())),
+        viewerAllowed: assignment.input.viewer_allowed === true,
+        ...(assignment.estimated_reward_credits && assignment.estimated_reward_credits > 0
+          ? { estimatedRewardCredits: assignment.estimated_reward_credits }
+          : {}),
+      },
+    };
+    this.active.set(slot, active);
+    this.latest.delete(slot);
+    const report = (step: WorkerActivity["step"], view?: WorkerView) => {
+      if (controller.signal.aborted || this.active.get(slot) !== active) return;
+      active.activity = { ...active.activity, step };
+      if (view) active.view = view;
+      else delete active.view;
+      this.publish();
+    };
+    const execution = (async () => {
+      try {
+        const result = await this.options.browser.execute(assignment, controller.signal, report);
+        if (controller.signal.aborted || this.active.get(slot) !== active) return;
+        report("submitting");
+        this.state = {
+          ...this.state,
+          pending: [
+            ...this.state.pending,
+            {
+              workspace: partition,
+              assignment: {
+                assignment_id,
+                kind,
+                slot,
+                expires_at: active.assignment.expires_at,
+                community: isCommunity(assignment),
+              },
+              submission: { assignment_id, result },
+            },
+          ],
+        };
+        await this.persistOrPause();
+        this.exchangeAt = 0;
+      } catch {
+        if (controller.signal.aborted || this.active.get(slot) !== active) return;
+        this.finish(assignment, "failed");
+        this.releases.add(assignment_id);
+      } finally {
+        this.publish();
+      }
+    })();
+    this.taskRuns.add(execution);
+    void execution.finally(() => this.taskRuns.delete(execution));
+  }
+
+  async dispose() {
+    this.closed = true;
+    this.stopTransfer();
+    this.cancelActive(false);
+    await Promise.allSettled([...this.taskRuns, this.storage]);
+  }
+}

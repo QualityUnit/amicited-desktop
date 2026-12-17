@@ -1,3 +1,4 @@
+import { Workers } from "./amicited/workers/Workers.ts";
 import * as AmicitedTracking from "./amicited/Tracking.ts";
 import * as AmicitedConnections from "./amicited/Connections.ts";
 import { detectSitePlatform, inspectSiteFiles } from "@amicited/cloud-client/siteFiles";
@@ -1950,6 +1951,7 @@ export const layerWsRpc = (
       });
 
       const connections = yield* AmicitedConnections.Connections;
+      const workers = yield* Workers;
       const tracking = yield* AmicitedTracking.Tracking;
       const cloud = yield* AmicitedCloud.AmicitedCloud;
       const domainFavicons = yield* AmicitedDomainFavicons.DomainFavicons;
@@ -1987,6 +1989,12 @@ export const layerWsRpc = (
         "amicited.tracking.checkMissing": ({ runId }) => tracking.checkMissing(runId),
         "amicited.tracking.run": ({ projectId, stop, threadId, watch }) =>
           stop ? tracking.stopNow(projectId) : tracking.runNow(projectId, { threadId, watch }),
+        "amicited.workers.subscribe": () => workers.changes,
+        "amicited.workers.installBrowser": () => workers.installBrowser,
+        "amicited.workers.update": ({ settings }) => workers.update(settings),
+        "amicited.workers.run": ({ running }) => workers.run(running),
+        "amicited.workers.frame": ({ slot, assignmentId }) => workers.frame(slot, assignmentId),
+        "amicited.workers.review": ({ assignmentId }) => workers.review(assignmentId),
         "amicited.connections.status": () => connections.snapshot,
         "amicited.connections.subscribe": () => connections.changes,
         "amicited.connections.check": ({ connectionId }) =>

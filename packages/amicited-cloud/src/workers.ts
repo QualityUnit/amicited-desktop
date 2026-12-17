@@ -1,0 +1,173 @@
+import * as Schema from "effect/Schema";
+import * as Rpc from "effect/rpc/Rpc";
+
+export const WorkerKind = Schema.Literals([
+  "website.extract_content",
+  "website.extract_links",
+  "website.extract_metadata",
+  "website.extract_sitemap",
+  "website.extract_structured_data",
+  "website.check_broken_links",
+]);
+export type WorkerKind = typeof WorkerKind.Type;
+
+export const WorkerProfileName = Schema.Literals(["mobile", "wifi"]);
+export type WorkerProfileName = typeof WorkerProfileName.Type;
+const Limit = Schema.NullOr(
+  Schema.Number.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(1_000_000)),
+);
+const Slot = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }));
+const Profile = Schema.Struct({
+  enabled: Schema.Boolean,
+  downloadMbps: Limit,
+  uploadMbps: Limit,
+  dailyMb: Limit,
+  workers: Slot,
+});
+export const WorkerSettings = Schema.Struct({
+  personal: Schema.Boolean,
+  community: Schema.Boolean,
+  profiles: Schema.Struct({ mobile: Profile, wifi: Profile }),
+  profile: Schema.Union([Schema.Literal("auto"), WorkerProfileName]),
+  metered: Schema.Boolean,
+  idleOnly: Schema.Boolean,
+  powerOnly: Schema.Boolean,
+  maxCpuPercent: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
+  maxMemoryMb: Limit,
+  categories: Schema.Array(WorkerKind).check(Schema.isMaxLength(WorkerKind.literals.length)),
+});
+export type WorkerSettings = typeof WorkerSettings.Type;
+export const defaultWorkerSettings: WorkerSettings = {
+  personal: false,
+  community: false,
+  profiles: {
+    mobile: { enabled: false, downloadMbps: 1, uploadMbps: 1, dailyMb: 100, workers: 1 },
+    wifi: { enabled: true, downloadMbps: 5, uploadMbps: 2, dailyMb: 1_000, workers: 2 },
+  },
+  profile: "auto",
+  metered: false,
+  idleOnly: false,
+  powerOnly: false,
+  maxCpuPercent: null,
+  maxMemoryMb: null,
+  categories: WorkerKind.literals,
+};
+
+const RewardStatus = Schema.Literals([
+  "pending_verification",
+  "pending_reward",
+  "available",
+  "under_review",
+  "rejected",
+  "reversed",
+]);
+export const WorkerReward = Schema.Struct({
+  assignmentId: Schema.String,
+  taskId: Schema.String,
+  slot: Slot,
+  status: RewardStatus,
+  credits: Schema.Number,
+  createdAt: Schema.String,
+  releaseAt: Schema.NullOr(Schema.String),
+  reason: Schema.NullOr(Schema.String),
+});
+export type WorkerReward = typeof WorkerReward.Type;
+export const WorkerEarnings = Schema.Struct({
+  earnedToday: Schema.Number,
+  earnedAllTime: Schema.Number,
+  available: Schema.Number,
+  pending: Schema.Number,
+  held: Schema.Number,
+  day: Schema.String,
+  slots: Schema.Array(
+    Schema.Struct({
+      slot: Slot,
+      earnedToday: Schema.Number,
+      earnedAllTime: Schema.Number,
+    }),
+  ),
+  history: Schema.Array(WorkerReward),
+});
+export type WorkerEarnings = typeof WorkerEarnings.Type;
+
+export const WorkerActivity = Schema.Struct({
+  slot: Slot,
+  assignmentId: Schema.NullOr(Schema.String),
+  kind: Schema.NullOr(WorkerKind),
+  step: Schema.Literals([
+    "waiting",
+    "loading",
+    "rendering",
+    "extracting",
+    "submitting",
+    "finished",
+    "failed",
+  ]),
+  startedAt: Schema.NullOr(Schema.String),
+  viewerAllowed: Schema.Boolean,
+  estimatedRewardCredits: Schema.optionalKey(Schema.Number),
+});
+export type WorkerActivity = typeof WorkerActivity.Type;
+
+export const WorkerHistory = Schema.Struct({
+  assignmentId: Schema.String,
+  slot: Slot,
+  kind: WorkerKind,
+  status: Schema.Literals(["completed", "failed", "cancelled"]),
+  finishedAt: Schema.String,
+});
+export type WorkerHistory = typeof WorkerHistory.Type;
+
+export const WorkerSnapshot = Schema.Struct({
+  supported: Schema.Boolean,
+  browserReady: Schema.Boolean,
+  settings: WorkerSettings,
+  running: Schema.Boolean,
+  status: Schema.Literals(["paused", "waiting", "active", "blocked", "failed"]),
+  reason: Schema.NullOr(Schema.String),
+  profile: Schema.Union([WorkerProfileName, Schema.Literal("unknown")]),
+  bytesToday: Schema.Number,
+  remainingBytes: Schema.NullOr(Schema.Number),
+  uploadMbps: Schema.Number,
+  downloadMbps: Schema.Number,
+  cpuPercent: Schema.NullOr(Schema.Number),
+  memoryMb: Schema.NullOr(Schema.Number),
+  maxWorkers: Schema.Number,
+  workers: Schema.Array(WorkerActivity),
+  earnings: Schema.NullOr(WorkerEarnings),
+  earningsStatus: Schema.Literals(["loading", "fresh", "stale", "unavailable"]),
+  history: Schema.Array(WorkerHistory),
+});
+export type WorkerSnapshot = typeof WorkerSnapshot.Type;
+
+export class WorkerFailure extends Schema.TaggedError<
+  WorkerFailure,
+  { readonly brand: unique symbol }
+>()("WorkerFailure", {
+  message: Schema.String,
+}) {}
+const Frame = Schema.Struct({ assignmentId: Schema.String, dataUrl: Schema.NullOr(Schema.String) });
+export const workerRpcs = [
+  Rpc.make("amicited.workers.subscribe", { success: WorkerSnapshot, stream: true }),
+  Rpc.make("amicited.workers.installBrowser", { success: WorkerSnapshot, error: WorkerFailure }),
+  Rpc.make("amicited.workers.update", {
+    payload: { settings: WorkerSettings },
+    success: WorkerSnapshot,
+    error: WorkerFailure,
+  }),
+  Rpc.make("amicited.workers.run", {
+    payload: { running: Schema.Boolean },
+    success: WorkerSnapshot,
+    error: WorkerFailure,
+  }),
+  Rpc.make("amicited.workers.frame", {
+    payload: { slot: Slot, assignmentId: Schema.String },
+    success: Frame,
+    error: WorkerFailure,
+  }),
+  Rpc.make("amicited.workers.review", {
+    payload: { assignmentId: Schema.String },
+    success: WorkerSnapshot,
+    error: WorkerFailure,
+  }),
+];

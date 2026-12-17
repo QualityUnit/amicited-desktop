@@ -1,3 +1,4 @@
+import { WorkerEarningsSection } from "~/amicited/workers/WorkerEarnings";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -569,6 +570,7 @@ export function UsagePage() {
                 onSelectModel={selectUsageModel}
               />
             )}
+            <WorkerEarningsSection />
           </WorkspacePageContainer>
         </ScrollArea>
       </div>

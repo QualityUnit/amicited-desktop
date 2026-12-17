@@ -41,6 +41,8 @@ export const RPC_REQUIRED_SCOPES = {
   "amicited.tracking.subscribe": AuthOrchestrationReadScope,
   "amicited.tracking.detail": AuthOrchestrationReadScope,
   "amicited.tracking.suggest": AuthOrchestrationReadScope,
+  "amicited.workers.subscribe": AuthSettingsWriteScope,
+  "amicited.workers.frame": AuthSettingsWriteScope,
   "amicited.connections.status": AuthOrchestrationReadScope,
   "amicited.connections.subscribe": AuthOrchestrationReadScope,
   "amicited.account.status": AuthOrchestrationReadScope,

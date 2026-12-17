@@ -85,8 +85,8 @@ export class ServerBrowserContexts {
     this.options = options;
   }
 
-  private async launchOptions() {
-    const executable = await this.options.executable();
+  private async launchOptions(installedExecutable?: string) {
+    const executable = installedExecutable ?? (await this.options.executable());
     const env = this.options.env ?? process.env;
     return {
       executable,
@@ -116,18 +116,20 @@ export class ServerBrowserContexts {
     }
   }
 
-  private sharedBrowser() {
+  private sharedBrowser(installedExecutable?: string) {
     if (!this.browser) {
-      const launched = this.launchOptions().then(async ({ executable, ...options }) => {
-        const { chromium } = loadPlaywright();
-        const browser = await this.launch(executable, (executablePath) =>
-          chromium.launch({ ...options, executablePath }),
-        );
-        browser.on("disconnected", () => {
-          if (this.browser === launched) this.browser = undefined;
-        });
-        return browser;
-      });
+      const launched = this.launchOptions(installedExecutable).then(
+        async ({ executable, ...options }) => {
+          const { chromium } = loadPlaywright();
+          const browser = await this.launch(executable, (executablePath) =>
+            chromium.launch({ ...options, executablePath }),
+          );
+          browser.on("disconnected", () => {
+            if (this.browser === launched) this.browser = undefined;
+          });
+          return browser;
+        },
+      );
       this.browser = launched;
       void launched.catch(() => {
         if (this.browser === launched) this.browser = undefined;
@@ -188,6 +190,18 @@ export class ServerBrowserContexts {
       this.options.profilesDir,
       profileId === "." || profileId === ".." ? encoded.replaceAll(".", "%2E") : encoded,
     );
+  }
+
+  async workerContext(installedExecutable?: string) {
+    if (this.closing || sandboxDisabled(this.options.env ?? process.env)) {
+      throw new Error("A sandboxed browser is required for background workers.");
+    }
+    return (await this.sharedBrowser(installedExecutable)).newContext({
+      acceptDownloads: false,
+      javaScriptEnabled: false,
+      serviceWorkers: "block",
+      viewport: { width: 900, height: 600 },
+    });
   }
 
   async scratchPage() {

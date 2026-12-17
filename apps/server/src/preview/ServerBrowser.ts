@@ -254,6 +254,7 @@ export class ServerBrowser extends Context.Service<
       readonly downloadId: string;
     }) => Effect.Effect<Option.Option<{ readonly path: string; readonly fileName: string }>>;
 
+    readonly workerContext?: () => Promise<BrowserContext>;
     readonly connectionContext: Effect.Effect<
       import("playwright-core").BrowserContext,
       ServerBrowserLaunchError
@@ -2890,6 +2891,12 @@ const make = Effect.gen(function* () {
 
   return ServerBrowser.of({
     attachViewer,
+    workerContext: async () => {
+      const installed = await runPromise(previewBrowser.installed);
+      if (Option.isNone(installed))
+        throw new Error("Set up the internal browser before running workers.");
+      return contexts.workerContext(installed.value);
+    },
     connectionContext: Effect.tryPromise({
       try: () => contexts.contextFor("connections"),
       catch: (cause) => new ServerBrowserLaunchError({ cause }),
