@@ -2,6 +2,7 @@ import type { WorkerActivity, WorkerKind, WorkerSnapshot } from "@amicited/cloud
 import { makeWindow } from "@t3tools/shared/usageFormat";
 
 export const workerKinds = {
+  "ads.discover": "Public ad discovery",
   "website.extract_content": "Website content",
   "website.extract_links": "Website links",
   "website.extract_metadata": "Page metadata",

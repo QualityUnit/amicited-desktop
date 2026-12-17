@@ -1,0 +1,521 @@
+import { describe, expect, it, vi } from "vite-plus/test";
+import { bookingOperation, bookingQuery, origins, paths, target } from "./AdProviderData.ts";
+import { discoverAds, isAdRequestAllowed } from "./AdProviders.ts";
+
+const snapAd = {
+  id: "dc07e885-9c20-4c29-9ee3-1265eddc4b74",
+  paying_advertiser_name: "Acme Play",
+  headline: "Public creative",
+  top_snap_media_type: "IMAGE",
+  top_snap_media_download_link: "https://cf-st.sc-cdn.net/d/example.jpeg?metadata=true",
+  start_date: "2026-02-05T17:00:25.000Z",
+  web_view_properties: { url: "https://offers.acme-play.co.uk/deal?token=redacted" },
+  impressions_map: { fr: 12 },
+};
+
+const snap = (...ads: object[]) =>
+  JSON.stringify({
+    request_status: "SUCCESS",
+    paging: { next_link: ads.length ? "http://127.0.0.1/" : null },
+    ad_previews: ads.map((ad_preview) => ({ sub_request_status: "SUCCESS", ad_preview })),
+  });
+
+const ms = (value: object[]) => JSON.stringify({ value, "@odata.count": value.length });
+
+const metaAirbnb = {
+  ad_archive_id: "1113452178290221",
+  page_name: "Airbnb",
+  is_active: true,
+  start_date: 1796601600,
+  end_date: 1797465600,
+  snapshot: {
+    page_name: "Airbnb",
+    display_format: "DPA",
+    body: { text: "Book the dream stay. Insure it for peace of mind." },
+    title: "airbnb.com",
+    link_url: "https://www.airbnb.com/",
+    cards: [],
+  },
+};
+
+function metaPayload(...records: object[]) {
+  return {
+    require: [
+      [
+        "ScheduledServerJS",
+        "handle",
+        null,
+        [
+          {
+            __bbox: {
+              require: [
+                [
+                  "RelayPrefetchedStreamCache",
+                  "next",
+                  null,
+                  [
+                    "request",
+                    {
+                      __bbox: {
+                        result: {
+                          data: {
+                            ad_library_main: {
+                              search_results_connection: {
+                                edges: records.map((ad) => ({ node: { collated_results: [ad] } })),
+                                page_info: { has_next_page: records.length > 0 },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                ],
+              ],
+            },
+          },
+        ],
+      ],
+    ],
+  };
+}
+
+const airbnbApple = {
+  adId: "123083531465a2e90cb3b402bbd92202",
+  appId: 401626263,
+  appName: "Airbnb",
+  developerName: "Airbnb, Inc.",
+  format: "Icon + Asset Ad",
+  firstImpressionDate: "2026-12-07 00:00:00.0",
+  countryOrRegion: "FR",
+  adAssets: [
+    { pictureUrl: "https://badmzstatic.com/image/thumb/invalid" },
+    { pictureUrl: "https://is5-ssl.mzstatic.com/image/thumb/valid.png" },
+  ],
+};
+
+describe("desktop public ad discovery", () => {
+  it("searches arbitrary Snap payers and verifies domain searches without fetching the destination", async () => {
+    const request = vi.fn(async () =>
+      snap(
+        {
+          ...snapAd,
+          id: "dc07e885-9c20-4c29-9ee3-1265eddc4b75",
+          web_view_properties: { url: "https://acme-play.co.uk@unrelated.com/" },
+        },
+        {
+          ...snapAd,
+          id: "dc07e885-9c20-4c29-9ee3-1265eddc4b76",
+          web_view_properties: { url: "https://acme-play.co.uk.unrelated.com/" },
+        },
+        snapAd,
+      ),
+    );
+    const result = await discoverAds({ platform: "snapchat", query: "acme-play.co.uk" }, request);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(`${origins.snapchat}${paths.snapchat}`, {
+      paying_advertiser_name: "Acme-play",
+    });
+    expect(result).toEqual({
+      unavailable: false,
+      ads: [
+        expect.objectContaining({
+          domain: "offers.acme-play.co.uk",
+          advertiser: "Acme Play",
+          ad_id: snapAd.id,
+          image_url: "https://cf-st.sc-cdn.net/d/example.jpeg",
+          provenance: "live",
+          country: "FR",
+        }),
+      ],
+    });
+    expect(JSON.stringify(result)).not.toContain("token=");
+    expect(
+      await discoverAds({ platform: "snapchat", query: "Acme Play" }, () =>
+        Promise.resolve(snap(snapAd)),
+      ),
+    ).toMatchObject({ unavailable: false, ads: [{ advertiser: "Acme Play" }] });
+    expect(
+      await discoverAds({ platform: "snapchat", query: "unlisted.com" }, () =>
+        Promise.resolve(snap(snapAd)),
+      ),
+    ).toEqual({ ads: [], unavailable: true });
+  });
+
+  it("matches app and developer IDs against live Apple results and allows only official creative media", async () => {
+    const request = vi.fn(async (url: string) => {
+      const params = new URL(url).searchParams;
+      expect(params.get("ql")).toContain("type==APP;id==401626263;");
+      return JSON.stringify({ data: [airbnbApple, { ...airbnbApple, appId: 1 }] });
+    });
+    const result = await discoverAds({ platform: "apple", query: "Airbnb.com" }, request);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      unavailable: false,
+      ads: [
+        expect.objectContaining({
+          advertiser: "Airbnb, Inc.",
+          domain: "airbnb.com",
+          first_seen: "2026-12-07",
+          image_url: "https://is5-ssl.mzstatic.com/image/thumb/valid.png",
+        }),
+      ],
+    });
+  });
+
+  it("matches Microsoft accounts and keeps verified records through throttling", async () => {
+    const request = vi.fn(async (url: string) => {
+      const parsed = new URL(url);
+      if (parsed.pathname === paths.microsoftAdvertisers)
+        return ms([
+          { AdvertiserId: 4295002356, AdvertiserName: "Airbnb, Inc." },
+          { AdvertiserId: 13579, AdvertiserName: "Airbnb Ireland" },
+          { AdvertiserId: 45, AdvertiserName: "Unrelated" },
+        ]);
+      if (parsed.searchParams.get("advertiserId") === "13579") throw new Error("429");
+      return ms([
+        {
+          AdId: 80951551443968,
+          AdvertiserId: 4295002356,
+          AdvertiserName: "Airbnb, Inc.",
+          Title: "Book a stay",
+          DestinationUrl: "https://rooms.airbnb.com/",
+        },
+      ]);
+    });
+    expect(await discoverAds({ platform: "microsoft", query: "Airbnb" }, request)).toEqual({
+      unavailable: false,
+      ads: [
+        expect.objectContaining({
+          advertiser: "Airbnb, Inc.",
+          domain: "rooms.airbnb.com",
+          ad_id: "80951551443968",
+        }),
+      ],
+    });
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it("validates Pinterest IDs, truncates to five sequential requests, and verifies creatives", async () => {
+    let inProgress = false;
+    const request = vi.fn(async (url: string) => {
+      expect(inProgress).toBe(false);
+      inProgress = true;
+      await Promise.resolve();
+      inProgress = false;
+      const pathname = new URL(url).pathname;
+      return JSON.stringify({
+        status: "success",
+        data:
+          pathname === paths.pinterest
+            ? { pin_ids_with_metadata: ["1", "2", "3", "4", "5"].map((pin_id) => ({ pin_id })) }
+            : {
+                ad_details: {
+                  advertiser_names: ["Airbnb"],
+                  countries: ["FR"],
+                  start_date: "2026-11-22",
+                  pin_data: {
+                    title: "Celebrate beautifully.",
+                    image_link: "https://images.example.com/data",
+                  },
+                },
+              },
+      });
+    });
+    const result = await discoverAds({ platform: "pinterest", query: "Airbnb" }, request);
+    expect(result.unavailable).toBe(false);
+    expect(result.ads.map((entry) => entry.ad_id)).toEqual(["1", "2", "3", "4"]);
+    expect(result.ads[0]).toMatchObject({
+      image_url: null,
+      first_seen: "2026-11-22",
+      source_url: "https://ads.pinterest.com/ads-repository/1/",
+    });
+    expect(request).toHaveBeenCalledTimes(5);
+    expect(
+      await discoverAds({ platform: "pinterest", query: "Airbnb" }, () =>
+        Promise.resolve(JSON.stringify({ status: "success", data: { pin_ids: ["../data"] } })),
+      ),
+    ).toEqual({ ads: [], unavailable: true });
+  });
+
+  it("sends fixed read-only Booking operations and returns traceable official results", async () => {
+    const request = vi.fn(async (url: string, body?: object) => {
+      expect(isAdRequestAllowed("booking", url, body)).toBe(true);
+      return JSON.stringify({
+        data: {
+          searchAdvertisement: {
+            resultsCount: 1,
+            items: [
+              {
+                id: "ab24a665-25d0-446c-bc3b-79d43ce7b669",
+                legalEntity: "Hilton",
+                adName: "Hilton Aberdeen TECA",
+                dateStarted: "2026-08-17",
+              },
+            ],
+          },
+        },
+      });
+    });
+    const result = await discoverAds({ platform: "booking", query: "Hilton" }, request);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(result).toEqual({
+      unavailable: false,
+      ads: [
+        expect.objectContaining({
+          advertiser: "Hilton",
+          first_seen: "2026-08-17",
+          source_url: expect.stringContaining("ad_name=Hilton+Aberdeen+TECA"),
+        }),
+      ],
+    });
+  });
+
+  it("reads only verifiable public Meta HTML and ignores hidden or unrelated cards", async () => {
+    const request = vi.fn(() =>
+      Promise.resolve(`<main>
+      <article><a href="/marriott">Marriott</a><a href="/ads/library/?id=12345678">View ad</a><a href="https://l.facebook.com/l.php?u=https%3A%2F%2Fwww.marriott.com%2Foffer%3Ftoken%3Dsecret">Official site</a><div>Started running on Dec 7, 2026</div><div style="white-space: pre-wrap">Book your next stay.</div><video></video></article>
+      <article hidden><a href="/marriott">Marriott</a><div>Library ID: 99999999</div></article>
+      <article><a href="/another">Another group</a><div>Library ID: 76543210</div><div style="white-space: pre-wrap">Unrelated copy</div></article></main>`),
+    );
+    const result = await discoverAds({ platform: "meta", query: "marriott.com" }, request);
+    expect(result).toEqual({
+      unavailable: false,
+      ads: [
+        expect.objectContaining({
+          advertiser: "Marriott",
+          domain: "marriott.com",
+          ad_id: "12345678",
+          first_seen: "2026-12-07",
+          format: "video",
+          title: "Book your next stay.",
+          text: "Book your next stay.",
+        }),
+      ],
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+    expect(
+      await discoverAds({ platform: "meta", query: "Marriott" }, () =>
+        Promise.resolve("<p>No ads match your search</p>"),
+      ),
+    ).toEqual({ ads: [], unavailable: false });
+    expect(
+      await discoverAds({ platform: "meta", query: "Marriott" }, () =>
+        Promise.resolve("<p>Log in to continue</p>"),
+      ),
+    ).toEqual({ ads: [], unavailable: true });
+    expect(
+      await discoverAds({ platform: "meta", query: "marriott.com" }, () =>
+        Promise.resolve(`<section>
+          <div role="article"><span>Library ID: 12345678</span></div>
+          <div role="article"><a href="/marriott">Marriott</a><a href="https://www.marriott.com/">Official site</a></div>
+        </section>`),
+      ),
+    ).toEqual({ ads: [], unavailable: true });
+  });
+
+  it("uses bounded visible Meta copy or distinguishes copyless creatives by format and ID", async () => {
+    const copy = `${"a".repeat(94)}🌎 Continue reading the original visible ad copy.`;
+    const request = vi.fn(() =>
+      Promise.resolve(`<main>
+        <article><span>Library ID: 1113452178290221</span><a href="/airbnb/">Airbnb</a><video></video><span data-ad-preview="message">${copy}</span></article>
+        <article><span>Library ID: 1113452178290222</span><a href="/airbnb/">Airbnb</a><video></video><img></article>
+        <article><span>Library ID: 1113452178290223</span><a href="/airbnb/">Airbnb</a><img></article>
+        <article><span>Library ID: 1113452178290224</span><a href="/airbnb/">Airbnb</a><img src="https://images.example.com/avatar.jpg" alt="Advertiser profile"></article>
+      </main>`),
+    );
+    const result = await discoverAds({ platform: "meta", query: "Airbnb" }, request);
+    expect(result).toEqual({
+      unavailable: false,
+      ads: [
+        expect.objectContaining({ title: `${"a".repeat(94)}…`, format: "video", text: copy }),
+        expect.objectContaining({
+          title: "Airbnb · Video ad 1113452178290222",
+          format: "video",
+          text: null,
+          image_url: null,
+        }),
+        expect.objectContaining({
+          title: "Airbnb · Image ad 1113452178290223",
+          format: "image",
+          text: null,
+          image_url: null,
+        }),
+        expect.objectContaining({
+          title: "Airbnb · Ad 1113452178290224",
+          format: "ad",
+          text: null,
+          image_url: null,
+        }),
+      ],
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses verified Meta public search preload records and ignores unrelated, duplicated and inactive ads", async () => {
+    const sameAdWithIncorrectCopy = {
+      ...metaAirbnb,
+      snapshot: { ...metaAirbnb.snapshot, body: { text: "Repeated copy" } },
+    };
+    const unrelated = {
+      ...metaAirbnb,
+      ad_archive_id: "1113452178290222",
+      page_name: "Unrelated brand",
+      snapshot: {
+        page_name: "Unrelated brand",
+        body: { text: "Someplace near Airbnb" },
+        link_url: "https://notairbnb.com/",
+      },
+    };
+    const inactive = { ...metaAirbnb, ad_archive_id: "1113452178290223", is_active: false };
+    const request = vi.fn(
+      async () =>
+        `<main>Results</main><script type="application/json" data-sjs>${JSON.stringify(
+          metaPayload(unrelated, metaAirbnb, sameAdWithIncorrectCopy, inactive),
+        )}</script>`,
+    );
+
+    const expected = {
+      unavailable: false,
+      ads: [
+        expect.objectContaining({
+          ad_id: "1113452178290221",
+          advertiser: "Airbnb",
+          title: "airbnb.com",
+          first_seen: "2026-12-07",
+          last_seen: null,
+          format: "dynamic",
+          domain: "airbnb.com",
+          text: "Book the dream stay. Insure it for peace of mind.",
+          source_url: "https://www.facebook.com/ads/library/?id=1113452178290221",
+        }),
+      ],
+    };
+    expect(await discoverAds({ platform: "meta", query: "Airbnb" }, request)).toEqual(expected);
+    expect(await discoverAds({ platform: "meta", query: "airbnb.com" }, request)).toEqual(expected);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps Meta carousel copy with its own destination and rejects data outside the public search connection", async () => {
+    const carousel = {
+      ...metaAirbnb,
+      snapshot: {
+        ...metaAirbnb.snapshot,
+        title: "Other destination",
+        link_url: "https://example.com/",
+        cards: [
+          { title: "Other card", body: { text: "Other copy" }, link_url: "https://notairbnb.com/" },
+          {
+            title: "Verified card",
+            body: { text: "Get there quicker with the new Airbnb app." },
+            link_url: "https://l.facebook.com/l.php?u=https%3A%2F%2Fwww.airbnb.com%2Foffers",
+          },
+        ],
+      },
+    };
+    const fixture = (payload: object) => () =>
+      Promise.resolve(`<script type="application/json">${JSON.stringify(payload)}</script>`);
+    expect(
+      await discoverAds({ platform: "meta", query: "airbnb.com" }, fixture(metaPayload(carousel))),
+    ).toEqual({
+      unavailable: false,
+      ads: [
+        expect.objectContaining({
+          title: "Verified card",
+          text: "Get there quicker with the new Airbnb app.",
+          domain: "airbnb.com",
+        }),
+      ],
+    });
+    expect(
+      await discoverAds(
+        { platform: "meta", query: "airbnb.com" },
+        fixture({ unrelated: metaPayload(carousel) }),
+      ),
+    ).toEqual({ ads: [], unavailable: true });
+    expect(
+      await discoverAds({ platform: "meta", query: "airbnb.com" }, fixture(metaPayload())),
+    ).toEqual({ ads: [], unavailable: false });
+  });
+
+  it("attempts one public Google page and reports the client-rendered shell unavailable", async () => {
+    const request = vi.fn(() =>
+      Promise.resolve('<html><script>window.launch()</script><main id="app"></main></html>'),
+    );
+    expect(await discoverAds({ platform: "google", query: "airbnb.com" }, request)).toEqual({
+      ads: [],
+      unavailable: true,
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(
+      "https://adstransparency.google.com/?domain=airbnb.com&region=US",
+      undefined,
+    );
+  });
+
+  it("distinguishes confirmed empty ads from malformed, blocked or unsupported sources", async () => {
+    expect(
+      await discoverAds({ platform: "snapchat", query: "Unlisted Company" }, () =>
+        Promise.resolve(snap()),
+      ),
+    ).toEqual({ ads: [], unavailable: false });
+    for (const response of [
+      "<html>Access denied</html>",
+      "{}",
+      JSON.stringify({
+        request_status: "SUCCESS",
+        ad_previews: [{ sub_request_status: "FAILED" }],
+      }),
+    ]) {
+      expect(
+        await discoverAds({ platform: "snapchat", query: "Airbnb" }, () =>
+          Promise.resolve(response),
+        ),
+      ).toEqual({ ads: [], unavailable: true });
+    }
+    const request = vi.fn();
+    expect(await discoverAds({ platform: "temu", query: "Airbnb" }, request)).toEqual({
+      ads: [],
+      unavailable: true,
+    });
+    expect(
+      await discoverAds({ platform: "snapchat", query: "https://127.0.0.1" }, request),
+    ).toEqual({ ads: [], unavailable: true });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("rejects unsafe URLs, unlisted parameters, mismatched methods and arbitrary GraphQL", () => {
+    const valid = target(origins.microsoft, paths.microsoftAdvertisers, {
+      searchText: "Airbnb",
+      top: "3",
+    });
+    expect(isAdRequestAllowed("microsoft", valid)).toBe(true);
+    expect(isAdRequestAllowed("apple", valid)).toBe(false);
+    expect(isAdRequestAllowed("microsoft", valid, {})).toBe(false);
+    for (const rejected of [
+      valid.replace("https://", "http://"),
+      valid.replace(".com/", ".com:443/"),
+      valid.replace("https://", "https://secret@"),
+      valid.replace("/api/", "/x/%2e%2e/api/"),
+      `${valid}&top=100`,
+      `${valid}&secret=1`,
+      `${valid}#`,
+      "https://169.254.169.254/api/v1/Advertisers",
+      "https://adlibrary.api.bingads.microsoft.com.example.com/api/v1/Advertisers",
+    ])
+      expect(isAdRequestAllowed("microsoft", rejected)).toBe(false);
+    const bookingUrl = `${origins.booking}${paths.booking}`;
+    const body = {
+      operationName: bookingOperation,
+      query: bookingQuery,
+      variables: {
+        input: { dateFrom: "2026-11-17", dateTo: "2026-12-16", page: 1, legalEntity: "Hilton" },
+      },
+    };
+    expect(isAdRequestAllowed("booking", bookingUrl, body)).toBe(true);
+    expect(
+      isAdRequestAllowed("booking", bookingUrl, { ...body, query: "mutation { write }" }),
+    ).toBe(false);
+    expect(isAdRequestAllowed("booking", bookingUrl)).toBe(false);
+  });
+});

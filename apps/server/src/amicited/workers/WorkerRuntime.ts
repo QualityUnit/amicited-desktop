@@ -7,6 +7,8 @@ import {
   WorkerSettings,
   WorkerSnapshot,
 } from "@amicited/cloud-client/workers";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Partition metadata is derived in the Promise-based worker runtime.
+import * as NodeCrypto from "node:crypto";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -123,6 +125,7 @@ interface WorkerAccount {
 
 interface Options {
   readonly supported: boolean;
+  readonly serverOrigin?: string;
   readonly state: WorkerState;
   readonly write: (state: WorkerState) => Promise<void>;
   readonly publish: (snapshot: WorkerSnapshot) => void;
@@ -150,7 +153,8 @@ const unknownHost: WorkerHostSnapshot = {
 const isCommunity = (assignment: WorkerAssignment) =>
   (assignment.estimated_reward_credits ?? 0) > 0;
 const isEligible = (settings: WorkerSettings, kind: WorkerAssignment["kind"], community: boolean) =>
-  settings.categories.includes(kind) && (community ? settings.community : settings.personal);
+  settings.categories.includes(kind) &&
+  (community ? kind !== "ads.discover" && settings.community : settings.personal);
 
 const isWorkerNetworkError = Schema.is(WorkerNetworkError);
 const decodeExchange = Schema.decodeUnknownSync(WorkerExchangeResponse);
@@ -266,7 +270,12 @@ export class WorkerRuntime {
     const settings = this.state.settings;
     if (!this.browserReady)
       return "Set up the internal browser in Settings to run background workers.";
-    if (settings.categories.length === 0) return "Enable a task category to start work.";
+    if (
+      !settings.categories.some(
+        (kind) => isEligible(settings, kind, false) || isEligible(settings, kind, true),
+      )
+    )
+      return "Enable a task category to start work.";
     if (settings.powerOnly && !this.host.onPower) return "Waiting for external power.";
     if (settings.idleOnly && !this.host.idle) return "Waiting for this device to become idle.";
     if (
@@ -416,6 +425,17 @@ export class WorkerRuntime {
       previous.community !== settings.community ||
       previous.categories.join() !== settings.categories.join();
     if (limitsChanged || consentChanged) this.stopTransfer();
+    if (limitsChanged) this.cancelActive(true, ({ kind }) => kind === "ads.discover");
+    if (previous.showWorkerBrowser && !settings.showWorkerBrowser) {
+      this.cancelActive(
+        true,
+        ({ kind, input, estimated_reward_credits }) =>
+          kind === "ads.discover" &&
+          input.discovery?.platform === "meta" &&
+          input.viewer_allowed === true &&
+          estimated_reward_credits === 0,
+      );
+    }
     if (
       (previous.personal && !settings.personal) ||
       (previous.community && !settings.community) ||
@@ -555,7 +575,15 @@ export class WorkerRuntime {
         ...(this.state.owner
           ? {
               running: false,
-              settings: { ...this.state.settings, personal: false, community: false },
+              settings: {
+                ...this.state.settings,
+                personal: false,
+                community: false,
+                showWorkerBrowser: false,
+                categories: this.state.settings.categories.filter(
+                  (kind) => kind !== "ads.discover",
+                ),
+              },
             }
           : {}),
       };
@@ -591,6 +619,7 @@ export class WorkerRuntime {
     this.host = host;
     if (this.profile() !== previousProfile || host.online !== wasOnline) {
       this.stopTransfer();
+      this.cancelActive(true, ({ kind }) => kind === "ads.discover");
       this.resetExchange();
       this.earningsAt = 0;
     }
@@ -834,7 +863,9 @@ export class WorkerRuntime {
         community_enabled: revision.community,
         slots,
         registered_slots: registered,
-        capabilities: [...new Set(revision.categories)].map((kind) => ({ kind, version: 1 })),
+        capabilities: [...new Set(revision.categories)]
+          .filter((kind) => kind !== "ads.discover" || revision.personal)
+          .map((kind) => ({ kind, version: 1 })),
         max_input_bytes: maxInputBytes,
         submissions: pending.map((entry) => entry.submission),
         releases,
@@ -965,9 +996,42 @@ export class WorkerRuntime {
       else delete active.view;
       this.publish();
     };
+    const profile = this.profile();
+    const limits = this.limits;
+    const signal = controller.signal;
+    const account = this.account;
+    const metaProfile =
+      kind === "ads.discover" &&
+      assignment.input.discovery?.platform === "meta" &&
+      assignment.input.viewer_allowed === true &&
+      assignment.estimated_reward_credits === 0 &&
+      this.state.settings.personal &&
+      account?.owner &&
+      account.id
+        ? {
+            digest: NodeCrypto.createHash("sha256")
+              .update(JSON.stringify([this.options.serverOrigin ?? "", account.owner, account.id]))
+              .digest("hex"),
+            show: this.state.settings.showWorkerBrowser === true,
+          }
+        : undefined;
     const execution = (async () => {
       try {
-        const result = await this.options.browser.execute(assignment, controller.signal, report);
+        const result = await this.options.browser.execute(
+          assignment,
+          signal,
+          report,
+          {
+            speed: (direction) => {
+              const mbps =
+                (direction === "upload" ? limits?.uploadMbps : limits?.downloadMbps) ?? null;
+              return mbps === null ? null : mbps / (limits?.workers ?? 1);
+            },
+            charge: (bytes, direction) =>
+              this.charge(bytes, direction, signal, profile, limits?.dailyMb ?? null),
+          },
+          metaProfile,
+        );
         if (controller.signal.aborted || this.active.get(slot) !== active) return;
         report("submitting");
         this.state = {

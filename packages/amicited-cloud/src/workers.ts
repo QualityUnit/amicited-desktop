@@ -1,14 +1,15 @@
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 
-export const WorkerKind = Schema.Literals([
+const websiteKinds = [
   "website.extract_content",
   "website.extract_links",
   "website.extract_metadata",
   "website.extract_sitemap",
   "website.extract_structured_data",
   "website.check_broken_links",
-]);
+] as const;
+export const WorkerKind = Schema.Literals([...websiteKinds, "ads.discover"]);
 export type WorkerKind = typeof WorkerKind.Type;
 
 export const WorkerProfileName = Schema.Literals(["mobile", "wifi"]);
@@ -27,6 +28,7 @@ const Profile = Schema.Struct({
 export const WorkerSettings = Schema.Struct({
   personal: Schema.Boolean,
   community: Schema.Boolean,
+  showWorkerBrowser: Schema.optionalKey(Schema.Boolean),
   profiles: Schema.Struct({ mobile: Profile, wifi: Profile }),
   profile: Schema.Union([Schema.Literal("auto"), WorkerProfileName]),
   metered: Schema.Boolean,
@@ -40,6 +42,7 @@ export type WorkerSettings = typeof WorkerSettings.Type;
 export const defaultWorkerSettings: WorkerSettings = {
   personal: false,
   community: false,
+  showWorkerBrowser: false,
   profiles: {
     mobile: { enabled: false, downloadMbps: 1, uploadMbps: 1, dailyMb: 100, workers: 1 },
     wifi: { enabled: true, downloadMbps: 5, uploadMbps: 2, dailyMb: 1_000, workers: 2 },
@@ -50,7 +53,7 @@ export const defaultWorkerSettings: WorkerSettings = {
   powerOnly: false,
   maxCpuPercent: null,
   maxMemoryMb: null,
-  categories: WorkerKind.literals,
+  categories: websiteKinds,
 };
 
 const RewardStatus = Schema.Literals([

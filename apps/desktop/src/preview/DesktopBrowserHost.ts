@@ -15,6 +15,7 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { readWorkerMetaAds } from "../amicited/WorkerMetaAds.ts";
 import { createCdpRelayConnection, type CdpRelayConnection } from "./CdpRelay.ts";
 import { sendPageCommand } from "./GuestInput.ts";
 
@@ -36,6 +37,7 @@ export interface DesktopBrowserTabKey {
 export interface DesktopBrowserTabDebugger {
   readonly webContents: Electron.WebContents;
   readonly debugger: Electron.Debugger;
+  readonly admittedMetaUrl?: () => string | undefined;
 }
 
 export type DesktopHiddenTabCommand = Extract<
@@ -322,6 +324,21 @@ export const make = Effect.gen(function* () {
     const relay: CdpRelayConnection = createCdpRelayConnection(
       {
         send: (method, params, sessionId, owner) => {
+          if (method === "Amicited.readWorkerMetaAds") {
+            const admittedUrl = tab.debuggee.admittedMetaUrl;
+            if (
+              tab.key.threadId !== "amicited-meta-workers" ||
+              sessionId !== undefined ||
+              !admittedUrl
+            ) {
+              return Promise.resolve({ html: "" });
+            }
+            const workerIsCurrent = () =>
+              tab.relay === relay &&
+              tabs.get(keyOf(tab.key)) === tab &&
+              (owner === undefined || !detachedOwners.has(owner));
+            return readWorkerMetaAds(webContents, params, admittedUrl(), workerIsCurrent);
+          }
           // A child session's screencast is not the page's, such as a late one on a detached session.
           if (sessionId === undefined && method === "Page.startScreencast") {
             tab.screencasts.add(owner);

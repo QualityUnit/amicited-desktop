@@ -73,6 +73,10 @@ import type {
   Page,
 } from "playwright-core";
 
+import {
+  workerMetaEnvironmentId,
+  type MetaWorkerProfile,
+} from "../amicited/workers/WorkerProtocol.ts";
 import { PENDING_ATTACHMENT_THREAD_SEGMENT } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
@@ -255,6 +259,11 @@ export class ServerBrowser extends Context.Service<
     }) => Effect.Effect<Option.Option<{ readonly path: string; readonly fileName: string }>>;
 
     readonly workerContext?: () => Promise<BrowserContext>;
+    readonly workerMetaPage?: (
+      slot: number,
+      signal: AbortSignal,
+      profile?: MetaWorkerProfile,
+    ) => Promise<{ page: Page; close: () => Promise<void> }>;
     readonly connectionContext: Effect.Effect<
       import("playwright-core").BrowserContext,
       ServerBrowserLaunchError
@@ -2883,6 +2892,58 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const metaWorkerPages = new Set<number>();
+  const workerMetaPage = async (slot: number, signal: AbortSignal, profile?: MetaWorkerProfile) => {
+    if (!desktopChannel.available) throw new Error("The desktop app is unavailable.");
+    if (!Number.isInteger(slot) || slot < 1 || slot > 64 || metaWorkerPages.has(slot))
+      throw new Error("The Meta worker slot is unavailable.");
+    signal.throwIfAborted();
+    metaWorkerPages.add(slot);
+    const key = { threadId: "amicited-meta-workers", tabId: NodeCrypto.randomUUID() };
+    const scope = await runPromise(Scope.make());
+    const closeScope = async () => {
+      try {
+        await runPromise(Scope.close(scope, Exit.void));
+      } finally {
+        metaWorkerPages.delete(slot);
+      }
+    };
+    try {
+      await runPromise(
+        desktopChannel
+          .hiddenTab(key, {
+            environmentId: workerMetaEnvironmentId(environmentId, slot, profile),
+            profileId: INCOGNITO_BROWSER_PROFILE_ID,
+          })
+          .pipe(Scope.provide(scope)),
+        { signal },
+      );
+      if (
+        !(await runPromise(desktopChannel.awaitAttached(key, DESKTOP_ATTACH_TIMEOUT), { signal }))
+      ) {
+        throw new Error("The desktop app did not open a worker page.");
+      }
+      const desktop = await connectDesktop(key);
+      if (signal.aborted) {
+        await desktop.close();
+        signal.throwIfAborted();
+      }
+      return {
+        page: desktop.page,
+        close: async () => {
+          try {
+            await desktop.close();
+          } finally {
+            await closeScope();
+          }
+        },
+      };
+    } catch (error) {
+      await closeScope();
+      throw error;
+    }
+  };
+
   const clearProfile = (profileId: string) =>
     Effect.tryPromise({
       try: () => contexts.clearProfile(profileId),
@@ -2897,6 +2958,7 @@ const make = Effect.gen(function* () {
         throw new Error("Set up the internal browser before running workers.");
       return contexts.workerContext(installed.value);
     },
+    workerMetaPage,
     connectionContext: Effect.tryPromise({
       try: () => contexts.contextFor("connections"),
       catch: (cause) => new ServerBrowserLaunchError({ cause }),

@@ -1,8 +1,22 @@
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type { WorkerActivity } from "@amicited/cloud-client/workers";
 import type { BrowserContext, Page } from "playwright-core";
 
-import { WORKER_INPUT_LIMIT, type WorkerAssignment, type WorkerResult } from "./WorkerProtocol.ts";
+import { adBrowserRequest, escapeAdPreview } from "./AdBrowser.ts";
+import { discoverAds, isAdRequestAllowed } from "./AdProviders.ts";
+import { metaBrowser, type OpenMetaWorkerPage } from "./MetaBrowser.ts";
+import {
+  AdDiscoveryResult,
+  type AdDiscoveryInput,
+  type MetaWorkerProfile,
+  WORKER_INPUT_LIMIT,
+  type WorkerAssignment,
+  type WorkerResult,
+} from "./WorkerProtocol.ts";
+import type { TransferBudget } from "./WorkerTransport.ts";
+
+const decodeAdDiscoveryResult = Schema.decodeUnknownSync(AdDiscoveryResult);
 
 const head =
   /^<!doctype html><html><head><title>[^<]*<\/title><meta name="description" content="[^"<]*"><link rel="canonical" href="[^"<]*"><\/head><body>/;
@@ -66,14 +80,41 @@ export interface WorkerBrowser {
     assignment: WorkerAssignment,
     signal: AbortSignal,
     report: (step: WorkerActivity["step"], view?: WorkerView) => void,
+    budget: TransferBudget,
+    metaProfile?: MetaWorkerProfile,
   ) => Promise<WorkerResult>;
 }
 
-export const workerBrowser = (openContext: () => Promise<BrowserContext>): WorkerBrowser => ({
-  async execute(assignment, signal, report) {
-    const { html, viewer_allowed: viewerAllowed } = assignment.input;
-    validateWorkerHtml(html);
+export const workerBrowser = (
+  openContext: () => Promise<BrowserContext>,
+  openMetaPage?: OpenMetaWorkerPage,
+): WorkerBrowser => ({
+  async execute(assignment, signal, report, budget, metaProfile) {
+    const { kind } = assignment;
+    const { html, discovery, viewer_allowed: viewerAllowed } = assignment.input;
+    if (kind === "ads.discover") {
+      if (!discovery || html !== "" || (assignment.estimated_reward_credits ?? 0) > 0) {
+        throw new Error("The ad discovery assignment is invalid.");
+      }
+    } else {
+      validateWorkerHtml(html);
+    }
     signal.throwIfAborted();
+    if (kind === "ads.discover" && discovery?.platform === "meta") {
+      return executeMetaWorker(
+        discovery,
+        assignment.slot,
+        viewerAllowed === true,
+        signal,
+        report,
+        budget,
+        openContext,
+        openMetaPage,
+        viewerAllowed === true && assignment.estimated_reward_credits === 0
+          ? metaProfile
+          : undefined,
+      );
+    }
     report("loading");
     const context = await openContext();
     const close = () => context.close().catch(() => undefined);
@@ -81,30 +122,95 @@ export const workerBrowser = (openContext: () => Promise<BrowserContext>): Worke
     signal.addEventListener("abort", cancel, { once: true });
     try {
       signal.throwIfAborted();
-      await context.route("**/*", (route) =>
-        route.request().isNavigationRequest() && route.request().url() === origin
-          ? route.fulfill({
-              contentType: "text/html; charset=utf-8",
-              headers: { "content-security-policy": csp },
-              body: html,
-            })
-          : route.abort("blockedbyclient"),
-      );
+      if (kind !== "ads.discover") {
+        await context.route("**/*", (route) =>
+          route.request().isNavigationRequest() && route.request().url() === origin
+            ? route.fulfill({
+                contentType: "text/html; charset=utf-8",
+                headers: { "content-security-policy": csp },
+                body: html,
+              })
+            : route.abort("blockedbyclient"),
+        );
+      }
       const page = await context.newPage();
       let capture: Promise<string | null> | undefined;
+      let renderedUrl = kind === "ads.discover" ? "" : origin;
       const view: WorkerView = {
         capture: () => {
-          capture ??= screen(page, signal).finally(() => {
+          capture ??= screen(page, signal, renderedUrl).finally(() => {
             capture = undefined;
           });
           return capture;
         },
       };
+      if (kind === "ads.discover" && discovery) {
+        const discoverySignal = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
+        report("rendering");
+        let result: AdDiscoveryResult = { ads: [], unavailable: true };
+        try {
+          const request = await adBrowserRequest(
+            page,
+            discoverySignal,
+            budget,
+            (url, body) => {
+              const parsed = URL.parse(url);
+              return (
+                parsed !== null &&
+                parsed.protocol === "https:" &&
+                !parsed.username &&
+                !parsed.password &&
+                !parsed.port &&
+                !parsed.hash &&
+                isAdRequestAllowed(discovery.platform, url, body)
+              );
+            },
+            discovery.platform === "google" ? "text/html" : "application/json",
+          );
+          const discovered = await discoverAds(discovery, async (url, body) => {
+            const response = await request(url, body);
+            renderedUrl = page.url();
+            report("extracting", viewerAllowed ? view : undefined);
+            return response;
+          });
+          const decoded = decodeAdDiscoveryResult(discovered);
+          if (
+            !decoded.unavailable &&
+            decoded.ads.every((ad) => ad.platform === discovery.platform)
+          ) {
+            result = decoded;
+          }
+        } catch {
+          signal.throwIfAborted();
+        }
+        if (viewerAllowed && renderedUrl) {
+          const label = result.unavailable
+            ? "Public library unavailable"
+            : `${result.ads.length} matching ads`;
+          const rows = result.ads
+            .map(
+              ({ advertiser, title }) =>
+                `<li><strong>${escapeAdPreview(advertiser)}</strong> · ${escapeAdPreview(title)}</li>`,
+            )
+            .join("");
+          await page
+            .setContent(
+              `<!doctype html><meta charset="utf-8"><h1>${escapeAdPreview(new URL(renderedUrl).hostname)}</h1><p>${label}</p><ul>${rows}</ul>`,
+              { waitUntil: "domcontentloaded", timeout: 1_000 },
+            )
+            .catch(() => undefined);
+          await Effect.runPromise(Effect.sleep("1250 millis"), { signal });
+          await capture;
+        }
+        signal.throwIfAborted();
+        return result;
+      }
+      if (kind === "ads.discover") throw new Error("Missing ad discovery input.");
       report("rendering", viewerAllowed ? view : undefined);
       await page.goto(origin, { waitUntil: "load", timeout: 15_000 });
       signal.throwIfAborted();
       report("extracting", viewerAllowed ? view : undefined);
-      const result = await page.evaluate<WorkerResult>(extraction[assignment.kind]);
+      const result = await page.evaluate<WorkerResult>(extraction[kind]);
       if (viewerAllowed) {
         await Effect.runPromise(Effect.sleep("1250 millis"), { signal });
         await capture;
@@ -117,11 +223,112 @@ export const workerBrowser = (openContext: () => Promise<BrowserContext>): Worke
   },
 });
 
-async function screen(page: Page, signal: AbortSignal): Promise<string | null> {
-  if (signal.aborted || page.isClosed() || page.url() !== origin) return null;
+async function executeMetaWorker(
+  discovery: AdDiscoveryInput,
+  slot: number,
+  viewerAllowed: boolean,
+  signal: AbortSignal,
+  report: Parameters<WorkerBrowser["execute"]>[2],
+  budget: TransferBudget,
+  openContext: () => Promise<BrowserContext>,
+  openMetaPage?: OpenMetaWorkerPage,
+  metaProfile?: MetaWorkerProfile,
+): Promise<AdDiscoveryResult> {
+  const operation = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
+  let native: Awaited<ReturnType<OpenMetaWorkerPage>> | undefined;
+  let meta: Awaited<ReturnType<typeof metaBrowser>> | undefined;
+  let closing: Promise<void> | undefined;
+  let status = "Opening Meta Ad Library";
+  let statusFrame: { status: string; image: Promise<string | null> } | undefined;
+  const captureStatus = async (label: string) => {
+    const context = await openContext();
+    try {
+      if (signal.aborted) return null;
+      const page = await context.newPage();
+      await page.setContent(
+        `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'"><h1>Meta Ad Library</h1><p>${escapeAdPreview(label)}</p>`,
+        { waitUntil: "domcontentloaded", timeout: 1_000 },
+      );
+      return await screen(page, signal, "about:blank");
+    } finally {
+      await context.close().catch(() => undefined);
+    }
+  };
+  const view: WorkerView = {
+    capture: async () => {
+      if (signal.aborted) return null;
+      if (native && meta?.isPublicPage() && !operation.aborted) {
+        const image = await screen(native.page, signal, native.page.url());
+        if (image && meta.isPublicPage() && !operation.aborted) return image;
+      }
+      const label = status;
+      if (statusFrame?.status !== label) {
+        statusFrame = { status: label, image: captureStatus(label).catch(() => null) };
+      }
+      const image = await statusFrame.image;
+      return signal.aborted || label !== status ? null : image;
+    },
+  };
+  const update = (step: WorkerActivity["step"]) => report(step, viewerAllowed ? view : undefined);
+  const close = () => {
+    if (!native) return Promise.resolve();
+    return (closing ??= native.close().catch(() => undefined));
+  };
+  const cancel = () => void close();
+  operation.addEventListener("abort", cancel, { once: true });
+  update("loading");
+  try {
+    let result: AdDiscoveryResult = { ads: [], unavailable: true };
+    try {
+      native = await openMetaPage?.(slot, operation, metaProfile);
+      operation.throwIfAborted();
+      if (native) {
+        status = "Loading the public search";
+        update("rendering");
+        const activeMeta = await metaBrowser(native.page, operation, budget, close, () => {
+          status = "Rendering the public search";
+          update("rendering");
+        });
+        meta = activeMeta;
+        const discovered = await discoverAds(discovery, async (url, body) => {
+          const response = await activeMeta.request(url, body);
+          update("extracting");
+          return response;
+        });
+        const decoded = decodeAdDiscoveryResult(discovered);
+        if (!decoded.unavailable && decoded.ads.every((ad) => ad.platform === "meta")) {
+          result = decoded;
+        } else if (activeMeta.accessDenied()) {
+          result = { ads: [], unavailable: true, reason: "access_denied" };
+        }
+      }
+    } catch {
+      signal.throwIfAborted();
+    }
+    if (result.unavailable) {
+      status =
+        result.reason === "access_denied"
+          ? "Facebook denied access (HTTP 403)."
+          : "The public ad library is unavailable.";
+      await close();
+      update("extracting");
+    }
+    if (viewerAllowed) await Effect.runPromise(Effect.sleep("1250 millis"), { signal });
+    signal.throwIfAborted();
+    return result;
+  } finally {
+    operation.removeEventListener("abort", cancel);
+    await close();
+  }
+}
+
+async function screen(page: Page, signal: AbortSignal, url: string): Promise<string | null> {
+  if (!url || signal.aborted || page.isClosed() || page.url() !== url) return null;
   try {
     const image = await page.screenshot({ type: "jpeg", quality: 68, timeout: 800, scale: "css" });
-    return signal.aborted ? null : `data:image/jpeg;base64,${image.toString("base64")}`;
+    return signal.aborted || page.url() !== url
+      ? null
+      : `data:image/jpeg;base64,${image.toString("base64")}`;
   } catch {
     return null;
   }

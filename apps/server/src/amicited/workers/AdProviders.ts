@@ -1,0 +1,58 @@
+import * as NodeBuffer from "node:buffer";
+import {
+  domainInfo,
+  field,
+  incomplete,
+  validTerm,
+  type ProviderRequest,
+} from "./AdProviderData.ts";
+import { google, meta } from "./AdProvidersHtml.ts";
+import { apple, booking, microsoft, pinterest, snapchat } from "./AdProvidersJson.ts";
+import { isAdRequestAllowed } from "./AdProviderRequests.ts";
+import type { AdRecord } from "./WorkerProtocol.ts";
+
+export { isAdRequestAllowed };
+
+const providers = { apple, booking, google, meta, microsoft, pinterest, snapchat };
+
+export async function discoverAds(
+  { query, platform }: { query: string; platform: string },
+  request: ProviderRequest,
+): Promise<{ ads: AdRecord[]; unavailable: boolean }> {
+  if (query.length > 200 || !Object.hasOwn(providers, platform))
+    return { ads: [], unavailable: true };
+  const term = field(query.normalize("NFKC"), 201);
+  if (!validTerm(term)) return { ads: [], unavailable: true };
+  const domainCandidate = domainInfo(term);
+  if (domainCandidate && !domainCandidate.domain) return { ads: [], unavailable: true };
+  let count = 0;
+  let length = 0;
+  let pending = Promise.resolve();
+  const guarded: ProviderRequest = (url, body) => {
+    const call = pending.then(async () => {
+      if (++count > 5 || !isAdRequestAllowed(platform, url, body)) return incomplete();
+      const raw = await request(url, body);
+      length += NodeBuffer.Buffer.byteLength(raw, "utf8");
+      if (length > 1_500_000) return incomplete();
+      return raw;
+    });
+    pending = call.then(
+      () => undefined,
+      () => undefined,
+    );
+    return call;
+  };
+  try {
+    const response = await providers[platform as keyof typeof providers](
+      guarded,
+      term,
+      domainCandidate?.host ?? null,
+    );
+    const distinct = new Map(response.map((item) => [item.ad_id, item]));
+    return { ads: [...distinct.values()].slice(0, 20), unavailable: false };
+  } catch {
+    return { ads: [], unavailable: true };
+  } finally {
+    await pending;
+  }
+}

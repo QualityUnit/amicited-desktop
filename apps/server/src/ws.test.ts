@@ -742,6 +742,8 @@ it.live("worker subscriptions use the desktop service across WebSocket upgrades"
               record: () => Effect.void,
             }),
             Layer.mock(SessionStore.SessionStore)({
+              cookieName: "worker-test",
+              legacyCookieName: undefined,
               markConnected: () => Effect.void,
               markDisconnected: () => Effect.void,
               awaitInvalidation: () => Effect.never,

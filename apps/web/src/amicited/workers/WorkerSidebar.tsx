@@ -391,11 +391,9 @@ function WorkersDialog({
   pause: (() => void) | undefined;
   busy: boolean;
 }) {
-  const [selection, setSelection] = useState<
-    | { tab: "live"; slot: number; assignmentId: string | null }
-    | { tab: "history"; slot: number }
-    | null
-  >(null);
+  const [selection, setSelection] = useState<{ tab: "live" | "history"; slot: number } | null>(
+    null,
+  );
   const { snapshot, offline } = controller;
   const now = useNowMinute();
   const earnings = displayEarnings(snapshot, offline, now);
@@ -450,13 +448,7 @@ function WorkersDialog({
                         variant="ghost"
                         aria-label={`View worker ${slot} live`}
                         aria-pressed={selection?.tab === "live" && selection.slot === slot}
-                        onClick={() =>
-                          setSelection({
-                            tab: "live",
-                            slot,
-                            assignmentId: active ? activity.assignmentId : null,
-                          })
-                        }
+                        onClick={() => setSelection({ tab: "live", slot })}
                       >
                         Worker {slot} <ChevronRightIcon />
                       </Button>
@@ -506,7 +498,6 @@ function WorkersDialog({
             <WorkerLive
               slot={selection.slot}
               worker={selectedWorker}
-              assignmentId={selection.assignmentId}
               online={!offline}
               frame={controller.frame}
             />

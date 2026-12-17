@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { validateWorkerHtml, type WorkerBrowser } from "./WorkerBrowser.ts";
 import type { WorkerHostSnapshot } from "./WorkerHost.ts";
-import type { WorkerAssignment } from "./WorkerProtocol.ts";
+import { workerMetaEnvironmentId, type WorkerAssignment } from "./WorkerProtocol.ts";
 import {
   decodeWorkerState,
   initialWorkerState,
@@ -41,12 +41,14 @@ function harness(
     readonly exchange?: ReturnType<typeof workerTransport>;
     readonly earnings?: () => unknown;
     readonly browserReady?: () => Promise<boolean>;
+    readonly serverOrigin?: string;
   } = {},
 ) {
   let now = start;
   let state = options.state ?? initialWorkerState(deviceId);
   let profile: WorkerHostSnapshot["profile"] = "ethernet";
   let owner = "owner";
+  let workspace = workspaceId;
   let exchange = options.exchange;
   let observer: ((snapshot: WorkerSnapshot) => void) | undefined;
   const host = (): WorkerHostSnapshot => ({
@@ -62,6 +64,7 @@ function harness(
   const requests: { path: string; data: unknown }[] = [];
   const runtime = new WorkerRuntime({
     supported: true,
+    ...(options.serverOrigin ? { serverOrigin: options.serverOrigin } : {}),
     state,
     write: (next) => {
       state = next;
@@ -69,7 +72,7 @@ function harness(
     },
     publish: (snapshot) => observer?.(snapshot),
     host: async () => host(),
-    workspace: async () => ({ id: workspaceId, owner }),
+    workspace: async () => ({ id: workspace, owner }),
     token: async () => "fixture-oauth-token",
     transport: async (...args) => {
       const [path, , , , , data] = args;
@@ -108,6 +111,9 @@ function harness(
     setOwner: (next: string) => {
       owner = next;
     },
+    setWorkspace: (next: string) => {
+      workspace = next;
+    },
     advance: (milliseconds: number) => {
       now += milliseconds;
     },
@@ -138,6 +144,167 @@ describe("desktop worker policy and queue", () => {
       slots: [1, 2],
     });
     await runtime.dispose();
+  });
+
+  it("requires personal ad discovery consent and limits parallel direct traffic", async () => {
+    const started: AbortSignal[] = [];
+    const execution = vi.fn<WorkerBrowser["execute"]>(
+      async (_assignment, signal, _report, budget) => {
+        expect(budget.speed("download")).toBe(2.5);
+        await budget.charge(500, "download");
+        started.push(signal);
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      },
+    );
+    const discovery = (slot: number): WorkerAssignment => ({
+      ...assignment(slot),
+      kind: "ads.discover",
+      input: {
+        url: "https://adrepository.apple.com/",
+        html: "",
+        viewer_allowed: true,
+        discovery: { query: "Airbnb", platform: "apple" },
+      },
+    });
+    const h = harness({
+      execute: execution,
+      exchange: async () => exchangeResponse(discovery(1)),
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.tick();
+    expect(execution).not.toHaveBeenCalled();
+    expect(h.requests[0]?.data).toMatchObject({
+      capabilities: defaultWorkerSettings.categories.map((kind) => ({ kind, version: 1 })),
+    });
+
+    const settings = {
+      ...defaultWorkerSettings,
+      personal: true,
+      community: true,
+      categories: [...defaultWorkerSettings.categories, "ads.discover" as const],
+    };
+    await h.runtime.update(settings);
+    h.setExchange(async () => exchangeResponse({ ...discovery(2), estimated_reward_credits: 1 }));
+    await h.runtime.tick();
+    expect(execution).not.toHaveBeenCalled();
+
+    await h.runtime.update(settings);
+    h.setExchange(async () =>
+      exchangeResponse(
+        { ...discovery(1), assignment_id: id(3) },
+        { ...discovery(2), assignment_id: id(4) },
+      ),
+    );
+    await h.runtime.tick();
+    expect(execution).toHaveBeenCalledTimes(2);
+    expect(h.runtime.snapshot().bytesToday).toBe(1000);
+    await h.runtime.update({ ...settings, personal: false });
+    expect(started).toHaveLength(2);
+    expect(started.every((signal) => signal.aborted)).toBe(true);
+    h.setExchange(async () => exchangeResponse());
+    await h.runtime.tick();
+    expect(h.requests.filter(({ path }) => path === "exchange").at(-1)?.data).toMatchObject({
+      capabilities: defaultWorkerSettings.categories.map((kind) => ({ kind, version: 1 })),
+      releases: expect.arrayContaining([id(3), id(4)]),
+    });
+    await h.runtime.dispose();
+  });
+
+  it("scopes persistent Meta profiles to verified personal jobs, account, workspace and server", async () => {
+    const active = vi.fn<WorkerBrowser["execute"]>(
+      async (_assignment, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }),
+    );
+    const meta = (sequence: number, patch: Partial<WorkerAssignment> = {}): WorkerAssignment => ({
+      ...assignment(1, sequence),
+      kind: "ads.discover",
+      estimated_reward_credits: 0,
+      input: {
+        url: "https://www.facebook.com/ads/library/",
+        html: "",
+        viewer_allowed: true,
+        discovery: { query: "Airbnb", platform: "meta" },
+      },
+      ...patch,
+    });
+    const h = harness({ execute: active, serverOrigin: "https://api.example.com" });
+    const { runtime } = h;
+    const settings = {
+      ...defaultWorkerSettings,
+      personal: true,
+      community: true,
+      categories: [...defaultWorkerSettings.categories, "ads.discover" as const],
+    };
+    const claim = async (item: WorkerAssignment) => {
+      h.setExchange(async () => exchangeResponse(item));
+      await runtime.tick();
+    };
+    await startPersonal(runtime);
+    await runtime.update({ ...settings, showWorkerBrowser: true });
+    await claim(meta(1));
+
+    const first = active.mock.lastCall?.[4];
+    const visible = workerMetaEnvironmentId("desktop", 1, first);
+    expect(visible).toMatch(/^desktop:amicited-meta:1:[a-f0-9]{64}:show$/);
+    expect(visible).not.toContain(workspaceId);
+
+    await runtime.update(settings);
+    expect(active.mock.lastCall?.[1].aborted).toBe(true);
+    await claim(meta(2));
+    expect(workerMetaEnvironmentId("desktop", 1, active.mock.lastCall?.[4])).toBe(
+      visible.replace(/:show$/, ":hide"),
+    );
+
+    h.setWorkspace(id(81));
+    await runtime.refreshAccount();
+    expect(active.mock.lastCall?.[1].aborted).toBe(true);
+    await claim(meta(3));
+    const otherWorkspace = active.mock.lastCall?.[4];
+    expect(otherWorkspace?.digest).toMatch(/^[a-f0-9]{64}$/);
+    expect(otherWorkspace?.digest).not.toBe(first?.digest);
+
+    h.setOwner("second-owner");
+    await runtime.refreshAccount();
+    expect(active.mock.lastCall?.[1].aborted).toBe(true);
+    expect(runtime.snapshot().settings.showWorkerBrowser).toBe(false);
+    await runtime.update({ ...settings, showWorkerBrowser: true });
+    await runtime.run(true);
+    await claim(meta(4));
+    expect(active.mock.lastCall?.[4]?.digest).not.toBe(otherWorkspace?.digest);
+
+    await runtime.run(false);
+    await runtime.run(true);
+    const hidden = meta(5);
+    await claim({ ...hidden, input: { ...hidden.input, viewer_allowed: false } });
+    expect(workerMetaEnvironmentId("desktop", 1, active.mock.lastCall?.[4])).toBe(
+      "desktop:amicited-meta:1",
+    );
+
+    await runtime.run(false);
+    await runtime.run(true);
+    const { estimated_reward_credits: _unconfirmed, ...unknownReward } = meta(6);
+    await claim(unknownReward);
+    expect(active.mock.lastCall?.[4]).toBeUndefined();
+
+    await runtime.run(false);
+    await runtime.run(true);
+    const executions = active.mock.calls.length;
+    await claim(meta(7, { estimated_reward_credits: 1 }));
+    expect(active).toHaveBeenCalledTimes(executions);
+    await runtime.dispose();
+
+    const elsewhere = harness({ execute: active, serverOrigin: "https://other.example.com" });
+    await startPersonal(elsewhere.runtime);
+    await elsewhere.runtime.update(settings);
+    elsewhere.setExchange(async () => exchangeResponse(meta(1)));
+    await elsewhere.runtime.tick();
+    expect(active.mock.lastCall?.[4]?.digest).toMatch(/^[a-f0-9]{64}$/);
+    expect(active.mock.lastCall?.[4]?.digest).not.toBe(first?.digest);
+    await elsewhere.runtime.dispose();
   });
 
   it("claims no tasks until the internal browser is installed explicitly", async () => {

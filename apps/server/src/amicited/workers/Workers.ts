@@ -83,7 +83,7 @@ export const layer = Layer.effect(
     const previewBrowser = yield* PreviewBrowser;
     const openContext = browser.workerContext;
     if (!openContext) return yield* Workers;
-    const flowhunt = yield* flowhuntOverride();
+    const flowhunt = (yield* flowhuntOverride()) || "https://api.flowhunt.io";
     const path = `${config.stateDir}/amicited-workers.json`;
     const run = Effect.runPromiseWith(yield* Effect.context<never>());
     const writeState = (state: WorkerState) =>
@@ -108,6 +108,7 @@ export const layer = Layer.effect(
     const ref = yield* SubscriptionRef.make(unavailableRuntime.snapshot());
     const runtime = new WorkerRuntime({
       supported: true,
+      serverOrigin: URL.parse(flowhunt)?.origin ?? "",
       state,
       write: (value) => run(writeState(value)),
       publish: (snapshot) => {
@@ -127,10 +128,8 @@ export const layer = Layer.effect(
           ?.client(workspace)
           .accountAccessToken()
           .catch(() => undefined),
-      transport: workerTransport(
-        `${flowhunt || "https://api.flowhunt.io"}/v2/amicited/desktop-workers`,
-      ),
-      browser: workerBrowser(openContext),
+      transport: workerTransport(`${flowhunt}/v2/amicited/desktop-workers`),
+      browser: workerBrowser(openContext, browser.workerMetaPage),
       browserReady: () => run(Effect.map(previewBrowser.installed, Option.isSome)),
       now: Date.now,
       timezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,

@@ -158,6 +158,18 @@ export function WorkerSettingsPanel({ controller }: { controller: WorkersControl
         }
       />
       <SettingsRow
+        title="Show Worker Browser"
+        description="Starting with the next task, show a read-only window when an eligible personal Meta search loads successfully. Each worker keeps a separate Meta profile per account and workspace. Regular tabs use their own profiles, and community tasks use fresh profiles."
+        control={
+          <Switch
+            aria-label="Show Worker Browser"
+            disabled={disabled}
+            checked={settings.showWorkerBrowser ?? false}
+            onCheckedChange={(showWorkerBrowser) => void save({ showWorkerBrowser })}
+          />
+        }
+      />
+      <SettingsRow
         title="Community tasks"
         description={communityTerms}
         control={
@@ -283,6 +295,12 @@ export function WorkerSettingsPanel({ controller }: { controller: WorkersControl
         <SettingsRow
           key={kind}
           title={workerKinds[kind]}
+          {...(kind === "ads.discover"
+            ? {
+                description:
+                  "Personal workers search public ad libraries from this device. Facebook searches open automatically in a dedicated worker tab, separate from your browsing profile.",
+              }
+            : {})}
           control={
             <Switch
               aria-label={`Allow ${workerKinds[kind]} tasks`}

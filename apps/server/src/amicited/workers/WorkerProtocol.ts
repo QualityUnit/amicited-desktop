@@ -1,6 +1,22 @@
 import { WorkerKind } from "@amicited/cloud-client/workers";
 import * as Schema from "effect/Schema";
 
+export interface MetaWorkerProfile {
+  readonly digest: string;
+  readonly show: boolean;
+}
+
+export function workerMetaEnvironmentId(
+  environmentId: string,
+  slot: number,
+  profile?: MetaWorkerProfile,
+) {
+  const name = `${environmentId}:amicited-meta:${slot}`;
+  return profile && /^[a-f0-9]{64}$/.test(profile.digest)
+    ? `${name}:${profile.digest}:${profile.show ? "show" : "hide"}`
+    : name;
+}
+
 const Id = Schema.String.check(Schema.isUUID(4));
 export const WorkerAssignmentRef = Schema.Struct({ assignment_id: Id });
 const Slot = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }));
@@ -9,6 +25,51 @@ const SnapshotHtml = Schema.String.check(Schema.isMaxLength(512_000));
 export const WORKER_INPUT_LIMIT = 192_000;
 export const WORKER_EXCHANGE_LIMIT = 8;
 const bounded = (max: number) => Schema.String.check(Schema.isMaxLength(max));
+const text = (max: number) => Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(max));
+const optionalText = (max: number) => Schema.optionalKey(Schema.NullOr(bounded(max)));
+const AdPlatform = Schema.Literals([
+  "apple",
+  "snapchat",
+  "meta",
+  "google",
+  "microsoft",
+  "pinterest",
+  "booking",
+]);
+const AdDiscoveryInput = Schema.Struct({
+  query: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200)),
+  platform: AdPlatform,
+});
+export type AdDiscoveryInput = typeof AdDiscoveryInput.Type;
+export const AdRecord = Schema.Struct({
+  platform: AdPlatform,
+  ad_id: text(128),
+  advertiser: text(256),
+  domain: optionalText(253),
+  title: text(256),
+  text: optionalText(1024),
+  format: text(64),
+  country: optionalText(64),
+  first_seen: optionalText(40),
+  last_seen: optionalText(40),
+  source_url: text(2048),
+  provenance: Schema.Literal("live"),
+  image_url: optionalText(2048),
+});
+export type AdRecord = typeof AdRecord.Type;
+export const AdDiscoveryResult = Schema.Union([
+  Schema.Struct({
+    ads: Schema.Array(AdRecord).check(Schema.isMaxLength(20)),
+    unavailable: Schema.Literal(false),
+    reason: Schema.optionalKey(Schema.Never),
+  }),
+  Schema.Struct({
+    ads: Schema.Array(AdRecord).check(Schema.isMaxLength(0)),
+    unavailable: Schema.Literal(true),
+    reason: Schema.optionalKey(Schema.Literal("access_denied")),
+  }),
+]);
+export type AdDiscoveryResult = typeof AdDiscoveryResult.Type;
 
 export const WorkerAssignment = Schema.Struct({
   assignment_id: Id,
@@ -22,11 +83,13 @@ export const WorkerAssignment = Schema.Struct({
     url: bounded(4096),
     html: SnapshotHtml,
     viewer_allowed: Schema.optionalKey(Schema.Boolean),
+    discovery: Schema.optionalKey(Schema.NullOr(AdDiscoveryInput)),
   }),
 });
 export type WorkerAssignment = typeof WorkerAssignment.Type;
 
 const WorkerResult = Schema.Union([
+  AdDiscoveryResult,
   Schema.Struct({ content: bounded(32_768) }),
   Schema.Struct({ structured_data: bounded(32_768) }),
   Schema.Struct({ links: Schema.Array(bounded(2048)).check(Schema.isMaxLength(64)) }),

@@ -8,38 +8,30 @@ import type { WorkersController } from "./workerRpc";
 export function WorkerLive({
   slot,
   worker,
-  assignmentId,
   frame,
   online,
 }: {
   slot: number;
   worker: WorkerActivity | undefined;
-  assignmentId: string | null;
   frame: WorkersController["frame"];
   online: boolean;
 }) {
-  const active = assignmentId !== null && worker?.assignmentId === assignmentId;
+  const assignmentId = worker?.assignmentId;
   return (
     <section className="space-y-3" aria-label={`Worker ${slot} live view`}>
       <header className="space-y-1">
         <h3 className="text-sm font-semibold">Worker {slot} · Live view</h3>
         <p role="status" className="text-sm text-muted-foreground">
-          {!online
-            ? "Worker disconnected"
-            : active
-              ? steps[worker.step]
-              : assignmentId === null
-                ? "Waiting for a task"
-                : "This task has ended"}
-          {online && active && worker.kind ? ` · ${workerKinds[worker.kind]}` : null}
+          {!online ? "Worker disconnected" : worker ? steps[worker.step] : "Waiting for a task"}
+          {online && worker?.kind ? ` · ${workerKinds[worker.kind]}` : null}
         </p>
       </header>
-      {online && active && !worker.viewerAllowed ? (
+      {online && assignmentId && !worker.viewerAllowed ? (
         <div className="flex items-center gap-3 rounded-lg border p-4 text-sm text-muted-foreground">
           <EyeOffIcon className="size-4 shrink-0" aria-hidden="true" />
           This page is restricted. You can follow the worker’s progress above.
         </div>
-      ) : online && active && worker.viewerAllowed ? (
+      ) : online && assignmentId && worker.viewerAllowed ? (
         <WorkerFrame key={assignmentId} slot={slot} assignmentId={assignmentId} frame={frame} />
       ) : null}
     </section>

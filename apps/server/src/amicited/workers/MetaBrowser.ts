@@ -1,0 +1,276 @@
+import type { CDPSession, Page, Response } from "playwright-core";
+
+import type { AdRequest } from "./AdBrowser.ts";
+import { isAdRequestAllowed } from "./AdProviders.ts";
+import type { MetaWorkerProfile } from "./WorkerProtocol.ts";
+import type { Direction, TransferBudget } from "./WorkerTransport.ts";
+
+export interface MetaWorkerPage {
+  readonly page: Page;
+  readonly close: () => Promise<void>;
+}
+
+export type OpenMetaWorkerPage = (
+  slot: number,
+  signal: AbortSignal,
+  profile?: MetaWorkerProfile,
+) => Promise<MetaWorkerPage>;
+
+const MAX_NETWORK_BYTES = 12_000_000;
+const MAX_DECODED_BYTES = 24_000_000;
+const MAX_REQUESTS = 192;
+const MAX_CARD_BYTES = 500_000;
+const NAVIGATION_TIMEOUT = 18_000;
+const CARDS_TIMEOUT = 18_000;
+const READ_TIMEOUT = 5_000;
+const encoder = new TextEncoder();
+const bytes = (value: string) => encoder.encode(value).length;
+
+type ReadWorkerMetaAds = (url: string, signal: AbortSignal) => Promise<unknown>;
+type SendWorkerMetaAds = (
+  method: "Amicited.readWorkerMetaAds",
+  params: { url: string },
+  options: { signal: AbortSignal; timeout: number },
+) => Promise<unknown>;
+
+const workerAdsReader = (session: CDPSession): ReadWorkerMetaAds => {
+  const send = session.send.bind(session) as unknown as SendWorkerMetaAds;
+  return (url, signal) =>
+    send("Amicited.readWorkerMetaAds", { url }, { signal, timeout: READ_TIMEOUT });
+};
+
+const normalizedFields = new Map([
+  ["is_targeted_country", "false"],
+  ["sort_data[direction]", "desc"],
+  ["sort_data[mode]", "total_impressions"],
+]);
+
+function isSameSearchPage(actual: string, requested: string) {
+  const page = URL.parse(actual);
+  const target = new URL(requested);
+  return (
+    page !== null &&
+    page.origin === target.origin &&
+    page.pathname === target.pathname &&
+    !page.username &&
+    !page.password &&
+    !page.hash &&
+    [...target.searchParams].every(([name, value]) => page.searchParams.get(name) === value) &&
+    [...page.searchParams].every(
+      ([name, value]) =>
+        page.searchParams.getAll(name).length === 1 &&
+        (target.searchParams.has(name) || normalizedFields.get(name) === value),
+    )
+  );
+}
+
+function safeCardHtml(response: unknown) {
+  const html =
+    response && typeof response === "object" && "html" in response ? response.html : undefined;
+  return typeof html === "string" &&
+    html.length > 0 &&
+    html.length <= MAX_CARD_BYTES &&
+    bytes(html) <= MAX_CARD_BYTES
+    ? html
+    : undefined;
+}
+
+const DENIED_NAVIGATION_GRACE = 5_000;
+
+const isHtmlResponse = (response: Response) =>
+  /^text\/html(?:\s*;|$)/i.test(response.headers()["content-type"] ?? "");
+
+function beforeAbort<A>(promise: Promise<A>, signal: AbortSignal): Promise<A | undefined> {
+  if (signal.aborted) return Promise.resolve(undefined);
+  return new Promise((resolve, reject) => {
+    const abort = () => resolve(undefined);
+    signal.addEventListener("abort", abort, { once: true });
+    void promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+function monitorTraffic(session: CDPSession, budget: TransferBudget, close: () => Promise<void>) {
+  let total = 0;
+  let decoded = 0;
+  let requests = 0;
+  let stopped = false;
+  let pending = Promise.resolve();
+  const responseBytes = new Map<string, number>();
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    void close().catch(() => undefined);
+  };
+  const charge = (size: number, direction: Direction) => {
+    if (stopped || size <= 0) return;
+    total += size;
+    pending = pending.then(() => budget.charge(size, direction)).catch(stop);
+    if (total > MAX_NETWORK_BYTES) stop();
+  };
+  const headerSize = (headers: Record<string, string | number>) =>
+    Object.entries(headers).reduce(
+      (size, [name, value]) => size + bytes(name) + bytes(String(value)) + 4,
+      4,
+    );
+
+  session.on("Network.requestWillBeSent", ({ request }) => {
+    if (++requests > MAX_REQUESTS) {
+      stop();
+      return;
+    }
+    charge(bytes(request.url) + headerSize(request.headers), "upload");
+  });
+  session.on("Network.dataReceived", ({ requestId, dataLength, encodedDataLength }) => {
+    if (stopped) return;
+    decoded += dataLength;
+    responseBytes.set(requestId, (responseBytes.get(requestId) ?? 0) + encodedDataLength);
+    charge(encodedDataLength, "download");
+    if (decoded > MAX_DECODED_BYTES) stop();
+  });
+  session.on("Network.loadingFinished", ({ requestId, encodedDataLength }) => {
+    charge(encodedDataLength - (responseBytes.get(requestId) ?? 0), "download");
+    responseBytes.delete(requestId);
+  });
+  session.on("Network.loadingFailed", ({ requestId }) => responseBytes.delete(requestId));
+
+  return {
+    async check() {
+      await pending;
+      if (stopped) throw new Error("The Meta Ad Library transfer limit was reached.");
+    },
+  };
+}
+
+export async function metaBrowser(
+  page: Page,
+  signal: AbortSignal,
+  budget: TransferBudget,
+  close: () => Promise<void>,
+  onPublicPage: () => void,
+  readWorkerAds?: ReadWorkerMetaAds,
+) {
+  const options = { signal, timeout: READ_TIMEOUT };
+  const session = await page.context().newCDPSession(page);
+  const traffic = monitorTraffic(session, budget, close);
+  const readAds = readWorkerAds ?? workerAdsReader(session);
+  await session.send("Network.enable", {}, options);
+  await session.send("Network.setBypassServiceWorker", { bypass: true }, options);
+  const download = budget.speed("download");
+  const upload = budget.speed("upload");
+  if (download !== null || upload !== null) {
+    await session.send(
+      "Network.emulateNetworkConditions",
+      {
+        offline: false,
+        latency: 0,
+        downloadThroughput: download === null ? -1 : (download * 1_000_000) / 8,
+        uploadThroughput: upload === null ? -1 : (upload * 1_000_000) / 8,
+      },
+      options,
+    );
+  }
+
+  const freeze = async () => {
+    await session.send("Page.stopLoading", undefined, options);
+    await session.send("Emulation.setScriptExecutionDisabled", { value: true }, options);
+  };
+
+  let attempted = false;
+  let approvedUrl: string | undefined;
+  let accessDenied = false;
+  const isPublicPage = () =>
+    approvedUrl !== undefined && !page.isClosed() && isSameSearchPage(page.url(), approvedUrl);
+  const request: AdRequest = async (url, body) => {
+    signal.throwIfAborted();
+    if (attempted || body !== undefined || !isAdRequestAllowed("meta", url))
+      throw new Error("The ad library request is outside the permitted limits.");
+    attempted = true;
+    const responses: Response[] = [];
+    const followed = [Promise.withResolvers<Response>(), Promise.withResolvers<Response>()];
+    let unexpectedNavigation = false;
+    const observe = (response: Response) => {
+      const httpRequest = response.request();
+      if (!httpRequest.isNavigationRequest() || httpRequest.frame() !== page.mainFrame()) return;
+      approvedUrl = undefined;
+      if (response.url() !== url || httpRequest.method() !== "GET") {
+        unexpectedNavigation = true;
+        return;
+      }
+      if (responses.length <= followed.length + 1) responses.push(response);
+      followed[responses.length - 2]?.resolve(response);
+    };
+
+    page.on("response", observe);
+    try {
+      let response: Response | null | undefined;
+      try {
+        response = await page.goto(url, { waitUntil: "commit", timeout: NAVIGATION_TIMEOUT });
+      } catch (error) {
+        signal.throwIfAborted();
+        if (responses[0]?.status() !== 403) throw error;
+      }
+
+      const initial = responses[0];
+      if (initial?.status() === 403) {
+        accessDenied = true;
+        if (!isHtmlResponse(initial))
+          throw new Error("The Meta Ad Library response is unavailable.");
+
+        const grace = AbortSignal.any([signal, AbortSignal.timeout(DENIED_NAVIGATION_GRACE)]);
+        let loaded = false;
+        for (const [index, next] of followed.entries()) {
+          response = await beforeAbort(next.promise, grace);
+          if (!response || !isHtmlResponse(response) || grace.aborted || unexpectedNavigation)
+            break;
+          if (response.status() === 403) continue;
+          if (response.status() !== 200 || responses.length !== index + 2) break;
+
+          const done = await beforeAbort(response.finished(), grace);
+          if (done !== null || grace.aborted) break;
+          await beforeAbort(
+            page.waitForLoadState("domcontentloaded", { timeout: DENIED_NAVIGATION_GRACE }),
+            grace,
+          );
+          loaded = !grace.aborted && responses.length === index + 2;
+          break;
+        }
+        signal.throwIfAborted();
+        if (!loaded) throw new Error("The Meta Ad Library response is unavailable.");
+      } else {
+        if (response?.status() !== 200 || !isHtmlResponse(response) || initial !== response)
+          throw new Error("The Meta Ad Library response is unavailable.");
+        await page.waitForLoadState("domcontentloaded", { timeout: NAVIGATION_TIMEOUT });
+      }
+
+      await traffic.check();
+      signal.throwIfAborted();
+      if (
+        unexpectedNavigation ||
+        !isSameSearchPage(page.url(), url) ||
+        responses.at(-1) !== response
+      )
+        throw new Error("The Meta Ad Library response is unavailable.");
+
+      accessDenied = false;
+      approvedUrl = url;
+      onPublicPage();
+      await page
+        .getByText(/^(?:Library ID:|No ads found|No ads match your search|No results found)/i)
+        .first()
+        .waitFor({ state: "visible", timeout: CARDS_TIMEOUT });
+      signal.throwIfAborted();
+      if (!isPublicPage()) throw new Error("The Meta Ad Library page moved.");
+      const html = safeCardHtml(await readAds(url, signal));
+      await freeze();
+      await traffic.check();
+      signal.throwIfAborted();
+      if (!isPublicPage() || !html)
+        throw new Error("The Meta Ad Library card results are unavailable.");
+      return html;
+    } finally {
+      page.off("response", observe);
+    }
+  };
+
+  return { request, isPublicPage, accessDenied: () => accessDenied };
+}

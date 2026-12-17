@@ -1,9 +1,11 @@
 import {
   defaultWorkerSettings,
   type WorkerActivity,
+  WorkerSettings,
   type WorkerSnapshot,
 } from "@amicited/cloud-client/workers";
 import { makeWindow } from "@t3tools/shared/usageFormat";
+import * as Schema from "effect/Schema";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -21,6 +23,8 @@ import { WorkerEarningsPanel } from "./WorkerEarnings";
 import { WorkerSettingsPanel } from "./WorkerSettings";
 import { WorkerFooter } from "./WorkerSidebar";
 import type { WorkersController } from "./workerRpc";
+
+const decodeWorkerSettings = Schema.decodeSync(WorkerSettings);
 
 function snapshot(patch: Partial<WorkerSnapshot> = {}): WorkerSnapshot {
   return {
@@ -130,7 +134,7 @@ it("asks for personal and community consent independently before starting and pa
   await vi.waitFor(() => expect(failed.run).toHaveBeenCalledWith(false));
 });
 
-it("switches among running workers, detaches reused pages and keeps restricted pages private", async () => {
+it("follows the selected slot through consecutive tasks and keeps restricted pages private", async () => {
   const png =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR42mNgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==";
   const active = snapshot({
@@ -138,7 +142,13 @@ it("switches among running workers, detaches reused pages and keeps restricted p
     status: "active",
     workers: [task(1), task(2, { viewerAllowed: false }), task(3, { step: "extracting" })],
   });
-  const frame = vi.fn(async () => png);
+  let showReplacement: (image: string) => void = () => undefined;
+  const nextFrame = new Promise<string>((resolve) => {
+    showReplacement = resolve;
+  });
+  const frame = vi.fn(async (_slot: number, assignmentId: string) =>
+    assignmentId === "replacement" ? nextFrame : png,
+  );
   const api = controller(active, { frame });
   await using screen = await render(<WorkerFooter controller={api} />);
   await expect.element(screen.getByText(/0\.00 credits today/)).toBeVisible();
@@ -161,6 +171,13 @@ it("switches among running workers, detaches reused pages and keeps restricted p
     .toBeVisible();
 
   await screen.rerender(
+    <WorkerFooter controller={{ ...api, snapshot: { ...active, workers: [task(2), task(3)] } }} />,
+  );
+  const live = dialog.getByRole("region", { name: "Worker 1 live view" });
+  await expect.element(live.getByText("Waiting for a task")).toBeVisible();
+  await expect.element(live.getByRole("img")).not.toBeInTheDocument();
+
+  await screen.rerender(
     <WorkerFooter
       controller={{
         ...api,
@@ -171,9 +188,13 @@ it("switches among running workers, detaches reused pages and keeps restricted p
       }}
     />,
   );
-  await expect.element(dialog.getByText("This task has ended")).toBeVisible();
-  await expect.element(dialog.getByRole("img")).not.toBeInTheDocument();
-  expect(frame).not.toHaveBeenCalledWith(1, "replacement");
+  await expect.element(live.getByText("Waiting for the browser page…")).toBeVisible();
+  await expect.element(live.getByRole("img")).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(frame).toHaveBeenCalledWith(1, "replacement"));
+  showReplacement(png);
+  await expect
+    .element(live.getByRole("img", { name: "Read-only browser view for worker 1" }))
+    .toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect.element(list).toBeVisible();
   expect(api.run).not.toHaveBeenCalled();
@@ -289,4 +310,31 @@ it("downloads the internal browser only on explicit request and displays failure
     <WorkerSettingsPanel controller={controller(snapshot({ browserReady: true }))} />,
   );
   await expect.element(install).not.toBeInTheDocument();
+});
+
+it("keeps the Worker Browser hidden for old settings and saves only the shared visibility preference", async () => {
+  const persisted = { ...defaultWorkerSettings, personal: true, community: true };
+  delete persisted.showWorkerBrowser;
+  const oldSettings = decodeWorkerSettings(persisted);
+  expect(defaultWorkerSettings.showWorkerBrowser).toBe(false);
+  const api = controller(snapshot({ settings: oldSettings }));
+  await using screen = await render(<WorkerSettingsPanel controller={api} />);
+
+  const showBrowser = screen.getByRole("switch", { name: "Show Worker Browser" });
+  await expect.element(showBrowser).not.toBeChecked();
+  await expect.element(screen.getByText(/personal Meta search loads successfully/)).toBeVisible();
+  await showBrowser.click();
+  const enabled = { ...oldSettings, showWorkerBrowser: true };
+  await vi.waitFor(() => expect(api.update).toHaveBeenLastCalledWith(enabled));
+
+  const updated = { ...api, snapshot: snapshot({ settings: enabled }) };
+  await screen.rerender(<WorkerSettingsPanel controller={updated} />);
+  await expect.element(showBrowser).toBeChecked();
+  await showBrowser.click();
+  await vi.waitFor(() =>
+    expect(api.update).toHaveBeenLastCalledWith({ ...enabled, showWorkerBrowser: false }),
+  );
+
+  await screen.rerender(<WorkerSettingsPanel controller={{ ...updated, offline: true }} />);
+  await expect.element(showBrowser).toBeDisabled();
 });
