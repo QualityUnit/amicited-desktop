@@ -904,12 +904,14 @@ export default function Sidebar({
   resolveThreadLocation,
   resolveProjectFolders,
   onNewDomain,
-  archiveAction,
+  headerActions,
+  keepEmptyProject,
   allowedProjectKeys,
 }: {
   routeReveal: SidebarRouteReveal;
   onNewDomain?: () => void;
-  archiveAction?: ReactNode;
+  headerActions?: ReactNode;
+  keepEmptyProject?: (group: SidebarProjectSnapshot) => boolean;
   allowedProjectKeys?: ReadonlySet<string>;
   resolveProjectFolders?: (
     groups: ReturnType<typeof useSidebarProjectGroups>,
@@ -1386,7 +1388,9 @@ export default function Sidebar({
           : scopedProjectGroups
         : null,
     keepEmptyFolders: (group) =>
-      !marketer && (scopedProjectGroups.length > 0 || (group.pinned && !group.archived)),
+      marketer
+        ? (keepEmptyProject?.(group) ?? false)
+        : scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
   });
 
   // Ranked across environments as the palette ranks them, so one
@@ -3239,7 +3243,7 @@ export default function Sidebar({
                   </ComboboxPopup>
                 </Combobox>
               }
-              {...(marketer ? { projectScope: archiveAction } : {})}
+              {...(marketer ? { projectScope: headerActions } : {})}
               onNewProject={onNewDomain ?? openAddProjectCommandPalette}
               onNewThread={handleNewThreadClick}
               newThreadDisabled={projects.length === 0}

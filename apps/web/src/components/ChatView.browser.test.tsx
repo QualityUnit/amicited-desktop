@@ -2,12 +2,14 @@ import "~/index.css";
 import { publish, publishLocalProjects } from "~/marketingDomainStore";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { ThreadId, type OrchestrationV2Command } from "@t3tools/contracts";
+import { T3_PROJECT_FILE_NAME, ThreadId, type OrchestrationV2Command } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { getProjectFileQueryAtom } from "./files/projectFilesQueryState";
 import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
@@ -232,6 +234,56 @@ it.each([false, true])("shows marketer thread location with site files=%s", asyn
   await expect
     .element(page.getByRole("button", { name: "Add project script" }))
     .not.toBeInTheDocument();
+});
+
+it("starts a task in a hidden domain from the sidebar picker", async () => {
+  await page.viewport(1344, 900);
+  using stack = new DisposableStack();
+  for (const [key, value] of [
+    ["amicited.developer-surface", "marketer"],
+    ["amicited:spotlight-seen", "1"],
+  ] as const) {
+    const previous = localStorage.getItem(key);
+    stack.defer(() =>
+      previous === null ? localStorage.removeItem(key) : localStorage.setItem(key, previous),
+    );
+    localStorage.setItem(key, value);
+  }
+  const fixture = {
+    ...threadWithHistory("finished", 1),
+    shell: { settledOverride: "settled" as const },
+  };
+  using _environment = installFakeEnvironment([fixture], undefined, {
+    missingProjectDefaults: true,
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${fixture.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  appAtomRegistry.refresh(
+    getProjectFileQueryAtom(ENVIRONMENT_ID, "/workspace/render", T3_PROJECT_FILE_NAME),
+  );
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  await expect.element(page.getByText("No archived chats")).toBeVisible();
+  await page.getByRole("button", { name: "New task", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "New task" });
+  const search = picker.getByPlaceholder("Search domains");
+  await search.fill("missing");
+  await expect.element(picker.getByText("No matching domains")).toBeVisible();
+  await search.fill("exam");
+  await expect.element(picker.getByText("example.com")).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(picker).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(router.state.location.pathname).toMatch(/^\/draft\//));
+  await expect
+    .element(page.getByRole("heading", { name: "What should we work on?" }))
+    .toBeVisible();
 });
 
 it("lists a marketer project without a domain and names it in the chat", async () => {

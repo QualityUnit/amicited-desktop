@@ -1,3 +1,5 @@
+import { NewTaskPicker } from "./amicited/NewTaskPicker";
+import type { Domain } from "@amicited/cloud-client/domains";
 import { DomainName } from "~/amicited/DomainLogo";
 import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { useAmicitedAccount } from "./amicited/amicitedAccount";
@@ -743,6 +745,10 @@ function MarketingHistory({
       .map((row) => row.hostname)
       .filter((hostname, index, all) => all.indexOf(hostname) !== index),
   );
+  const workspaceName = (domain: Domain) =>
+    sharedHostnames.has(domain.hostname)
+      ? (account?.workspaces.find((w) => w.id === domain.workspaceId)?.name ?? domain.workspaceId)
+      : undefined;
   const navigate = useNavigate();
   const [newDomainOpen, setNewDomainOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
@@ -812,16 +818,28 @@ function MarketingHistory({
           const location = thread.worktreePath ?? folder;
           return location ? location.split(/[\\/]/).filter(Boolean).at(-1) : null;
         }}
-        archiveAction={
-          <SidebarHeaderIconButton
-            label={archived ? "Back to chats" : "Archived"}
-            onClick={() => {
-              setArchived(!archived);
-              void navigate({ to: "/home" });
-            }}
-          >
-            <Archive />
-          </SidebarHeaderIconButton>
+        keepEmptyProject={(group) => localProjects.rows.some((row) => row.projectId === group.id)}
+        headerActions={
+          <>
+            <NewTaskPicker
+              domains={domains}
+              workspaceName={workspaceName}
+              onStarted={() => setArchived(false)}
+              onAdd={() => {
+                setArchived(false);
+                setNewDomainOpen(true);
+              }}
+            />
+            <SidebarHeaderIconButton
+              label={archived ? "Back to chats" : "Archived"}
+              onClick={() => {
+                setArchived(!archived);
+                void navigate({ to: "/home" });
+              }}
+            >
+              <Archive />
+            </SidebarHeaderIconButton>
+          </>
         }
         renderProjectFolder={(props) => {
           const domain = domains.rows.find((row) => row.projectId === props.group.id);
@@ -831,12 +849,7 @@ function MarketingHistory({
                 {...props}
                 domain={domain}
                 destination={props.group.environmentId}
-                {...(sharedHostnames.has(domain.hostname)
-                  ? {
-                      workspaceName: account?.workspaces.find((w) => w.id === domain.workspaceId)
-                        ?.name,
-                    }
-                  : {})}
+                workspaceName={workspaceName(domain)}
               />
             );
           const local = localProjects.rows.find((row) => row.projectId === props.group.id);
