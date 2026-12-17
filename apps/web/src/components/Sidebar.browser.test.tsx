@@ -164,7 +164,9 @@ it.each([
   vi.mocked(readEnvironmentScope).mockReturnValue(true);
   vi.mocked(useEnvironmentScope).mockReturnValue(true);
   const domain = project("example.com");
-  vi.mocked(useProjects).mockReturnValue([domain]);
+  vi.mocked(useProjects).mockReturnValue(
+    scenario === "lifecycle" ? [project("empty.test"), domain] : [domain],
+  );
   const thread = makeThreadFixture({
     id: ThreadId.make(`marketer-${scenario}`),
     environmentId: domain.environmentId,
@@ -385,11 +387,14 @@ it.each([
     await userEvent.keyboard("{Escape}");
     return;
   }
+  await expect.element(screen.getByText("empty.test")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("example.com")).toBeVisible();
   await openMenu();
   await userEvent.click(page.getByRole("menuitem", { name: "Settle chat", exact: true }));
   await expect
     .element(screen.getByRole("button", { name: "Settled 1", exact: true }))
     .toBeVisible();
+  await expect.element(screen.getByText("example.com")).not.toBeInTheDocument();
   const settled = screen.getByRole("button", { name: "Settled 1", exact: true });
   if (settled.element().getAttribute("aria-expanded") === "false") await userEvent.click(settled);
   await openMenu();
@@ -397,6 +402,7 @@ it.each([
   await expect
     .element(screen.getByRole("button", { name: "Settled 0", exact: true }))
     .toBeVisible();
+  await expect.element(screen.getByText("example.com")).toBeVisible();
   await openMenu();
   await page.getByRole("menuitem", { name: "Snooze", exact: true }).hover();
   await userEvent.click(page.getByRole("menuitem", { name: /In 1 hour/ }));

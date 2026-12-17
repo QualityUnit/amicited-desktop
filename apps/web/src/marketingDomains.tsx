@@ -47,7 +47,6 @@ import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import {
   CheckIcon,
-  ChevronDown,
   ChevronRight,
   FolderOpen,
   Globe,
@@ -60,6 +59,8 @@ import {
 import { ProjectFavicon } from "./components/ProjectFavicon";
 import { DomainLogo, DomainName } from "./amicited/DomainLogo";
 import { Button } from "./components/ui/button";
+import { Spinner } from "./components/ui/spinner";
+import { observeIntersection } from "./lib/observeIntersection";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./components/ui/collapsible";
 import {
   AlreadyElsewhereNotice,
@@ -726,7 +727,7 @@ function NewDomainForm({
               />
             </label>
           )}
-          <div className="am-domain-rows">
+          <div className="am-domain-rows" key={JSON.stringify([catalogId, catalog.term])}>
             {cloudWebsites.map((row) => {
               const added = addedFor(row);
               const label = row.brand || row.hostname;
@@ -777,18 +778,38 @@ function NewDomainForm({
             {cloudWebsites.length === 0 && (
               <p className="px-3 py-2 text-sm text-muted-foreground">No domains match.</p>
             )}
+            {catalog.nextOffset !== undefined && catalogId && catalog.term === query.trim() && (
+              <div
+                className="flex h-7 items-center justify-center gap-2 text-xs text-muted-foreground"
+                ref={(node) => {
+                  if (!node || busy || catalog.loadingMore || catalog.loadMoreFailed) return;
+                  return observeIntersection(
+                    node,
+                    (entry) => {
+                      if (entry.isIntersecting) void loadMore(catalogId);
+                    },
+                    { root: node.parentElement },
+                  );
+                }}
+              >
+                {catalog.loadingMore && <Spinner size="sm" aria-label="Loading more domains" />}
+                {catalog.loadMoreFailed && (
+                  <>
+                    <span role="alert">Could not load more domains.</span>
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="xs"
+                      disabled={busy}
+                      onClick={() => void loadMore(catalogId)}
+                    >
+                      Retry
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
-          {catalog.nextOffset !== undefined && catalogId && (
-            <button
-              type="button"
-              className="am-domain-new"
-              disabled={busy || catalog.loadingMore}
-              onClick={() => void loadMore(catalogId)}
-            >
-              <ChevronDown aria-hidden="true" />
-              {catalog.loadingMore ? "Loading…" : "Show more domains"}
-            </button>
-          )}
           <button
             type="button"
             className="am-domain-new"

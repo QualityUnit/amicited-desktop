@@ -628,7 +628,7 @@ Wave 39 site-file corrections:
 ## Thread context and sidebar parity
 
 - `apps/web/src/components/AppSidebarLayout.tsx`: optional sidebar content and marketer control labels share the upstream resize rail, width persistence and native title-bar inset.
-- `apps/web/src/components/Sidebar.tsx`: optional domain folder renderer, new-domain callback and archive action retain upstream search, keyboard navigation, lifecycle menus and Working/Settled/Snoozed shelves.
+- `apps/web/src/components/Sidebar.tsx`: optional domain folder renderer, new-domain callback, empty-project policy and header actions retain upstream search, keyboard navigation, lifecycle menus and Working/Settled/Snoozed shelves.
 - `apps/web/src/components/sidebar/SidebarThreadRow.tsx`: marketer rows retain native metadata and context menus, preserve marketer check/sign-in failures, map cloud approvals to Needs your OK, and accept a site-folder fallback or managed-folder location omission.
 - `apps/web/src/components/ChatView.tsx`: marketer chats mount the saved upstream details card and header control only for site folders or linked PRs; managed domains omit Git/editor controls.
 - `apps/web/src/components/threadActionMenu.logic.ts` and `hooks/useThreadActionMenu.ts`: linked threads offer Open pull request in both the sidebar and header menus.
@@ -700,7 +700,7 @@ shares the same domain editor across setup, New domain and Edit domain.
 - `apps/web/src/components/Sidebar.tsx`: in marketer mode each domain folder renders as an outline, its chats indented on a guide line so membership is visible without a boxed panel.
 - `apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx`: optional `keepChevron` stops the hover actions from covering the collapse chevron; marketer domain headers set it.
 - `apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx`: optional `icon` replaces the project favicon; marketer domain headers pass the site's favicon.
-- New chat discovery in marketer mode: `SidebarProjectFolderHeader.tsx` takes an optional `pinNewThread` that keeps the New chat button visible at rest (domain headers set it), `SidebarThreadHeader.tsx` takes an optional `hideNewThread` that drops the header pen, and `Sidebar.tsx` shows a "No chats yet · Start one" row in an expanded domain with no chats.
+- New chat discovery in marketer mode: `SidebarProjectFolderHeader.tsx` takes an optional `pinNewThread` that keeps the New chat button visible at rest (domain headers set it), `SidebarThreadHeader.tsx` takes an optional `hideNewThread` that drops the header pen, and `Sidebar.tsx` shows only domains with active chats, while keeping standalone projects visible. The New task pen opens a searchable picker for all registered domains, including those without chats.
 
 - `apps/web/src/hooks/useHandleNewThread.ts`: marketer new chats resolve domain, environment and recommended assistant defaults before carry-over.
 - `apps/web/src/components/chat/ProviderModelPicker.tsx`: optional effort suffix for the marketer assistant setup preview.

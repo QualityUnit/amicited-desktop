@@ -43,12 +43,12 @@ type WebsiteResult =
   | { state: "failed" }
   | {
       state: "loaded";
-      /** One page per "Show more"; the server reads at most ten at a time. */
       websites: readonly CloudWebsite[];
       /** Every domain in the workspace, matched by the search or not. */
       total: number;
       nextOffset?: number | undefined;
       loadingMore?: boolean;
+      loadMoreFailed?: boolean;
       /** The search these rows answer; paging continues only that search. */
       term: string;
     };
@@ -88,7 +88,6 @@ export function useWebsiteLists(
     };
     update({ state: "loading" });
     const requestTerm = term;
-    // A background refresh rereads the rows already shown, so "Show more" pages stay.
     const limit = background
       ? Math.max(DOMAIN_PAGE_SIZE, shownCounts.current.get(workspaceId) ?? 0)
       : DOMAIN_PAGE_SIZE;
@@ -128,13 +127,14 @@ export function useWebsiteLists(
           return previous;
         return new Map(previous).set(workspaceId, next(latest));
       });
-    settle((loaded) => ({ ...loaded, loadingMore: true }));
+    settle((loaded) => ({ ...loaded, loadingMore: true, loadMoreFailed: false }));
     const result = await read({
       environmentId,
       input: { workspaceId, offset: current.nextOffset, ...(term ? { query: term } : {}) },
     }).catch(() => undefined);
     settle((loaded) => {
-      if (result?._tag !== "Success") return { ...loaded, loadingMore: false };
+      if (result?._tag !== "Success")
+        return { ...loaded, loadingMore: false, loadMoreFailed: true };
       const websites = [...loaded.websites, ...result.value.websites];
       shownCounts.current.set(workspaceId, websites.length);
       const { total, nextOffset } = result.value;
