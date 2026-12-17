@@ -1,7 +1,7 @@
 import * as NodeTls from "node:tls";
 import * as Schema from "effect/Schema";
 import type { ToolDefinition } from "@amicited/tools-core";
-import { checkedAddresses, pinnedLookup } from "../publicFetch.ts";
+import { checkedAddresses, pinnedLookup } from "../publicAddress.ts";
 
 export const sslInput = Schema.Struct({
   domain: Schema.String.check(

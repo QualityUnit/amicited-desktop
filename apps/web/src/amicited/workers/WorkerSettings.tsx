@@ -300,7 +300,12 @@ export function WorkerSettingsPanel({ controller }: { controller: WorkersControl
                 description:
                   "Personal workers search public ad libraries from this device. Facebook searches open automatically in a dedicated worker tab, separate from your browsing profile.",
               }
-            : {})}
+            : kind === "website.discover_external_links"
+              ? {
+                  description:
+                    "Allow personal workers to fetch assigned public partner pages from this device and report their external links.",
+                }
+              : {})}
           control={
             <Switch
               aria-label={`Allow ${workerKinds[kind]} tasks`}

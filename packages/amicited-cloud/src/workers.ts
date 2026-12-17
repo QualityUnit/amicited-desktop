@@ -9,7 +9,11 @@ const websiteKinds = [
   "website.extract_structured_data",
   "website.check_broken_links",
 ] as const;
-export const WorkerKind = Schema.Literals([...websiteKinds, "ads.discover"]);
+export const WorkerKind = Schema.Literals([
+  ...websiteKinds,
+  "ads.discover",
+  "website.discover_external_links",
+]);
 export type WorkerKind = typeof WorkerKind.Type;
 
 export const WorkerProfileName = Schema.Literals(["mobile", "wifi"]);

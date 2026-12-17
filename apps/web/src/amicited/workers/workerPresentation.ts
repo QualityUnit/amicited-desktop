@@ -5,6 +5,7 @@ export const workerKinds = {
   "ads.discover": "Public ad discovery",
   "website.extract_content": "Website content",
   "website.extract_links": "Website links",
+  "website.discover_external_links": "Partner link scans",
   "website.extract_metadata": "Page metadata",
   "website.extract_sitemap": "Website sitemap",
   "website.extract_structured_data": "Structured data",

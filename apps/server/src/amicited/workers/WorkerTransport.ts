@@ -10,7 +10,7 @@ export interface TransferBudget {
   readonly speed: (direction: Direction) => number | null;
 }
 
-async function pace(
+export async function paceWorkerTransfer(
   bytes: number,
   direction: Direction,
   budget: TransferBudget,
@@ -60,7 +60,7 @@ export function workerTransport(endpoint: string, fetcher: typeof fetch = fetch)
             return;
           }
           const chunk = body.subarray(offset, offset + CHUNK_BYTES);
-          await pace(chunk.length, "upload", budget, signal);
+          await paceWorkerTransfer(chunk.length, "upload", budget, signal);
           await budget.charge(chunk.length, "upload");
           signal.throwIfAborted();
           controller.enqueue(chunk);
@@ -82,7 +82,7 @@ export function workerTransport(endpoint: string, fetcher: typeof fetch = fetch)
           await budget.charge(chunk.value.length, "download");
           if (total > MAX_RESPONSE_BYTES)
             throw new Error("Worker response exceeded the size limit.");
-          await pace(chunk.value.length, "download", budget, signal);
+          await paceWorkerTransfer(chunk.value.length, "download", budget, signal);
           if (response.ok) output.push(decoder.decode(chunk.value, { stream: true }));
         }
       }

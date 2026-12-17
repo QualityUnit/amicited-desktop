@@ -6,6 +6,7 @@ import type { BrowserContext, Page } from "playwright-core";
 import { adBrowserRequest, escapeAdPreview } from "./AdBrowser.ts";
 import { discoverAds, isAdRequestAllowed } from "./AdProviders.ts";
 import { metaBrowser, type OpenMetaWorkerPage } from "./MetaBrowser.ts";
+import { scanPartnerPage } from "./PartnerScan.ts";
 import {
   AdDiscoveryResult,
   type AdDiscoveryInput,
@@ -91,7 +92,18 @@ export const workerBrowser = (
 ): WorkerBrowser => ({
   async execute(assignment, signal, report, budget, metaProfile) {
     const { kind } = assignment;
-    const { html, discovery, viewer_allowed: viewerAllowed } = assignment.input;
+    const { url, html, discovery, scan, viewer_allowed: viewerAllowed } = assignment.input;
+    if (kind === "website.discover_external_links") {
+      if (
+        !scan ||
+        html !== "" ||
+        viewerAllowed !== false ||
+        assignment.estimated_reward_credits !== 0
+      )
+        throw new Error("The partner link scan assignment is invalid.");
+      report("loading");
+      return scanPartnerPage(url, scan, signal, budget, () => report("extracting"));
+    }
     if (kind === "ads.discover") {
       if (!discovery || html !== "" || (assignment.estimated_reward_credits ?? 0) > 0) {
         throw new Error("The ad discovery assignment is invalid.");

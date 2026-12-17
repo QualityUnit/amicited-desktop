@@ -71,6 +71,34 @@ export const AdDiscoveryResult = Schema.Union([
 ]);
 export type AdDiscoveryResult = typeof AdDiscoveryResult.Type;
 
+export const PARTNER_SCAN_MAX_BYTES = 10 * 1024 * 1024;
+export const PARTNER_SCAN_MAX_ROWS = 1000;
+const ScanValidators = {
+  etag: optionalText(256),
+  last_modified: optionalText(256),
+};
+const ScanInput = Schema.Struct(ScanValidators);
+export type PartnerScanInput = typeof ScanInput.Type;
+export const PartnerScanResult = Schema.Struct({
+  scan_status: Schema.Literals(["complete", "unchanged", "incomplete", "denied", "failed"]),
+  links: Schema.Array(
+    Schema.Struct({
+      url: text(2048),
+      count: Schema.Int.check(Schema.isGreaterThan(0)),
+      rel: bounded(128),
+      placement: Schema.Literals(["main", "nav", "header", "footer", "aside", "body"]),
+    }),
+  ).check(Schema.isMaxLength(PARTNER_SCAN_MAX_ROWS)),
+  ...ScanValidators,
+  retry_after_seconds: Schema.optionalKey(
+    Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 604800 }))),
+  ),
+  download_bytes: Schema.Int.check(
+    Schema.isBetween({ minimum: 0, maximum: PARTNER_SCAN_MAX_BYTES }),
+  ),
+});
+export type PartnerScanResult = typeof PartnerScanResult.Type;
+
 export const WorkerAssignment = Schema.Struct({
   assignment_id: Id,
   task_id: Id,
@@ -84,15 +112,20 @@ export const WorkerAssignment = Schema.Struct({
     html: SnapshotHtml,
     viewer_allowed: Schema.optionalKey(Schema.Boolean),
     discovery: Schema.optionalKey(Schema.NullOr(AdDiscoveryInput)),
+    scan: Schema.optionalKey(Schema.NullOr(ScanInput)),
   }),
 });
 export type WorkerAssignment = typeof WorkerAssignment.Type;
 
 const WorkerResult = Schema.Union([
+  PartnerScanResult,
   AdDiscoveryResult,
   Schema.Struct({ content: bounded(32_768) }),
   Schema.Struct({ structured_data: bounded(32_768) }),
-  Schema.Struct({ links: Schema.Array(bounded(2048)).check(Schema.isMaxLength(64)) }),
+  Schema.Struct({
+    links: Schema.Array(bounded(2048)).check(Schema.isMaxLength(64)),
+    scan_status: Schema.optionalKey(Schema.Never),
+  }),
   Schema.Struct({ title: bounded(1024), description: bounded(1024), canonical: bounded(2048) }),
 ]);
 export type WorkerResult = typeof WorkerResult.Type;

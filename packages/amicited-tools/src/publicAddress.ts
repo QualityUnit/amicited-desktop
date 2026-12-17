@@ -74,6 +74,11 @@ const isLocal = (address: string, family: number): boolean => {
   return embedded !== undefined && isLocal(embedded, 4);
 };
 
+export function isPublicIpAddress(address: string): boolean {
+  const family = NodeNet.isIP(address);
+  return family !== 0 && !isLocal(address, family);
+}
+
 // Connect only to the returned addresses to prevent DNS rebinding.
 export const publicAddresses = async (host: string) => {
   const addresses = NodeNet.isIP(host)
@@ -83,3 +88,29 @@ export const publicAddresses = async (host: string) => {
   const local = addresses.some(({ address, family }) => isLocal(address, family));
   return local ? undefined : addresses;
 };
+
+type Addresses = NonNullable<Awaited<ReturnType<typeof publicAddresses>>>;
+
+export const pinnedLookup =
+  (addresses: Addresses): NodeNet.LookupFunction =>
+  (_hostname, options, callback) =>
+    options.all
+      ? callback(null, addresses)
+      : callback(null, addresses[0]!.address, addresses[0]!.family);
+
+// The OS resolver cannot be cancelled, so stop waiting for it on abort.
+export const checkedAddresses = (host: string, signal?: AbortSignal | null) =>
+  new Promise<Addresses>((resolve, reject) => {
+    const abort = () => reject(signal?.reason);
+    if (signal?.aborted) return abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    publicAddresses(host.replace(/^\[|\]$/g, ""))
+      .then(
+        (addresses) =>
+          addresses
+            ? resolve(addresses)
+            : reject(new Error("Only public websites can be checked.")),
+        reject,
+      )
+      .finally(() => signal?.removeEventListener("abort", abort));
+  });

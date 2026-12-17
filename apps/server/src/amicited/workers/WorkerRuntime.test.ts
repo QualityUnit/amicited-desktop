@@ -307,6 +307,57 @@ describe("desktop worker policy and queue", () => {
     await elsewhere.runtime.dispose();
   });
 
+  it("claims only explicitly opted-in personal link scans and restores empty scan submissions intact", async () => {
+    const scan = (slot: number, sequence = slot): WorkerAssignment => ({
+      ...assignment(slot, sequence),
+      kind: "website.discover_external_links",
+      estimated_reward_credits: 0,
+      input: { url: "https://example.com/partners", html: "", viewer_allowed: false, scan: {} },
+    });
+    const result = { scan_status: "complete", links: [], download_bytes: 123 } as const;
+    const execute = vi.fn<WorkerBrowser["execute"]>(async () => result);
+    const h = harness({ execute, exchange: async () => exchangeResponse(scan(1)) });
+    await startPersonal(h.runtime);
+    await h.runtime.tick();
+    expect(execute).not.toHaveBeenCalled();
+    expect(h.requests[0]?.data).not.toHaveProperty("partner_scans_enabled");
+
+    await h.runtime.update({
+      ...defaultWorkerSettings,
+      personal: true,
+      community: true,
+      categories: [...defaultWorkerSettings.categories, "website.discover_external_links"],
+    });
+    h.setExchange(async () =>
+      exchangeResponse(scan(1, 3), { ...scan(2, 4), estimated_reward_credits: 1 }),
+    );
+    await h.runtime.tick();
+    expect(h.requests.filter(({ path }) => path === "exchange").at(-1)?.data).toMatchObject({
+      partner_scans_enabled: true,
+      capabilities: expect.arrayContaining([
+        { kind: "website.discover_external_links", version: 1 },
+      ]),
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    await h.runtime.dispose();
+
+    const persisted = JSON.parse(JSON.stringify(h.state()));
+    const restored = decodeWorkerState(persisted).state;
+    expect(restored.pending.map(({ submission }) => submission)).toEqual([
+      { assignment_id: id(3), result },
+    ]);
+    const recovered = harness({
+      state: restored,
+      exchange: async () => exchangeResponse(),
+    });
+    await recovered.runtime.sampleHost();
+    await recovered.runtime.tick();
+    expect(recovered.requests.find(({ path }) => path === "exchange")?.data).toMatchObject({
+      submissions: [{ assignment_id: id(3), result }],
+    });
+    await recovered.runtime.dispose();
+  });
+
   it("claims no tasks until the internal browser is installed explicitly", async () => {
     let installed = false;
     const h = harness({ browserReady: async () => installed });
