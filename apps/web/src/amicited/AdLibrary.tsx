@@ -46,7 +46,20 @@ const platforms = [
   ["snapchat", "Snapchat"],
 ] as const;
 
+export function useAdLibraryWorkspace() {
+  const { account, current, environmentId } = useAmicitedAccount();
+  return account?.state === "signed_in" &&
+    !account.signingIn &&
+    current &&
+    !current.sessionEnded &&
+    environmentId
+    ? { current, environmentId }
+    : null;
+}
+
 export function AdLibrarySidebarRow({ active, onOpen }: { active: boolean; onOpen: () => void }) {
+  const workspace = useAdLibraryWorkspace();
+  if (!workspace) return null;
   return (
     <div className="px-2 pb-1">
       <SidebarMenuButton
@@ -70,35 +83,31 @@ function commandError(cause: Cause.Cause<unknown>, fallback: string) {
 }
 
 export function AdLibraryPage() {
-  const { account, current, environmentId } = useAmicitedAccount();
+  const workspace = useAdLibraryWorkspace();
   const start = useAtomCommand(startCommand, { reportFailure: false });
   const poll = useAtomCommand(pollCommand, { reportFailure: false });
+  if (!workspace) return null;
+  const { current, environmentId } = workspace;
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-7">
       <h1 className="text-xl font-semibold">Ad Library</h1>
-      {account?.state === "signed_in" && current && !current.sessionEnded && environmentId ? (
-        <AdLibrarySearchPanel
-          key={`${environmentId}:${current.id}:${current.email}`}
-          workspaceId={current.id}
-          startSearch={async (input) => {
-            const result = await start({ environmentId, input });
-            if (result._tag === "Success") return result.value;
-            throw new Error(commandError(result.cause, "Could not start the search."));
-          }}
-          pollSearch={async (searchId) => {
-            const result = await poll({
-              environmentId,
-              input: { workspaceId: current.id, searchId },
-            });
-            if (result._tag === "Success") return result.value;
-            throw new Error(commandError(result.cause, "Could not refresh the search."));
-          }}
-        />
-      ) : (
-        <p role="status" className="text-sm text-muted-foreground">
-          Select a signed-in AmICited workspace to search public ads.
-        </p>
-      )}
+      <AdLibrarySearchPanel
+        key={`${environmentId}:${current.id}:${current.email}`}
+        workspaceId={current.id}
+        startSearch={async (input) => {
+          const result = await start({ environmentId, input });
+          if (result._tag === "Success") return result.value;
+          throw new Error(commandError(result.cause, "Could not start the search."));
+        }}
+        pollSearch={async (searchId) => {
+          const result = await poll({
+            environmentId,
+            input: { workspaceId: current.id, searchId },
+          });
+          if (result._tag === "Success") return result.value;
+          throw new Error(commandError(result.cause, "Could not refresh the search."));
+        }}
+      />
     </main>
   );
 }

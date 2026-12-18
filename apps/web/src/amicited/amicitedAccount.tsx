@@ -117,11 +117,12 @@ export function AmicitedAccountGate({ children }: { children: ReactNode }) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { account, current, environmentId } = actions;
   const currentId = account?.currentWorkspaceId;
+  const needsWorkspaceEntry = pathname === "/ad-library" && (!current || current.sessionEnded);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A new sign-in invalidates the environment's domain cache.
   useEffect(() => {
     if (!environmentId) return;
     publish(environmentId, []);
-    if (!currentId) return;
+    if (!currentId || needsWorkspaceEntry) return;
     let active = true;
     void readDomains({ environmentId, input: undefined }).then((r) => {
       if (active && r._tag === "Success") {
@@ -132,9 +133,9 @@ export function AmicitedAccountGate({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [environmentId, currentId]);
+  }, [environmentId, currentId, needsWorkspaceEntry]);
   if (["/pair", "/connect-agent"].includes(pathname)) return children;
-  if (!environmentId) return children;
+  if (!environmentId && pathname !== "/ad-library") return children;
   if (!account)
     return (
       <main data-am="am-setup-loading">
@@ -142,6 +143,15 @@ export function AmicitedAccountGate({ children }: { children: ReactNode }) {
         <AmICitedLoader label="Connecting to your AmICited account…" />
       </main>
     );
+  if (needsWorkspaceEntry && account.state === "signed_in") {
+    return (
+      <AccountGateScreen
+        account={{ ...account, state: current?.sessionEnded ? "session_ended" : "signed_out" }}
+        current={current}
+        actions={actions}
+      />
+    );
+  }
   if (account.state === "signed_in" && currentId !== loadedWorkspaceId)
     return (
       <main data-am="am-setup-loading">

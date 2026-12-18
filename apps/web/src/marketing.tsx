@@ -80,7 +80,7 @@ import {
   describeComposerEffort,
 } from "./components/chat/ComposerModelEffort";
 import type { TraitsSelectionInput } from "./components/chat/TraitsPicker";
-import { Link } from "@tanstack/react-router";
+import { Link, Navigate } from "@tanstack/react-router";
 /* oxlint-disable shadcn/no-unknown-classes -- Marketing classes are supplied by @amicited/ui-marketing, independent of the upstream Tailwind theme. */
 import { ConnectionsHub } from "./amicited/amicitedConnections";
 
@@ -116,7 +116,7 @@ import { MarketerSettingsDialog } from "./amicited/MarketerSettings";
 import { UsagePage } from "./components/usage/UsagePage";
 import { WorkerSidebar } from "./amicited/workers/WorkerSidebar";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
-import { AdLibraryPage, AdLibrarySidebarRow } from "./amicited/AdLibrary";
+import { AdLibraryPage, AdLibrarySidebarRow, useAdLibraryWorkspace } from "./amicited/AdLibrary";
 
 const KitButton = ({
   variant = "outline",
@@ -302,6 +302,7 @@ const marketingUi = {
 export function MarketingBoundary({ children }: { children: ReactNode }) {
   // AmICited extension: one role boundary owns navigation and settings visibility.
   const mode = useWorkspaceMode();
+  const adLibraryWorkspace = useAdLibraryWorkspace();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const backdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
   const [archived, setArchived] = useState(false);
@@ -316,6 +317,9 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
   const [mainPath, setMainPath] = useState(path);
   if (!settingsOpen && !usageOpen && mainPath !== path) setMainPath(path);
   const page = settingsOpen || usageOpen ? mainPath : path;
+  if (mode === "marketer" && page === "/ad-library" && !adLibraryWorkspace) {
+    return path === page ? null : <Navigate to="/ad-library" replace />;
+  }
   return mode === "marketer" ? (
     <MarketingUiContext value={marketingUi}>
       <MarketingSetupHost>

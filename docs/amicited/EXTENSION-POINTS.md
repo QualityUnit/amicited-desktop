@@ -957,6 +957,6 @@ on the changed line only.
 
 ## Desktop Ad Library
 
-- `apps/web/src/marketing.tsx` mounts Ad Library in the Marketer sidebar, and `components/sidebar/SidebarChrome.tsx` mounts it above Worker controls in the native Developer footer. Both entries share the row and `/ad-library` route registered by `routeTree.gen.ts`.
+- `apps/web/src/marketing.tsx` mounts Ad Library in the Marketer sidebar, and `components/sidebar/SidebarChrome.tsx` mounts it above Worker controls in the native Developer footer. Both entries share the row and `/ad-library` route registered by `routeTree.gen.ts`. Both sidebars and the route require a signed-in AmICited account with an active workspace. The route reuses the account gate when the workspace is missing or expired.
 - `packages/amicited-cloud/src/rpc.ts` registers Ad Library search and polling, `apps/server/src/auth/RpcAuthorization.ts` applies orchestration operate and read scopes, and `apps/server/src/observability/RpcInstrumentation.ts` classifies both methods as AmICited.
 - `apps/server/src/ws.ts` passes the server's signed-in account to `amicited/AdLibrary.ts`. That client uses the authenticated desktop worker search and status endpoints and pins requests to the current account and workspace.
