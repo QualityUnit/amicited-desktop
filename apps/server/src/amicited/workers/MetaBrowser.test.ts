@@ -53,13 +53,17 @@ const assignment = (url: string, viewerAllowed: boolean): WorkerAssignment => ({
 
 it("navigates the dedicated worker, streams only the matching page, and handles denial and cancellation", async () => {
   const paths: string[] = [];
+  const bodyLength = 8_192;
   const navigating = Promise.withResolvers<void>();
   const graceNavigating = Promise.withResolvers<void>();
   const site = NodeHttp.createServer((request, response) => {
     const target = new URL(request.url ?? "/", "http://localhost");
     const path = target.pathname;
     paths.push(path);
-    if (path === "/denied") {
+    if (path === "/navigation-upload" && request.method === "POST") {
+      request.resume();
+      request.once("end", () => response.writeHead(204).end());
+    } else if (path === "/denied") {
       response.writeHead(403, { "content-type": "text/html" }).end("<h1>Access denied</h1>");
     } else if (
       (path === "/continue" && paths.filter((seen) => seen === path).length === 1) ||
@@ -85,10 +89,26 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
         is_targeted_country: "false",
         q: target.searchParams.get("q") === "Switch" ? "Other" : "Airbnb",
       }).toString();
+      const render =
+        'document.body.insertAdjacentHTML("beforeend", "<article><p>Library ID: 123456789</p></article>");';
+      const script =
+        paths.length === 1
+          ? `const load = (src) => new Promise((resolve) => {
+               const image = new Image();
+               image.onload = image.onerror = resolve;
+               image.src = src;
+             });
+             Promise.all(Array.from({length: 210}, (_, i) => [
+               load("data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" id="' + i + '"/>')),
+               load("/blocked-resource/" + i),
+             ]).flat())
+               .then(() => fetch("/navigation-upload", {method:"POST",body:"x".repeat(${bodyLength})}))
+               .then(() => {${render}});`
+          : render;
       response
         .writeHead(200, { "content-type": "text/html" })
         .end(
-          `<html><body><p>Unrelated browser content</p><script>history.replaceState(null, "", "?${next}");document.body.insertAdjacentHTML("beforeend", "<article><p>Library ID: 123456789</p></article>");</script></body></html>`,
+          `<html><body><p>Unrelated browser content</p><script>history.replaceState(null, "", "?${next}");${script}</script></body></html>`,
         );
     }
   });
@@ -106,22 +126,36 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
         browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
       const openNative = async () => {
         const context = await openContext();
-        await context.route("**/*", (route) =>
-          route.request().isNavigationRequest() && new URL(route.request().url()).origin === origin
-            ? route.continue()
-            : route.abort("blockedbyclient"),
-        );
+        await context.route("**/*", (route) => {
+          const request = route.request();
+          const target = new URL(request.url());
+          const allowed =
+            target.origin === origin &&
+            (request.isNavigationRequest() ||
+              (target.pathname === "/navigation-upload" && request.method() === "POST"));
+          return allowed ? route.continue() : route.abort("blockedbyclient");
+        });
         return { page: await context.newPage(), close: () => context.close() };
       };
       const signal = new AbortController().signal;
       let received = 0;
+      let uploaded = 0;
       const budget: TransferBudget = {
         speed: () => 10,
         charge: async (bytes, direction) => {
           if (direction === "download") received += bytes;
+          else uploaded += bytes;
         },
       };
       const success = await openNative();
+      const network = await success.page.context().newCDPSession(success.page);
+      let localAttempts = 0;
+      let blockedAttempts = 0;
+      network.on("Network.requestWillBeSent", ({ request }) => {
+        if (request.url.startsWith("data:")) localAttempts += 1;
+        if (request.url.startsWith(`${origin}/blocked-resource/`)) blockedAttempts += 1;
+      });
+      await network.send("Network.enable");
       const url = `${origin}/ads/library/?q=Airbnb`;
       const readAds = vi.fn(async () => ({
         html: await success.page.locator("article").innerHTML(),
@@ -145,6 +179,9 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
         "ffd8",
       );
       expect(received).toBeGreaterThan(0);
+      expect(uploaded).toBeGreaterThanOrEqual(bodyLength);
+      expect(localAttempts).toBeGreaterThan(192);
+      expect(blockedAttempts).toBeGreaterThan(192);
       await success.close();
 
       const organic = await openNative();
@@ -288,6 +325,7 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
       expect(readAds).toHaveBeenCalledOnce();
       expect(paths).toEqual([
         "/ads/library/",
+        "/navigation-upload",
         "/continue",
         "/continue",
         "/continue-twice",

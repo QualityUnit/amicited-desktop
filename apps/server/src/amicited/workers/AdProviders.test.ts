@@ -314,6 +314,29 @@ describe("desktop public ad discovery", () => {
     ).toEqual({ ads: [], unavailable: true });
   });
 
+  it("keeps a visible Airbnb keyword result whose sponsor links to Airbnb", async () => {
+    const request = async () => `<main>
+      <article><span>Library ID: 315137118208088</span><div>Started running on Feb 28, 2024</div><a href="/ubudzenriverhouse/">Ubud Zen River House</a><video></video><a role="button" href="https://www.airbnb.com/rooms/123">WWW.AIRBNB.COM · Book now</a></article>
+      <article><span>Library ID: 315137118208089</span><a href="/another/">Another hotel</a><a href="https://airbnb.com.example.org/offer">Book now</a></article>
+      <article><span>Library ID: 315137118208090</span><a href="/another/">Another hotel</a><a href="https://airbnb-listings.com/offer">Book now</a></article>
+      <article><span>Library ID: 315137118208091</span><a href="/another/">Another hotel</a><p>WWW.AIRBNB.COM</p></article>
+      <article><span>Library ID: 315137118208092</span><a href="/another/">Another hotel</a><a href="https://airbnb.github.io/offer">Book now</a></article>
+    </main>`;
+    const result = await discoverAds({ platform: "meta", query: "Airbnb" }, request);
+    expect(result).toEqual({
+      unavailable: false,
+      ads: [
+        expect.objectContaining({
+          ad_id: "315137118208088",
+          advertiser: "Ubud Zen River House",
+          domain: "airbnb.com",
+          format: "video",
+          first_seen: "2024-02-28",
+        }),
+      ],
+    });
+  });
+
   it("uses bounded visible Meta copy or distinguishes copyless creatives by format and ID", async () => {
     const copy = `${"a".repeat(94)}🌎 Continue reading the original visible ad copy.`;
     const request = vi.fn(() =>

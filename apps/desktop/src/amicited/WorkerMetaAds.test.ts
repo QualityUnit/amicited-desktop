@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Models Electron's guest navigation events.
 import * as NodeEvents from "node:events";
+import { chromium } from "playwright-core";
 import { expect, it, vi } from "vite-plus/test";
 
 import { readWorkerMetaAds } from "./WorkerMetaAds.ts";
@@ -128,4 +129,59 @@ it("exports validated ad fields as escaped inert HTML", async () => {
     '<article><p>Library ID: 123456789</p><p>Started running on Oct 7, 2026</p><a href="https://www.facebook.com/airbnb/">Airbnb &amp; More</a><p data-ad-preview="message">Public &lt;escape&gt; &amp; text</p><video></video><img><a href="https://www.airbnb.com/">Visit website</a></article>' +
       '<article><p>Library ID: 111111111</p><a href="https://www.facebook.com/airbnb/">Airbnb</a><p data-ad-preview="message"></p><img></article>',
   );
+});
+
+it("extracts a visible linked-brand card and its CTA from the isolated worker DOM", async () => {
+  const { reader, contents } = setup();
+  const fixture = [
+    "www.airbnb.com",
+    "airbnb.com.example.org",
+    "airbnb-listings.com",
+    "airbnb.github.io",
+  ]
+    .map((host, index) => {
+      const destination = encodeURIComponent(`https://${host}/room?trace=private`);
+      return `<article>
+        <span>Library ID: ${315137118208088 + index}</span>
+        <span>Started running on Feb 28, 2024</span>
+        <a href="/ubudzenriverhouse/">Ubud Zen River House</a>
+        <div role="button"><video></video></div>
+        <a role="button" href="https://l.facebook.com/l.php?u=${destination}">Book now</a>
+        <a hidden href="https://www.airbnb.com/">Hidden link</a>
+      </article>`;
+    })
+    .join("");
+  const executablePath = process.env.AMICITED_WORKER_TEST_CHROME;
+  const browser = await chromium.launch(
+    executablePath ? { executablePath, chromiumSandbox: true } : {},
+  );
+  try {
+    const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
+    await context.route("**/*", (route) =>
+      route.request().isNavigationRequest() && route.request().url() === queryUrl
+        ? route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><main>${fixture}</main>`,
+          })
+        : route.abort("blockedbyclient"),
+    );
+    const page = await context.newPage();
+    await page.goto(queryUrl);
+    contents.executeJavaScriptInIsolatedWorld.mockImplementation((_world, scripts) =>
+      page.evaluate(scripts[0]!.code),
+    );
+
+    const { html } = await reader(queryUrl, queryUrl);
+    expect(html).toContain("Library ID: 315137118208088");
+    expect(html).toContain("Ubud Zen River House");
+    expect(html).toContain("Started running on Feb 28, 2024");
+    expect(html).toContain("<video></video>");
+    expect(html).toContain('href="https://www.airbnb.com/"');
+    expect(html).not.toContain("315137118208089");
+    expect(html).not.toContain("315137118208090");
+    expect(html).not.toContain("315137118208091");
+    expect(html).not.toContain("trace=");
+  } finally {
+    await browser.close();
+  }
 });

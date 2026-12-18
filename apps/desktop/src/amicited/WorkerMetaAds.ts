@@ -1,4 +1,5 @@
 import type { WebContents } from "electron";
+import { parse as parseDomain } from "tldts";
 
 const META_ORIGIN = "https://www.facebook.com";
 const META_PATH = "/ads/library/";
@@ -127,8 +128,8 @@ function readPublicCards() {
     const links: { href: string; label: string }[] = [];
     for (const anchor of anchors) {
       const href = anchor.getAttribute("href") ?? "";
-      if (href && href.length <= 4096 && isShown(anchor)) {
-        links.push({ href, label: shownText(anchor, 160) });
+      if (href && href.length <= 4096 && isShown(anchor, true)) {
+        links.push({ href, label: shownText(anchor, 160, true) });
       }
     }
     const copy = card.querySelectorAll(
@@ -150,10 +151,10 @@ function readPublicCards() {
     }
     const video = Array.from(card.querySelectorAll("video"))
       .slice(0, 12)
-      .some((element) => isShown(element));
+      .some((element) => isShown(element, true));
     const image = Array.from(card.querySelectorAll("img"))
       .slice(0, 24)
-      .some((element) => isShown(element) && element.getBoundingClientRect().width > 100);
+      .some((element) => isShown(element, true) && element.getBoundingClientRect().width > 100);
     seen.add(id);
     cards.push({ id, links, text, started, video, image });
   }
@@ -216,8 +217,20 @@ const escape = (value: string) =>
 
 function inertHtml(rows: unknown, query: string) {
   if (!Array.isArray(rows)) return "";
-  const expectedWords = ` ${words(query)} `;
+  const queryWords = words(query);
+  const expectedWords = ` ${queryWords} `;
   const requestedHost = query.toLowerCase().replace(/^www\./, "");
+  const domainQuery = DNS_HOST.test(requestedHost);
+  const matchesDestination = (destination: string) => {
+    const host = new URL(destination).hostname.replace(/^www\./, "");
+    if (domainQuery) return host === requestedHost || host.endsWith(`.${requestedHost}`);
+    const registered = parseDomain(host, { allowPrivateDomains: true });
+    return (
+      registered.isIcann === true &&
+      registered.domainWithoutSuffix !== null &&
+      words(registered.domainWithoutSuffix) === queryWords
+    );
+  };
   const articles: string[] = [];
   const ids = new Set<string>();
   for (const value of rows.slice(0, MAX_CARDS)) {
@@ -240,13 +253,7 @@ function inertHtml(rows: unknown, query: string) {
     const [href, advertiser] = advertisers.entries().next().value!;
     if (
       !` ${words(advertiser)} `.includes(expectedWords) &&
-      !(
-        DNS_HOST.test(requestedHost) &&
-        [...destinations].some((destination) => {
-          const host = new URL(destination).hostname.replace(/^www\./, "");
-          return host === requestedHost || host.endsWith(`.${requestedHost}`);
-        })
-      )
+      ![...destinations].some(matchesDestination)
     )
       continue;
     ids.add(id);

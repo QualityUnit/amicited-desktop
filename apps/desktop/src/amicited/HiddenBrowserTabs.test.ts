@@ -63,10 +63,11 @@ it.effect.each([
   "opens and cleans up a $name hidden page",
   ({ key, environmentId, profileId, isMeta, continuations, workerScope }) => {
     type RequestListener = (
-      request: Pick<
-        Electron.OnBeforeRequestListenerDetails,
-        "id" | "webContentsId" | "resourceType" | "method" | "url" | "initiatorOrigin"
-      >,
+      request: Partial<Pick<Electron.OnBeforeRequestListenerDetails, "uploadData">> &
+        Pick<
+          Electron.OnBeforeRequestListenerDetails,
+          "id" | "webContentsId" | "resourceType" | "method" | "url" | "initiatorOrigin" | "frame"
+        >,
       respond: (response: Electron.CallbackResponse) => void,
     ) => void;
     type ResponseListener = (
@@ -180,6 +181,15 @@ it.effect.each([
           initiatorOrigin: "https://www.facebook.com",
           resourceType: "script" as const,
         };
+        const post = {
+          ...request,
+          id: 8,
+          url: "https://www.facebook.com/public-loading",
+          method: "POST",
+          initiatorOrigin: "https://www.facebook.com",
+          resourceType: "xhr" as const,
+          frame: contents?.mainFrame as Electron.WebFrameMain,
+        };
         for (const blocked of [
           { ...request, url: `${url}&q=Another` },
           { ...request, url: url.replace("Airbnb", "www.evil.example%2Fetc") },
@@ -190,6 +200,7 @@ it.effect.each([
           { ...request, resourceType: "script" as const },
           { ...request, webContentsId: -1 },
           staticScript,
+          post,
         ]) {
           listener?.(blocked, respond);
           expect(respond).toHaveBeenLastCalledWith({ cancel: true });
@@ -225,6 +236,52 @@ it.effect.each([
             "x-dns-prefetch-control": ["off"],
           },
         });
+        const policy =
+          respond.mock.lastCall?.[0]?.responseHeaders?.["Content-Security-Policy"]?.[1];
+        expect(policy).not.toContain("unsafe-eval");
+        if (statusCode === 200) {
+          expect(policy).toContain(
+            "script-src 'unsafe-inline' data: https://static.xx.fbcdn.net/rsrc.php/",
+          );
+          expect(policy).toContain(
+            "style-src 'unsafe-inline' data: https://static.xx.fbcdn.net/rsrc.php/",
+          );
+          expect(policy).toContain("connect-src 'self'");
+        } else {
+          expect(policy).toContain("connect-src 'self'");
+          expect(policy).not.toContain("data:");
+        }
+        for (const rejected of [
+          { ...post, method: "GET" },
+          { ...post, resourceType: "ping" as const },
+          { ...post, initiatorOrigin: "https://other.example" },
+          { ...post, webContentsId: webContentsId + 1 },
+          { ...post, frame: {} as Electron.WebFrameMain },
+          { ...post, frame: null },
+          { ...post, url: "https://www.facebook.com.example/public-loading" },
+          { ...post, url: "https://www.facebook.com:444/public-loading" },
+          { ...post, url: "https://identity@www.facebook.com/public-loading" },
+          { ...post, url: `${post.url}#fragment` },
+          { ...post, uploadData: [{ bytes: Buffer.alloc(1) }] },
+          { ...post, uploadData: [{ bytes: Buffer.alloc(8), file: "fixture.txt" }] },
+          { ...post, uploadData: [{ bytes: Buffer.alloc(8), blobUUID: "fixture" }] },
+        ]) {
+          listener?.(rejected, respond);
+          expect(respond).toHaveBeenLastCalledWith({ cancel: true });
+        }
+        if (!workerScope?.show) {
+          listener?.(post, respond);
+          expect(respond).toHaveBeenLastCalledWith({ cancel: statusCode === 200 });
+          listener?.({ ...post, id: 9 }, respond);
+          expect(respond).toHaveBeenLastCalledWith({ cancel: true });
+          for (const redirectStatus of statusCode === 200 ? [] : [302, 304, 307]) {
+            headers?.(
+              { id: post.id, url: post.url, webContentsId, statusCode: redirectStatus },
+              respond,
+            );
+            expect(respond).toHaveBeenLastCalledWith({ cancel: true });
+          }
+        }
         listener?.(staticScript, respond);
         expect(respond).toHaveBeenLastCalledWith({ cancel: statusCode !== 200 });
         listener?.({ ...staticScript, resourceType: "stylesheet" }, respond);
@@ -300,6 +357,8 @@ it.effect.each([
           });
           listener?.(staticScript, respond);
           expect(respond).toHaveBeenLastCalledWith({ cancel: responseStatus !== 200 });
+          listener?.({ ...post, id: 9 }, respond);
+          expect(respond).toHaveBeenLastCalledWith({ cancel: true });
         }
 
         contents.emit("will-frame-navigate", navigate);
@@ -319,6 +378,42 @@ it.effect.each([
             checkMetaNetworkGate(reused ? 43 : 42, window.contents);
             window.contents.emit("dom-ready");
             if (workerScope?.show && !reused) {
+              expect(window.showInactive).not.toHaveBeenCalled();
+              window.contents.emit("did-navigate", {}, metaUrl, 403);
+              window.contents.emit("did-finish-load");
+              expect(window.showInactive).not.toHaveBeenCalled();
+              window.contents.emit("did-navigate", {}, metaUrl, 200);
+              window.contents.emit("dom-ready");
+              const attempt = vi.fn();
+              const request = nativeSession.webRequest.onBeforeRequest.mock.calls[0]?.[0];
+              const headers = nativeSession.webRequest.onHeadersReceived.mock.calls[0]?.[0];
+              const post = {
+                id: 88,
+                webContentsId: 42,
+                method: "POST",
+                resourceType: "xhr" as const,
+                url: "https://www.facebook.com/public-loading",
+                initiatorOrigin: "https://www.facebook.com",
+                frame: window.contents.mainFrame as Electron.WebFrameMain,
+              };
+              for (const uploadData of [
+                [],
+                [{ bytes: Buffer.alloc(16_385) }],
+                [{ bytes: Buffer.alloc(1) }, { bytes: Buffer.alloc(1) }],
+                [{ bytes: Buffer.alloc(1), file: "fixture.txt" }],
+                [{ bytes: Buffer.alloc(1), blobUUID: "fixture" }],
+              ]) {
+                request?.({ ...post, uploadData }, attempt);
+                expect(attempt).toHaveBeenLastCalledWith({ cancel: true });
+              }
+              for (const id of [88, 89]) {
+                request?.({ ...post, id, uploadData: [{ bytes: Buffer.alloc(16_384) }] }, attempt);
+                expect(attempt).toHaveBeenLastCalledWith({ cancel: false });
+                headers?.({ id, url: post.url, webContentsId: 42, statusCode: 307 }, attempt);
+                expect(attempt).toHaveBeenLastCalledWith({ cancel: true });
+              }
+              request?.({ ...post, id: 90, uploadData: [{ bytes: Buffer.alloc(1) }] }, attempt);
+              expect(attempt).toHaveBeenLastCalledWith({ cancel: true });
               window.contents.emit("did-finish-load");
               expect(window.showInactive).toHaveBeenCalledOnce();
               const preventDefault = vi.fn();

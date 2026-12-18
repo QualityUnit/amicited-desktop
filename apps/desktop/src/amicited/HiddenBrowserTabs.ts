@@ -1,6 +1,7 @@
 /** Pages the server drives with no window showing them, such as AmICited's tracking checks. */
 import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts";
 import { session } from "electron";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -17,12 +18,17 @@ const MAX_LIFETIME = "15 minutes";
 const META_THREAD_ID = "amicited-meta-workers";
 const MAX_META_SLOTS = 64;
 const MAX_META_DOCUMENTS = 3;
+const META_NAVIGATION_POST_WINDOW_MS = 3_000;
+const META_PUBLIC_POST_WINDOW_MS = 10_000;
+const MAX_META_PUBLIC_POSTS = 2;
+const MAX_META_PUBLIC_UPLOAD_BYTES = 16_384;
 const META_ORIGIN = "https://www.facebook.com";
 const META_STATIC_ORIGIN = "https://static.xx.fbcdn.net";
 const META_CSP = [
   "default-src 'none'",
-  `script-src 'unsafe-inline' ${META_STATIC_ORIGIN}/rsrc.php/`,
-  `style-src 'unsafe-inline' ${META_STATIC_ORIGIN}/rsrc.php/`,
+  "connect-src 'self'",
+  `script-src 'unsafe-inline' data: ${META_STATIC_ORIGIN}/rsrc.php/`,
+  `style-src 'unsafe-inline' data: ${META_STATIC_ORIGIN}/rsrc.php/`,
   "img-src data:",
   "worker-src 'none'",
   "child-src 'none'",
@@ -33,7 +39,7 @@ const META_CSP = [
 ].join("; ");
 
 const META_CONTINUATION_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'";
+  "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'";
 
 const isMetaStaticAsset = (rawUrl: string) => {
   if (
@@ -47,12 +53,30 @@ const isMetaStaticAsset = (rawUrl: string) => {
   return url.href === rawUrl && url.pathname.startsWith("/rsrc.php/") && !url.hash;
 };
 
+const isMetaOriginUrl = (rawUrl: string) => {
+  const url = rawUrl.length <= 4096 ? URL.parse(rawUrl) : null;
+  return (
+    url !== null &&
+    url.href === rawUrl &&
+    url.origin === META_ORIGIN &&
+    !url.username &&
+    !url.password &&
+    !url.hash
+  );
+};
+
 interface MetaLease {
   contentsId?: number;
+  mainFrame?: () => Electron.WebFrameMain;
   documentPending: boolean;
   documentAttempts: number;
   documentId?: number;
   documentUrl?: string;
+  readableResponseUrl?: string;
+  navigationPostUntil?: number;
+  navigationPostId?: number;
+  publicPostUntil?: number;
+  readonly publicPostIds: Set<number>;
   admittedUrl?: string;
   continuation: "closed" | "eligible" | "ready";
 }
@@ -89,11 +113,55 @@ const clearMetaSession = async (browserSession: Electron.Session) => {
   return results.every((result) => result.status === "fulfilled");
 };
 
-const createMetaSlot = (browserSession: Electron.Session, persistent: boolean): MetaSlot => {
+const createMetaSlot = (
+  browserSession: Electron.Session,
+  persistent: boolean,
+  clock: Clock.Clock,
+): MetaSlot => {
   const slot: MetaSlot = { session: browserSession, persistent, cleanup: Promise.resolve(true) };
   browserSession.webRequest.onBeforeRequest((request, respond) => {
     const lease = slot.lease;
-    if (!lease || request.webContentsId !== lease.contentsId || request.method !== "GET") {
+    if (!lease || request.webContentsId !== lease.contentsId) {
+      respond({ cancel: true });
+      return;
+    }
+    if (request.method === "POST") {
+      const sameFrame =
+        request.resourceType === "xhr" &&
+        request.initiatorOrigin === META_ORIGIN &&
+        request.frame != null &&
+        request.frame === lease.mainFrame?.() &&
+        isMetaOriginUrl(request.url);
+      const now = clock.currentTimeMillisUnsafe();
+      const upload = request.uploadData;
+      const entry = upload?.[0];
+      const navigation =
+        sameFrame &&
+        lease.navigationPostId === undefined &&
+        lease.admittedUrl === undefined &&
+        lease.navigationPostUntil !== undefined &&
+        now <= lease.navigationPostUntil &&
+        !upload?.length;
+      const publicLoad =
+        sameFrame &&
+        lease.admittedUrl !== undefined &&
+        lease.publicPostIds.size < MAX_META_PUBLIC_POSTS &&
+        !lease.publicPostIds.has(request.id) &&
+        lease.publicPostUntil !== undefined &&
+        now <= lease.publicPostUntil &&
+        upload?.length === 1 &&
+        entry?.bytes !== undefined &&
+        entry.bytes.length > 0 &&
+        entry.bytes.length <= MAX_META_PUBLIC_UPLOAD_BYTES &&
+        entry.file === undefined &&
+        entry.blobUUID === undefined;
+      if (navigation) lease.navigationPostId = request.id;
+      if (publicLoad) lease.publicPostIds.add(request.id);
+
+      respond({ cancel: !(navigation || publicLoad) });
+      return;
+    }
+    if (request.method !== "GET") {
       respond({ cancel: true });
       return;
     }
@@ -114,9 +182,13 @@ const createMetaSlot = (browserSession: Electron.Session, persistent: boolean): 
       lease.documentId = request.id;
       lease.documentUrl = request.url;
       lease.continuation = "closed";
+      delete lease.readableResponseUrl;
+      delete lease.navigationPostUntil;
+      delete lease.publicPostUntil;
+      delete lease.admittedUrl;
     }
     const staticAsset =
-      lease.admittedUrl !== undefined &&
+      lease.readableResponseUrl !== undefined &&
       request.initiatorOrigin === META_ORIGIN &&
       (request.resourceType === "script" || request.resourceType === "stylesheet") &&
       isMetaStaticAsset(request.url);
@@ -131,7 +203,10 @@ const createMetaSlot = (browserSession: Electron.Session, persistent: boolean): 
     if (
       request.statusCode >= 300 &&
       request.statusCode < 400 &&
-      (request.statusCode !== 304 || request.id === lease.documentId)
+      (request.statusCode !== 304 ||
+        request.id === lease.documentId ||
+        request.id === lease.navigationPostId ||
+        lease.publicPostIds.has(request.id))
     ) {
       respond({ cancel: true });
       return;
@@ -150,10 +225,14 @@ const createMetaSlot = (browserSession: Electron.Session, persistent: boolean): 
     const documentUrl = lease.documentUrl;
     const sameHtml = documentUrl !== undefined && request.url === documentUrl && isHtml;
     const readable = sameHtml && request.statusCode === 200;
+
     const canContinue =
       sameHtml && request.statusCode === 403 && lease.documentAttempts < MAX_META_DOCUMENTS;
-    if (readable) lease.admittedUrl = documentUrl;
+    if (readable) lease.readableResponseUrl = documentUrl;
     if (canContinue) lease.continuation = "eligible";
+    if (canContinue && lease.navigationPostId === undefined) {
+      lease.navigationPostUntil = clock.currentTimeMillisUnsafe() + META_NAVIGATION_POST_WINDOW_MS;
+    }
     const policy = readable
       ? META_CSP
       : canContinue
@@ -175,6 +254,7 @@ const keyOf = ({ threadId, tabId }: DesktopBrowserHost.DesktopBrowserTabKey) =>
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const host = yield* DesktopBrowserHost.DesktopBrowserHost;
+    const clock = yield* Clock.Clock;
     const sessions = yield* BrowserSession.BrowserSession;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const scope = yield* Effect.scope;
@@ -212,7 +292,7 @@ export const layer = Layer.effectDiscard(
         const browserSession = session.fromPartition(scope.partition);
         let slot = metaSlots.get(browserSession);
         if (!slot) {
-          slot = createMetaSlot(browserSession, scope.persistent);
+          slot = createMetaSlot(browserSession, scope.persistent, clock);
           metaSlots.set(browserSession, slot);
           if (!scope.persistent) ephemeralMetaSlots.add(slot);
         }
@@ -220,6 +300,7 @@ export const layer = Layer.effectDiscard(
         const lease: MetaLease = {
           documentPending: false,
           documentAttempts: 0,
+          publicPostIds: new Set(),
           continuation: "closed",
         };
         slot.lease = lease;
@@ -306,6 +387,15 @@ export const layer = Layer.effectDiscard(
               event.preventDefault();
             }
           });
+          contents.on("did-navigate", (_event, url, status) => {
+            if (status === 200 && url === lease.readableResponseUrl) {
+              lease.admittedUrl = url;
+              lease.publicPostUntil = clock.currentTimeMillisUnsafe() + META_PUBLIC_POST_WINDOW_MS;
+            }
+          });
+          contents.on("dom-ready", () => {
+            delete lease.navigationPostUntil;
+          });
           contents.on("will-redirect", (event) => event.preventDefault());
           contents.on("will-attach-webview", (event) => event.preventDefault());
           contents.on("login", (event, _details, _authInfo, respond) => {
@@ -361,6 +451,7 @@ export const layer = Layer.effectDiscard(
         if (meta) {
           contents.debugger.once("detach", closeCurrent);
           meta.lease.contentsId = contents.id;
+          meta.lease.mainFrame = () => contents.mainFrame;
           meta.lease.documentPending = true;
         }
         host.attach(key, {

@@ -19,6 +19,7 @@ export type OpenMetaWorkerPage = (
 const MAX_NETWORK_BYTES = 12_000_000;
 const MAX_DECODED_BYTES = 24_000_000;
 const MAX_REQUESTS = 192;
+const MAX_REQUEST_ATTEMPTS = 1_024;
 const MAX_CARD_BYTES = 500_000;
 const NAVIGATION_TIMEOUT = 18_000;
 const CARDS_TIMEOUT = 18_000;
@@ -93,9 +94,11 @@ function monitorTraffic(session: CDPSession, budget: TransferBudget, close: () =
   let total = 0;
   let decoded = 0;
   let requests = 0;
+  let attempts = 0;
   let stopped = false;
   let pending = Promise.resolve();
-  const responseBytes = new Map<string, number>();
+  const network = new Map<string, { readonly urlBytes: number; downloadBytes: number }>();
+  const awaitingRequest = new Set<string>();
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -113,25 +116,51 @@ function monitorTraffic(session: CDPSession, budget: TransferBudget, close: () =
       4,
     );
 
-  session.on("Network.requestWillBeSent", ({ request }) => {
+  session.on("Network.requestWillBeSent", ({ requestId, request }) => {
+    if (++attempts > MAX_REQUEST_ATTEMPTS) {
+      stop();
+      return;
+    }
+    const protocol = URL.parse(request.url)?.protocol;
+    if (protocol !== "http:" && protocol !== "https:") return;
+    const urlBytes = bytes(request.url);
+    network.set(requestId, { urlBytes, downloadBytes: 0 });
+    if (awaitingRequest.delete(requestId)) charge(urlBytes, "upload");
+  });
+  session.on("Network.requestWillBeSentExtraInfo", ({ requestId, headers }) => {
     if (++requests > MAX_REQUESTS) {
       stop();
       return;
     }
-    charge(bytes(request.url) + headerSize(request.headers), "upload");
+    const contentLength = Object.entries(headers).find(
+      ([name]) => name.toLowerCase() === "content-length",
+    )?.[1];
+    const value = Number(contentLength);
+    const uploadBytes = Number.isSafeInteger(value) && value > 0 ? value : 0;
+    const request = network.get(requestId);
+    if (!request) awaitingRequest.add(requestId);
+    charge((request?.urlBytes ?? 0) + headerSize(headers) + uploadBytes, "upload");
   });
   session.on("Network.dataReceived", ({ requestId, dataLength, encodedDataLength }) => {
     if (stopped) return;
     decoded += dataLength;
-    responseBytes.set(requestId, (responseBytes.get(requestId) ?? 0) + encodedDataLength);
-    charge(encodedDataLength, "download");
+    const request = network.get(requestId);
+    if (request) {
+      request.downloadBytes += encodedDataLength;
+      charge(encodedDataLength, "download");
+    }
     if (decoded > MAX_DECODED_BYTES) stop();
   });
   session.on("Network.loadingFinished", ({ requestId, encodedDataLength }) => {
-    charge(encodedDataLength - (responseBytes.get(requestId) ?? 0), "download");
-    responseBytes.delete(requestId);
+    const request = network.get(requestId);
+    if (request) charge(encodedDataLength - request.downloadBytes, "download");
+    network.delete(requestId);
+    awaitingRequest.delete(requestId);
   });
-  session.on("Network.loadingFailed", ({ requestId }) => responseBytes.delete(requestId));
+  session.on("Network.loadingFailed", ({ requestId }) => {
+    network.delete(requestId);
+    awaitingRequest.delete(requestId);
+  });
 
   return {
     async check() {

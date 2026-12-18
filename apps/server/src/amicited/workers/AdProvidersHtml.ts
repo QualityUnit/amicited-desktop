@@ -4,6 +4,7 @@ import { parse, type DefaultTreeAdapterTypes as Html } from "parse5";
 import {
   ad,
   dateField,
+  domainInfo,
   field,
   incomplete,
   landingHost,
@@ -14,6 +15,7 @@ import {
   paths,
   record,
   target,
+  words,
   type ProviderRequest,
 } from "./AdProviderData.ts";
 import { metaFilters } from "./AdProviderRequests.ts";
@@ -181,14 +183,31 @@ function metaLanding(value: unknown) {
     : null;
 }
 
-function metaMatch(links: unknown[], advertiser: string, term: string, domain: string | null) {
+function metaMatch(
+  links: unknown[],
+  advertiser: string,
+  term: string,
+  domain: string | null,
+  visibleCard = false,
+) {
   const hosts = [...new Set(links.map(metaLanding).filter((host) => host !== null))];
-  const host = domain
-    ? hosts.find((candidate) => matchesHost(candidate, domain))
-    : hosts.length === 1
-      ? hosts[0]
-      : null;
-  return (domain ? Boolean(host) : matchesName(advertiser, term)) ? { host: host ?? null } : null;
+  if (domain) {
+    const host = hosts.find((candidate) => matchesHost(candidate, domain));
+    return host ? { host } : null;
+  }
+  const queryWords = words(term);
+  const linkedBrand = visibleCard
+    ? hosts.find((host) => {
+        const registered = domainInfo(host);
+        return (
+          registered?.isIcann === true &&
+          registered.domainWithoutSuffix !== null &&
+          words(registered.domainWithoutSuffix) === queryWords
+        );
+      })
+    : undefined;
+  if (!linkedBrand && !matchesName(advertiser, term)) return null;
+  return { host: linkedBrand ?? (hosts.length === 1 ? hosts[0]! : null) };
 }
 
 function publicMetaCopy(value: unknown, maximum: number) {
@@ -373,6 +392,7 @@ export async function meta(request: ProviderRequest, term: string, domain: strin
       advertiser,
       term,
       domain,
+      true,
     );
     if (!match) continue;
     const text = visibleMetaCopy(card);
