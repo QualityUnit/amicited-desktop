@@ -8,6 +8,11 @@ import { readWorkerMetaAds } from "./WorkerMetaAds.ts";
 const queryUrl =
   "https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&search_type=keyword_unordered&media_type=all&q=Airbnb";
 
+const cdnHost = "scontent.fbts6-1.fna.fbcdn.net";
+const creativeImage = `https://${cdnHost}/v/t39.30808-6/123_456_789_n.jpg?_nc_ht=${cdnHost.slice(0, -".fbcdn.net".length)}&oh=valid_signature&oe=ABCDEF12`;
+const avatarImage = creativeImage.replace("123_456", "124_456");
+const escapedCreativeImage = creativeImage.replaceAll("&", "&amp;");
+
 const browserUrl = `${queryUrl}&is_targeted_country=false&sort_data[mode]=total_impressions&sort_data[direction]=desc`;
 
 function setup({ url = queryUrl, guest = false }: { url?: string; guest?: boolean } = {}) {
@@ -168,7 +173,8 @@ it("extracts a visible linked-brand card and its CTA from the isolated worker DO
         <span>Library ID: ${315137118208088 + index}</span>
         <span>Started running on Feb 28, 2024</span>
         <a href="/ubudzenriverhouse/">Ubud Zen River House</a>
-        <div role="button"><video></video></div>
+        <a href="/ubudzenriverhouse/"><img width="220" height="220" alt="Profile picture" src="${avatarImage}"></a>
+        <div role="button"><video width="260" height="160" poster="${creativeImage}"></video></div>
         <a role="button" href="https://l.facebook.com/l.php?u=${destination}">Book now</a>
         <a hidden href="https://www.airbnb.com/">Hidden link</a>
       </article>`;
@@ -199,6 +205,8 @@ it("extracts a visible linked-brand card and its CTA from the isolated worker DO
     expect(html).toContain("Ubud Zen River House");
     expect(html).toContain("Started running on Feb 28, 2024");
     expect(html).toContain("<video></video>");
+    expect(html).toContain(`<img data-ad-preview-image="${escapedCreativeImage}">`);
+    expect(html).not.toContain("124_456_789_n.jpg");
     expect(html).toContain('href="https://www.airbnb.com/"');
     expect(html).not.toContain("315137118208089");
     expect(html).not.toContain("315137118208090");

@@ -67,7 +67,7 @@ const platforms = [
 
 const sourceStatus = {
   live: { label: "Live source", variant: "success" },
-  external: { label: "Search on platform", variant: "secondary" },
+  external: { label: "Manual search", variant: "secondary" },
   unavailable: { label: "Search failed", variant: "warning" },
 } as const;
 
@@ -255,13 +255,18 @@ export function AdLibrarySearchPanel({
   const waiting = phase === "queued" || phase === "running";
   const sources = result?.sources ?? [];
   const submittedPlatform = currentSearch?.input?.platform;
-  const selectedSource = sources.find((source) => source.platform === submittedPlatform);
-  const orderedSources = selectedSource
-    ? [selectedSource, ...sources.filter((source) => source !== selectedSource)]
-    : sources;
-  const searchedSources = submittedPlatform
-    ? sources.filter((source) => source === selectedSource)
-    : sources;
+  const attempted = sources.filter((source) => source.pending || source.status !== "external");
+  const selectedSource = submittedPlatform
+    ? sources.find((source) => source.platform === submittedPlatform)
+    : linkedSearchId && attempted.length === 1
+      ? attempted[0]
+      : undefined;
+  const searchedSources = selectedSource
+    ? [selectedSource]
+    : [
+        ...attempted,
+        ...sources.filter((source) => !source.pending && source.status === "external"),
+      ];
   const searchedSuccessfully = searchedSources.some(
     (source) => source.status === "live" && !source.pending,
   );
@@ -309,7 +314,7 @@ export function AdLibrarySearchPanel({
         waiting={waiting}
         searchedSuccessfully={searchedSuccessfully}
         emptyNote={selectedSource?.note}
-        sources={orderedSources}
+        sources={searchedSources}
       >
         {(!result || waiting) && (
           <p className="text-sm text-muted-foreground">
@@ -432,11 +437,14 @@ function AdLibraryResults({
                           type="button"
                           aria-pressed={adKey(ad) === adKey(selected)}
                           onClick={() => setSelectedId(adKey(ad))}
-                          className="flex w-full flex-col gap-1 rounded-md p-2 text-left text-sm hover:bg-muted aria-pressed:bg-muted"
+                          className="flex w-full items-center gap-3 rounded-md p-2 text-left text-sm hover:bg-muted aria-pressed:bg-muted"
                         >
-                          <span className="line-clamp-2 font-medium">{ad.title}</span>
-                          <span className="text-xs text-muted-foreground">
-                            {ad.advertiser} · {platformLabel(ad.platform)}
+                          <CreativePreview ad={ad} thumbnail />
+                          <span className="flex min-w-0 flex-col gap-1">
+                            <strong className="line-clamp-2 font-medium">{ad.title}</strong>
+                            <span className="text-xs text-muted-foreground">
+                              {ad.advertiser} · {platformLabel(ad.platform)}
+                            </span>
                           </span>
                         </button>
                       </li>
@@ -529,13 +537,29 @@ function PublicLink({ url, children }: { url: string; children: string }) {
   );
 }
 
-function CreativeImage({ src }: { src: string }) {
+function CreativePreview({
+  ad,
+  thumbnail = false,
+}: {
+  ad: AdLibraryCreative;
+  thumbnail?: boolean;
+}) {
+  const image = publicAdCreativeImage(ad.platform, ad.image_url);
+  return image ? <CreativeImage key={image} src={image} thumbnail={thumbnail} /> : null;
+}
+
+function CreativeImage({ src, thumbnail }: { src: string; thumbnail: boolean }) {
   const [unavailable, setUnavailable] = useState(false);
+  if (unavailable && thumbnail) return null;
   return unavailable ? (
     <p className="text-xs text-muted-foreground">Image preview unavailable.</p>
   ) : (
     <img
-      className="max-h-72 w-full rounded-md object-contain"
+      className={
+        thumbnail
+          ? "size-12 shrink-0 rounded-md object-cover"
+          : "max-h-72 w-full rounded-md object-contain"
+      }
       src={src}
       alt=""
       loading="lazy"
@@ -547,7 +571,6 @@ function CreativeImage({ src }: { src: string }) {
 }
 
 function CreativeDetails({ ad }: { ad: AdLibraryCreative }) {
-  const image = publicAdCreativeImage(ad.platform, ad.image_url);
   return (
     <article aria-label="Creative details" className="space-y-4 rounded-lg border p-4 text-sm">
       <div>
@@ -555,7 +578,7 @@ function CreativeDetails({ ad }: { ad: AdLibraryCreative }) {
         <h3 className="font-semibold">{ad.title}</h3>
         <p className="text-muted-foreground">{ad.advertiser}</p>
       </div>
-      {image && <CreativeImage key={image} src={image} />}
+      <CreativePreview ad={ad} />
       {ad.text && <p className="whitespace-pre-wrap">{ad.text}</p>}
       <dl className="grid gap-2 text-xs sm:grid-cols-2">
         {[

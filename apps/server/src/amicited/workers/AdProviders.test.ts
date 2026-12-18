@@ -313,7 +313,9 @@ describe("desktop public ad discovery", () => {
                   start_date: "2026-11-22",
                   pin_data: {
                     title: "Celebrate beautifully.",
-                    image_link: "https://images.example.com/data",
+                    image_link: pathname.endsWith("/1")
+                      ? "https://i.pinimg.com/originals/ab/cd/ef/0123456789abcdef0123456789abcdef.jpg"
+                      : "https://i.pinimg.com/originals/ab/cd/ef/0123456789abcdef0123456789abcdef.jpg?trace=private",
                   },
                 },
               },
@@ -323,10 +325,11 @@ describe("desktop public ad discovery", () => {
     expect(result.unavailable).toBe(false);
     expect(result.ads.map((entry) => entry.ad_id)).toEqual(["1", "2", "3", "4"]);
     expect(result.ads[0]).toMatchObject({
-      image_url: null,
+      image_url: "https://i.pinimg.com/originals/ab/cd/ef/0123456789abcdef0123456789abcdef.jpg",
       first_seen: "2026-11-22",
       source_url: "https://ads.pinterest.com/ads-repository/1/",
     });
+    expect(result.ads.slice(1).map(({ image_url }) => image_url)).toEqual([null, null, null]);
     expect(request).toHaveBeenCalledTimes(5);
     expect(
       await discoverAds({ platform: "pinterest", query: "Airbnb" }, () =>
@@ -366,6 +369,41 @@ describe("desktop public ad discovery", () => {
         }),
       ],
     });
+  });
+
+  it("only imports approved image attributes from a verified Meta creative card", async () => {
+    const host = "scontent.fbts6-1.fna.fbcdn.net";
+    const source = `https://${host}/v/t39.30808-6/123_456_789_n.jpg?_nc_ht=${host}&oh=signed_value&oe=ABCDEF12`;
+    const tag = (value: string) =>
+      `<img data-ad-preview-image="${value.replaceAll("&", "&amp;")}">`;
+    const variations = [
+      { id: 12345001, media: tag(source) },
+      { id: 12345002, media: tag(source + "&oh=duplicate") },
+      { id: 12345003, media: tag(source.replace("_nc_ht=", "_nc_ht=wrong.")) },
+      { id: 12345004, media: tag(source.replace(host, host + ".example")) },
+      { id: 12345005, media: tag(source.replace("https://", "https://user@")) },
+      { id: 12345006, media: tag(source.replace("_n.jpg", "_n.png")) },
+      { id: 12345007, media: tag(source.replace("signed_value", "%3C")) },
+      { id: 12345008, media: tag(source.replace("oe=ABCDEF12", "oe=invalid")) },
+      { id: 12345009, media: tag(source.replace("https://", "http://")) },
+      { id: 12345010, media: tag(source + "#fragment") },
+      { id: 12345011, media: tag(source.replace("/v/", ":443/v/")) },
+      { id: 12345012, media: tag(source.replace("oh=signed_value", "unknown=value")) },
+      { id: 12345013, media: `<img src="${source.replaceAll("&", "&amp;")}">` },
+    ];
+    const request = vi.fn(
+      async () =>
+        `<main>${variations
+          .map(
+            ({ id, media }) =>
+              `<article><p>Library ID: ${id}</p><a href="/airbnb/">Airbnb</a>${media}</article>`,
+          )
+          .join("")}</main>`,
+    );
+    const result = await discoverAds({ platform: "meta", query: "Airbnb" }, request);
+    expect(result.ads.map(({ image_url }) => image_url)).toEqual([source, ...Array(12).fill(null)]);
+    expect(result.ads[0]?.format).toBe("image");
+    expect(request).toHaveBeenCalledOnce();
   });
 
   it("reads only verifiable public Meta HTML and ignores hidden or unrelated cards", async () => {

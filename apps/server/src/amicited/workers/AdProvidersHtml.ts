@@ -1,3 +1,4 @@
+import { publicAdCreativeImage } from "@amicited/cloud-client/adLibrary";
 import { MAX_AD_DISCOVERY_RESULTS } from "./WorkerProtocol.ts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -76,13 +77,18 @@ function cardData(node: Html.Node) {
   const text: string[] = [];
   let video = false;
   let image = false;
+  let imageUrl: string | null = null;
   for (const child of visible(node)) {
     if (child.nodeName === "#text" && "value" in child) text.push(child.value);
     else if ("tagName" in child && child.tagName === "a") links.push(child);
     else if ("tagName" in child && child.tagName === "video") video = true;
-    else if ("tagName" in child && child.tagName === "img" && !child.attrs.length) image = true;
+    else if ("tagName" in child && child.tagName === "img") {
+      const url = publicAdCreativeImage("meta", attr(child, "data-ad-preview-image"));
+      imageUrl ??= url;
+      image ||= Boolean(url) || child.attrs.length === 0;
+    }
   }
-  return { links, text: field(text.join(" "), 120_000), video, image };
+  return { links, text: field(text.join(" "), 120_000), video, image, imageUrl };
 }
 
 function limited(value: unknown, maximum: number): unknown[] {
@@ -438,6 +444,7 @@ export async function meta(request: ProviderRequest, term: string, domain: strin
           : `${shortenedMetaTitle(advertiser, 96 - suffix.length)}${suffix}`,
         text,
         format,
+        image_url: data.imageUrl,
         country: "US",
         first_seen: cardDate(data.text, "Started running on"),
         last_seen: cardDate(data.text, "Ended on"),

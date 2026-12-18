@@ -70,7 +70,7 @@ it("shows queued status and personal worker setup after starting a search", asyn
     .toHaveAttribute("href", "/settings/general#background-workers");
   await screen.getByText("Public sources").click();
   await expect.element(screen.getByText("Searching…", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("Search on platform")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Manual search")).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Search ads" }).click();
   await act(() => vi.advanceTimersByTimeAsync(3500));
   expect(poll).toHaveBeenCalledWith(searchId);
@@ -106,7 +106,20 @@ it("loads an existing search, hides it when the link changes, and starts a fresh
   );
   await using screen = await render(panel(searchId), { router: `/ad-library?search=${searchId}` });
   await expect.element(screen.getByText("Loading search results…")).toBeVisible();
-  await act(() => resolveExisting({ ...job, state: "complete", ads: [ad] }));
+  await act(() =>
+    resolveExisting({
+      ...job,
+      state: "complete",
+      ads: [ad],
+      sources: [
+        { ...metaSource, status: "live" },
+        { ...metaSource, platform: "apple", name: "Apple" },
+      ],
+    }),
+  );
+  await screen.getByText("Public sources").click();
+  await expect.element(screen.getByRole("link", { name: "Meta" })).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: "Apple" })).not.toBeInTheDocument();
   await expect.element(screen.getByText("Public creative copy")).toBeVisible();
   expect(poll).toHaveBeenCalledWith(searchId);
   expect(start).not.toHaveBeenCalled();
@@ -200,7 +213,35 @@ it("reveals more fetched ads without another request and resets the page for a n
     .not.toBeInTheDocument();
 });
 
+function capturePreviewUrls() {
+  const setAttribute = Element.prototype.setAttribute;
+  const mount = vi.spyOn(HTMLImageElement.prototype, "src", "set").mockImplementation(function (
+    this: HTMLImageElement,
+    value,
+  ) {
+    this.dataset.testSrc = value;
+  });
+  const attribute = vi.spyOn(Element.prototype, "setAttribute").mockImplementation(function (
+    this: Element,
+    name,
+    value,
+  ) {
+    setAttribute.call(
+      this,
+      this.tagName === "IMG" && name === "src" ? "data-test-src" : name,
+      value,
+    );
+  });
+  return {
+    [Symbol.dispose]() {
+      attribute.mockRestore();
+      mount.mockRestore();
+    },
+  };
+}
+
 it("filters fetched results by creative facts and keeps unknown dates only with unrestricted dates", async () => {
+  using _images = capturePreviewUrls();
   const adImage = "https://is5-ssl.mzstatic.com/image/thumb/creative.png";
   const ads: AdLibraryCreative[] = [
     {
@@ -259,7 +300,7 @@ it("filters fetched results by creative facts and keeps unknown dates only with 
     list
       .getByRole("button")
       .elements()
-      .map((button) => button.firstElementChild?.textContent);
+      .map((button) => button.querySelector("strong")?.textContent);
   await expect.element(list.getByRole("button", { name: /Unknown day/ })).toBeVisible();
   await pick("Advertiser", "Airbnb");
   await pick("Format", "video");
@@ -313,21 +354,7 @@ it("shows only the allowlisted LinkedIn preview and preserves the creative link 
       },
     ],
   }));
-  const setAttribute = Element.prototype.setAttribute;
-  using _preventImageMountRequest = vi
-    .spyOn(HTMLImageElement.prototype, "src", "set")
-    .mockImplementation(function (this: HTMLImageElement, value) {
-      this.dataset.testSrc = value;
-    });
-  using _preventImageRequest = vi
-    .spyOn(Element.prototype, "setAttribute")
-    .mockImplementation(function (this: Element, name, value) {
-      setAttribute.call(
-        this,
-        this.tagName === "IMG" && name === "src" ? "data-test-src" : name,
-        value,
-      );
-    });
+  using _images = capturePreviewUrls();
   await using screen = await render(
     <AdLibrarySearchPanel workspaceId={workspaceId} startSearch={start} pollSearch={vi.fn()} />,
     { router: "/ad-library" },
@@ -336,6 +363,12 @@ it("shows only the allowlisted LinkedIn preview and preserves the creative link 
   await screen.getByRole("button", { name: "Search ads" }).click();
   const details = screen.getByRole("article", { name: "Creative details" });
   await expect.element(details).toBeVisible();
+  const previews = screen
+    .getByRole("list", { name: "Public ads" })
+    .element()
+    .querySelectorAll("img");
+  expect(previews).toHaveLength(1);
+  expect(previews[0]?.getAttribute("data-test-src")).toBe(adImage);
   const image = details.element().querySelector("img");
   expect(image?.getAttribute("data-test-src")).toBe(adImage);
   expect(image?.getAttribute("referrerpolicy")).toBe("no-referrer");
@@ -471,7 +504,8 @@ it("offers the selected platform's manual source even if another source searched
     platform: "temu",
     requestId: expect.any(String),
   });
-  await expect.element(screen.getByText("Search on platform")).toBeVisible();
+  await expect.element(screen.getByText("Manual search")).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: "Meta" })).not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("link").first())
     .toHaveAttribute("href", "https://ads.temu.com/library");

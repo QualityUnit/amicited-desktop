@@ -1,3 +1,4 @@
+import { publicAdCreativeImage } from "@amicited/cloud-client/adImage";
 import type { WebContents } from "electron";
 import { parse as parseDomain } from "tldts";
 
@@ -149,14 +150,40 @@ function readPublicCards(maxCards: number) {
         break;
       }
     }
-    const video = Array.from(card.querySelectorAll("video"))
+    const videos = Array.from(card.querySelectorAll("video"))
       .slice(0, 12)
-      .some((element) => isShown(element, true));
-    const image = Array.from(card.querySelectorAll("img"))
+      .filter((element) => isShown(element, true));
+    const images = Array.from(card.querySelectorAll("img"))
       .slice(0, 24)
-      .some((element) => isShown(element, true) && element.getBoundingClientRect().width > 100);
+      .flatMap((element) => {
+        if (!isShown(element, true)) return [];
+        const { width, height } = element.getBoundingClientRect();
+        const owner = element.closest("a[href]")?.getAttribute("href") ?? "";
+        if (
+          width <= 100 ||
+          /profile picture|avatar/i.test(element.alt) ||
+          /^(?:https:\/\/(?:www[.])?facebook[.]com)?\/[a-z0-9._-]+\/?(?:[?#].*)?$/i.test(owner)
+        )
+          return [];
+        return [{ source: element.getAttribute("src"), area: width * height }];
+      })
+      .sort((left, right) => right.area - left.area);
+    const previews = [
+      ...videos.map((element) => element.getAttribute("poster")),
+      ...images.map(({ source }) => source),
+    ]
+      .filter((source) => source?.startsWith("https://scontent") && source.length <= 2048)
+      .slice(0, 3);
     seen.add(id);
-    cards.push({ id, links, text, started, video, image });
+    cards.push({
+      id,
+      links,
+      text,
+      started,
+      video: videos.length > 0,
+      image: images.length > 0,
+      previews,
+    });
   }
   return { url: location.href, cards };
 }
@@ -235,7 +262,7 @@ function inertHtml(rows: unknown, query: string) {
   const articles: string[] = [];
   const ids = new Set<string>();
   for (const value of rows.slice(0, MAX_CARDS)) {
-    const { id, links, text, started, video, image } = object(value);
+    const { id, links, text, started, video, image, previews } = object(value);
     if (typeof id !== "string" || !AD_ID.test(id) || ids.has(id) || !Array.isArray(links)) continue;
     const advertisers = new Map<string, string>();
     const destinations = new Set<string>();
@@ -270,7 +297,18 @@ function inertHtml(rows: unknown, query: string) {
     ids.add(id);
     const copy = escape(body);
     const date = typeof started === "string" && STARTED.test(started) ? `<p>${started}</p>` : "";
-    const media = `${video === true ? "<video></video>" : ""}${image === true ? "<img>" : ""}`;
+    const preview = Array.isArray(previews)
+      ? previews
+          .slice(0, 3)
+          .map((url) => publicAdCreativeImage("meta", url))
+          .find(Boolean)
+      : null;
+    const imageMarkup = preview
+      ? `<img data-ad-preview-image="${escape(preview)}">`
+      : image === true
+        ? "<img>"
+        : "";
+    const media = `${video === true ? "<video></video>" : ""}${imageMarkup}`;
     const landing = [...destinations]
       .slice(0, 10)
       .map((url) => `<a href="${escape(url)}">Visit website</a>`)

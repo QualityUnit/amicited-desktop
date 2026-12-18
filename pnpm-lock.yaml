@@ -355,6 +355,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@amicited/cloud-client':
+        specifier: workspace:*
+        version: link:../../packages/amicited-cloud
       '@amicited/identity':
         specifier: workspace:*
         version: link:../../packages/amicited-identity

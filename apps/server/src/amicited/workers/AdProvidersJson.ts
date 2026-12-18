@@ -335,6 +335,7 @@ export async function pinterest(request: ProviderRequest, term: string, domain: 
         title: field(creative.title) || text.slice(0, 256) || advertiser,
         text: text || null,
         country: country || null,
+        image_url: publicAdCreativeImage("pinterest", creative.image_link),
         format: creative.video_link ? "Video" : creative.image_link ? "Image" : "Pinterest ad",
         first_seen: dateField(details.start_date),
         last_seen: dateField(details.end_date),
