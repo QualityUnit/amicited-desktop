@@ -122,7 +122,11 @@ export function WorkerSettingsPanel({
       title="Background workers"
       id="background-workers"
       headerAction={
-        <Button size="compact" variant="outline" render={<Link to="/usage" />}>
+        <Button
+          size="compact"
+          variant="outline"
+          render={<Link to="/usage" search={{ tab: "workers" }} />}
+        >
           Worker earnings
         </Button>
       }

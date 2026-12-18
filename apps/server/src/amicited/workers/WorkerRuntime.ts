@@ -1,6 +1,9 @@
 import {
   defaultWorkerSettings,
   WorkerActivity,
+  WorkerAdPlatform,
+  WorkerAdSearchId,
+  WorkerDiagnostic,
   WorkerEarnings,
   WorkerHistory,
   type WorkerProfileName,
@@ -15,6 +18,7 @@ import * as Option from "effect/Option";
 import type { WorkerBrowser, WorkerView } from "./WorkerBrowser.ts";
 import type { WorkerHostSnapshot } from "./WorkerHost.ts";
 import {
+  AdDiscoveryResult,
   CloudEarnings,
   WORKER_EXCHANGE_LIMIT,
   WORKER_INPUT_LIMIT,
@@ -32,6 +36,15 @@ const MAX_INPUT_BYTES = WORKER_EXCHANGE_LIMIT * WORKER_INPUT_LIMIT;
 const SUBMISSION_RECOVERY_MS = 48 * 60 * 60 * 1_000;
 const EARNINGS_INTERVAL_MS = 30_000;
 
+const ExecutionTiming = Schema.Struct({
+  finishedAt: WorkerHistory.fields.finishedAt,
+  durationMs: WorkerHistory.fields.durationMs.schema,
+});
+type ExecutionTiming = typeof ExecutionTiming.Type;
+type HistoryDetails = Partial<
+  Pick<WorkerHistory, "adDiscovery" | "community" | "durationMs" | "finishedAt">
+>;
+
 const Pending = Schema.Struct({
   workspace: Schema.String,
   assignment: Schema.Struct({
@@ -40,10 +53,26 @@ const Pending = Schema.Struct({
     expires_at: Schema.String,
     kind: WorkerAssignment.fields.kind,
     community: Schema.Boolean,
+    adPlatform: Schema.optionalKey(WorkerAdPlatform),
+    adSearchId: Schema.optionalKey(WorkerAdSearchId),
   }),
   submission: WorkerSubmission,
+  timing: Schema.optionalKey(ExecutionTiming),
 });
 type Pending = typeof Pending.Type;
+const isAdDiscoveryResult = Schema.is(AdDiscoveryResult);
+
+function adHistory(entry: Pending, accepted: boolean): WorkerHistory["adDiscovery"] {
+  const { kind, community, adPlatform, adSearchId } = entry.assignment;
+  if (kind !== "ads.discover" || community || !adPlatform) return undefined;
+  const result = entry.submission.result;
+  if (!accepted || !isAdDiscoveryResult(result)) return { platform: adPlatform, outcome: "failed" };
+  const identity = { platform: adPlatform, ...(adSearchId ? { searchId: adSearchId } : {}) };
+  return result.unavailable
+    ? { ...identity, outcome: result.reason === "access_denied" ? "access_denied" : "unavailable" }
+    : { ...identity, outcome: "completed", matchCount: result.ads.length };
+}
+
 const Ledger = Schema.Record(Schema.String, Schema.Number);
 export const WorkerState = Schema.Struct({
   deviceId: Schema.String.check(Schema.isUUID(4)),
@@ -54,6 +83,7 @@ export const WorkerState = Schema.Struct({
   pending: Schema.Array(Pending),
   history: Schema.Record(Schema.String, Schema.Array(WorkerHistory)),
   earnings: Schema.Record(Schema.String, WorkerEarnings),
+  diagnostics: Schema.optionalKey(Schema.Record(Schema.String, WorkerDiagnostic)),
 });
 export type WorkerState = typeof WorkerState.Type;
 
@@ -298,9 +328,14 @@ export class WorkerRuntime {
   snapshot(): WorkerSnapshot {
     const partition = this.partition;
     const earnings = partition ? (this.state.earnings[partition] ?? null) : null;
+    const lastFailure = partition ? this.state.diagnostics?.[partition] : undefined;
     const enabled = this.options.supported;
     const running = enabled && this.state.running && this.optedIn;
     const blocked = running ? this.executionBlock() : null;
+    const retryAt =
+      running && !blocked && this.failures > 0
+        ? Option.getOrUndefined(Option.map(DateTime.make(this.exchangeAt), DateTime.formatIso))
+        : undefined;
     const maxWorkers = enabled ? (this.limits?.workers ?? 0) : 0;
     const slots = new Set([
       ...Array.from({ length: maxWorkers }, (_, index) => index + 1),
@@ -330,6 +365,8 @@ export class WorkerRuntime {
             (running
               ? (this.error ?? (this.taskFailed ? "A worker could not finish its task." : null))
               : null)),
+      ...(lastFailure ? { lastFailure } : {}),
+      ...(retryAt ? { retryAt } : {}),
       profile: this.profile(),
       bytesToday: this.dailyBytes,
       remainingBytes: this.remaining,
@@ -388,7 +425,7 @@ export class WorkerRuntime {
       active.controller.abort();
       this.active.delete(slot);
       this.latest.delete(slot);
-      this.record(active.assignment, "cancelled");
+      this.record(active.assignment, "cancelled", { community: isCommunity(active.assignment) });
     }
   }
 
@@ -512,9 +549,20 @@ export class WorkerRuntime {
     return this.snapshot();
   }
 
+  private recordFailure(diagnostic: WorkerDiagnostic) {
+    const partition = this.partition;
+    if (!partition) return;
+    this.state = {
+      ...this.state,
+      diagnostics: { ...this.state.diagnostics, [partition]: diagnostic },
+    };
+    void this.persist().catch(() => undefined);
+  }
+
   private record(
     assignment: Pick<WorkerAssignment, "assignment_id" | "slot" | "kind">,
     status: WorkerHistory["status"],
+    details?: HistoryDetails,
   ) {
     const partition = this.partition;
     if (!partition) return;
@@ -524,6 +572,7 @@ export class WorkerRuntime {
       kind: assignment.kind,
       status,
       finishedAt: DateTime.formatIso(DateTime.makeUnsafe(this.options.now())),
+      ...details,
     };
     this.state = {
       ...this.state,
@@ -549,7 +598,10 @@ export class WorkerRuntime {
     for (const pending of current) {
       this.releases.add(pending.assignment.assignment_id);
       this.active.delete(pending.assignment.slot);
-      this.record(pending.assignment, "cancelled");
+      this.record(pending.assignment, "cancelled", {
+        ...pending.timing,
+        community: pending.assignment.community,
+      });
     }
   }
 
@@ -570,7 +622,8 @@ export class WorkerRuntime {
     this.releases.clear();
     this.resetExchange();
     this.account = account;
-    if (account && this.state.owner !== account.owner) {
+    const ownerChanged = account !== undefined && this.state.owner !== account.owner;
+    if (ownerChanged) {
       this.state = {
         ...this.state,
         owner: account.owner,
@@ -587,12 +640,12 @@ export class WorkerRuntime {
             }
           : {}),
       };
-      await this.persistOrPause();
     }
     const partition = this.partition;
     this.earningsAt = 0;
     this.earningsStatus = partition && this.state.earnings[partition] ? "stale" : "unavailable";
     this.publish();
+    if (ownerChanged) await this.persistOrPause();
   }
 
   async refreshBrowser() {
@@ -640,7 +693,7 @@ export class WorkerRuntime {
         Date.parse(active.assignment.expires_at) <= now
       ) {
         active.controller.abort();
-        this.finish(active.assignment, "failed");
+        this.finish(active.assignment, "failed", { community: isCommunity(active.assignment) });
       }
     }
     const duration = now - this.lastRateAt;
@@ -680,12 +733,21 @@ export class WorkerRuntime {
           )
             return;
           this.failures += 1;
-          this.error = "Unable to reach the worker queue. Retrying automatically.";
-          const retryAfter = isWorkerNetworkError(error) ? error.retryAfterSeconds * 1000 : 0;
+          const networkError = isWorkerNetworkError(error) ? error : undefined;
+          const failedAt = this.options.now();
+          const httpStatus = networkError?.status;
+          this.error = httpStatus
+            ? `Worker queue returned HTTP ${httpStatus}. Retrying automatically.`
+            : "Unable to reach the worker queue. Retrying automatically.";
+          this.recordFailure({
+            category: "queue",
+            ...(httpStatus ? { httpStatus } : {}),
+            failedAt: DateTime.formatIso(DateTime.makeUnsafe(failedAt)),
+          });
           this.exchangeAt =
-            now +
+            failedAt +
             Math.max(
-              retryAfter,
+              (networkError?.retryAfterSeconds ?? 0) * 1000,
               Math.min(60_000, 1_000 * 2 ** this.failures) * (1 + this.options.jitter()),
             );
         }
@@ -835,7 +897,9 @@ export class WorkerRuntime {
         entry.workspace === partition &&
         Date.parse(entry.assignment.expires_at) + SUBMISSION_RECOVERY_MS <= now,
     );
-    for (const { assignment } of expired) this.finish(assignment, "failed");
+    for (const { assignment, timing } of expired) {
+      this.finish(assignment, "failed", { ...timing, community: assignment.community });
+    }
     const queued = this.state.pending.filter((entry) => entry.workspace === partition);
     const pending = queued.slice(0, WORKER_EXCHANGE_LIMIT);
     const occupied = new Set([
@@ -900,10 +964,13 @@ export class WorkerRuntime {
           (item) => item.assignment.assignment_id === acknowledgement.assignment_id,
         )
       ) {
-        this.finish(
-          entry.assignment,
-          acknowledgement.status === "accepted" ? "completed" : "failed",
-        );
+        const accepted = acknowledgement.status === "accepted";
+        const adDiscovery = adHistory(entry, accepted);
+        this.finish(entry.assignment, accepted ? "completed" : "failed", {
+          ...entry.timing,
+          community: entry.assignment.community,
+          ...(adDiscovery ? { adDiscovery } : {}),
+        });
         this.earningsAt = 0;
         this.exchangeAt = 0;
       }
@@ -921,6 +988,10 @@ export class WorkerRuntime {
         const ref = decodeAssignmentRef(raw);
         if (Option.isSome(ref)) this.releases.add(ref.value.assignment_id);
         this.taskFailed = true;
+        this.recordFailure({
+          category: "task",
+          failedAt: DateTime.formatIso(DateTime.makeUnsafe(this.options.now())),
+        });
         continue;
       }
       const assignment = decoded.value;
@@ -955,15 +1026,24 @@ export class WorkerRuntime {
   private finish(
     assignment: Pick<WorkerAssignment, "assignment_id" | "slot" | "kind">,
     status: WorkerHistory["status"],
+    details?: HistoryDetails,
   ) {
-    if (status === "failed") this.taskFailed = true;
+    if (status === "failed") {
+      this.taskFailed = true;
+      this.recordFailure({
+        category: "task",
+        slot: assignment.slot,
+        taskKind: assignment.kind,
+        failedAt: DateTime.formatIso(DateTime.makeUnsafe(this.options.now())),
+      });
+    }
     this.state = {
       ...this.state,
       pending: this.state.pending.filter(
         (pending) => pending.assignment.assignment_id !== assignment.assignment_id,
       ),
     };
-    this.record(assignment, status);
+    this.record(assignment, status, details);
     const { slot } = assignment;
     const active = this.active.get(slot);
     if (active && active.assignment.assignment_id !== assignment.assignment_id) return;
@@ -981,6 +1061,10 @@ export class WorkerRuntime {
   private start(assignment: WorkerAssignment, partition: string) {
     this.taskFailed = false;
     const { slot, kind, assignment_id } = assignment;
+    const community = isCommunity(assignment);
+    const adPlatform =
+      kind === "ads.discover" && !community ? assignment.input.discovery?.platform : undefined;
+    const adSearchId = adPlatform ? assignment.input.search_id : undefined;
     const controller = new AbortController();
     const active: Active = {
       assignment,
@@ -992,6 +1076,7 @@ export class WorkerRuntime {
         step: "loading",
         startedAt: DateTime.formatIso(DateTime.makeUnsafe(this.options.now())),
         viewerAllowed: assignment.input.viewer_allowed === true,
+        ...(adPlatform ? { adPlatform } : {}),
         ...(assignment.estimated_reward_credits && assignment.estimated_reward_credits > 0
           ? { estimatedRewardCredits: assignment.estimated_reward_credits }
           : {}),
@@ -1026,6 +1111,15 @@ export class WorkerRuntime {
           }
         : undefined;
     const execution = (async () => {
+      const started = this.options.now();
+      const elapsed = () => {
+        const finished = this.options.now();
+        return {
+          durationMs: Math.max(0, Math.round(finished - started)),
+          finishedAt: DateTime.formatIso(DateTime.makeUnsafe(finished)),
+        };
+      };
+      let timing: ExecutionTiming | undefined;
       try {
         const result = await this.options.browser.execute(
           assignment,
@@ -1043,6 +1137,7 @@ export class WorkerRuntime {
           metaProfile,
         );
         if (controller.signal.aborted || this.active.get(slot) !== active) return;
+        timing = elapsed();
         report("submitting");
         this.state = {
           ...this.state,
@@ -1055,17 +1150,20 @@ export class WorkerRuntime {
                 kind,
                 slot,
                 expires_at: active.assignment.expires_at,
-                community: isCommunity(assignment),
+                community,
+                ...(adPlatform ? { adPlatform } : {}),
+                ...(adSearchId ? { adSearchId } : {}),
               },
               submission: { assignment_id, result },
+              timing,
             },
           ],
         };
         await this.persistOrPause();
-        this.exchangeAt = 0;
+        if (this.failures === 0) this.exchangeAt = 0;
       } catch {
         if (controller.signal.aborted || this.active.get(slot) !== active) return;
-        this.finish(assignment, "failed");
+        this.finish(assignment, "failed", { ...(timing ?? elapsed()), community });
         this.releases.add(assignment_id);
       } finally {
         this.publish();

@@ -1,4 +1,10 @@
-import type { WorkerActivity, WorkerKind, WorkerSnapshot } from "@amicited/cloud-client/workers";
+import type {
+  WorkerActivity,
+  WorkerAdPlatform,
+  WorkerHistory,
+  WorkerKind,
+  WorkerSnapshot,
+} from "@amicited/cloud-client/workers";
 import { makeWindow } from "@t3tools/shared/usageFormat";
 
 export const workerKinds = {
@@ -11,6 +17,53 @@ export const workerKinds = {
   "website.extract_structured_data": "Structured data",
   "website.check_broken_links": "Broken links",
 } satisfies Record<WorkerKind, string>;
+
+export const workerAdPlatforms = {
+  apple: "Apple",
+  booking: "Booking.com",
+  google: "Google",
+  linkedin: "LinkedIn",
+  meta: "Meta",
+  microsoft: "Microsoft",
+  pinterest: "Pinterest",
+  snapchat: "Snapchat",
+} satisfies Record<WorkerAdPlatform, string>;
+
+export function adSearchOutcome(ad: NonNullable<WorkerHistory["adDiscovery"]>) {
+  const platform = workerAdPlatforms[ad.platform];
+  switch (ad.outcome) {
+    case "completed":
+      return `${platform} · ${ad.matchCount === 0 ? "No matches" : ad.matchCount === 1 ? "1 ad found" : `${ad.matchCount} ads found`}`;
+    case "access_denied":
+      return `${platform} · Access denied`;
+    case "unavailable":
+      return `${platform} · Source unavailable`;
+    case "failed":
+      return `${platform} · Search failed`;
+  }
+}
+
+const AD_SEARCH_INDICATOR_WINDOW = 30 * 60_000;
+
+export function latestAdSearch(history: readonly WorkerHistory[], now: string) {
+  const cutoff = Date.parse(now) - AD_SEARCH_INDICATOR_WINDOW;
+  const recent = history.filter((item) => Date.parse(item.finishedAt) >= cutoff);
+  const latest = recent.find((item) => item.adDiscovery)?.adDiscovery;
+  if (
+    !latest ||
+    latest.outcome === "failed" ||
+    !latest.searchId ||
+    (latest.outcome === "completed" && latest.matchCount > 0)
+  )
+    return latest;
+  const withMatches = recent.find(
+    ({ adDiscovery }) =>
+      adDiscovery?.outcome === "completed" &&
+      adDiscovery.searchId === latest.searchId &&
+      adDiscovery.matchCount > 0,
+  )?.adDiscovery;
+  return withMatches ?? latest;
+}
 
 export const profileNames = {
   mobile: "Mobile data",

@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
+import { AdLibraryPoll } from "./adLibrary.ts";
 
 const websiteKinds = [
   "website.extract_content",
@@ -97,6 +98,34 @@ export const WorkerEarnings = Schema.Struct({
 });
 export type WorkerEarnings = typeof WorkerEarnings.Type;
 
+export const WorkerAdPlatform = Schema.Literals([
+  "apple",
+  "snapchat",
+  "meta",
+  "google",
+  "microsoft",
+  "pinterest",
+  "booking",
+  "linkedin",
+]);
+export type WorkerAdPlatform = typeof WorkerAdPlatform.Type;
+export const WorkerAdSearchId = AdLibraryPoll.fields.searchId;
+
+const WorkerAdActivity = { platform: WorkerAdPlatform };
+const WorkerAdAccepted = { ...WorkerAdActivity, searchId: Schema.optionalKey(WorkerAdSearchId) };
+const WorkerAdHistory = Schema.Union([
+  Schema.Struct({
+    ...WorkerAdAccepted,
+    outcome: Schema.Literal("completed"),
+    matchCount: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 })),
+  }),
+  Schema.Struct({
+    ...WorkerAdAccepted,
+    outcome: Schema.Literals(["unavailable", "access_denied"]),
+  }),
+  Schema.Struct({ ...WorkerAdActivity, outcome: Schema.Literal("failed") }),
+]);
+
 export const WorkerActivity = Schema.Struct({
   slot: Slot,
   assignmentId: Schema.NullOr(Schema.String),
@@ -113,6 +142,7 @@ export const WorkerActivity = Schema.Struct({
   startedAt: Schema.NullOr(Schema.String),
   viewerAllowed: Schema.Boolean,
   estimatedRewardCredits: Schema.optionalKey(Schema.Number),
+  adPlatform: Schema.optionalKey(WorkerAdPlatform),
 });
 export type WorkerActivity = typeof WorkerActivity.Type;
 
@@ -122,8 +152,28 @@ export const WorkerHistory = Schema.Struct({
   kind: WorkerKind,
   status: Schema.Literals(["completed", "failed", "cancelled"]),
   finishedAt: Schema.String,
+  durationMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  community: Schema.optionalKey(Schema.Boolean),
+  adDiscovery: Schema.optionalKey(WorkerAdHistory),
 });
 export type WorkerHistory = typeof WorkerHistory.Type;
+
+const HttpStatus = Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 599 }));
+
+export const WorkerDiagnostic = Schema.Union([
+  Schema.Struct({
+    category: Schema.Literal("queue"),
+    httpStatus: Schema.optionalKey(HttpStatus),
+    failedAt: Schema.String,
+  }),
+  Schema.Struct({
+    category: Schema.Literal("task"),
+    slot: Schema.optionalKey(Slot),
+    taskKind: Schema.optionalKey(WorkerKind),
+    failedAt: Schema.String,
+  }),
+]);
+export type WorkerDiagnostic = typeof WorkerDiagnostic.Type;
 
 export const WorkerSnapshot = Schema.Struct({
   supported: Schema.Boolean,
@@ -132,6 +182,8 @@ export const WorkerSnapshot = Schema.Struct({
   running: Schema.Boolean,
   status: Schema.Literals(["paused", "waiting", "active", "blocked", "failed"]),
   reason: Schema.NullOr(Schema.String),
+  lastFailure: Schema.optionalKey(WorkerDiagnostic),
+  retryAt: Schema.optionalKey(Schema.String),
   profile: Schema.Union([WorkerProfileName, Schema.Literal("unknown")]),
   bytesToday: Schema.Number,
   remainingBytes: Schema.NullOr(Schema.Number),

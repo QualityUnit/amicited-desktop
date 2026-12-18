@@ -1,4 +1,4 @@
-import { WorkerKind } from "@amicited/cloud-client/workers";
+import { WorkerAdPlatform, WorkerAdSearchId, WorkerKind } from "@amicited/cloud-client/workers";
 import * as Schema from "effect/Schema";
 
 export interface MetaWorkerProfile {
@@ -27,23 +27,13 @@ export const WORKER_EXCHANGE_LIMIT = 8;
 const bounded = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 const text = (max: number) => Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(max));
 const optionalText = (max: number) => Schema.optionalKey(Schema.NullOr(bounded(max)));
-const AdPlatform = Schema.Literals([
-  "apple",
-  "snapchat",
-  "meta",
-  "google",
-  "microsoft",
-  "pinterest",
-  "booking",
-  "linkedin",
-]);
 const AdDiscoveryInput = Schema.Struct({
   query: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200)),
-  platform: AdPlatform,
+  platform: WorkerAdPlatform,
 });
 export type AdDiscoveryInput = typeof AdDiscoveryInput.Type;
 export const AdRecord = Schema.Struct({
-  platform: AdPlatform,
+  platform: WorkerAdPlatform,
   ad_id: text(128),
   advertiser: text(256),
   domain: optionalText(253),
@@ -113,6 +103,7 @@ export const WorkerAssignment = Schema.Struct({
     html: SnapshotHtml,
     viewer_allowed: Schema.optionalKey(Schema.Boolean),
     discovery: Schema.optionalKey(Schema.NullOr(AdDiscoveryInput)),
+    search_id: Schema.optionalKey(Schema.NullOr(WorkerAdSearchId)),
     scan: Schema.optionalKey(Schema.NullOr(ScanInput)),
   }),
 }).check(

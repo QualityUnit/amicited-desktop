@@ -56,3 +56,24 @@ it("never enqueues an upload chunk rejected by the shared data allowance", async
     ),
   ).rejects.toThrow("Data allowance reached.");
 });
+
+it("preserves the queue status when its error response cannot be read", async () => {
+  const fetcher = vi.fn<typeof fetch>(
+    async () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            controller.error(new Error("private response body"));
+          },
+        }),
+        { status: 500, headers: { "retry-after": "3" } },
+      ),
+  );
+  const transport = workerTransport("https://example.com/v2/amicited/desktop-workers", fetcher);
+  await expect(
+    transport("exchange", {}, "token", new AbortController().signal, {
+      speed: () => null,
+      charge: async () => {},
+    }),
+  ).rejects.toMatchObject({ status: 500, retryAfterSeconds: 3 });
+});

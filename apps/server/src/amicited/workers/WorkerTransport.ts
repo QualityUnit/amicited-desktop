@@ -69,6 +69,14 @@ export function workerTransport(endpoint: string, fetcher: typeof fetch = fetch)
       });
     }
     const response = await fetcher(url, options);
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => undefined);
+      const retryAfter = Number(response.headers.get("retry-after"));
+      throw new WorkerNetworkError({
+        status: response.status,
+        retryAfterSeconds: Number.isSafeInteger(retryAfter) && retryAfter >= 0 ? retryAfter : 0,
+      });
+    }
     const reader = response.body?.getReader();
     const decoder = new TextDecoder("utf-8", { fatal: true });
     const output: string[] = [];
@@ -83,15 +91,8 @@ export function workerTransport(endpoint: string, fetcher: typeof fetch = fetch)
           if (total > MAX_RESPONSE_BYTES)
             throw new Error("Worker response exceeded the size limit.");
           await paceWorkerTransfer(chunk.value.length, "download", budget, signal);
-          if (response.ok) output.push(decoder.decode(chunk.value, { stream: true }));
+          output.push(decoder.decode(chunk.value, { stream: true }));
         }
-      }
-      if (!response.ok) {
-        const retryAfter = Number(response.headers.get("retry-after"));
-        throw new WorkerNetworkError({
-          status: response.status,
-          retryAfterSeconds: Number.isFinite(retryAfter) ? retryAfter : 0,
-        });
       }
       if (response.status === 204) return null;
       output.push(decoder.decode());

@@ -75,6 +75,56 @@ it("shows queued status and personal worker setup after starting a search", asyn
   expect(start).toHaveBeenCalledTimes(1);
 });
 
+it("loads an existing search, hides it when the link changes, and starts a fresh search on submit", async () => {
+  const nextId = "071ce81e-f8b2-48bc-94cc-5ebfdb945ddf";
+  const start = vi.fn(async (): Promise<AdLibraryResponse> => ({
+    ...job,
+    state: "complete",
+    query: "New advertiser",
+  }));
+  let resolveExisting!: (result: AdLibraryResponse) => void;
+  const existing = new Promise<AdLibraryResponse>((resolve) => {
+    resolveExisting = resolve;
+  });
+  const poll = vi.fn(async (id: string) => {
+    if (id === nextId) throw new Error("This search was not found in your workspace.");
+    return existing;
+  });
+  const clearLink = vi.fn();
+  const panel = (linkedSearchId?: string) => (
+    <AdLibrarySearchPanel
+      workspaceId={workspaceId}
+      linkedSearchId={linkedSearchId}
+      clearLink={clearLink}
+      startSearch={start}
+      pollSearch={poll}
+    />
+  );
+  await using screen = await render(panel(searchId), { router: `/ad-library?search=${searchId}` });
+  await expect.element(screen.getByText("Loading search results…")).toBeVisible();
+  await act(() => resolveExisting({ ...job, state: "complete", ads: [ad] }));
+  await expect.element(screen.getByText("Public creative copy")).toBeVisible();
+  expect(poll).toHaveBeenCalledWith(searchId);
+  expect(start).not.toHaveBeenCalled();
+
+  await screen.rerender(panel(nextId));
+  await expect
+    .element(screen.getByRole("alert").getByText("This search was not found in your workspace."))
+    .toBeVisible();
+  await expect.element(screen.getByText("Public creative copy")).not.toBeInTheDocument();
+  expect(poll).toHaveBeenLastCalledWith(nextId);
+  expect(start).not.toHaveBeenCalled();
+
+  await screen.getByRole("textbox", { name: "Advertiser or website" }).fill("New advertiser");
+  await screen.getByRole("button", { name: "Search ads" }).click();
+  expect(clearLink).toHaveBeenCalledOnce();
+  await screen.rerender(panel());
+  await expect
+    .element(screen.getByRole("heading", { name: "Results for New advertiser" }))
+    .toBeVisible();
+  expect(start).toHaveBeenCalledOnce();
+});
+
 it("lets the user inspect a public creative and see source availability", async () => {
   const start = vi.fn(async (): Promise<AdLibraryResponse> => ({
     ...job,

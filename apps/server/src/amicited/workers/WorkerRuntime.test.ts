@@ -10,7 +10,7 @@ import {
   WorkerRuntime,
   type WorkerState,
 } from "./WorkerRuntime.ts";
-import { workerTransport } from "./WorkerTransport.ts";
+import { WorkerNetworkError, workerTransport } from "./WorkerTransport.ts";
 
 const workspaceId = "97a94a78-d313-4713-880a-d645afd20dad";
 const deviceId = "c600767c-af70-4692-9f20-0192e411ed50";
@@ -128,6 +128,101 @@ async function startPersonal(runtime: WorkerRuntime) {
 }
 
 describe("desktop worker policy and queue", () => {
+  it("reports HTTP queue failures and keeps the last failure scoped after recovery", async () => {
+    const h = harness({
+      exchange: async () => {
+        throw new WorkerNetworkError({ status: 500, retryAfterSeconds: 3 });
+      },
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.tick();
+    const lastFailure = {
+      category: "queue",
+      httpStatus: 500,
+      failedAt: "2026-12-17T15:00:00.000Z",
+    };
+    expect(h.runtime.snapshot()).toMatchObject({
+      status: "failed",
+      lastFailure,
+      retryAt: "2026-12-17T15:00:03.000Z",
+    });
+    expect(h.state()).toMatchObject({ diagnostics: expect.any(Object) });
+    h.setExchange(async () => exchangeResponse());
+    h.advance(2_999);
+    await h.runtime.tick();
+    expect(h.requests.filter(({ path }) => path === "exchange")).toHaveLength(1);
+    h.advance(1);
+    await h.runtime.tick();
+    expect(h.runtime.snapshot()).toMatchObject({ status: "waiting", lastFailure });
+    expect(h.runtime.snapshot().retryAt).toBeUndefined();
+
+    h.setWorkspace(id(900));
+    await h.runtime.refreshAccount();
+    expect(h.runtime.snapshot().lastFailure).toBeUndefined();
+    h.setWorkspace(workspaceId);
+    await h.runtime.refreshAccount();
+    expect(h.runtime.snapshot().lastFailure).toEqual(lastFailure);
+    h.setOwner("other-owner");
+    await h.runtime.refreshAccount();
+    expect(h.runtime.snapshot().lastFailure).toBeUndefined();
+    await h.runtime.dispose();
+  });
+
+  it("records an individual task failure without exposing the underlying error", async () => {
+    const h = harness({
+      execute: async () => {
+        throw new Error("private task details");
+      },
+      exchange: async () => exchangeResponse(assignment(1)),
+    });
+    await startPersonal(h.runtime);
+    const failed = h.waitFor((current) => current.status === "failed");
+    await h.runtime.tick();
+    expect(await failed).toMatchObject({
+      lastFailure: { category: "task", slot: 1, taskKind: "website.extract_links" },
+    });
+    expect(JSON.stringify(h.runtime.snapshot())).not.toContain("private task details");
+    expect(h.runtime.snapshot().retryAt).toBeUndefined();
+    await h.runtime.dispose();
+  });
+
+  it("keeps execution time and completion timestamp through a retried submission", async () => {
+    const browser = Promise.withResolvers<{ links: string[] }>();
+    const h = harness({
+      execute: () => browser.promise,
+      exchange: async () => exchangeResponse(assignment(1)),
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.tick();
+    h.advance(230);
+    const submitting = h.waitFor((current) =>
+      current.workers.some(({ step }) => step === "submitting"),
+    );
+    browser.resolve({ links: [] });
+    await submitting;
+    h.advance(4_000);
+    h.setExchange(async () => {
+      throw new WorkerNetworkError({ status: 500, retryAfterSeconds: 0 });
+    });
+    await h.runtime.tick();
+    h.advance(8_000);
+    h.setExchange(async () => ({
+      ...exchangeResponse(),
+      acknowledgements: [{ assignment_id: id(1), status: "accepted" }],
+    }));
+    await h.runtime.tick();
+
+    expect(h.runtime.snapshot().history).toMatchObject([
+      {
+        status: "completed",
+        durationMs: 230,
+        finishedAt: "2026-12-17T15:00:00.230Z",
+        community: false,
+      },
+    ]);
+    await h.runtime.dispose();
+  });
+
   it("waits for consent and reports community-only eligibility explicitly", async () => {
     const { runtime, requests } = harness();
     await runtime.sampleHost();
@@ -706,6 +801,105 @@ describe("desktop worker policy and queue", () => {
     await runtime.dispose();
     await restarted.runtime.dispose();
   });
+
+  it.each([
+    {
+      acknowledgement: "accepted",
+      result: {
+        ads: [
+          {
+            platform: "linkedin",
+            ad_id: "public-creative",
+            advertiser: "Fixture Brand",
+            title: "Private fixture creative",
+            format: "ad",
+            source_url: "https://www.linkedin.com/ad-library/detail/99",
+            provenance: "live",
+          },
+        ],
+        unavailable: false,
+      },
+      expected: { outcome: "completed", matchCount: 1, searchId: id(90) },
+    },
+    {
+      acknowledgement: "accepted",
+      result: { ads: [], unavailable: false },
+      expected: { outcome: "completed", matchCount: 0, searchId: id(90) },
+    },
+    {
+      acknowledgement: "accepted",
+      result: { ads: [], unavailable: true, reason: "access_denied" },
+      expected: { outcome: "access_denied", searchId: id(90) },
+    },
+    {
+      acknowledgement: "rejected",
+      result: { ads: [], unavailable: false },
+      expected: { outcome: "failed" },
+    },
+  ] as const)(
+    "records $expected.outcome ad discovery only once acknowledged",
+    async ({ acknowledgement, result, expected }) => {
+      const privateQuery = "Private advertiser query";
+      const publicTask: WorkerAssignment = {
+        ...assignment(1),
+        kind: "ads.discover",
+        version: 2,
+        estimated_reward_credits: 0,
+        input: {
+          html: "",
+          url: "https://www.linkedin.com/ad-library/",
+          discovery: { query: privateQuery, platform: "linkedin" },
+          search_id: id(90),
+        },
+      };
+      const execution = Promise.withResolvers<typeof result>();
+      const h = harness({
+        execute: () => execution.promise,
+        exchange: async () => exchangeResponse(publicTask),
+      });
+      await h.runtime.sampleHost();
+      await h.runtime.refreshAccount();
+      await h.runtime.update({
+        ...defaultWorkerSettings,
+        personal: true,
+        categories: ["ads.discover"],
+      });
+      await h.runtime.run(true);
+      await h.runtime.tick();
+      expect(h.runtime.snapshot().workers.find(({ slot }) => slot === 1)).toMatchObject({
+        kind: "ads.discover",
+        adPlatform: "linkedin",
+        step: "loading",
+      });
+      expect(h.runtime.snapshot().history).toEqual([]);
+      const submitted = h.waitFor((snapshot) =>
+        snapshot.workers.some(({ step }) => step === "submitting"),
+      );
+      execution.resolve(result);
+      await submitted;
+      expect(h.runtime.snapshot().history).toEqual([]);
+      h.setExchange(async () => ({
+        ...exchangeResponse(),
+        acknowledgements: [{ assignment_id: id(1), status: acknowledgement }],
+      }));
+      h.advance(31_000);
+      await h.runtime.tick();
+      const [history] = h.runtime.snapshot().history;
+      expect(history?.adDiscovery).toEqual({ platform: "linkedin", ...expected });
+      expect(JSON.stringify(h.state().history)).not.toContain(privateQuery);
+      expect(JSON.stringify(h.state().history)).not.toContain("Private fixture creative");
+      h.setWorkspace(id(91));
+      await h.runtime.refreshAccount();
+      expect(h.runtime.snapshot().history).toEqual([]);
+      h.setWorkspace(workspaceId);
+      await h.runtime.refreshAccount();
+      expect(h.runtime.snapshot().history).toHaveLength(1);
+      h.setOwner("other-owner");
+      await h.runtime.refreshAccount();
+      expect(h.runtime.snapshot().history).toEqual([]);
+      await h.runtime.dispose();
+    },
+  );
 
   it("retries the same persisted submission after losing the response and clears it on acknowledgement", async () => {
     const h = harness({ exchange: async () => exchangeResponse(assignment(1)) });

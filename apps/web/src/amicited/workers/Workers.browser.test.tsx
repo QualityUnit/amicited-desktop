@@ -17,7 +17,16 @@ vi.mock(import("./workerRpc"), () => ({
   },
 }));
 
-vi.mock(import("~/hooks/useNowMinute"), () => ({ useNowMinute: () => new Date().toISOString() }));
+const workerClock = vi.hoisted(() => ({ now: undefined as string | undefined }));
+vi.mock(import("~/hooks/useNowMinute"), async (importOriginal) => {
+  const { useNowMinute } = await importOriginal();
+  return {
+    useNowMinute: () => {
+      const current = useNowMinute();
+      return workerClock.now ?? current;
+    },
+  };
+});
 
 import { WorkerEarningsPanel } from "./WorkerEarnings";
 import { WorkerSettingsPanel } from "./WorkerSettings";
@@ -134,6 +143,168 @@ it("asks for personal and community consent independently before starting and pa
   await vi.waitFor(() => expect(failed.run).toHaveBeenCalledWith(false));
 });
 
+it("opens HTTP failure details and keeps the last failure visible after recovery", async () => {
+  const failedAt = "2026-12-17T15:00:00.000Z";
+  const retryAt = "2026-12-17T15:00:03.000Z";
+  const failed = snapshot({
+    running: true,
+    status: "failed",
+    maxWorkers: 2,
+    reason: "Worker queue returned HTTP 500. Retrying automatically.",
+    lastFailure: { category: "queue", httpStatus: 500, failedAt },
+    retryAt,
+  });
+  await using screen = await render(<WorkerFooter controller={controller(failed)} />);
+  await expect.element(screen.getByRole("button", { name: /Failed 0\/2/ })).toBeVisible();
+  await screen.getByText("Failure details", { exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Background workers" });
+  const details = dialog.getByRole("region", { name: "Worker failure details" });
+  await expect.element(details.getByText("Worker queue failed", { exact: true })).toBeVisible();
+  await expect.element(details.getByText(/HTTP 500/)).toBeVisible();
+  await expect.element(details.getByText(/Queue retries automatically/)).toBeVisible();
+  await expect.element(details.getByRole("time").first()).toHaveAttribute("datetime", failedAt);
+  await expect.element(details.getByRole("time").last()).toHaveAttribute("datetime", retryAt);
+  await screen.rerender(
+    <WorkerFooter
+      controller={controller(
+        snapshot({
+          running: true,
+          status: "waiting",
+          lastFailure: { category: "queue", httpStatus: 500, failedAt },
+        }),
+      )}
+    />,
+  );
+  await expect.element(details.getByText("Last failure · Worker queue failed")).toBeVisible();
+  await expect.element(details.getByText(/Queue retries automatically/)).not.toBeInTheDocument();
+  await screen.rerender(<WorkerFooter controller={controller(snapshot())} />);
+  await expect.element(details).not.toBeInTheDocument();
+});
+
+it("keeps matching sources visible after a later source finds nothing in the same search", async () => {
+  using clock = new DisposableStack();
+  workerClock.now = "2026-12-17T15:00:00Z";
+  clock.defer(() => {
+    workerClock.now = undefined;
+  });
+  const active = snapshot({
+    running: true,
+    status: "active",
+    workers: [task(1, { kind: "ads.discover", adPlatform: "linkedin" })],
+  });
+  await using screen = await render(<WorkerFooter controller={controller(active)} />);
+  await expect.element(screen.getByText("Searching LinkedIn ads", { exact: true })).toBeVisible();
+  await screen.getByRole("button", { name: /Open worker list/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Background workers" });
+  await expect.element(dialog.getByText(/LinkedIn.*Public ad discovery/)).toBeVisible();
+  await expect
+    .element(dialog.getByRole("region", { name: "Recent ad searches" }))
+    .not.toBeInTheDocument();
+
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+
+  const searchId = "2376140c-09f5-4fad-9178-16a9e3959997";
+  const finishedAt = "2026-12-17T14:59:30Z";
+  const oneSearch: WorkerSnapshot["history"] = [
+    {
+      assignmentId: "empty",
+      slot: 2,
+      kind: "ads.discover",
+      status: "completed",
+      finishedAt,
+      adDiscovery: { platform: "apple", outcome: "completed", matchCount: 0, searchId },
+    },
+    {
+      assignmentId: "failed",
+      slot: 3,
+      kind: "ads.discover",
+      status: "failed",
+      finishedAt,
+      adDiscovery: { platform: "microsoft", outcome: "failed" },
+    },
+    ...(["snapchat", "google", "booking", "meta", "pinterest"] as const).map((platform, index) => ({
+      assignmentId: `source-${index}`,
+      slot: 1,
+      kind: "ads.discover" as const,
+      status: "completed" as const,
+      finishedAt,
+      adDiscovery: { platform, outcome: "completed" as const, matchCount: 0 },
+    })),
+    {
+      assignmentId: "completed",
+      slot: 1,
+      kind: "ads.discover",
+      status: "completed",
+      finishedAt,
+      adDiscovery: { platform: "linkedin", outcome: "completed", matchCount: 2, searchId },
+    },
+  ];
+  const idle = snapshot({ running: true, status: "waiting", history: oneSearch });
+  await screen.rerender(<WorkerFooter controller={controller(idle)} />);
+  await expect
+    .element(screen.getByRole("status").filter({ hasText: "LinkedIn · 2 ads found" }))
+    .toBeVisible();
+  await screen.getByRole("button", { name: /Open worker list/ }).click();
+  const recent = dialog.getByRole("region", { name: "Recent ad searches" });
+  await expect.element(recent).not.toBeInTheDocument();
+  await dialog.getByText("Recent ad searches", { exact: true }).click();
+  await expect.element(recent.getByText("Apple · No matches", { exact: true })).toBeVisible();
+  await expect
+    .element(recent.getByText("Microsoft · Search failed", { exact: true }))
+    .toBeVisible();
+  expect(recent.getByRole("listitem").elements()).toHaveLength(8);
+  const results = recent
+    .getByRole("listitem")
+    .filter({ hasText: "LinkedIn" })
+    .getByRole("link", { name: "View results" });
+  await expect.element(results).toHaveAttribute("href", `/ad-library?search=${searchId}`);
+  expect(recent.getByRole("link", { name: "View results" }).elements()).toHaveLength(2);
+
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+
+  const secondSearchId = "c600767c-af70-4692-9f20-0192e411ed50";
+  await screen.rerender(
+    <WorkerFooter
+      controller={controller({
+        ...idle,
+        history: [
+          {
+            assignmentId: "later",
+            slot: 1,
+            kind: "ads.discover",
+            status: "completed",
+            finishedAt,
+            adDiscovery: {
+              platform: "meta",
+              outcome: "completed",
+              matchCount: 0,
+              searchId: secondSearchId,
+            },
+          },
+          ...oneSearch,
+        ],
+      })}
+    />,
+  );
+  await expect
+    .element(screen.getByRole("status").filter({ hasText: "Meta · No matches" }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("status").filter({ hasText: "LinkedIn · 2 ads found" }))
+    .not.toBeInTheDocument();
+
+  await screen.rerender(
+    <WorkerFooter controller={controller(snapshot({ running: true, status: "waiting" }))} />,
+  );
+  await screen.getByRole("button", { name: /Open worker list/ }).click();
+  await expect.element(recent).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("status").filter({ hasText: "Meta · No matches" }))
+    .not.toBeInTheDocument();
+});
+
 it("follows the selected slot through consecutive tasks and keeps restricted pages private", async () => {
   const png =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR42mNgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==";
@@ -203,6 +374,11 @@ it("follows the selected slot through consecutive tasks and keeps restricted pag
 it("keeps sub-cent releases, pending rewards and the local rollover distinct across footer and Usage", async () => {
   const start = new Date(2026, 0, 1, 23, 59, 0);
   using _timers = fakeTimers();
+  using clock = new DisposableStack();
+  clock.defer(() => {
+    workerClock.now = undefined;
+  });
+  workerClock.now = start.toISOString();
   vi.setSystemTime(start);
   const first = snapshot();
   const confirmed = {
@@ -231,7 +407,9 @@ it("keeps sub-cent releases, pending rewards and the local rollover distinct acr
   await expect.element(screen.getByRole("row", { name: /Worker 1.*0\.001.*42\.00/ })).toBeVisible();
   await expect.element(screen.getByRole("row", { name: /Worker 2.*0\.002.*40\.00/ })).toBeVisible();
 
-  vi.setSystemTime(new Date(2026, 0, 2, 0, 0, 0));
+  const midnight = new Date(2026, 0, 2, 0, 0, 0);
+  workerClock.now = midnight.toISOString();
+  vi.setSystemTime(midnight);
   const rolledOver = {
     ...confirmed,
     day: makeWindow(1).untilDay,

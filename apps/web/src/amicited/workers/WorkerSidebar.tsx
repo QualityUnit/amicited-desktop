@@ -1,4 +1,4 @@
-import type { WorkerSettings } from "@amicited/cloud-client/workers";
+import type { WorkerDiagnostic, WorkerSettings } from "@amicited/cloud-client/workers";
 import {
   ActivityIcon,
   ChevronRightIcon,
@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useRef, useState, type RefObject } from "react";
 import { Link } from "@tanstack/react-router";
+import { formatDateTimeShort } from "@t3tools/shared/usageFormat";
 
 import { Button, InlineButton } from "~/components/ui/button";
 import {
@@ -35,12 +36,15 @@ import { formatElapsedDurationLabel } from "~/timestampFormat";
 import { WorkerRewardHistory } from "./WorkerEarnings";
 import { WorkerLive } from "./WorkerLive";
 import {
+  adSearchOutcome,
   communityTerms,
   displayEarnings,
   formatCredits,
   isExecuting,
+  latestAdSearch,
   profileNames,
   steps,
+  workerAdPlatforms,
   workerKinds,
   workerSlots,
 } from "./workerPresentation";
@@ -88,6 +92,16 @@ export function WorkerFooter({
 
   const runningCount = snapshot?.workers.filter(isExecuting).length ?? 0;
   const running = !offline && runningCount > 0;
+  const activeAd = offline
+    ? undefined
+    : snapshot?.workers.find((worker) => isExecuting(worker) && worker.adPlatform)?.adPlatform;
+  const recentAd =
+    !offline && !running && snapshot ? latestAdSearch(snapshot.history, now) : undefined;
+  const adStatus = activeAd
+    ? `Searching ${workerAdPlatforms[activeAd]} ads`
+    : recentAd
+      ? adSearchOutcome(recentAd)
+      : null;
   const enabled = snapshot?.running === true && snapshot.status !== "failed";
   const retry = error !== null || snapshot?.status === "failed";
   const status = offline
@@ -193,7 +207,7 @@ export function WorkerFooter({
                   variant="ghost-muted"
                   size={collapsed ? "icon-sm" : "micro"}
                   className={collapsed ? "w-full" : "max-w-full"}
-                  aria-label={`Open worker list · ${status} ${count} · ${amount} credits today`}
+                  aria-label={`Open worker list · ${status} ${count} · ${amount} credits today${retry ? " · Failure details" : ""}`}
                   aria-haspopup="dialog"
                   onClick={() => setDialog("workers")}
                 />
@@ -216,6 +230,9 @@ export function WorkerFooter({
                 <>
                   <span className="truncate">{status}</span>
                   <span className="shrink-0 tabular-nums">{count}</span>
+                  {retry ? (
+                    <ChevronRightIcon className="size-3 shrink-0" aria-hidden="true" />
+                  ) : null}
                 </>
               )}
             </TooltipTrigger>
@@ -223,6 +240,8 @@ export function WorkerFooter({
               {status} {count} · {amount} credits today
               {notice ? ` · ${notice}` : null}
               {detail ? ` · ${detail}` : null}
+              {retry ? " · Failure details" : null}
+              {adStatus ? ` · ${adStatus}` : null}
             </TooltipPopup>
           </Tooltip>
           {collapsed ? <p className="text-center text-3xs tabular-nums">{count}</p> : null}
@@ -251,6 +270,11 @@ export function WorkerFooter({
           {notice === "Last synced earnings" ? <span className="sr-only"> · {notice}</span> : null}
         </div>
       </div>
+      {!collapsed && adStatus ? (
+        <p role="status" className="truncate px-1 text-caption text-muted-foreground">
+          {adStatus}
+        </p>
+      ) : null}
       {!collapsed &&
       detail &&
       (error || snapshot?.status === "blocked" || snapshot?.status === "failed") ? (
@@ -261,6 +285,12 @@ export function WorkerFooter({
           <CircleAlertIcon className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
           <span>
             {detail}
+            {retry ? (
+              <>
+                {" "}
+                <InlineButton onClick={() => setDialog("workers")}>Failure details</InlineButton>
+              </>
+            ) : null}
             {snapshot?.browserReady === false ? (
               <>
                 {" "}
@@ -376,6 +406,45 @@ function WorkerConsent({
   );
 }
 
+function WorkerFailureDetails({
+  diagnostic,
+  retryAt,
+  failed,
+}: {
+  diagnostic: WorkerDiagnostic;
+  retryAt: string | undefined;
+  failed: boolean;
+}) {
+  const title = diagnostic.category === "queue" ? "Worker queue failed" : "Worker task failed";
+  return (
+    <section
+      aria-label="Worker failure details"
+      className="space-y-1 rounded-lg border p-3 text-sm"
+    >
+      <h3 className="flex items-center gap-2 font-semibold">
+        <CircleAlertIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        {failed ? title : `Last failure · ${title}`}
+      </h3>
+      <p className="text-muted-foreground">
+        {diagnostic.category === "queue" && diagnostic.httpStatus
+          ? `HTTP ${diagnostic.httpStatus} · `
+          : null}
+        {diagnostic.category === "task" && diagnostic.slot ? `Worker ${diagnostic.slot} · ` : null}
+        {diagnostic.category === "task" && diagnostic.taskKind
+          ? `${workerKinds[diagnostic.taskKind]} · `
+          : null}
+        <time dateTime={diagnostic.failedAt}>{formatDateTimeShort(diagnostic.failedAt)}</time>
+      </p>
+      {retryAt ? (
+        <p>
+          Queue retries automatically at{" "}
+          <time dateTime={retryAt}>{formatDateTimeShort(retryAt)}</time>.
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 function WorkersDialog({
   controller,
   detail,
@@ -398,6 +467,13 @@ function WorkersDialog({
   const now = useNowMinute();
   const earnings = displayEarnings(snapshot, offline, now);
   const slots = snapshot ? workerSlots(snapshot) : [];
+  const recentAds = offline
+    ? []
+    : (snapshot?.history ?? [])
+        .flatMap(({ adDiscovery, assignmentId, finishedAt, slot }) =>
+          adDiscovery ? [{ adDiscovery, assignmentId, finishedAt, slot }] : [],
+        )
+        .slice(0, 8);
   const executionStopped =
     snapshot?.status === "paused" ||
     snapshot?.status === "blocked" ||
@@ -420,6 +496,13 @@ function WorkersDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
+          {!offline && snapshot?.lastFailure ? (
+            <WorkerFailureDetails
+              diagnostic={snapshot.lastFailure}
+              retryAt={snapshot.retryAt}
+              failed={snapshot.status === "failed" || Boolean(snapshot.retryAt)}
+            />
+          ) : null}
           {earnings.notice ? (
             <p className="text-xs text-muted-foreground">{earnings.notice}</p>
           ) : null}
@@ -454,6 +537,9 @@ function WorkersDialog({
                       </Button>
                       <p className="px-2 text-xs text-muted-foreground">
                         {step}
+                        {active && activity.adPlatform
+                          ? ` · ${workerAdPlatforms[activity.adPlatform]}`
+                          : null}
                         {active && activity.kind ? ` · ${workerKinds[activity.kind]}` : null}
                         {active && activity.startedAt ? (
                           <WorkerElapsed startedAt={activity.startedAt} />
@@ -510,6 +596,44 @@ function WorkersDialog({
                 slot={selection.slot}
               />
             </section>
+          ) : null}
+          {recentAds.length ? (
+            <details className="rounded-lg border">
+              <summary className="cursor-pointer p-2 text-sm font-medium">
+                Recent ad searches
+              </summary>
+              <section aria-label="Recent ad searches">
+                <ul className="max-h-56 divide-y overflow-y-auto border-t">
+                  {recentAds.map(({ adDiscovery, assignmentId, finishedAt, slot }) => (
+                    <li
+                      key={assignmentId}
+                      className="flex flex-wrap items-center justify-between gap-2 p-2 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <p>{adSearchOutcome(adDiscovery)}</p>
+                        <p className="text-xs text-muted-foreground">
+                          Worker {slot} ·{" "}
+                          <time dateTime={finishedAt}>{formatDateTimeShort(finishedAt)}</time>
+                        </p>
+                      </div>
+                      {adDiscovery.outcome !== "failed" && adDiscovery.searchId ? (
+                        <InlineButton
+                          render={
+                            <Link
+                              to="/ad-library"
+                              search={{ search: adDiscovery.searchId }}
+                              onClick={close}
+                            />
+                          }
+                        >
+                          View results
+                        </InlineButton>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            </details>
           ) : null}
         </DialogPanel>
         <DialogFooter>

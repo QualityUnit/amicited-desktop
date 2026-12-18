@@ -97,7 +97,12 @@ function commandError(cause: Cause.Cause<unknown>, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
 
-export function AdLibraryPage() {
+interface SearchLink {
+  linkedSearchId?: string | undefined;
+  clearLink?: () => void;
+}
+
+export function AdLibraryPage({ linkedSearchId, clearLink }: SearchLink) {
   const workspace = useAdLibraryWorkspace();
   const start = useAtomCommand(startCommand, { reportFailure: false });
   const poll = useAtomCommand(pollCommand, { reportFailure: false });
@@ -109,6 +114,8 @@ export function AdLibraryPage() {
       <AdLibrarySearchPanel
         key={`${environmentId}:${current.id}:${current.email}`}
         workspaceId={current.id}
+        linkedSearchId={linkedSearchId}
+        {...(clearLink ? { clearLink } : {})}
         startSearch={async (input) => {
           const result = await start({ environmentId, input });
           if (result._tag === "Success") return result.value;
@@ -128,7 +135,8 @@ export function AdLibraryPage() {
 }
 
 interface SearchState {
-  readonly input: AdLibrarySearch;
+  readonly input?: AdLibrarySearch;
+  readonly linkedId?: string;
   readonly result?: AdLibraryResponse;
   readonly error?: string;
 }
@@ -137,7 +145,9 @@ export function AdLibrarySearchPanel({
   workspaceId,
   startSearch,
   pollSearch,
-}: {
+  linkedSearchId,
+  clearLink,
+}: SearchLink & {
   workspaceId: string;
   startSearch: (input: AdLibrarySearch) => Promise<AdLibraryResponse>;
   pollSearch: (searchId: string) => Promise<AdLibraryResponse>;
@@ -146,60 +156,72 @@ export function AdLibrarySearchPanel({
   const [platform, setPlatform] = useState<string>("all");
   const [search, setSearch] = useState<SearchState>();
   const [selectedId, setSelectedId] = useState("");
-  const searchId = search?.result?.search_id;
-  const phase = search?.result?.state;
-  const error = search?.error;
-  const submitting = search !== undefined && !search.result && !error;
+  const [lastLinkedSearchId, setLastLinkedSearchId] = useState(linkedSearchId);
+  if (lastLinkedSearchId !== linkedSearchId) {
+    setLastLinkedSearchId(linkedSearchId);
+    if (linkedSearchId) setSearch(undefined);
+    setSelectedId("");
+  }
+  const currentSearch = search?.linkedId === linkedSearchId ? search : undefined;
+  const result = currentSearch?.result;
+  const searchId = linkedSearchId ?? result?.search_id;
+  const phase = result?.state;
+  const error = currentSearch?.error;
+  const openingLink = Boolean(linkedSearchId && !result && !error);
+  const submitting = Boolean(currentSearch?.input && !result && !error);
   const readSearch = useEffectEvent(pollSearch);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the cloud polling timer alive only while this search is mounted.
   useEffect(() => {
     if (!searchId || phase === "complete" || error) return;
     let active = true;
-    const timeout = setTimeout(
-      async () => {
-        try {
-          const result = await readSearch(searchId);
-          if (active) {
-            setSearch((current) =>
-              current?.result?.search_id === searchId ? { input: current.input, result } : current,
-            );
-          }
-        } catch (cause) {
-          if (active) {
-            setSearch((current) =>
-              current?.result?.search_id === searchId
-                ? { ...current, error: message(cause) }
-                : current,
-            );
-          }
+    const update = (patch: Partial<SearchState>) => {
+      if (!active) return;
+      setSearch((current) => {
+        if (linkedSearchId && !current?.input)
+          return { ...current, linkedId: linkedSearchId, ...patch };
+        return current?.result?.search_id === searchId ? { ...current, ...patch } : current;
+      });
+    };
+    const read = async () => {
+      try {
+        const response = await readSearch(searchId);
+        if (response.search_id !== searchId) {
+          update({ error: "Could not load Ad Library results." });
+          return;
         }
-      },
-      phase === "queued" ? 3500 : 2000,
-    );
+        update({ result: response });
+      } catch (cause) {
+        update({ error: message(cause) });
+      }
+    };
+    const timeout = openingLink ? undefined : setTimeout(read, phase === "queued" ? 3500 : 2000);
+    if (openingLink) void read();
     return () => {
       active = false;
       clearTimeout(timeout);
     };
-  }, [searchId, search?.result, phase, error]);
+  }, [searchId, linkedSearchId, openingLink, result, phase, error]);
 
   async function submit(input: AdLibrarySearch) {
     setSelectedId("");
     setSearch({ input });
+    if (linkedSearchId) clearLink?.();
     try {
       const result = await startSearch(input);
       setSearch((current) =>
-        current?.input.requestId === input.requestId ? { input, result } : current,
+        current?.input?.requestId === input.requestId ? { input, result } : current,
       );
     } catch (cause) {
       setSearch((current) =>
-        current?.input.requestId === input.requestId ? { input, error: message(cause) } : current,
+        current?.input?.requestId === input.requestId ? { input, error: message(cause) } : current,
       );
     }
   }
 
   function retrySearch(previous: SearchState) {
-    if (previous.result) setSearch({ input: previous.input, result: previous.result });
-    else void submit(previous.input);
+    const { error: _error, ...request } = previous;
+    if (previous.linkedId || previous.result) setSearch(request);
+    else if (previous.input) void submit(previous.input);
   }
 
   function searchAds(event: FormEvent) {
@@ -207,8 +229,12 @@ export function AdLibrarySearchPanel({
     const term = query.trim();
     if (submitting || term.length < 2) return;
     const filter = platform === "all" ? undefined : platform;
-    if (search?.input.query === term && search.input.platform === filter && phase !== "complete") {
-      if (search.error) retrySearch(search);
+    if (
+      currentSearch?.input?.query === term &&
+      currentSearch.input.platform === filter &&
+      phase !== "complete"
+    ) {
+      if (currentSearch.error) retrySearch(currentSearch);
       return;
     }
     void submit({
@@ -219,11 +245,10 @@ export function AdLibrarySearchPanel({
     });
   }
 
-  const result = search?.result;
   const selected = result?.ads.find((ad) => adKey(ad) === selectedId) ?? result?.ads[0];
   const waiting = phase === "queued" || phase === "running";
   const sources = result?.sources ?? [];
-  const submittedPlatform = search?.input.platform;
+  const submittedPlatform = currentSearch?.input?.platform;
   const selectedSource = sources.find((source) => source.platform === submittedPlatform);
   const orderedSources = selectedSource
     ? [selectedSource, ...sources.filter((source) => source !== selectedSource)]
@@ -286,7 +311,7 @@ export function AdLibrarySearchPanel({
         </p>
       )}
 
-      {error && search ? (
+      {error && currentSearch ? (
         <div
           role="alert"
           className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm"
@@ -296,20 +321,22 @@ export function AdLibrarySearchPanel({
             size="compact"
             variant="outline"
             type="button"
-            onClick={() => retrySearch(search)}
+            onClick={() => retrySearch(currentSearch)}
           >
             Try again
           </Button>
         </div>
       ) : (
-        (submitting || waiting) && (
+        (openingLink || submitting || waiting) && (
           <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
             <Spinner size="xs" aria-hidden />
-            {submitting
-              ? "Starting search…"
-              : phase === "queued"
-                ? "Waiting for a personal worker…"
-                : "Searching public ad libraries…"}
+            {openingLink
+              ? "Loading search results…"
+              : submitting
+                ? "Starting search…"
+                : phase === "queued"
+                  ? "Waiting for a personal worker…"
+                  : "Searching public ad libraries…"}
           </p>
         )
       )}
