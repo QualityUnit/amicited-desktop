@@ -13,7 +13,22 @@ const META_FILTERS = {
 };
 const QUERY = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .,'’&()\u002D]{1,199}$/u;
 const AD_ID = /^\d{5,24}$/;
-const STARTED = /^Started running on [A-Za-z]+ \d{1,2}, \d{4}$/;
+const STARTED = /^Started running on ([A-Za-z]+) (\d{1,2}), (\d{4})$/;
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+const MONTH_LENGTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const DNS_HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const PAGE_NAME = /^\/[a-z\d._-]+\/?$/i;
 const EXCLUDED_PAGES = new Set([
@@ -85,16 +100,27 @@ function readPublicCards(maxCards: number) {
       element.getClientRects().length > 0
     );
   };
-  const clean = (text: string) => text.replace(/\s+/gu, " ").trim();
-  const shownText = (element: Element, maximum: number, allowButtonRole = false) => {
+  const clean = (text: string) => text.replaceAll("\u2060", "").replace(/\s+/gu, " ").trim();
+  const copySelector =
+    '[data-ad-preview=message],[data-ad-comet-preview=message],[data-testid=ad-library-ad-card-body],[style*="white-space: pre-wrap"]';
+  const nonCopy = "a,button,[role=button],[data-ad-preview=cta],[data-ad-comet-preview=cta]";
+  const carouselSelector = '[aria-roledescription=carousel],[aria-label*="carousel" i]';
+  const shownText = (
+    element: Element,
+    maximum: number,
+    allowButtonRole = false,
+    creativeCopy = false,
+  ) => {
     const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     let text = "";
     for (let index = 0; index < 300 && text.length < maximum; index++) {
       const node = texts.nextNode();
       if (!node) break;
-      if (node.parentElement && isShown(node.parentElement, allowButtonRole)) {
-        text += " " + (node.nodeValue ?? "").slice(0, maximum);
-      }
+      const parent = node.parentElement;
+      if (!parent || !isShown(parent, allowButtonRole)) continue;
+      const associatedControl = creativeCopy ? parent.closest(nonCopy) : null;
+      if (associatedControl && element.contains(associatedControl)) continue;
+      text += " " + (node.nodeValue ?? "").slice(0, maximum);
     }
     return clean(text).slice(0, maximum);
   };
@@ -126,22 +152,71 @@ function readPublicCards(maxCards: number) {
       continue;
     const anchors = card.querySelectorAll("a[href]");
     if (anchors.length > 60) continue;
-    const links: { href: string; label: string }[] = [];
+    const links = new Map<
+      Element,
+      {
+        href: string;
+        label: string;
+        bodies: string[];
+        headlines: string[];
+      }
+    >();
     for (const anchor of anchors) {
       const href = anchor.getAttribute("href") ?? "";
       if (href && href.length <= 4096 && isShown(anchor, true)) {
-        links.push({ href, label: shownText(anchor, 160, true) });
+        links.set(anchor, { href, label: shownText(anchor, 160, true), bodies: [], headlines: [] });
       }
     }
-    const copy = card.querySelectorAll(
-      '[data-ad-preview=message],[data-ad-comet-preview=message],[data-testid=ad-library-ad-card-body],[style*="white-space: pre-wrap"]',
-    );
-    let text = "";
-    for (let field = 0; field < Math.min(copy.length, 20) && !text; field++) {
-      const element = copy[field]!;
-      if (isShown(element, true)) text = shownText(element, 1024, true);
+    if (!links.size) continue;
+    const jointSponsorPairs: [string, string][] = [];
+    for (const sponsor of cardSpans) {
+      const row = sponsor.parentElement;
+      if (sponsor.children.length !== 2 || row?.tagName !== "DIV" || !isShown(sponsor)) continue;
+      const first = links.get(sponsor.children[0]!);
+      const second = links.get(sponsor.children[1]!);
+      if (!first?.label || !second?.label) continue;
+      const sharedLabel = `${first.label} with ${second.label}`;
+      if (
+        sharedLabel.length <= 160 &&
+        shownText(sponsor, 180) === sharedLabel &&
+        shownText(row, 180) === `${sharedLabel} Sponsored`
+      ) {
+        jointSponsorPairs.push([first.href, second.href]);
+        if (jointSponsorPairs.length > 1) break;
+      }
     }
-    if (!links.length) continue;
+    const bodies: string[] = [];
+    const copy = card.querySelectorAll(copySelector);
+    for (let field = 0; field < Math.min(copy.length, 20); field++) {
+      const element = copy[field]!;
+      if (!isShown(element, true) || element.querySelector(copySelector)) continue;
+      const text = shownText(element, 1024, true, true);
+      if (!text) continue;
+      const anchor = element.closest("a[href]");
+      if (anchor) links.get(anchor)?.bodies.push(text);
+      else if (
+        !element.closest(carouselSelector) &&
+        !element.closest("[data-ad-preview=cta],[data-ad-comet-preview=cta]") &&
+        (!element.closest(nonCopy) || element.matches('div[style*="white-space: pre-wrap"]'))
+      )
+        bodies.push(text);
+    }
+    const headings = card.querySelectorAll<HTMLDivElement>(
+      'a[href] div[style*="-webkit-line-clamp"]',
+    );
+    for (let field = 0; field < Math.min(headings.length, 20); field++) {
+      const element = headings[field]!;
+      if (
+        element.style.lineHeight !== "14px" ||
+        element.style.maxHeight !== "28px" ||
+        element.style.getPropertyValue("-webkit-line-clamp") !== "2" ||
+        !isShown(element, true)
+      )
+        continue;
+      const anchor = element.closest("a[href]");
+      const text = shownText(element, 256, true, true);
+      if (anchor && text) links.get(anchor)?.headlines.push(text);
+    }
     let started: string | null = null;
     for (const element of cardSpans) {
       const label = (element.textContent ?? "").slice(0, 80);
@@ -177,8 +252,10 @@ function readPublicCards(maxCards: number) {
     seen.add(id);
     cards.push({
       id,
-      links,
-      text,
+      links: [...links.values()],
+      jointSponsors: jointSponsorPairs.length === 1 ? jointSponsorPairs[0] : undefined,
+      bodies,
+      carousel: card.querySelector(carouselSelector) !== null,
       started,
       video: videos.length > 0,
       image: images.length > 0,
@@ -242,10 +319,122 @@ const escape = (value: string) =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 
+const creativeCopyLimit = 1024;
+
+function publicCopy(value: unknown, maximum: number) {
+  return typeof value === "string" && !/\{\{|\}\}/u.test(value)
+    ? value.trim().slice(0, maximum).toWellFormed()
+    : "";
+}
+
+function publicFields(value: unknown, maximum: number) {
+  return Array.isArray(value)
+    ? value
+        .slice(0, 20)
+        .map((field) => publicCopy(field, maximum))
+        .filter(Boolean)
+    : [];
+}
+
+function selectCopy(
+  bodies: string[],
+  previews: { bodies: string[]; headlines: string[] }[],
+  canMixCardBody: boolean,
+  query: string,
+) {
+  const terms = query.split(" ");
+  const usable = (copy: string) => copy && (!query || words(copy) !== query);
+  const matches = (copy: string) => {
+    if (!query || !usable(copy)) return false;
+    const actual = new Set(words(copy).split(" "));
+    return terms.every((term) => actual.has(term));
+  };
+  const eligible = [
+    ...bodies,
+    ...previews.flatMap(({ bodies, headlines }) => [...bodies, ...headlines]),
+  ];
+  const direct = eligible.find(matches);
+  if (direct) return { body: direct, matchesCopy: true };
+  for (const preview of previews) {
+    for (const body of canMixCardBody ? [...bodies, ...preview.bodies] : preview.bodies) {
+      if (!usable(body)) continue;
+      for (const headline of preview.headlines) {
+        if (!usable(headline)) continue;
+        const budget = creativeCopyLimit - headline.length - 1;
+        const start = `${body.slice(0, budget).toWellFormed()} ${headline}`;
+        if (matches(start)) return { body: start, matchesCopy: true };
+        if (body.length > budget) {
+          const end = `${body.slice(-budget).toWellFormed()} ${headline}`;
+          if (matches(end)) return { body: end, matchesCopy: true };
+        }
+      }
+    }
+  }
+  return { body: eligible.find(usable) ?? "", matchesCopy: false };
+}
+
+const cardChrome = new Set([
+  "active",
+  "ad",
+  "ad details",
+  "apply now",
+  "book now",
+  "contact us",
+  "get offer",
+  "join now",
+  "learn more",
+  "more info",
+  "see details",
+  "shop now",
+  "sign up",
+  "sponsored",
+  "visit website",
+  "watch now",
+]);
+
+function realStartLabel(value: unknown) {
+  if (typeof value !== "string") return null;
+  const match = STARTED.exec(value);
+  if (!match) return null;
+  const [, label, rawDay, rawYear] = match;
+  const month = MONTHS.findIndex((name) => name === label || name.slice(0, 3) === label);
+  const day = Number(rawDay);
+  const year = Number(rawYear);
+  const leapDay = month === 1 && year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 1 : 0;
+  const maximum = MONTH_LENGTHS[month] ?? 0;
+  return year > 0 && day > 0 && day <= maximum + leapDay ? value : null;
+}
+
+function isSubstantiveCopy(copy: string, queryWords: string, advertiserWords: string) {
+  const normalized = words(copy);
+  return (
+    normalized !== queryWords &&
+    normalized !== advertiserWords &&
+    normalized.split(" ").length >= 2 &&
+    /\p{L}/u.test(normalized) &&
+    !cardChrome.has(normalized)
+  );
+}
+
+function cardAdvertiser(advertisers: Map<string, string>, jointSponsors: unknown) {
+  if (advertisers.size === 1) return advertisers.entries().next().value;
+  if (advertisers.size !== 2 || !Array.isArray(jointSponsors) || jointSponsors.length !== 2)
+    return undefined;
+  const firstUrl = safeHttps(jointSponsors[0], META_ORIGIN);
+  const secondUrl = safeHttps(jointSponsors[1], META_ORIGIN);
+  const first = firstUrl ? advertiserUrl(firstUrl) : null;
+  const second = secondUrl ? advertiserUrl(secondUrl) : null;
+  if (!first || !second || first === second) return undefined;
+  const firstName = advertisers.get(first);
+  const secondName = advertisers.get(second);
+  if (!firstName || !secondName) return undefined;
+  const name = `${firstName} with ${secondName}`;
+  return name.length <= 160 ? ([first, name] as const) : undefined;
+}
+
 function inertHtml(rows: unknown, query: string) {
   if (!Array.isArray(rows)) return "";
   const queryWords = words(query);
-  const terms = queryWords.split(" ");
   const expectedWords = ` ${queryWords} `;
   const requestedHost = query.toLowerCase().replace(/^www\./, "");
   const domainQuery = DNS_HOST.test(requestedHost);
@@ -262,12 +451,14 @@ function inertHtml(rows: unknown, query: string) {
   const articles: string[] = [];
   const ids = new Set<string>();
   for (const value of rows.slice(0, MAX_CARDS)) {
-    const { id, links, text, started, video, image, previews } = object(value);
+    const { id, links, jointSponsors, text, bodies, carousel, started, video, image, previews } =
+      object(value);
     if (typeof id !== "string" || !AD_ID.test(id) || ids.has(id) || !Array.isArray(links)) continue;
     const advertisers = new Map<string, string>();
     const destinations = new Set<string>();
+    const creativePreviews: { bodies: string[]; headlines: string[] }[] = [];
     for (const item of links.slice(0, 60)) {
-      const { href, label } = object(item);
+      const { href, label, bodies, headlines } = object(item);
       const url = safeHttps(href, META_ORIGIN);
       if (!url) continue;
       const owner = advertiserUrl(url);
@@ -275,34 +466,53 @@ function inertHtml(rows: unknown, query: string) {
         advertisers.set(owner, label.trim().slice(0, 160));
       }
       const destination = destinationUrl(url);
-      if (destination) destinations.add(destination);
+      if (destination) {
+        destinations.add(destination);
+        const preview = {
+          bodies: publicFields(bodies, creativeCopyLimit),
+          headlines: publicFields(headlines, 256),
+        };
+        if (preview.bodies.length || preview.headlines.length) creativePreviews.push(preview);
+      }
     }
-    if (advertisers.size !== 1) continue;
-    const [href, advertiser] = advertisers.entries().next().value!;
-    const body = typeof text === "string" ? text.slice(0, 1024) : "";
-    const bodyWords = words(body);
-    const tokens = new Set(bodyWords.split(" "));
-    const matchesCopy =
-      !domainQuery &&
-      queryWords.length > 0 &&
-      bodyWords !== queryWords &&
-      !/\{\{|\}\}/.test(body) &&
-      terms.every((term) => tokens.has(term));
-    if (
-      !matchesCopy &&
-      !` ${words(advertiser)} `.includes(expectedWords) &&
-      ![...destinations].some(matchesDestination)
-    )
-      continue;
-    ids.add(id);
-    const copy = escape(body);
-    const date = typeof started === "string" && STARTED.test(started) ? `<p>${started}</p>` : "";
+    const sponsor = cardAdvertiser(advertisers, jointSponsors);
+    if (!sponsor) continue;
+    const [href, advertiser] = sponsor;
+    const date = realStartLabel(started);
     const preview = Array.isArray(previews)
       ? previews
           .slice(0, 3)
           .map((url) => publicAdCreativeImage("meta", url))
           .find(Boolean)
       : null;
+    const messageFields = [
+      ...publicFields(bodies, creativeCopyLimit),
+      publicCopy(text, creativeCopyLimit),
+    ].filter(Boolean);
+    const advertiserWords = words(advertiser);
+    const providerCopy = [
+      ...messageFields,
+      ...creativePreviews.flatMap(({ bodies, headlines }) => [...bodies, ...headlines]),
+    ].find((copy) => isSubstantiveCopy(copy, queryWords, advertiserWords));
+    const providerMatch = !domainQuery && Boolean(date && (providerCopy || preview));
+    const { body, matchesCopy } = providerMatch
+      ? { body: providerCopy ?? "", matchesCopy: false }
+      : selectCopy(
+          messageFields,
+          creativePreviews,
+          carousel !== true && creativePreviews.length === 1,
+          domainQuery ? "" : queryWords,
+        );
+    const matchedDestination = [...destinations].some(matchesDestination);
+    if (
+      !matchedDestination &&
+      (domainQuery ||
+        (!providerMatch && !matchesCopy && !` ${advertiserWords} `.includes(expectedWords)))
+    )
+      continue;
+    ids.add(id);
+    const copy = escape(body);
+    const dateMarkup = date ? `<p>${date}</p>` : "";
     const imageMarkup = preview
       ? `<img data-ad-preview-image="${escape(preview)}">`
       : image === true
@@ -314,7 +524,7 @@ function inertHtml(rows: unknown, query: string) {
       .map((url) => `<a href="${escape(url)}">Visit website</a>`)
       .join("");
     articles.push(
-      `<article><p>Library ID: ${id}</p>${date}<a href="${escape(href)}">${escape(advertiser)}</a><p data-ad-preview="message">${copy}</p>${media}${landing}</article>`,
+      `<article><p>Library ID: ${id}</p>${dateMarkup}<a href="${escape(href)}">${escape(advertiser)}</a><p data-ad-preview="message">${copy}</p>${media}${landing}</article>`,
     );
   }
   const html = articles.join("");

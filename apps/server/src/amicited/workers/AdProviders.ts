@@ -20,6 +20,7 @@ const providers = { apple, booking, google, linkedin, meta, microsoft, pinterest
 export async function discoverAds(
   { query, platform }: { query: string; platform: string },
   request: ProviderRequest,
+  { verifiedNativeMeta = false }: { verifiedNativeMeta?: boolean } = {},
 ): Promise<{ ads: AdRecord[]; unavailable: boolean; reason?: "access_denied" }> {
   if (query.length > 200 || !Object.hasOwn(providers, platform))
     return { ads: [], unavailable: true };
@@ -45,11 +46,10 @@ export async function discoverAds(
     return call;
   };
   try {
-    const response = await providers[platform as keyof typeof providers](
-      guarded,
-      term,
-      domainCandidate?.host ?? null,
-    );
+    const domain = domainCandidate?.host ?? null;
+    const response = await (platform === "meta"
+      ? meta(guarded, term, domain, verifiedNativeMeta)
+      : providers[platform as keyof typeof providers](guarded, term, domain));
     const distinct = new Map(response.map((item) => [item.ad_id, item]));
     return { ads: [...distinct.values()].slice(0, MAX_AD_DISCOVERY_RESULTS), unavailable: false };
   } catch (error) {

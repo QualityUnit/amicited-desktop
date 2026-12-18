@@ -1,7 +1,6 @@
 import { publicAdCreativeImage } from "@amicited/cloud-client/adLibrary";
 import { MAX_AD_DISCOVERY_RESULTS } from "./WorkerProtocol.ts";
 import * as DateTime from "effect/DateTime";
-import * as Option from "effect/Option";
 import { parse, type DefaultTreeAdapterTypes as Html } from "parse5";
 import {
   ad,
@@ -330,11 +329,32 @@ function preloadedMetaAds(
   return [...ads.values()];
 }
 
+const metaMonths = [
+  "january",
+  "february",
+  "march",
+  "april",
+  "may",
+  "june",
+  "july",
+  "august",
+  "september",
+  "october",
+  "november",
+  "december",
+];
+
 function cardDate(text: string, marker: "Started running on" | "Ended on") {
-  const match = new RegExp(`\\b${marker} ([A-Za-z]+ [0-9]{1,2}, [0-9]{4})\\b`, "i").exec(text);
+  const match = new RegExp(`\\b${marker} ([A-Za-z]+) ([0-9]{1,2}), ([0-9]{4})\\b`, "i").exec(text);
   if (!match) return null;
-  const parsed = Option.getOrNull(DateTime.make(`${match[1]} UTC`));
-  return parsed ? dateField(DateTime.formatIsoDateUtc(parsed)) : null;
+  const [, name, day, year] = match;
+  const month =
+    metaMonths.findIndex(
+      (value) => name!.toLowerCase() === value || name!.toLowerCase() === value.slice(0, 3),
+    ) + 1;
+  return month
+    ? dateField(`${year}-${String(month).padStart(2, "0")}-${day!.padStart(2, "0")}`)
+    : null;
 }
 
 function metaDetails(data: ReturnType<typeof cardData>) {
@@ -369,7 +389,12 @@ function shortenedMetaTitle(value: string, maximum: number) {
   return `${(prefix.isWellFormed() ? prefix : prefix.slice(0, -1)).trimEnd()}…`;
 }
 
-export async function meta(request: ProviderRequest, term: string, domain: string | null) {
+export async function meta(
+  request: ProviderRequest,
+  term: string,
+  domain: string | null,
+  verifiedNative = false,
+) {
   const raw = await request(target(origins.meta, paths.meta, { ...metaFilters, q: term }));
   if (raw.length > 1_500_000) return incomplete();
   const document = parse(raw);
@@ -419,13 +444,26 @@ export async function meta(request: ProviderRequest, term: string, domain: strin
     const { data, ids, advertiser } = details(card);
     const id = ids.values().next().value;
     if (!advertiser || !id || ads.has(id)) continue;
+    const firstSeen = cardDate(data.text, "Started running on");
     const text = visibleMetaCopy(card);
+    const copyWords = text ? words(text) : "";
+    const nativeCopy =
+      copyWords.split(" ").length >= 3 &&
+      copyWords !== queryWords &&
+      copyWords !== words(advertiser) &&
+      copyWords !== "see ad details";
+    const nativeKeywordMatch =
+      verifiedNative &&
+      !domain &&
+      card.tagName === "article" &&
+      firstSeen !== null &&
+      (nativeCopy || data.imageUrl !== null);
     const match = metaMatch(
       data.links.map((link) => metaHref(link)?.href),
       advertiser,
       term,
       domain,
-      !domain && matchesMetaCopy(text, queryWords),
+      nativeKeywordMatch || (!domain && matchesMetaCopy(text, queryWords)),
       true,
     );
     if (!match) continue;
@@ -446,7 +484,7 @@ export async function meta(request: ProviderRequest, term: string, domain: strin
         format,
         image_url: data.imageUrl,
         country: "US",
-        first_seen: cardDate(data.text, "Started running on"),
+        first_seen: firstSeen,
         last_seen: cardDate(data.text, "Ended on"),
         source_url: target(origins.meta, paths.meta, { id }),
       }),

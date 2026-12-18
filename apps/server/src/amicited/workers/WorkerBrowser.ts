@@ -306,11 +306,15 @@ async function executeMetaWorker(
           update("rendering");
         });
         meta = activeMeta;
-        const discovered = await discoverAds(discovery, async (url, body) => {
-          const response = await activeMeta.request(url, body);
-          update("extracting");
-          return response;
-        });
+        const discovered = await discoverAds(
+          discovery,
+          async (url, body) => {
+            const response = await activeMeta.request(url, body);
+            update("extracting");
+            return response;
+          },
+          { verifiedNativeMeta: true },
+        );
         const decoded = decodeAdDiscoveryResult(discovered);
         if (!decoded.unavailable && decoded.ads.every((ad) => ad.platform === "meta")) {
           result = decoded;

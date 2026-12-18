@@ -159,8 +159,35 @@ it("exports validated ad fields as escaped inert HTML", async () => {
   );
 });
 
-it("extracts a visible linked-brand card and its CTA from the isolated worker DOM", async () => {
-  const { reader, contents } = setup();
+async function readFixture(url: string, fixture: string) {
+  const { reader, contents } = setup({ url });
+  const executablePath = process.env.AMICITED_WORKER_TEST_CHROME;
+  const browser = await chromium.launch(
+    executablePath ? { executablePath, chromiumSandbox: true } : {},
+  );
+  try {
+    const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
+    await context.route("**/*", (route) =>
+      route.request().isNavigationRequest() && route.request().url() === url
+        ? route.fulfill({
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html><main>${fixture}</main>`,
+          })
+        : route.abort("blockedbyclient"),
+    );
+    const page = await context.newPage();
+    await page.goto(url);
+    contents.executeJavaScriptInIsolatedWorld.mockImplementation((_world, scripts) =>
+      page.evaluate(scripts[0]!.code),
+    );
+
+    return (await reader(url, url)).html;
+  } finally {
+    await browser.close();
+  }
+}
+
+it("requires a matching domain destination and keeps its visible creative from the isolated worker DOM", async () => {
   const fixture = [
     "www.airbnb.com",
     "airbnb.com.example.org",
@@ -180,39 +207,169 @@ it("extracts a visible linked-brand card and its CTA from the isolated worker DO
       </article>`;
     })
     .join("");
-  const executablePath = process.env.AMICITED_WORKER_TEST_CHROME;
-  const browser = await chromium.launch(
-    executablePath ? { executablePath, chromiumSandbox: true } : {},
-  );
-  try {
-    const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
-    await context.route("**/*", (route) =>
-      route.request().isNavigationRequest() && route.request().url() === queryUrl
-        ? route.fulfill({
-            contentType: "text/html",
-            body: `<!doctype html><main>${fixture}</main>`,
-          })
-        : route.abort("blockedbyclient"),
-    );
-    const page = await context.newPage();
-    await page.goto(queryUrl);
-    contents.executeJavaScriptInIsolatedWorld.mockImplementation((_world, scripts) =>
-      page.evaluate(scripts[0]!.code),
-    );
+  const html = await readFixture(queryUrl.replace("Airbnb", "airbnb.com"), fixture);
+  expect(html).toContain("Library ID: 315137118208088");
+  expect(html).toContain("Ubud Zen River House");
+  expect(html).toContain("Started running on Feb 28, 2024");
+  expect(html).toContain("<video></video>");
+  expect(html).toContain(`<img data-ad-preview-image="${escapedCreativeImage}">`);
+  expect(html).not.toContain("124_456_789_n.jpg");
+  expect(html).toContain('href="https://www.airbnb.com/"');
+  expect(html).not.toContain("315137118208089");
+  expect(html).not.toContain("315137118208090");
+  expect(html).not.toContain("315137118208091");
+  expect(html).not.toContain("trace=");
+});
 
-    const { html } = await reader(queryUrl, queryUrl);
-    expect(html).toContain("Library ID: 315137118208088");
-    expect(html).toContain("Ubud Zen River House");
-    expect(html).toContain("Started running on Feb 28, 2024");
-    expect(html).toContain("<video></video>");
-    expect(html).toContain(`<img data-ad-preview-image="${escapedCreativeImage}">`);
-    expect(html).not.toContain("124_456_789_n.jpg");
-    expect(html).toContain('href="https://www.airbnb.com/"');
-    expect(html).not.toContain("315137118208089");
-    expect(html).not.toContain("315137118208090");
-    expect(html).not.toContain("315137118208091");
-    expect(html).not.toContain("trace=");
-  } finally {
-    await browser.close();
-  }
+it("uses later copy, creative headlines and split text without crossing carousel items or card chrome", async () => {
+  const url = queryUrl.replace("Airbnb", "customized+children+books");
+  const sponsor = '<a href="/publisher/">Small Publisher</a>';
+  const create = (id: number, content: string) =>
+    `<article><span>Library ID: ${id}</span>${sponsor}${content}</article>`;
+  const message = (copy: string, attributes = "") =>
+    `<div data-ad-comet-preview="message" ${attributes}>${copy}</div>`;
+  const headline = (copy: string, host = "publisher.example", prefix = "") =>
+    `<a href="https://l.facebook.com/l.php?u=${encodeURIComponent(`https://${host}/product`)}">${prefix}<div style="line-height: 14px; max-height: 28px; -webkit-line-clamp: 2; overflow: hidden">${copy}</div></a>`;
+  const fixture = [
+    create(12345001, headline("Find customized books for children")),
+    create(
+      12345002,
+      message("Our business opened today") + message("Shop customized books for children"),
+    ),
+    create(
+      12345003,
+      message("Our titles are customized") + headline("Books for children available"),
+    ),
+    create(
+      12345004,
+      message("New releases") +
+        headline("customized", "one.example") +
+        headline("books for children", "two.example"),
+    ),
+    create(
+      12345005,
+      message("customized stories") +
+        headline("Read more", "one.example") +
+        headline("Books for children", "two.example"),
+    ),
+    create(12345006, message("New releases") + headline("customized children books")),
+    create(
+      12345007,
+      message("Read <a href='https://publisher.example/'>customized children's books</a>") +
+        headline("Hidden <span hidden>customized children books</span>"),
+    ),
+    create(
+      12345008,
+      '<div style="line-height: 14px; max-height: 28px; -webkit-line-clamp: 2">Find customized books for children</div>',
+    ),
+    create(12345009, headline("{{customized.children.books}}")),
+    create(12345010, headline("Find customized books for children", "www.facebook.com")),
+    create(
+      12345011,
+      message("new books") +
+        headline(
+          "See details",
+          "publisher.example",
+          "<button>Find customized books for children</button>",
+        ),
+    ),
+    create(12345012, message("Customizing books for children") + "<span>customized</span>"),
+  ].join("");
+  const html = await readFixture(url, fixture);
+  expect([...html.matchAll(/Library ID: (\d+)/g)].map((match) => match[1])).toEqual([
+    "12345001",
+    "12345002",
+    "12345003",
+  ]);
+  expect(html).toContain('<p data-ad-preview="message">Find customized books for children</p>');
+  expect(html).toContain('<p data-ad-preview="message">Shop customized books for children</p>');
+  expect(html).toContain(
+    '<p data-ad-preview="message">Our titles are customized Books for children available</p>',
+  );
+});
+
+it("retains substantive dated provider cards and requires destination evidence for domain searches", async () => {
+  const keyword = queryUrl.replace("Airbnb", "customized+children+books");
+  const destination = queryUrl.replace("Airbnb", "publisher.example");
+  const makeCard = (id: number, content: string, date = "Feb 28, 2024") =>
+    `<article><span>Library ID: ${id}</span>${date ? `<span>Started running on ${date}</span>` : ""}<a href="/publisher/">Publisher Example</a>${content}</article>`;
+  const message = (copy: string) => `<div data-ad-preview="message">${copy}</div>`;
+  const image = (url: string) => `<img width="220" height="160" src="${url}">`;
+  const fixture = [
+    makeCard(
+      12345019,
+      '<div role="button"><div style="white-space: pre-wrap">Personalized stories for young readers</div></div>',
+    ),
+    makeCard(
+      12345020,
+      '<div data-ad-preview="cta" role="button"><div style="white-space: pre-wrap">Get your copy today</div></div>',
+    ),
+    makeCard(12345021, message("Make a personalized storybook for a child")),
+    makeCard(12345022, message("Unrelated book with no date"), ""),
+    makeCard(12345023, message("customized children books")),
+    makeCard(12345024, message("Learn more")),
+    makeCard(12345025, message("{{product.customized.children.books}}")),
+    makeCard(12345026, message("Find a special story book for children"), "Feb 30, 2024"),
+    makeCard(12345027, '<div data-ad-preview="message" hidden>hidden substantive book copy</div>'),
+    makeCard(12345028, image(creativeImage)),
+    makeCard(12345029, image("https://other.example/ad.png")),
+    makeCard(
+      12345030,
+      message("This storybook is illustrated") +
+        '<a href="https://publisher.example/book">Buy now</a>',
+    ),
+    makeCard(
+      12345031,
+      message("A similar unknown publisher") +
+        '<a href="https://publisher.example.bad.test/book">Buy now</a>',
+    ),
+  ].join("");
+  const ids = (html: string) => [...html.matchAll(/Library ID: (\d+)/g)].map((match) => match[1]);
+  expect(ids(await readFixture(keyword, fixture))).toEqual([
+    "12345019",
+    "12345021",
+    "12345028",
+    "12345030",
+    "12345031",
+  ]);
+  expect(ids(await readFixture(destination, fixture))).toEqual(["12345030"]);
+});
+
+it("combines only two advertisers in one explicit visible joint sponsorship", async () => {
+  const keyword = queryUrl.replace("Airbnb", "customized+children+books");
+  const ownerOne = '<a href="/one/">Playbakecreate</a>';
+  const ownerTwo = '<a href="/two/">Wonderbly</a>';
+  const sponsors = `<div><span>${ownerOne} with ${ownerTwo}</span> Sponsored</div>`;
+  const create = (id: number, header: string) =>
+    `<article><span>Library ID: ${id}</span><span>Started running on Feb 28, 2024</span>${header}<div data-ad-preview="message">Illus\u2060trated stories for new readers.</div></article>`;
+  const fixture = [
+    create(12345041, sponsors),
+    create(12345042, `<div><span>${ownerOne} and ${ownerTwo}</span> Sponsored</div>`),
+    create(12345043, `<div><span>${ownerOne} with ${ownerTwo}</span></div>`),
+    create(
+      12345044,
+      `<div><span>${ownerOne} with ${ownerTwo}</span><span hidden> Sponsored</span></div>`,
+    ),
+    create(12345045, sponsors + '<a href="/three/">Other Advertiser</a>'),
+    create(12345046, sponsors + sponsors),
+    create(
+      12345047,
+      `<div><span>${ownerOne} with ${ownerTwo}</span> Sponsored <span>Library ID: 12345999</span></div>`,
+    ),
+    create(
+      12345048,
+      `<div><span>${ownerOne} with <a href="https://another.example/">Unrelated link</a></span> Sponsored</div>`,
+    ),
+  ].join("");
+  const html = await readFixture(keyword, fixture);
+  expect([...html.matchAll(/Library ID: (\d+)/g)].map((match) => match[1])).toEqual([
+    "12345041",
+    "12345048",
+  ]);
+  expect(html).toContain(
+    '<a href="https://www.facebook.com/one/">Playbakecreate with Wonderbly</a>',
+  );
+  expect(html).not.toContain('href="https://www.facebook.com/two/"');
+  expect(html).toContain("Illustrated stories for new readers.");
+  expect(html).not.toContain("Playbakecreate with Unrelated link");
 });

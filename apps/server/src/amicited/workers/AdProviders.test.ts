@@ -498,6 +498,53 @@ describe("desktop public ad discovery", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it("trusts evidence from the verified native Meta search only for keyword cards", async () => {
+    const host = "scontent.fbts6-1.fna.fbcdn.net";
+    const preview = `https://${host}/v/t39.30808-6/123_456_789_n.jpg?_nc_ht=${host}&oh=signed_value&oe=ABCDEF12`;
+    const image = (url: string) => `<img data-ad-preview-image="${url.replaceAll("&", "&amp;")}">`;
+    const card = (id: number, date: string, copy: string, extra = "") =>
+      `<article><p>Library ID: ${id}</p><p>${date}</p><a href="/acme/">Acme Support Team</a><p data-ad-preview="message">${copy}</p>${extra}<a href="https://acme.example.org/">Visit website</a></article>`;
+    const date = "Started running on Mar 1, 2026";
+    const request = async () =>
+      [
+        card(12345001, date, "A simpler way to manage every customer request"),
+        card(12345002, date, "", image(preview)),
+        card(12345003, "", "Manage your customer requests from anywhere"),
+        card(
+          12345004,
+          "Started running on Feb 30, 2026",
+          "Manage your customer requests from anywhere",
+        ),
+        card(12345005, date, "Help desk"),
+        card(12345006, date, "{{product.name}} – Buy the best supplies today"),
+        card(12345007, date, "", image(preview.replace("oe=", "next="))),
+        card(
+          12345008,
+          date,
+          "A simpler way to manage every customer request",
+          '<a href="/other/">Other Agency</a>',
+        ),
+        card(12345009, "", "These tools help you work from your desk"),
+        card(12345010, date, "Acme Support Team"),
+        card(12345011, date, "See ad details"),
+      ].join("");
+    const query = { platform: "meta", query: "help desk" };
+    const options = { verifiedNativeMeta: true };
+    const ordinary = await discoverAds(query, request);
+    expect(ordinary.ads.map((ad) => ad.ad_id)).toEqual(["12345009"]);
+    const native = await discoverAds(query, request, options);
+    expect(native.unavailable).toBe(false);
+    expect(native.ads.map((ad) => ad.ad_id)).toEqual(["12345001", "12345002", "12345009"]);
+    expect(native.ads[1]?.image_url).toBe(preview);
+    expect(await discoverAds({ platform: "meta", query: "acme.com" }, request, options)).toEqual({
+      ads: [],
+      unavailable: true,
+    });
+    const preload = async () =>
+      `<script type="application/json">${JSON.stringify(metaPayload(metaAirbnb))}</script>`;
+    expect(await discoverAds(query, preload, options)).toEqual({ ads: [], unavailable: true });
+  });
+
   it("uses bounded visible Meta copy or distinguishes copyless creatives by format and ID", async () => {
     const copy = `${"a".repeat(94)}🌎 Continue reading the original visible ad copy.`;
     const request = vi.fn(() =>
