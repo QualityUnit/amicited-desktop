@@ -1,3 +1,4 @@
+import { isAdCountry, supportsAdCountry } from "@amicited/cloud-client/adCountry";
 import { MAX_AD_DISCOVERY_RESULTS } from "@amicited/cloud-client/adLibrary";
 import { WorkerAdPlatform, WorkerAdSearchId, WorkerKind } from "@amicited/cloud-client/workers";
 import * as Schema from "effect/Schema";
@@ -11,11 +12,16 @@ export function workerMetaEnvironmentId(
   environmentId: string,
   slot: number,
   profile?: MetaWorkerProfile,
+  country?: string,
 ) {
+  if (country !== undefined && !isAdCountry(country))
+    throw new Error("Invalid Meta worker market.");
   const name = `${environmentId}:amicited-meta:${slot}`;
-  return profile && /^[a-f0-9]{64}$/.test(profile.digest)
-    ? `${name}:${profile.digest}:${profile.show ? "show" : "hide"}`
-    : name;
+  const scoped =
+    profile && /^[a-f0-9]{64}$/.test(profile.digest)
+      ? `${name}:${profile.digest}:${profile.show ? "show" : "hide"}`
+      : name;
+  return country ? `${scoped}:market:${country}` : scoped;
 }
 
 const Id = Schema.String.check(Schema.isUUID(4));
@@ -31,6 +37,7 @@ const optionalText = (max: number) => Schema.optionalKey(Schema.NullOr(bounded(m
 const AdDiscoveryInput = Schema.Struct({
   query: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200)),
   platform: WorkerAdPlatform,
+  country: Schema.optionalKey(Schema.String.check(Schema.makeFilter(isAdCountry))),
 });
 export type AdDiscoveryInput = typeof AdDiscoveryInput.Type;
 export const AdRecord = Schema.Struct({
@@ -98,7 +105,7 @@ export const WorkerAssignment = Schema.Struct({
   task_id: Id,
   slot: Slot,
   kind: WorkerKind,
-  version: Schema.Literals([1, 2]),
+  version: Schema.Literals([1, 2, 3]),
   estimated_reward_credits: Schema.optionalKey(Credits),
   expires_at: Schema.String,
   input: Schema.Struct({
@@ -110,11 +117,17 @@ export const WorkerAssignment = Schema.Struct({
     scan: Schema.optionalKey(Schema.NullOr(ScanInput)),
   }),
 }).check(
-  Schema.makeFilter(({ version, kind, input }) =>
-    input.discovery?.platform === "linkedin"
+  Schema.makeFilter(({ version, kind, input: { discovery } }) => {
+    if (version === 3 || discovery?.country !== undefined)
+      return (
+        version === 3 &&
+        kind === "ads.discover" &&
+        supportsAdCountry(discovery?.platform ?? "", discovery?.country)
+      );
+    return discovery?.platform === "linkedin"
       ? kind === "ads.discover" && version === 2
-      : version === 1,
-  ),
+      : version === 1;
+  }),
 );
 export type WorkerAssignment = typeof WorkerAssignment.Type;
 

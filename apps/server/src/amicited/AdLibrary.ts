@@ -1,3 +1,4 @@
+import { isAdCountry, supportsAdCountry } from "@amicited/cloud-client/adCountry";
 import {
   AdLibraryResponse,
   type AdLibraryPoll,
@@ -31,11 +32,23 @@ export class AdLibraryClient {
   }
 
   async start(input: AdLibrarySearch, signal: AbortSignal) {
-    return this.request(input.workspaceId, "/search", signal, {
-      query: input.query,
-      platform: input.platform,
-      request_id: input.requestId,
+    const { workspaceId, query, platform, country, requestId } = input;
+    if (
+      country !== undefined &&
+      (!isAdCountry(country) || (platform && !supportsAdCountry(platform, country)))
+    ) {
+      throw new AdLibraryRequestError({
+        message: "Select a country supported by the ad library platform.",
+      });
+    }
+    const result = await this.request(workspaceId, "/search", signal, {
+      query,
+      platform,
+      ...(country ? { country } : {}),
+      request_id: requestId,
     });
+    if ((result.country ?? undefined) !== country) throw new Error("Unexpected Ad Library market.");
+    return result;
   }
 
   async poll(input: AdLibraryPoll, signal: AbortSignal) {
@@ -52,7 +65,7 @@ export class AdLibraryClient {
     workspaceId: string,
     path: string,
     signal: AbortSignal,
-    body?: { query: string; platform: string | undefined; request_id: string },
+    body?: { query: string; platform: string | undefined; country?: string; request_id: string },
   ) {
     const account = this.account;
     const workspace = await account?.workerWorkspace();

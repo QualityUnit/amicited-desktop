@@ -534,13 +534,17 @@ describe("desktop worker policy and queue", () => {
     await h.runtime.dispose();
   });
 
-  it("advertises both ad discovery versions and executes only the version supported by each provider", async () => {
+  it("advertises all ad discovery versions and executes only the version supported by each provider", async () => {
     const execute = vi.fn<WorkerBrowser["execute"]>(async () => ({ ads: [], unavailable: false }));
-    const discovery = (slot: number, version: number, platform: string) => ({
+    const discovery = (slot: number, version: number, platform: string, country?: string) => ({
       ...assignment(slot),
       kind: "ads.discover",
       version,
-      input: { url: "", html: "", discovery: { query: "Airbnb", platform } },
+      input: {
+        url: "",
+        html: "",
+        discovery: { query: "Airbnb", platform, ...(country ? { country } : {}) },
+      },
     });
     const h = harness({
       execute,
@@ -552,6 +556,9 @@ describe("desktop worker policy and queue", () => {
           { ...assignment(3), version: 2 },
           discovery(4, 2, "linkedin"),
           discovery(5, 1, "apple"),
+          discovery(6, 3, "apple", "SK"),
+          discovery(7, 3, "meta"),
+          discovery(8, 3, "pinterest", "GB"),
         ],
       }),
     });
@@ -562,7 +569,7 @@ describe("desktop worker policy and queue", () => {
       categories: [...defaultWorkerSettings.categories, "ads.discover"],
       profiles: {
         ...defaultWorkerSettings.profiles,
-        wifi: { ...defaultWorkerSettings.profiles.wifi, workers: 5 },
+        wifi: { ...defaultWorkerSettings.profiles.wifi, workers: 8 },
       },
     });
     await h.runtime.tick();
@@ -571,15 +578,16 @@ describe("desktop worker policy and queue", () => {
         ...defaultWorkerSettings.categories.map((kind) => ({ kind, version: 1 })),
         { kind: "ads.discover", version: 1 },
         { kind: "ads.discover", version: 2 },
+        { kind: "ads.discover", version: 3 },
       ],
     });
-    expect(execute.mock.calls.map(([job]) => job.assignment_id)).toEqual([id(4), id(5)]);
+    expect(execute.mock.calls.map(([job]) => job.assignment_id)).toEqual([id(4), id(5), id(6)]);
 
     h.setExchange(async () => exchangeResponse());
     h.advance(31_000);
     await h.runtime.tick();
     expect(h.requests.filter(({ path }) => path === "exchange").at(-1)?.data).toMatchObject({
-      releases: [id(1), id(2), id(3)],
+      releases: [id(1), id(2), id(3), id(7), id(8)],
     });
     await h.runtime.dispose();
   });

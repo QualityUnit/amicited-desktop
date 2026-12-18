@@ -55,6 +55,7 @@ export async function googleBrowserRequest(
   signal: AbortSignal,
   budget: TransferBudget,
   close: () => Promise<void>,
+  country?: string,
 ): Promise<AdRequest> {
   const context = page.context();
   const session = await context.newCDPSession(page);
@@ -230,7 +231,7 @@ export async function googleBrowserRequest(
   );
   return async (target, body) => {
     signal.throwIfAborted();
-    if (url || body !== undefined || !isAdRequestAllowed("google", target))
+    if (url || body !== undefined || !isAdRequestAllowed("google", target, undefined, country))
       throw new Error("The Google Ads Transparency request is outside the permitted limits.");
     url = target;
     signal.addEventListener("abort", fail, { once: true });

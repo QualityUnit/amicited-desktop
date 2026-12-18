@@ -142,6 +142,52 @@ it("loads an existing search, hides it when the link changes, and starts a fresh
   expect(start).toHaveBeenCalledOnce();
 });
 
+it("submits a supported search country and opens matching non-US creative links", async () => {
+  const sourceUrl = "https://adstransparency.google.com/?domain=airbnb.com&region=FR";
+  const creativeUrl =
+    "https://adstransparency.google.com/advertiser/AR15908226811872411649/creative/CR06888804355084910590?region=FR";
+  const start = vi.fn(async (): Promise<AdLibraryResponse> => ({
+    ...job,
+    state: "complete",
+    country: "FR",
+    ads: [{ ...ad, platform: "google", country: "FR", source_url: creativeUrl }],
+    sources: [{ platform: "google", name: "Google", url: sourceUrl, status: "live", note: "" }],
+  }));
+  await using screen = await render(
+    <AdLibrarySearchPanel workspaceId={workspaceId} startSearch={start} pollSearch={vi.fn()} />,
+    { router: "/ad-library" },
+  );
+  const platform = screen.getByRole("combobox", { name: "Platform", exact: true });
+  const country = screen.getByRole("combobox", { name: "Search country", exact: true });
+  await expect.element(country).toHaveTextContent("Provider defaults");
+  await platform.click();
+  await page.getByRole("option", { name: "Apple", exact: true }).click();
+  await country.click();
+  await expect
+    .element(page.getByRole("option", { name: "United States", exact: true }))
+    .not.toBeInTheDocument();
+  await page.getByRole("option", { name: "France", exact: true }).click();
+  await platform.click();
+  await expect
+    .element(page.getByRole("option", { name: "LinkedIn", exact: true }))
+    .toHaveAttribute("aria-disabled", "true");
+  await page.getByRole("option", { name: "Google", exact: true }).click();
+
+  await screen.getByRole("textbox", { name: "Advertiser or website" }).fill("airbnb.com");
+  await screen.getByRole("button", { name: "Search ads" }).click();
+  await expect.element(screen.getByText("Search country: France")).toBeVisible();
+  expect(start).toHaveBeenCalledWith(
+    expect.objectContaining({ country: "FR", platform: "google" }),
+  );
+  await expect
+    .element(screen.getByRole("link", { name: "Open original creative" }))
+    .toHaveAttribute("href", creativeUrl);
+  await screen.getByText("Public sources").click();
+  await expect
+    .element(screen.getByRole("link", { name: "Google" }))
+    .toHaveAttribute("href", sourceUrl);
+});
+
 it("reveals more fetched ads without another request and resets the page for a new search", async () => {
   const ads = Array.from({ length: 1000 }, (_, index) => ({
     ...ad,

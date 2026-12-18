@@ -252,6 +252,7 @@ function preloadedMetaAds(
   connections: ReturnType<typeof publicMetaConnections>,
   term: string,
   domain: string | null,
+  country?: string,
 ) {
   const ads = new Map<string, ReturnType<typeof ad>>();
   const queryWords = domain ? "" : words(term);
@@ -267,6 +268,13 @@ function preloadedMetaAds(
         if (
           !row ||
           !snapshot ||
+          (country !== undefined &&
+            ([row.country, row.country_code, snapshot.country, snapshot.country_code].some(
+              (value) => typeof value === "string" && value !== country,
+            ) ||
+              [row.targeted_or_reached_countries, snapshot.targeted_or_reached_countries].some(
+                (value) => Array.isArray(value) && !value.includes(country),
+              ))) ||
           !advertiser ||
           typeof id !== "string" ||
           !metaId.test(id) ||
@@ -317,7 +325,7 @@ function preloadedMetaAds(
                 : ["IMAGE", "VIDEO", "CAROUSEL"].includes(format)
                   ? format.toLowerCase()
                   : "ad",
-            country: "US",
+            country: country ?? metaFilters.country,
             first_seen: metaEpoch(row.start_date),
             source_url: target(origins.meta, paths.meta, { id }),
           }),
@@ -394,12 +402,16 @@ export async function meta(
   term: string,
   domain: string | null,
   verifiedNative = false,
+  country?: string,
 ) {
-  const raw = await request(target(origins.meta, paths.meta, { ...metaFilters, q: term }));
+  const selectedMarket = country ?? metaFilters.country;
+  const raw = await request(
+    target(origins.meta, paths.meta, { ...metaFilters, country: selectedMarket, q: term }),
+  );
   if (raw.length > 1_500_000) return incomplete();
   const document = parse(raw);
   const connections = publicMetaConnections(document);
-  const preloaded = preloadedMetaAds(connections, term, domain);
+  const preloaded = preloadedMetaAds(connections, term, domain, country);
   if (preloaded.length) return preloaded;
   const page = cardData(document);
   if (denied.test(page.text)) return incomplete();
@@ -411,7 +423,7 @@ export async function meta(
       ("tagName" in node && node.tagName === "a" && metaCreative(node)) ||
       ("value" in node && /library\s+id/i.test(node.value))
     ) {
-      if (seeds.length < 80) seeds.push(node);
+      if (seeds.length < MAX_AD_DISCOVERY_RESULTS * 2) seeds.push(node);
     }
   }
   const parsed = new Map<Html.Element, ReturnType<typeof cardData>>();
@@ -440,7 +452,7 @@ export async function meta(
   }
   const ads = new Map<string, ReturnType<typeof ad>>();
   const queryWords = domain ? "" : words(term);
-  for (const card of [...cards].slice(0, 100)) {
+  for (const card of [...cards].slice(0, MAX_AD_DISCOVERY_RESULTS * 2)) {
     const { data, ids, advertiser } = details(card);
     const id = ids.values().next().value;
     if (!advertiser || !id || ads.has(id)) continue;
@@ -483,7 +495,7 @@ export async function meta(
         text,
         format,
         image_url: data.imageUrl,
-        country: "US",
+        country: selectedMarket,
         first_seen: firstSeen,
         last_seen: cardDate(data.text, "Ended on"),
         source_url: target(origins.meta, paths.meta, { id }),
@@ -513,9 +525,15 @@ const googleField = (node: Html.Node, name: string) => {
   return fields.length === 1 ? cardData(fields[0]!).text : undefined;
 };
 
-export async function google(request: ProviderRequest, _term: string, domain: string | null) {
+export async function google(
+  request: ProviderRequest,
+  _term: string,
+  domain: string | null,
+  country?: string,
+) {
   if (!domain) return incomplete();
-  const raw = await request(target(origins.google, paths.google, { domain, region: "US" }));
+  const region = country ?? "US";
+  const raw = await request(target(origins.google, paths.google, { domain, region }));
   if (raw.length > 500_000) return incomplete();
   const ads = new Map<string, ReturnType<typeof ad>>();
   for (const grid of visible(parse(raw))) {
@@ -533,7 +551,16 @@ export async function google(request: ProviderRequest, _term: string, domain: st
       const link = parseHttps(attr(links[0]!, "href"), origins.google);
       const match = link?.origin === origins.google ? googleId.exec(link.pathname) : null;
       const advertiser = field(googleField(card, "advertiser-name"), 160);
-      if (!match || !advertiser || ads.has(match[2]!)) continue;
+      const linkedRegions = link?.searchParams.getAll("region") ?? [];
+      if (
+        !match ||
+        !advertiser ||
+        ads.has(match[2]!) ||
+        (country !== undefined &&
+          linkedRegions.length > 0 &&
+          (linkedRegions.length !== 1 || linkedRegions[0] !== country))
+      )
+        continue;
       ads.set(
         match[2]!,
         ad({
@@ -543,7 +570,8 @@ export async function google(request: ProviderRequest, _term: string, domain: st
           domain,
           title: `${advertiser} Google ad`,
           format: "ad",
-          source_url: target(origins.google, match[0], { region: "US" }),
+          ...(country ? { country } : {}),
+          source_url: target(origins.google, match[0], { region }),
         }),
       );
       if (ads.size === MAX_AD_DISCOVERY_RESULTS) return [...ads.values()];

@@ -263,6 +263,7 @@ export class ServerBrowser extends Context.Service<
       slot: number,
       signal: AbortSignal,
       profile?: MetaWorkerProfile,
+      country?: string,
     ) => Promise<{ page: Page; close: () => Promise<void> }>;
     readonly connectionContext: Effect.Effect<
       import("playwright-core").BrowserContext,
@@ -2893,7 +2894,12 @@ const make = Effect.gen(function* () {
   });
 
   const metaWorkerPages = new Set<number>();
-  const workerMetaPage = async (slot: number, signal: AbortSignal, profile?: MetaWorkerProfile) => {
+  const workerMetaPage = async (
+    slot: number,
+    signal: AbortSignal,
+    profile?: MetaWorkerProfile,
+    country?: string,
+  ) => {
     if (!desktopChannel.available) throw new Error("The desktop app is unavailable.");
     if (!Number.isInteger(slot) || slot < 1 || slot > 64 || metaWorkerPages.has(slot))
       throw new Error("The Meta worker slot is unavailable.");
@@ -2912,7 +2918,7 @@ const make = Effect.gen(function* () {
       await runPromise(
         desktopChannel
           .hiddenTab(key, {
-            environmentId: workerMetaEnvironmentId(environmentId, slot, profile),
+            environmentId: workerMetaEnvironmentId(environmentId, slot, profile, country),
             profileId: INCOGNITO_BROWSER_PROFILE_ID,
           })
           .pipe(Scope.provide(scope)),

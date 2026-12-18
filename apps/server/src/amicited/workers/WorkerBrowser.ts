@@ -1,3 +1,4 @@
+import { supportsAdCountry } from "@amicited/cloud-client/adCountry";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { WorkerActivity } from "@amicited/cloud-client/workers";
@@ -106,7 +107,14 @@ export const workerBrowser = (
       return scanPartnerPage(url, scan, signal, budget, () => report("extracting"));
     }
     if (kind === "ads.discover") {
-      if (!discovery || html !== "" || (assignment.estimated_reward_credits ?? 0) > 0) {
+      if (
+        !discovery ||
+        html !== "" ||
+        (assignment.estimated_reward_credits ?? 0) > 0 ||
+        (assignment.version === 3) !== (discovery.country !== undefined) ||
+        (discovery.country !== undefined &&
+          !supportsAdCountry(discovery.platform, discovery.country))
+      ) {
         throw new Error("The ad discovery assignment is invalid.");
       }
     } else {
@@ -164,7 +172,7 @@ export const workerBrowser = (
         let result: AdDiscoveryResult = { ads: [], unavailable: true };
         try {
           const request = renderGoogle
-            ? await googleBrowserRequest(page, discoverySignal, budget, close)
+            ? await googleBrowserRequest(page, discoverySignal, budget, close, discovery.country)
             : await adBrowserRequest(
                 page,
                 discoverySignal,
@@ -178,7 +186,7 @@ export const workerBrowser = (
                     !parsed.password &&
                     !parsed.port &&
                     !parsed.hash &&
-                    isAdRequestAllowed(discovery.platform, url, body)
+                    isAdRequestAllowed(discovery.platform, url, body, discovery.country)
                   );
                 },
                 discovery.platform === "linkedin" ? "text/html" : "application/json",
@@ -192,7 +200,11 @@ export const workerBrowser = (
           const decoded = decodeAdDiscoveryResult(discovered);
           if (
             decoded.unavailable ||
-            decoded.ads.every((ad) => ad.platform === discovery.platform)
+            decoded.ads.every(
+              (ad) =>
+                ad.platform === discovery.platform &&
+                (discovery.country === undefined || ad.country === discovery.country),
+            )
           ) {
             result = decoded;
           }
@@ -296,15 +308,23 @@ async function executeMetaWorker(
   try {
     let result: AdDiscoveryResult = { ads: [], unavailable: true };
     try {
-      native = await openMetaPage?.(slot, operation, metaProfile);
+      native = await openMetaPage?.(slot, operation, metaProfile, discovery.country);
       operation.throwIfAborted();
       if (native) {
         status = "Loading the public search";
         update("rendering");
-        const activeMeta = await metaBrowser(native.page, operation, budget, close, () => {
-          status = "Rendering the public search";
-          update("rendering");
-        });
+        const activeMeta = await metaBrowser(
+          native.page,
+          operation,
+          budget,
+          close,
+          () => {
+            status = "Rendering the public search";
+            update("rendering");
+          },
+          undefined,
+          discovery.country,
+        );
         meta = activeMeta;
         const discovered = await discoverAds(
           discovery,
@@ -316,7 +336,14 @@ async function executeMetaWorker(
           { verifiedNativeMeta: true },
         );
         const decoded = decodeAdDiscoveryResult(discovered);
-        if (!decoded.unavailable && decoded.ads.every((ad) => ad.platform === "meta")) {
+        if (
+          !decoded.unavailable &&
+          decoded.ads.every(
+            (ad) =>
+              ad.platform === "meta" &&
+              (discovery.country === undefined || ad.country === discovery.country),
+          )
+        ) {
           result = decoded;
         } else if (activeMeta.accessDenied()) {
           result = { ads: [], unavailable: true, reason: "access_denied" };

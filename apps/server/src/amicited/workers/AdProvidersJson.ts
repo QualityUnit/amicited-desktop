@@ -38,7 +38,12 @@ function positiveId(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
-export async function apple(request: ProviderRequest, term: string, domain: string | null) {
+export async function apple(
+  request: ProviderRequest,
+  term: string,
+  domain: string | null,
+  country?: string,
+) {
   const known = appleApps.filter((app) =>
     domain ? matchesHost(app.domain, domain) : matchesName(app.name, term),
   );
@@ -70,7 +75,7 @@ export async function apple(request: ProviderRequest, term: string, domain: stri
       const response = await json(
         request,
         target(origins.apple, paths.appleAds, {
-          ql: `type==${kind};id==${id};countryOrRegion=in=(${markets});datePreset==LAST_90_DAYS`,
+          ql: `type==${kind};id==${id};countryOrRegion=in=(${country ?? markets});datePreset==LAST_90_DAYS`,
           limit: "8",
         }),
       );
@@ -81,6 +86,7 @@ export async function apple(request: ProviderRequest, term: string, domain: stri
         const advertiser = field(row.developerName);
         const title = field(row.appName);
         if (
+          (country !== undefined && row.countryOrRegion !== country) ||
           row[kind === "APP" ? "appId" : "developerId"] !== id ||
           !positiveId(row.appId) ||
           !title ||
@@ -298,10 +304,15 @@ async function pinterestData(
   return response.status === "success" ? (record(response.data) ?? incomplete()) : incomplete();
 }
 
-export async function pinterest(request: ProviderRequest, term: string, domain: string | null) {
+export async function pinterest(
+  request: ProviderRequest,
+  term: string,
+  domain: string | null,
+  country?: string,
+) {
   if (domain) return incomplete();
   const listing = await pinterestData(request, paths.pinterest, {
-    country: "FR",
+    country: country ?? "FR",
     start_date: day(-29),
     end_date: day(),
     advertiser_name: term,
@@ -324,17 +335,16 @@ export async function pinterest(request: ProviderRequest, term: string, domain: 
         .find((name) => matchesName(name, term));
       if (!advertiser) return null;
       const text = field(creative.details, 1024);
-      const country =
-        Array.isArray(details.countries) && details.countries.length === 1
-          ? field(details.countries[0], 64)
-          : "";
+      const markets = Array.isArray(details.countries) ? details.countries : [];
+      if (country !== undefined && !markets.includes(country)) return null;
+      const verifiedCountry = country ?? (markets.length === 1 ? field(markets[0], 64) : "");
       return ad({
         platform: "pinterest",
         ad_id: id,
         advertiser,
         title: field(creative.title) || text.slice(0, 256) || advertiser,
         text: text || null,
-        country: country || null,
+        country: verifiedCountry || null,
         image_url: publicAdCreativeImage("pinterest", creative.image_link),
         format: creative.video_link ? "Video" : creative.image_link ? "Image" : "Pinterest ad",
         first_seen: dateField(details.start_date),

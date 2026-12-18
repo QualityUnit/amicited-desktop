@@ -1,3 +1,4 @@
+import { supportsAdCountry } from "@amicited/cloud-client/adCountry";
 import { isMarketAdRequestAllowed } from "./AdProvidersMarket.ts";
 import {
   bookingOperation,
@@ -37,7 +38,13 @@ export const metaFilters = {
   media_type: "all",
 };
 
-export function isAdRequestAllowed(platform: string, rawUrl: string, body?: object): boolean {
+export function isAdRequestAllowed(
+  platform: string,
+  rawUrl: string,
+  body?: object,
+  country?: string,
+): boolean {
+  if (country !== undefined && !supportsAdCountry(platform, country)) return false;
   if (platform === "linkedin")
     return rawUrl.length <= 4096 && isMarketAdRequestAllowed(platform, rawUrl, body);
   if (!Object.hasOwn(origins, platform) || rawUrl.length > 4096) return false;
@@ -99,7 +106,7 @@ export function isAdRequestAllowed(platform: string, rawUrl: string, body?: obje
           url.pathname === paths.appleAds &&
           ql !== null &&
           new RegExp(
-            `^type==(APP|DEVELOPER);id==[1-9][0-9]{0,14};countryOrRegion=in=\\(${markets}\\);datePreset==LAST_90_DAYS$`,
+            `^type==(APP|DEVELOPER);id==[1-9][0-9]{0,14};countryOrRegion=in=\\(${country ?? markets}\\);datePreset==LAST_90_DAYS$`,
           ).test(ql) &&
           matchesParams(params, { limit: "8", ql })
         );
@@ -133,7 +140,7 @@ export function isAdRequestAllowed(platform: string, rawUrl: string, body?: obje
           dateField(end) === end &&
           Date.parse(end) - Date.parse(start) === 29 * 86_400_000 &&
           termParams(params, "advertiser_name", {
-            country: "FR",
+            country: country ?? "FR",
             start_date: start,
             end_date: end,
             page_size: "4",
@@ -141,7 +148,10 @@ export function isAdRequestAllowed(platform: string, rawUrl: string, body?: obje
         );
       }
       case "meta":
-        return url.pathname === paths.meta && termParams(params, "q", metaFilters);
+        return (
+          url.pathname === paths.meta &&
+          termParams(params, "q", { ...metaFilters, country: country ?? metaFilters.country })
+        );
       case "google": {
         const domain = params.get("domain");
         return (
@@ -149,7 +159,7 @@ export function isAdRequestAllowed(platform: string, rawUrl: string, body?: obje
           domain !== null &&
           domainInfo(domain)?.host === domain &&
           Boolean(domainInfo(domain)?.domain) &&
-          matchesParams(params, { domain, region: "US" })
+          matchesParams(params, { domain, region: country ?? "US" })
         );
       }
       default:

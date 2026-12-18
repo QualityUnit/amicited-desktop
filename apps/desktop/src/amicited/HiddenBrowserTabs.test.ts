@@ -33,12 +33,14 @@ it.effect.each([
     environmentId: "env-1",
     profileId: "connections",
     isMeta: false,
+    country: "US",
     continuations: [],
     workerScope: undefined,
   },
   ...[
     { name: "Meta worker after two same-page navigations", continuations: [403, 200] },
     { name: "Meta worker after three denials", continuations: [403, 403] },
+    { name: "Meta worker for an explicit French market", continuations: [403, 200], country: "FR" },
     { name: "Meta worker after another HTTP error", continuations: [500] },
     {
       name: "persistent hidden Meta worker",
@@ -53,15 +55,18 @@ it.effect.each([
   ].map((scenario) => ({
     ...scenario,
     key: { threadId: "amicited-meta-workers", tabId: "worker-1" },
-    environmentId: scenario.workerScope
-      ? `env-1:amicited-meta:1:${firstDigest}:${scenario.workerScope.show ? "show" : "hide"}`
-      : "env-1:amicited-meta:1",
+    environmentId:
+      (scenario.workerScope
+        ? `env-1:amicited-meta:1:${firstDigest}:${scenario.workerScope.show ? "show" : "hide"}`
+        : "env-1:amicited-meta:1") + (scenario.country ? `:market:${scenario.country}` : ""),
+    country: scenario.country ?? "US",
     profileId: INCOGNITO_BROWSER_PROFILE_ID,
     isMeta: true,
   })),
 ])(
   "opens and cleans up a $name hidden page",
-  ({ key, environmentId, profileId, isMeta, continuations, workerScope }) => {
+  ({ key, environmentId, profileId, isMeta, country, continuations, workerScope }) => {
+    const requestUrl = metaUrl.replace("country=US", `country=${country}`);
     type RequestListener = (
       request: Partial<Pick<Electron.OnBeforeRequestListenerDetails, "uploadData">> &
         Pick<
@@ -125,7 +130,7 @@ it.effect.each([
       const contents = Object.assign(new NodeEvents.EventEmitter(), {
         id: 42 + windows.length,
         mainFrame: {},
-        getURL: () => metaUrl,
+        getURL: () => requestUrl,
         setAudioMuted: () => {},
         setWindowOpenHandler: (handler: () => Electron.WindowOpenHandlerResponse) =>
           expect(handler()).toEqual({ action: "deny" }),
@@ -166,7 +171,7 @@ it.effect.each([
         const headers = nativeSession.webRequest.onHeadersReceived.mock.calls[0]?.[0];
         expect(headers).toBeDefined();
         const respond = vi.fn();
-        const url = metaUrl;
+        const url = requestUrl;
         const request = {
           id: 1,
           webContentsId,
@@ -194,7 +199,7 @@ it.effect.each([
           { ...request, url: `${url}&q=Another` },
           { ...request, url: url.replace("Airbnb", "www.evil.example%2Fetc") },
           { ...request, url: url.replace("facebook.com", "facebook.com.example") },
-          { ...request, url: url.replace("US", "DE") },
+          { ...request, url: url.replace(`country=${country}`, "country=DE") },
           { ...request, method: "POST" },
           { ...request, resourceType: "subFrame" as const },
           { ...request, resourceType: "script" as const },
@@ -379,10 +384,10 @@ it.effect.each([
             window.contents.emit("dom-ready");
             if (workerScope?.show && !reused) {
               expect(window.showInactive).not.toHaveBeenCalled();
-              window.contents.emit("did-navigate", {}, metaUrl, 403);
+              window.contents.emit("did-navigate", {}, requestUrl, 403);
               window.contents.emit("did-finish-load");
               expect(window.showInactive).not.toHaveBeenCalled();
-              window.contents.emit("did-navigate", {}, metaUrl, 200);
+              window.contents.emit("did-navigate", {}, requestUrl, 200);
               window.contents.emit("dom-ready");
               const attempt = vi.fn();
               const request = nativeSession.webRequest.onBeforeRequest.mock.calls[0]?.[0];
@@ -406,13 +411,16 @@ it.effect.each([
                 request?.({ ...post, uploadData }, attempt);
                 expect(attempt).toHaveBeenLastCalledWith({ cancel: true });
               }
-              for (const id of [88, 89]) {
-                request?.({ ...post, id, uploadData: [{ bytes: Buffer.alloc(16_384) }] }, attempt);
+              for (let id = 88; id < 95; id++) {
+                const pagination = { ...post, id, uploadData: [{ bytes: Buffer.alloc(16_384) }] };
+                request?.(pagination, attempt);
                 expect(attempt).toHaveBeenLastCalledWith({ cancel: false });
+                request?.(pagination, attempt);
+                expect(attempt).toHaveBeenLastCalledWith({ cancel: true });
                 headers?.({ id, url: post.url, webContentsId: 42, statusCode: 307 }, attempt);
                 expect(attempt).toHaveBeenLastCalledWith({ cancel: true });
               }
-              request?.({ ...post, id: 90, uploadData: [{ bytes: Buffer.alloc(1) }] }, attempt);
+              request?.({ ...post, id: 95, uploadData: [{ bytes: Buffer.alloc(1) }] }, attempt);
               expect(attempt).toHaveBeenLastCalledWith({ cancel: true });
               window.contents.emit("did-finish-load");
               expect(window.showInactive).toHaveBeenCalledOnce();
@@ -433,7 +441,7 @@ it.effect.each([
               window.contents.emit(
                 "did-navigate-in-page",
                 {},
-                metaUrl.replace("Airbnb", "Other"),
+                requestUrl.replace("Airbnb", "Other"),
                 true,
               );
               expect(window.hide).toHaveBeenCalledOnce();

@@ -1,0 +1,2 @@
+export const MAX_AD_DISCOVERY_RESULTS = 100;
+export const META_AD_DOM_READ_TIMEOUT_MS = 9_000;

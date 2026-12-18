@@ -1,3 +1,4 @@
+import { META_AD_DOM_READ_TIMEOUT_MS } from "@amicited/cloud-client/adLimits";
 import type { CDPSession, Page, Response } from "playwright-core";
 
 import type { AdRequest } from "./AdBrowser.ts";
@@ -14,6 +15,7 @@ export type OpenMetaWorkerPage = (
   slot: number,
   signal: AbortSignal,
   profile?: MetaWorkerProfile,
+  country?: string,
 ) => Promise<MetaWorkerPage>;
 
 const MAX_NETWORK_BYTES = 12_000_000;
@@ -23,7 +25,8 @@ const MAX_REQUEST_ATTEMPTS = 1_024;
 const MAX_CARD_BYTES = 500_000;
 const NAVIGATION_TIMEOUT = 18_000;
 const CARDS_TIMEOUT = 18_000;
-const READ_TIMEOUT = 5_000;
+const CDP_TIMEOUT = 5_000;
+const READ_TIMEOUT = META_AD_DOM_READ_TIMEOUT_MS + 1_000;
 const encoder = new TextEncoder();
 const bytes = (value: string) => encoder.encode(value).length;
 
@@ -177,8 +180,9 @@ export async function metaBrowser(
   close: () => Promise<void>,
   onPublicPage: () => void,
   readWorkerAds?: ReadWorkerMetaAds,
+  country?: string,
 ) {
-  const options = { signal, timeout: READ_TIMEOUT };
+  const options = { signal, timeout: CDP_TIMEOUT };
   const session = await page.context().newCDPSession(page);
   const traffic = monitorTraffic(session, budget, close);
   const readAds = readWorkerAds ?? workerAdsReader(session);
@@ -211,7 +215,7 @@ export async function metaBrowser(
     approvedUrl !== undefined && !page.isClosed() && isSameSearchPage(page.url(), approvedUrl);
   const request: AdRequest = async (url, body) => {
     signal.throwIfAborted();
-    if (attempted || body !== undefined || !isAdRequestAllowed("meta", url))
+    if (attempted || body !== undefined || !isAdRequestAllowed("meta", url, undefined, country))
       throw new Error("The ad library request is outside the permitted limits.");
     attempted = true;
     const responses: Response[] = [];

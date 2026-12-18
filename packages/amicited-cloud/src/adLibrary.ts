@@ -1,9 +1,11 @@
+import { isAdCountry, supportsAdCountry } from "./adCountry.ts";
 import * as Schema from "effect/Schema";
 
 const Id = Schema.String.check(Schema.isPattern(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i));
+const Country = Schema.String.check(Schema.makeFilter(isAdCountry));
 const Platform = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,31}$/));
 
-export const MAX_AD_DISCOVERY_RESULTS = 50;
+export { MAX_AD_DISCOVERY_RESULTS } from "./adLimits.ts";
 const MAX_AD_LIBRARY_RESULTS = 1_000;
 
 export { publicAdCreativeImage } from "./adImage.ts";
@@ -12,8 +14,14 @@ export const AdLibrarySearch = Schema.Struct({
   workspaceId: Id,
   query: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200)),
   platform: Schema.optionalKey(Platform),
+  country: Schema.optionalKey(Country),
   requestId: Id,
-});
+}).check(
+  Schema.makeFilter(
+    ({ platform, country }) =>
+      country === undefined || platform === undefined || supportsAdCountry(platform, country),
+  ),
+);
 export const AdLibraryPoll = Schema.Struct({ workspaceId: Id, searchId: Id });
 
 const Creative = Schema.Struct({
@@ -44,6 +52,7 @@ export const AdLibraryResponse = Schema.Struct({
   search_id: Id,
   state: Schema.Literals(["queued", "running", "complete"]),
   query: Schema.String,
+  country: Schema.optionalKey(Schema.NullOr(Country)),
   ads: Schema.Array(Creative).check(Schema.isMaxLength(MAX_AD_LIBRARY_RESULTS)),
   historical_count: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_AD_LIBRARY_RESULTS })),

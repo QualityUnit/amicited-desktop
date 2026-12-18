@@ -59,6 +59,31 @@ it("starts and reads an authenticated search on the desktop API", async () => {
   ]);
 });
 
+it("sends an explicit search country and rejects a different returned market", async () => {
+  const { client, fetchCloud } = setup();
+  const { signal } = new AbortController();
+  fetchCloud.mockResolvedValueOnce(Response.json({ ...search, country: "SK" }));
+  await expect(client.start({ ...request, country: "SK" }, signal)).resolves.toMatchObject({
+    country: "SK",
+  });
+  expect(fetchCloud.mock.calls[0]?.[1]?.body).toBe(
+    JSON.stringify({
+      query: "Airbnb",
+      platform: "meta",
+      country: "SK",
+      request_id: requestId,
+    }),
+  );
+  fetchCloud.mockResolvedValueOnce(Response.json({ ...search, country: "FR" }));
+  await expect(client.start({ ...request, country: "SK" }, signal)).rejects.toThrow(
+    "Unexpected Ad Library market",
+  );
+  await expect(
+    client.start({ ...request, platform: "apple", country: "US" }, signal),
+  ).rejects.toThrow("Select a country");
+  expect(fetchCloud).toHaveBeenCalledTimes(2);
+});
+
 it("reads 1000 aggregated creatives and their historical count in one poll", async () => {
   const { client, fetchCloud } = setup();
   const ads = Array.from({ length: 1_000 }, (_, index) => ({

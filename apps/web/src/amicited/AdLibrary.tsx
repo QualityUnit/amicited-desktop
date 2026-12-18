@@ -1,3 +1,4 @@
+import { AD_COUNTRY_CODES, isAdCountry, supportsAdCountry } from "@amicited/cloud-client/adCountry";
 import {
   type AdLibraryCreative,
   type AdLibraryResponse,
@@ -43,6 +44,15 @@ const pollCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.adLibrary.poll",
   label: "adLibrary:poll",
 });
+
+const regions = new Intl.DisplayNames("en", { type: "region" });
+const providerDefaults = { value: "", label: "Provider defaults" };
+const searchCountries = AD_COUNTRY_CODES.map((value) => ({
+  value,
+  label: regions.of(value) ?? value,
+})).sort((left, right) => left.label.localeCompare(right.label, "en"));
+const supportsSearchCountry = (platform: string, country: string) =>
+  !country || (platform === "all" ? isAdCountry(country) : supportsAdCountry(platform, country));
 
 const AD_PAGE_SIZE = 20;
 
@@ -164,14 +174,25 @@ export function AdLibrarySearchPanel({
 }) {
   const [query, setQuery] = useState("");
   const [platform, setPlatform] = useState<string>("all");
+  const [countryInput, setCountry] = useState<string>();
   const [search, setSearch] = useState<SearchState>();
   const [lastLinkedSearchId, setLastLinkedSearchId] = useState(linkedSearchId);
   if (lastLinkedSearchId !== linkedSearchId) {
     setLastLinkedSearchId(linkedSearchId);
-    if (linkedSearchId) setSearch(undefined);
+    if (linkedSearchId) {
+      setSearch(undefined);
+      setCountry(undefined);
+    }
   }
   const currentSearch = search?.linkedId === linkedSearchId ? search : undefined;
   const result = currentSearch?.result;
+  const country = countryInput ?? result?.country ?? "";
+  const requestedCountry = currentSearch?.input?.country;
+  const validCountry = supportsSearchCountry(platform, country);
+  const countryOptions = [
+    providerDefaults,
+    ...searchCountries.filter(({ value }) => supportsSearchCountry(platform, value)),
+  ];
   const searchId = linkedSearchId ?? result?.search_id;
   const phase = result?.state;
   const error = currentSearch?.error;
@@ -193,7 +214,10 @@ export function AdLibrarySearchPanel({
     const read = async () => {
       try {
         const response = await readSearch(searchId);
-        if (response.search_id !== searchId) {
+        if (
+          response.search_id !== searchId ||
+          (requestedCountry !== undefined && response.country !== requestedCountry)
+        ) {
           update({ error: "Could not load Ad Library results." });
           return;
         }
@@ -208,7 +232,7 @@ export function AdLibrarySearchPanel({
       active = false;
       clearTimeout(timeout);
     };
-  }, [searchId, linkedSearchId, openingLink, result, phase, error]);
+  }, [searchId, linkedSearchId, openingLink, result, phase, error, requestedCountry]);
 
   async function submit(input: AdLibrarySearch) {
     setSearch({ input });
@@ -234,20 +258,23 @@ export function AdLibrarySearchPanel({
   function searchAds(event: FormEvent) {
     event.preventDefault();
     const term = query.trim();
-    if (submitting || term.length < 2) return;
+    if (submitting || term.length < 2 || !validCountry) return;
     const filter = platform === "all" ? undefined : platform;
     if (
       currentSearch?.input?.query === term &&
       currentSearch.input.platform === filter &&
+      currentSearch.input.country === (country || undefined) &&
       phase !== "complete"
     ) {
       if (currentSearch.error) retrySearch(currentSearch);
       return;
     }
+    setCountry(country);
     void submit({
       workspaceId,
       query: term,
       ...(filter ? { platform: filter } : {}),
+      ...(country ? { country } : {}),
       requestId: randomUUID(),
     });
   }
@@ -273,7 +300,7 @@ export function AdLibrarySearchPanel({
 
   return (
     <>
-      <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={searchAds}>
+      <form className="flex flex-col gap-3 md:flex-row md:items-end" onSubmit={searchAds}>
         <label className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm font-medium">
           Advertiser or website
           <Input
@@ -296,6 +323,30 @@ export function AdLibrarySearchPanel({
             </SelectTrigger>
             <SelectPopup>
               {platforms.map(([value, label]) => (
+                <SelectItem
+                  key={value}
+                  value={value}
+                  disabled={!supportsSearchCountry(value, country)}
+                >
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </div>
+        <div className="flex flex-col gap-1.5 text-sm font-medium md:w-44">
+          <label htmlFor="ad-library-country">Search country</label>
+          <Select
+            items={countryOptions}
+            value={country}
+            disabled={countryOptions.length === 1}
+            onValueChange={(value) => setCountry(value ?? "")}
+          >
+            <SelectTrigger id="ad-library-country" className="min-w-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              {countryOptions.map(({ value, label }) => (
                 <SelectItem key={value} value={value}>
                   {label}
                 </SelectItem>
@@ -303,7 +354,7 @@ export function AdLibrarySearchPanel({
             </SelectPopup>
           </Select>
         </div>
-        <Button type="submit" disabled={submitting || query.trim().length < 2}>
+        <Button type="submit" disabled={submitting || query.trim().length < 2 || !validCountry}>
           <Search /> Search ads
         </Button>
       </form>
@@ -417,6 +468,11 @@ function AdLibraryResults({
               <span className="text-sm text-muted-foreground">0 ads</span>
             ) : null}
           </div>
+          {result.country && (
+            <p className="text-sm text-muted-foreground">
+              Search country: {regions.of(result.country)}
+            </p>
+          )}
           {historicalCount > 0 && (
             <p className="text-sm text-muted-foreground">
               Includes {historicalCount} {historicalCount === 1 ? "ad" : "ads"} from earlier
@@ -491,7 +547,9 @@ function AdLibraryResults({
                 {sources.map((source) => (
                   <li key={source.platform} className="space-y-1 py-2 text-sm">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <PublicLink url={source.url}>{source.name}</PublicLink>
+                      <PublicLink url={source.url} country={result.country}>
+                        {source.name}
+                      </PublicLink>
                       <Badge
                         size="sm"
                         variant={source.pending ? "secondary" : sourceStatus[source.status].variant}
@@ -521,8 +579,32 @@ function safeHttps(raw: string | null) {
     : null;
 }
 
-function PublicLink({ url, children }: { url: string; children: string }) {
+function PublicLink({
+  url,
+  children,
+  country,
+}: {
+  url: string;
+  children: string;
+  country?: string | null | undefined;
+}) {
   const link = safeHttps(url);
+  const marketParameter =
+    link?.hostname === "adstransparency.google.com"
+      ? "region"
+      : (link?.hostname === "facebook.com" || link?.hostname === "www.facebook.com") &&
+          link.pathname === "/ads/library/"
+        ? "country"
+        : null;
+  if (marketParameter && link) {
+    const markets = link.searchParams.getAll(marketParameter);
+    if (
+      markets.length > 1 ||
+      (markets.length > 0 && (!isAdCountry(markets[0]) || (country && markets[0] !== country))) ||
+      (country && !markets.length && (marketParameter === "region" || !link.searchParams.has("id")))
+    )
+      return <span>{children}</span>;
+  }
   return link ? (
     <a
       className="inline-flex items-center gap-1 underline underline-offset-3"
@@ -598,7 +680,9 @@ function CreativeDetails({ ad }: { ad: AdLibraryCreative }) {
             ),
         )}
       </dl>
-      <PublicLink url={ad.source_url}>Open original creative</PublicLink>
+      <PublicLink url={ad.source_url} country={ad.country}>
+        Open original creative
+      </PublicLink>
     </article>
   );
 }

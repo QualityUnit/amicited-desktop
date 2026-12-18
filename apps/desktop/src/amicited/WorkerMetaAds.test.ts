@@ -65,6 +65,24 @@ it.each([
   },
 );
 
+it("reads exactly the admitted non-US Meta search and rejects a different browser market", async () => {
+  const slovakia = queryUrl.replace("country=US", "country=SK");
+  const france = queryUrl.replace("country=US", "country=FR");
+  const approved = setup({ url: slovakia + "&is_targeted_country=false" });
+  approved.contents.executeJavaScriptInIsolatedWorld.mockResolvedValue({
+    url: slovakia + "&is_targeted_country=false",
+    cards: [{ id: "123456789", links: [{ href: "/airbnb/", label: "Airbnb" }] }],
+  });
+  const result = await approved.reader(slovakia, slovakia);
+  expect(result.html).toContain("Library ID: 123456789");
+
+  for (const changed of [france, slovakia.replace("SK", "ZZ"), slovakia + "&country=SK"]) {
+    const blocked = setup({ url: changed });
+    await expect(blocked.reader(slovakia, slovakia)).resolves.toEqual({ html: "" });
+    expect(blocked.contents.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled();
+  }
+});
+
 it("discards extraction if the worker tab navigates while the DOM read is in flight", async () => {
   const { reader, contents } = setup();
   const captured = Promise.withResolvers<unknown>();
@@ -356,7 +374,7 @@ it("combines only two advertisers in one explicit visible joint sponsorship", as
   const ownerTwo = '<a href="/two/">Wonderbly</a>';
   const sponsors = `<div><span>${ownerOne} with ${ownerTwo}</span> Sponsored</div>`;
   const create = (id: number, header: string) =>
-    `<article><span>Library ID: ${id}</span><span>Started running on Feb 28, 2024</span>${header}<div data-ad-preview="message">Illus\u2060trated stories for new readers.</div></article>`;
+    `<article><span>Library ID: ${id}</span><span>Started running on Feb 28, 2024</span>${header}<div data-ad-preview="message">Illus\u2060trated stor\u200bies for new readers. 👩\u200d💻</div></article>`;
   const fixture = [
     create(12345041, sponsors),
     create(12345042, `<div><span>${ownerOne} and ${ownerTwo}</span> Sponsored</div>`),
@@ -385,7 +403,7 @@ it("combines only two advertisers in one explicit visible joint sponsorship", as
     '<a href="https://www.facebook.com/one/">Playbakecreate with Wonderbly</a>',
   );
   expect(html).not.toContain('href="https://www.facebook.com/two/"');
-  expect(html).toContain("Illustrated stories for new readers.");
+  expect(html).toContain("Illustrated stories for new readers. 👩\u200d💻");
   expect(html).not.toContain("Playbakecreate with Unrelated link");
 });
 
@@ -414,18 +432,19 @@ function scrollingFixture(
   </script>`;
 }
 
-it("scrolls through virtualized Meta pages until 50 distinct eligible cards are collected", async () => {
-  const first = Array.from({ length: 20 }, (_, index) => 12345100 + index);
-  const second = Array.from({ length: 20 }, (_, index) => 12345119 + index);
-  const third = Array.from({ length: 20 }, (_, index) => 12345138 + index);
-  const excluded = first.slice(0, 7);
-  const html = await readFixture(queryUrl, scrollingFixture([first, second, third], excluded));
-  const result = [...html.matchAll(/Library ID: (\d+)/g)].map((match) => Number(match[1]));
-  expect(result).toEqual(
-    [...new Set([...first, ...second, ...third])]
-      .filter((id) => !excluded.includes(id))
-      .slice(0, 50),
+it("scrolls through virtualized Meta pages until 100 distinct eligible cards are collected", async () => {
+  const batches = Array.from({ length: 7 }, (_, page) =>
+    Array.from({ length: 18 }, (_, index) => 12345100 + 16 * page + index),
   );
+  const excluded = [...batches[0]!.slice(0, 7), ...batches[2]!.slice(3, 5)];
+  const onRead = vi.fn();
+  const html = await readFixture(queryUrl, scrollingFixture(batches, excluded), { onRead });
+  const result = [...html.matchAll(/Library ID: (\d+)/g)].map((match) => Number(match[1]));
+  expect(result).toHaveLength(100);
+  expect(result).toEqual(
+    [...new Set(batches.flat())].filter((id) => !excluded.includes(id)).slice(0, 100),
+  );
+  expect(onRead).toHaveBeenCalledTimes(7);
 });
 
 it("keeps the first page when scrolling yields no new IDs", async () => {

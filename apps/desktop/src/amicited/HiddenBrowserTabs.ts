@@ -1,3 +1,4 @@
+import { isAdCountry } from "@amicited/cloud-client/adCountry";
 /** Pages the server drives with no window showing them, such as AmICited's tracking checks. */
 import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts";
 import { session } from "electron";
@@ -10,7 +11,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { resolvePartitionScope } from "../ipc/methods/preview.ts";
 import * as BrowserSession from "../preview/BrowserSession.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
-import { metaSearchQuery } from "./WorkerMetaAds.ts";
+import { matchesMetaSearch, metaSearchQuery } from "./WorkerMetaAds.ts";
 
 /** A backend that dies mid-check never closes its page; no check runs this long. */
 const MAX_LIFETIME = "15 minutes";
@@ -20,7 +21,7 @@ const MAX_META_SLOTS = 64;
 const MAX_META_DOCUMENTS = 3;
 const META_NAVIGATION_POST_WINDOW_MS = 3_000;
 const META_PUBLIC_POST_WINDOW_MS = 10_000;
-const MAX_META_PUBLIC_POSTS = 2;
+const MAX_META_PUBLIC_POSTS = 7;
 const MAX_META_PUBLIC_UPLOAD_BYTES = 16_384;
 const META_ORIGIN = "https://www.facebook.com";
 const META_STATIC_ORIGIN = "https://static.xx.fbcdn.net";
@@ -66,6 +67,7 @@ const isMetaOriginUrl = (rawUrl: string) => {
 };
 
 interface MetaLease {
+  readonly country: string;
   contentsId?: number;
   mainFrame?: () => Electron.WebFrameMain;
   documentPending: boolean;
@@ -89,13 +91,18 @@ interface MetaSlot {
 }
 
 const metaPartition = (environmentId: string) => {
-  const match = /^.+:amicited-meta:([1-9]\d?)(?::([a-f0-9]{64}):(show|hide))?$/.exec(environmentId);
+  const match =
+    /^.+:amicited-meta:([1-9]\d?)(?::([a-f0-9]{64}):(show|hide))?(?::market:([A-Z]{2}))?$/.exec(
+      environmentId,
+    );
   if (!match || match[0] !== environmentId) return null;
   const slot = Number(match[1]);
-  if (slot > MAX_META_SLOTS) return null;
+  const country = match[4] ?? "US";
+  if (slot > MAX_META_SLOTS || !isAdCountry(country)) return null;
   const digest = match[2];
   return {
     slot,
+    country,
     partition: digest
       ? `persist:amicited-meta-worker:${digest}:${slot}`
       : `amicited-meta-worker:${slot}`,
@@ -168,7 +175,7 @@ const createMetaSlot = (
     const document =
       lease.documentPending &&
       request.resourceType === "mainFrame" &&
-      metaSearchQuery(request.url) !== null;
+      metaSearchQuery(request.url)?.country === lease.country;
     const continuation =
       lease.continuation === "ready" &&
       lease.documentAttempts < MAX_META_DOCUMENTS &&
@@ -298,6 +305,7 @@ export const layer = Layer.effectDiscard(
         }
         if (slot.lease) return;
         const lease: MetaLease = {
+          country: scope.country,
           documentPending: false,
           documentAttempts: 0,
           publicPostIds: new Set(),
@@ -404,10 +412,8 @@ export const layer = Layer.effectDiscard(
           });
           contents.once("render-process-gone", closeCurrent);
           if (meta.show) {
-            const matchesPublicDocument = (url: string) => {
-              const admitted = metaSearchQuery(lease.admittedUrl);
-              return admitted !== null && metaSearchQuery(url, true) === admitted;
-            };
+            const matchesPublicDocument = (url: string) =>
+              matchesMetaSearch(url, lease.admittedUrl);
             let shown = false;
             window.on("page-title-updated", (event) => event.preventDefault());
             contents.on("before-input-event", (event) => event.preventDefault());

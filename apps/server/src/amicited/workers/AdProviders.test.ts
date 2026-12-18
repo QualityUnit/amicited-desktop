@@ -103,8 +103,113 @@ const airbnbApple = {
 };
 
 describe("desktop public ad discovery", () => {
-  it("keeps up to 50 distinct Snapchat creatives from one already-fetched response", async () => {
-    const source = Array.from({ length: 60 }, (_, index) => ({
+  it("pins Meta, Google, Apple and Pinterest requests to the explicit market", async () => {
+    const metaSearch = target(origins.meta, paths.meta, {
+      active_status: "active",
+      ad_type: "all",
+      country: "SK",
+      search_type: "keyword_unordered",
+      media_type: "all",
+      q: "Airbnb",
+    });
+    expect(isAdRequestAllowed("meta", metaSearch, undefined, "SK")).toBe(true);
+    expect(isAdRequestAllowed("meta", metaSearch, undefined, "FR")).toBe(false);
+    expect(isAdRequestAllowed("meta", metaSearch)).toBe(false);
+    expect(isAdRequestAllowed("meta", metaSearch + "&country=SK", undefined, "SK")).toBe(false);
+    expect(isAdRequestAllowed("meta", metaSearch.replace("SK", "XX"), undefined, "XX")).toBe(false);
+    const meta = vi.fn(
+      async () => '<article><p>Library ID: 12345001</p><a href="/airbnb/">Airbnb</a></article>',
+    );
+    expect(
+      (await discoverAds({ platform: "meta", query: "Airbnb", country: "SK" }, meta)).ads,
+    ).toMatchObject([{ ad_id: "12345001", country: "SK" }]);
+    expect(meta).toHaveBeenCalledWith(metaSearch, undefined);
+    const preloaded = metaPayload(
+      { ...metaAirbnb, country: "US" },
+      { ...metaAirbnb, ad_archive_id: "1113452178290222", targeted_or_reached_countries: ["SK"] },
+      { ...metaAirbnb, ad_archive_id: "1113452178290223", targeted_or_reached_countries: ["FR"] },
+    );
+    expect(
+      (
+        await discoverAds(
+          { platform: "meta", query: "Airbnb", country: "SK" },
+          async () => `<script type="application/json">${JSON.stringify(preloaded)}</script>`,
+        )
+      ).ads,
+    ).toMatchObject([{ ad_id: "1113452178290222", country: "SK" }]);
+
+    const google = vi.fn(
+      async () =>
+        `<creative-grid><p class="domain-title">airbnb.com</p>${["FR", "US"]
+          .map(
+            (region, index) =>
+              `<creative-preview><a href="/advertiser/AR15908226811872411649/creative/CR0688880435508491059${index}?region=${region}"></a><p class="advertiser-name">Airbnb</p></creative-preview>`,
+          )
+          .join("")}</creative-grid>`,
+    );
+    const googleResult = await discoverAds(
+      { platform: "google", query: "airbnb.com", country: "FR" },
+      google,
+    );
+    expect(googleResult.ads).toMatchObject([
+      {
+        ad_id: "CR06888804355084910590",
+        country: "FR",
+        source_url: expect.stringMatching(/region=FR$/),
+      },
+    ]);
+    expect(google).toHaveBeenCalledWith(
+      "https://adstransparency.google.com/?domain=airbnb.com&region=FR",
+      undefined,
+    );
+
+    const apple = vi.fn(async (url: string) => {
+      expect(new URL(url).searchParams.get("ql")).toContain("countryOrRegion=in=(SK);");
+      return JSON.stringify({ data: [airbnbApple, { ...airbnbApple, countryOrRegion: "SK" }] });
+    });
+    expect(
+      (await discoverAds({ platform: "apple", query: "Airbnb", country: "SK" }, apple)).ads,
+    ).toMatchObject([{ country: "SK" }]);
+
+    const pinterest = vi.fn(async (url: string) => {
+      const parsed = new URL(url);
+      const listing = parsed.pathname === paths.pinterest;
+      if (listing) expect(parsed.searchParams.get("country")).toBe("FR");
+      return JSON.stringify({
+        status: "success",
+        data: listing
+          ? { pin_ids: ["1", "2"] }
+          : {
+              ad_details: {
+                advertiser_names: ["Airbnb"],
+                countries: parsed.pathname.endsWith("/1") ? ["FR", "BE"] : ["SK"],
+                pin_data: { title: "Public ad" },
+              },
+            },
+      });
+    });
+    expect(
+      (await discoverAds({ platform: "pinterest", query: "Airbnb", country: "FR" }, pinterest)).ads,
+    ).toMatchObject([{ ad_id: "1", country: "FR" }]);
+    expect(pinterest).toHaveBeenCalledTimes(3);
+
+    const rejected = vi.fn();
+    for (const [platform, country] of [
+      ["meta", "sk"],
+      ["google", "EU"],
+      ["apple", "US"],
+      ["pinterest", "GB"],
+      ["linkedin", "FR"],
+    ]) {
+      expect(
+        await discoverAds({ platform: platform!, query: "Airbnb", country: country! }, rejected),
+      ).toEqual({ ads: [], unavailable: true });
+    }
+    expect(rejected).not.toHaveBeenCalled();
+  });
+
+  it("keeps up to 100 distinct Snapchat creatives from one already-fetched response", async () => {
+    const source = Array.from({ length: 120 }, (_, index) => ({
       ...snapAd,
       id: `dc07e885-9c20-4c29-9ee3-${(index + 1).toString().padStart(12, "0")}`,
     }));
@@ -112,8 +217,8 @@ describe("desktop public ad discovery", () => {
     const result = await discoverAds({ platform: "snapchat", query: "Acme Play" }, request);
     expect(result.unavailable).toBe(false);
     expect(request).toHaveBeenCalledTimes(1);
-    expect(result.ads.map(({ ad_id }) => ad_id)).toEqual(source.slice(0, 50).map(({ id }) => id));
-    expect(MAX_AD_DISCOVERY_RESULTS).toBe(50);
+    expect(result.ads.map(({ ad_id }) => ad_id)).toEqual(source.slice(0, 100).map(({ id }) => id));
+    expect(MAX_AD_DISCOVERY_RESULTS).toBe(100);
     expect(isAdDiscoveryResult(result)).toBe(true);
     expect(isAdDiscoveryResult({ ...result, ads: [...result.ads, result.ads[0]] })).toBe(false);
   });

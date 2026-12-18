@@ -1,3 +1,8 @@
+import { isAdCountry } from "@amicited/cloud-client/adCountry";
+import {
+  MAX_AD_DISCOVERY_RESULTS,
+  META_AD_DOM_READ_TIMEOUT_MS,
+} from "@amicited/cloud-client/adLimits";
 import { publicAdCreativeImage } from "@amicited/cloud-client/adImage";
 import type { WebContents } from "electron";
 import { parse as parseDomain } from "tldts";
@@ -7,7 +12,6 @@ const META_PATH = "/ads/library/";
 const META_FILTERS = {
   active_status: "active",
   ad_type: "all",
-  country: "US",
   search_type: "keyword_unordered",
   media_type: "all",
 };
@@ -45,12 +49,11 @@ const EXCLUDED_PAGES = new Set([
   "share",
   "watch",
 ]);
-const MAX_CARDS = 50;
+const MAX_CARDS_PER_SNAPSHOT = 50;
 const MAX_HTML_BYTES = 500_000;
 const WORLD_ID = 1003;
-const READ_TIMEOUT_MS = 5_000;
-const SCROLL_BUDGET_MS = 3_000;
-const SCROLL_WAIT_MS = 750;
+const SCROLL_BUDGET_MS = 7_000;
+const SCROLL_WAIT_MS = 1_500;
 const MAX_SNAPSHOTS = 8;
 const EMPTY = { html: "" };
 
@@ -71,8 +74,10 @@ export function metaSearchQuery(rawUrl: unknown, fromBrowser = false) {
   }
   const url = new URL(rawUrl);
   const query = url.searchParams.get("q");
-  if (url.href !== rawUrl || url.hash || !query || !QUERY.test(query)) return null;
-  const required = new Map(Object.entries({ ...META_FILTERS, q: query }));
+  const country = url.searchParams.get("country");
+  if (url.href !== rawUrl || url.hash || !query || !QUERY.test(query) || !isAdCountry(country))
+    return null;
+  const required = new Map(Object.entries({ ...META_FILTERS, q: query, country }));
   const keys = new Set<string>();
   for (const [key, value] of url.searchParams) {
     if (
@@ -84,7 +89,18 @@ export function metaSearchQuery(rawUrl: unknown, fromBrowser = false) {
       return null;
     keys.add(key);
   }
-  return [...required.keys()].every((key) => keys.has(key)) ? query : null;
+  return [...required.keys()].every((key) => keys.has(key)) ? { query, country } : null;
+}
+
+export function matchesMetaSearch(actual: string, admittedUrl: string | undefined) {
+  const expected = metaSearchQuery(admittedUrl);
+  const observed = metaSearchQuery(actual, true);
+  return (
+    expected !== null &&
+    observed !== null &&
+    expected.query === observed.query &&
+    expected.country === observed.country
+  );
 }
 
 async function readPublicCards(
@@ -108,7 +124,11 @@ async function readPublicCards(
       element.getClientRects().length > 0
     );
   };
-  const clean = (text: string) => text.replaceAll("\u2060", "").replace(/\s+/gu, " ").trim();
+  const clean = (text: string) =>
+    text
+      .replace(/(?![\u200c\u200d])\p{Cf}/gu, "")
+      .replace(/\s+/gu, " ")
+      .trim();
   const copySelector =
     '[data-ad-preview=message],[data-ad-comet-preview=message],[data-testid=ad-library-ad-card-body],[style*="white-space: pre-wrap"]';
   const nonCopy = "a,button,[role=button],[data-ad-preview=cta],[data-ad-comet-preview=cta]";
@@ -134,7 +154,8 @@ async function readPublicCards(
   };
   const markerId = (element: Element) => {
     const text = element.textContent ?? "";
-    return text.length <= 64 && isShown(element) ? marker.exec(clean(text))?.[1] : undefined;
+    const id = text.length <= 64 ? marker.exec(clean(text))?.[1] : undefined;
+    return id && isShown(element) ? id : undefined;
   };
   const cardElement = (span: Element) => {
     let card: Element | null = span.closest("article,[role=article]");
@@ -527,8 +548,8 @@ function appendCards(
       words(registered.domainWithoutSuffix) === queryWords
     );
   };
-  for (const value of rows.slice(0, MAX_CARDS)) {
-    if (output.articles.size >= MAX_CARDS) return;
+  for (const value of rows.slice(0, MAX_CARDS_PER_SNAPSHOT)) {
+    if (output.articles.size >= MAX_AD_DISCOVERY_RESULTS) return;
     const { id, links, jointSponsors, text, bodies, carousel, started, video, image, previews } =
       object(value);
     if (
@@ -620,9 +641,9 @@ export async function readWorkerMetaAds(
   admittedUrl: string | undefined,
   workerIsCurrent: () => boolean,
 ) {
-  const query = Object.keys(params).length === 1 ? metaSearchQuery(params.url) : null;
+  const search = Object.keys(params).length === 1 ? metaSearchQuery(params.url) : null;
   if (
-    !query ||
+    !search ||
     params.url !== admittedUrl ||
     !workerIsCurrent() ||
     contents.isDestroyed() ||
@@ -630,7 +651,8 @@ export async function readWorkerMetaAds(
   )
     return EMPTY;
   const url = contents.getURL();
-  if (metaSearchQuery(url, true) !== query) return EMPTY;
+  if (!matchesMetaSearch(url, admittedUrl)) return EMPTY;
+  const { query } = search;
   const isCurrent = () =>
     workerIsCurrent() &&
     !contents.isDestroyed() &&
@@ -650,7 +672,7 @@ export async function readWorkerMetaAds(
   };
   const deadlineReached = () => abort.abort();
   const scrollBudget = AbortSignal.timeout(SCROLL_BUDGET_MS);
-  const timeout = AbortSignal.timeout(READ_TIMEOUT_MS);
+  const timeout = AbortSignal.timeout(META_AD_DOM_READ_TIMEOUT_MS);
   timeout.addEventListener("abort", deadlineReached, { once: true });
   contents.on("did-start-navigation", navigated);
   contents.once("destroyed", detached);
@@ -666,7 +688,13 @@ export async function readWorkerMetaAds(
         for (let index = 0; index < MAX_SNAPSHOTS; index++) {
           if (abort.signal.aborted || !isCurrent()) return finish();
           if (index && scrollBudget.aborted) break;
-          const args = JSON.stringify([url, MAX_CARDS, [...seen], lastId, SCROLL_WAIT_MS]);
+          const args = JSON.stringify([
+            url,
+            MAX_CARDS_PER_SNAPSHOT,
+            [...seen],
+            lastId,
+            SCROLL_WAIT_MS,
+          ]);
           const result: unknown = await contents.executeJavaScriptInIsolatedWorld(WORLD_ID, [
             { code: `(${script})(...${args})` },
           ]);
@@ -674,7 +702,7 @@ export async function readWorkerMetaAds(
           const snapshot = object(result);
           if (snapshot.url !== url) return EMPTY;
           if (!Array.isArray(snapshot.cards)) break;
-          const cards = snapshot.cards.slice(0, MAX_CARDS).filter((card) => {
+          const cards = snapshot.cards.slice(0, MAX_CARDS_PER_SNAPSHOT).filter((card) => {
             const { id } = object(card);
             if (typeof id !== "string" || !AD_ID.test(id) || seen.has(id)) return false;
             seen.add(id);
@@ -683,7 +711,7 @@ export async function readWorkerMetaAds(
           });
           if (!cards.length) break;
           appendCards(cards, query, output);
-          if (snapshot.more !== true || output.articles.size >= MAX_CARDS) break;
+          if (snapshot.more !== true || output.articles.size >= MAX_AD_DISCOVERY_RESULTS) break;
         }
         return finish();
       })(),
