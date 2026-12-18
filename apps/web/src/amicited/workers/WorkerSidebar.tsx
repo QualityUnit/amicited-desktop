@@ -230,7 +230,7 @@ export function WorkerFooter({
         <div
           className={cn(
             "min-w-0 font-medium tabular-nums",
-            collapsed ? "w-full pb-1 text-center text-3xs leading-3" : "shrink-0 pe-1 text-caption",
+            collapsed ? "w-full pb-1 text-center text-3xs leading-3" : "shrink-0 pe-1 text-2xs",
             notice && "text-muted-foreground",
           )}
         >
