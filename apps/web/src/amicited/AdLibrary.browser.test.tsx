@@ -314,6 +314,11 @@ it("shows only the allowlisted LinkedIn preview and preserves the creative link 
     ],
   }));
   const setAttribute = Element.prototype.setAttribute;
+  using _preventImageMountRequest = vi
+    .spyOn(HTMLImageElement.prototype, "src", "set")
+    .mockImplementation(function (this: HTMLImageElement, value) {
+      this.dataset.testSrc = value;
+    });
   using _preventImageRequest = vi
     .spyOn(Element.prototype, "setAttribute")
     .mockImplementation(function (this: Element, name, value) {
