@@ -557,7 +557,21 @@ describe("desktop worker policy and queue", () => {
           discovery(4, 2, "linkedin"),
           discovery(5, 1, "apple"),
           discovery(6, 3, "apple", "SK"),
-          discovery(7, 3, "meta"),
+          {
+            ...discovery(7, 4, "meta", "FR"),
+            estimated_reward_credits: 0,
+            input: {
+              url: "https://www.facebook.com/ads/library/",
+              html: "",
+              discovery: {
+                query: "Airbnb",
+                platform: "meta",
+                country: "FR",
+                page_id: "20531316728",
+                exclude_ids: ["12345678"],
+              },
+            },
+          },
           discovery(8, 3, "pinterest", "GB"),
         ],
       }),
@@ -579,15 +593,21 @@ describe("desktop worker policy and queue", () => {
         { kind: "ads.discover", version: 1 },
         { kind: "ads.discover", version: 2 },
         { kind: "ads.discover", version: 3 },
+        { kind: "ads.discover", version: 4 },
       ],
     });
-    expect(execute.mock.calls.map(([job]) => job.assignment_id)).toEqual([id(4), id(5), id(6)]);
+    expect(execute.mock.calls.map(([job]) => job.assignment_id)).toEqual([
+      id(4),
+      id(5),
+      id(6),
+      id(7),
+    ]);
 
     h.setExchange(async () => exchangeResponse());
     h.advance(31_000);
     await h.runtime.tick();
     expect(h.requests.filter(({ path }) => path === "exchange").at(-1)?.data).toMatchObject({
-      releases: [id(1), id(2), id(3), id(7), id(8)],
+      releases: [id(1), id(2), id(3), id(8)],
     });
     await h.runtime.dispose();
   });

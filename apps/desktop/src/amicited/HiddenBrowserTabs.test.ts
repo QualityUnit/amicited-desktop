@@ -34,6 +34,7 @@ it.effect.each([
     profileId: "connections",
     isMeta: false,
     country: "US",
+    pageId: undefined,
     continuations: [],
     workerScope: undefined,
   },
@@ -41,6 +42,13 @@ it.effect.each([
     { name: "Meta worker after two same-page navigations", continuations: [403, 200] },
     { name: "Meta worker after three denials", continuations: [403, 403] },
     { name: "Meta worker for an explicit French market", continuations: [403, 200], country: "FR" },
+    {
+      name: "Meta worker pinned to a French Page",
+      continuations: [500],
+      country: "FR",
+      pageId: "20531316728",
+    },
+
     { name: "Meta worker after another HTTP error", continuations: [500] },
     {
       name: "persistent hidden Meta worker",
@@ -58,15 +66,22 @@ it.effect.each([
     environmentId:
       (scenario.workerScope
         ? `env-1:amicited-meta:1:${firstDigest}:${scenario.workerScope.show ? "show" : "hide"}`
-        : "env-1:amicited-meta:1") + (scenario.country ? `:market:${scenario.country}` : ""),
+        : "env-1:amicited-meta:1") +
+      (scenario.country ? `:market:${scenario.country}` : "") +
+      (scenario.pageId ? `:page:${scenario.pageId}` : ""),
     country: scenario.country ?? "US",
     profileId: INCOGNITO_BROWSER_PROFILE_ID,
     isMeta: true,
   })),
 ])(
   "opens and cleans up a $name hidden page",
-  ({ key, environmentId, profileId, isMeta, country, continuations, workerScope }) => {
-    const requestUrl = metaUrl.replace("country=US", `country=${country}`);
+  ({ key, environmentId, profileId, isMeta, country, pageId, continuations, workerScope }) => {
+    const marketUrl = metaUrl.replace("country=US", `country=${country}`);
+    const requestUrl = pageId
+      ? marketUrl
+          .replace("search_type=keyword_unordered", "search_type=page")
+          .replace("q=Airbnb", `view_all_page_id=${pageId}`)
+      : marketUrl;
     type RequestListener = (
       request: Partial<Pick<Electron.OnBeforeRequestListenerDetails, "uploadData">> &
         Pick<
@@ -197,7 +212,12 @@ it.effect.each([
         };
         for (const blocked of [
           { ...request, url: `${url}&q=Another` },
-          { ...request, url: url.replace("Airbnb", "www.evil.example%2Fetc") },
+          ...(pageId
+            ? [
+                { ...request, url: url.replace(pageId, "20531316729") },
+                { ...request, url: marketUrl },
+              ]
+            : [{ ...request, url: url.replace("Airbnb", "www.evil.example%2Fetc") }]),
           { ...request, url: url.replace("facebook.com", "facebook.com.example") },
           { ...request, url: url.replace(`country=${country}`, "country=DE") },
           { ...request, method: "POST" },

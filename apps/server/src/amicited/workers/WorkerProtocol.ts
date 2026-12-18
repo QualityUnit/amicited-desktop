@@ -1,5 +1,10 @@
 import { isAdCountry, supportsAdCountry } from "@amicited/cloud-client/adCountry";
 import { MAX_AD_DISCOVERY_RESULTS } from "@amicited/cloud-client/adLibrary";
+import {
+  MAX_META_EXCLUDED_IDS,
+  META_ARCHIVE_ID,
+  META_PAGE_ID,
+} from "@amicited/cloud-client/adMetaPage";
 import { WorkerAdPlatform, WorkerAdSearchId, WorkerKind } from "@amicited/cloud-client/workers";
 import * as Schema from "effect/Schema";
 
@@ -13,15 +18,19 @@ export function workerMetaEnvironmentId(
   slot: number,
   profile?: MetaWorkerProfile,
   country?: string,
+  pageId?: string,
 ) {
   if (country !== undefined && !isAdCountry(country))
     throw new Error("Invalid Meta worker market.");
+  if (pageId !== undefined && (!country || !META_PAGE_ID.test(pageId)))
+    throw new Error("Invalid Meta worker Page.");
   const name = `${environmentId}:amicited-meta:${slot}`;
   const scoped =
     profile && /^[a-f0-9]{64}$/.test(profile.digest)
       ? `${name}:${profile.digest}:${profile.show ? "show" : "hide"}`
       : name;
-  return country ? `${scoped}:market:${country}` : scoped;
+  const market = country ? `${scoped}:market:${country}` : scoped;
+  return pageId ? `${market}:page:${pageId}` : market;
 }
 
 const Id = Schema.String.check(Schema.isUUID(4));
@@ -38,6 +47,12 @@ const AdDiscoveryInput = Schema.Struct({
   query: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200)),
   platform: WorkerAdPlatform,
   country: Schema.optionalKey(Schema.String.check(Schema.makeFilter(isAdCountry))),
+  page_id: Schema.optionalKey(Schema.String.check(Schema.isPattern(META_PAGE_ID))),
+  exclude_ids: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isPattern(META_ARCHIVE_ID))).check(
+      Schema.isMaxLength(MAX_META_EXCLUDED_IDS),
+    ),
+  ),
 });
 export type AdDiscoveryInput = typeof AdDiscoveryInput.Type;
 export const AdRecord = Schema.Struct({
@@ -54,22 +69,63 @@ export const AdRecord = Schema.Struct({
   source_url: text(2048),
   provenance: Schema.Literal("live"),
   image_url: optionalText(2048),
+  page_id: Schema.optionalKey(Schema.String.check(Schema.isPattern(META_PAGE_ID))),
+  is_active: Schema.optionalKey(Schema.Boolean),
+  cta_text: Schema.optionalKey(text(256)),
+  link_url: Schema.optionalKey(text(2048)),
 });
 export type AdRecord = typeof AdRecord.Type;
 export { MAX_AD_DISCOVERY_RESULTS };
+
+const coverageFields = {
+  coverage: Schema.Literals(["partial", "truncated", "unverified", "failed", "complete"]),
+  reported_total: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000_000 })),
+  ),
+  stop_reason: Schema.Literals([
+    "limit",
+    "blocked",
+    "exhausted",
+    "timeout",
+    "unverified",
+    "repeated",
+  ]),
+  has_more: Schema.Boolean,
+};
+export const MetaCoverage = Schema.Struct(coverageFields);
+export type MetaCoverage = typeof MetaCoverage.Type;
+const optionalCoverage = {
+  coverage: Schema.optionalKey(coverageFields.coverage),
+  reported_total: coverageFields.reported_total,
+  stop_reason: Schema.optionalKey(coverageFields.stop_reason),
+  has_more: Schema.optionalKey(coverageFields.has_more),
+};
 
 export const AdDiscoveryResult = Schema.Union([
   Schema.Struct({
     ads: Schema.Array(AdRecord).check(Schema.isMaxLength(MAX_AD_DISCOVERY_RESULTS)),
     unavailable: Schema.Literal(false),
     reason: Schema.optionalKey(Schema.Never),
+    ...optionalCoverage,
   }),
   Schema.Struct({
     ads: Schema.Array(AdRecord).check(Schema.isMaxLength(0)),
     unavailable: Schema.Literal(true),
     reason: Schema.optionalKey(Schema.Literal("access_denied")),
+    ...optionalCoverage,
   }),
-]);
+]).check(
+  Schema.makeFilter(({ unavailable, coverage, stop_reason, has_more, reported_total }) => {
+    if (coverage === undefined)
+      return stop_reason === undefined && has_more === undefined && reported_total === undefined;
+    if (stop_reason === undefined || has_more === undefined) return false;
+    if (unavailable !== (coverage === "failed" || coverage === "unverified")) return false;
+    return (
+      coverage !== "complete" ||
+      (stop_reason === "exhausted" && !has_more && reported_total !== undefined)
+    );
+  }),
+);
 export type AdDiscoveryResult = typeof AdDiscoveryResult.Type;
 
 export const PARTNER_SCAN_MAX_BYTES = 10 * 1024 * 1024;
@@ -105,7 +161,7 @@ export const WorkerAssignment = Schema.Struct({
   task_id: Id,
   slot: Slot,
   kind: WorkerKind,
-  version: Schema.Literals([1, 2, 3]),
+  version: Schema.Literals([1, 2, 3, 4]),
   estimated_reward_credits: Schema.optionalKey(Credits),
   expires_at: Schema.String,
   input: Schema.Struct({
@@ -117,7 +173,16 @@ export const WorkerAssignment = Schema.Struct({
     scan: Schema.optionalKey(Schema.NullOr(ScanInput)),
   }),
 }).check(
-  Schema.makeFilter(({ version, kind, input: { discovery } }) => {
+  Schema.makeFilter(({ version, kind, estimated_reward_credits, input: { discovery } }) => {
+    if (version === 4 || discovery?.page_id !== undefined || discovery?.exclude_ids !== undefined)
+      return (
+        version === 4 &&
+        kind === "ads.discover" &&
+        estimated_reward_credits === 0 &&
+        discovery?.platform === "meta" &&
+        discovery.page_id !== undefined &&
+        discovery.country !== undefined
+      );
     if (version === 3 || discovery?.country !== undefined)
       return (
         version === 3 &&

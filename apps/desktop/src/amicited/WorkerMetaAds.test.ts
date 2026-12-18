@@ -180,7 +180,7 @@ it("exports validated ad fields as escaped inert HTML", async () => {
 async function readFixture(
   url: string,
   fixture: string,
-  options: { lease?: () => boolean; onRead?: () => void } = {},
+  options: { lease?: () => boolean; onRead?: () => void; excludeIds?: readonly string[] } = {},
 ) {
   const { reader, contents } = setup({ url });
   const executablePath = process.env.AMICITED_WORKER_TEST_CHROME;
@@ -205,13 +205,13 @@ async function readFixture(
       return result;
     });
 
-    return options.lease
+    return options.lease || options.excludeIds
       ? (
           await readWorkerMetaAds(
             contents as unknown as Electron.WebContents,
-            { url },
+            { url, ...(options.excludeIds ? { exclude_ids: options.excludeIds } : {}) },
             url,
-            options.lease,
+            options.lease ?? (() => true),
           )
         ).html
       : (await reader(url, url)).html;
@@ -410,11 +410,13 @@ it("combines only two advertisers in one explicit visible joint sponsorship", as
 function scrollingFixture(
   batches: readonly (readonly number[])[],
   ineligible: readonly number[] = [],
+  render?: (id: number) => string,
 ) {
   const pages = batches.map((ids) =>
     ids
       .map(
         (id) =>
+          render?.(id) ??
           `<article style="min-height:180px"><span>Library ID: ${id}</span>${ineligible.includes(id) ? '<a href="/elsewhere/">An unrelated advertiser</a>' : '<a href="/airbnb/">Airbnb</a>'}</article>`,
       )
       .join(""),
@@ -468,4 +470,112 @@ it("discards previously verified cards if the lease is lost during scrolling", a
     }),
   ).toBe("");
   expect(reads).toBe(2);
+});
+
+const pageId = "20531316728";
+const pageUrl = queryUrl
+  .replace("country=US", "country=FR")
+  .replace("search_type=keyword_unordered", "search_type=page")
+  .replace("q=Airbnb", `view_all_page_id=${pageId}`);
+
+const idsIn = (html: string) => [...html.matchAll(/Library ID: (\d+)/g)].map((hit) => hit[1]!);
+const confirmedCard = (id: number, owner = pageId, status = "Active") =>
+  `<article><span>${status}</span><span>Library ID: ${id}</span>
+    <a href="/profile.php?id=${owner}">Example Page</a>
+    <span>Started running on Feb 28, 2024</span>
+    <a role="button" href="https://brand.example/campaign?trace=private">Shop now</a></article>`;
+
+it("pins monitoring cards to the exact numeric Page and emits only a new verified batch", async () => {
+  const fixture = `<h1>~7 results</h1>${[
+    confirmedCard(12345701),
+    confirmedCard(12345702),
+    confirmedCard(12345702),
+    confirmedCard(12345703, "20531316729"),
+    confirmedCard(12345704, pageId, "Inactive"),
+    confirmedCard(12345705).replace(`/profile.php?id=${pageId}`, "/example-vanity/"),
+    `<section hidden>${confirmedCard(12345706)}</section>`,
+  ].join("")}`;
+  const html = await readFixture(pageUrl, fixture, { excludeIds: ["12345701"] });
+  expect(idsIn(html)).toEqual(["12345702"]);
+  expect(html).toContain(`data-ad-scope-page="${pageId}" data-ad-scope-country="FR"`);
+  expect(html).toContain(
+    'data-ad-coverage="partial" data-ad-stop="repeated" data-ad-has-more="true" data-ad-reported-total="7"',
+  );
+  expect(html).toContain(
+    `data-ad-page-id="${pageId}" data-ad-active="true" data-ad-cta-text="Shop now" data-ad-cta-link="https://brand.example/"`,
+  );
+  expect(html).not.toContain("trace=");
+});
+
+it("requires explicit verified exhaustion and a stable admitted Page navigation", async () => {
+  const header = `<header><h1><a href="/profile.php?id=${pageId}">Example Page</a></h1></header>`;
+  const empty = await readFixture(pageUrl, `${header}<h2>0 results</h2><h2>No results found</h2>`);
+  expect(empty).toContain(
+    'data-ad-coverage="complete" data-ad-stop="exhausted" data-ad-has-more="false"',
+  );
+  const raw = await readFixture(pageUrl, "<h2>No results found</h2>");
+  expect(raw).toContain('data-ad-coverage="unverified" data-ad-stop="unverified"');
+  const blocked = setup({ url: pageUrl.replace(pageId, "20531316729") });
+  await expect(blocked.reader(pageUrl, pageUrl)).resolves.toEqual({ html: "" });
+  expect(blocked.contents.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled();
+});
+
+it("continues a pinned Page beyond 100 ads without claiming exhaustion from a mismatched exclusion list", async () => {
+  const batches = Array.from({ length: 7 }, (_, page) =>
+    Array.from({ length: 18 }, (_, index) => 12345100 + 16 * page + index),
+  );
+  const fixture = `<h1>114 results</h1>${scrollingFixture(batches, [], (id) =>
+    confirmedCard(id).replace("<article>", '<article style="min-height:180px">'),
+  )}`;
+  const first = await readFixture(pageUrl, fixture);
+  const firstIds = idsIn(first);
+  expect(firstIds).toHaveLength(100);
+  expect(first).toContain(
+    'data-ad-coverage="truncated" data-ad-stop="limit" data-ad-has-more="true"',
+  );
+
+  const next = await readFixture(pageUrl, fixture, { excludeIds: firstIds });
+  const remaining = idsIn(next);
+  expect(remaining).toHaveLength(14);
+  expect(new Set([...firstIds, ...remaining])).toEqual(new Set(batches.flat().map(String)));
+  expect(next).toContain('data-ad-coverage="partial"');
+});
+
+it("requires both an exact reported total and matching observed exclusions for complete coverage", async () => {
+  const card = confirmedCard(12345701);
+  const fixture = `<h1>1 result</h1>${card}<h2>No more results</h2>`;
+  expect(await readFixture(pageUrl, fixture, { excludeIds: ["12345701"] })).toContain(
+    'data-ad-coverage="complete" data-ad-stop="exhausted" data-ad-has-more="false" data-ad-reported-total="1"',
+  );
+  expect(await readFixture(pageUrl, fixture, { excludeIds: ["12345999"] })).toContain(
+    'data-ad-coverage="partial"',
+  );
+  expect(await readFixture(pageUrl, fixture.replace("1 result", "~1 result"))).toContain(
+    'data-ad-coverage="partial"',
+  );
+});
+
+it("verifies an exact advertiser heading on an admitted Page only when every visible sponsor agrees", async () => {
+  const nikeHeading =
+    '<a href="https://facebook.com/nike"><div role="heading" aria-level="1">Nike</div></a>';
+  const nike = (id: number) =>
+    confirmedCard(id).replace(
+      `<a href="/profile.php?id=${pageId}">Example Page</a>`,
+      '<a href="https://www.facebook.com/nike/">Nike</a>',
+    );
+  const navigation =
+    '<a href="/elsewhere/"><span role="heading" aria-level="3">Other Page</span></a>';
+  const first = nike(12345701);
+  const second = nike(12345702);
+  expect(idsIn(await readFixture(pageUrl, nikeHeading + navigation + first + second))).toEqual([
+    "12345701",
+    "12345702",
+  ]);
+  expect(idsIn(await readFixture(pageUrl, first + second))).toEqual([]);
+  expect(
+    idsIn(await readFixture(pageUrl, nikeHeading + first + second.replace("/nike/", "/other/"))),
+  ).toEqual([]);
+  expect(
+    idsIn(await readFixture(pageUrl, nikeHeading + first + "<h2>Suggested ads</h2>" + second)),
+  ).toEqual([]);
 });

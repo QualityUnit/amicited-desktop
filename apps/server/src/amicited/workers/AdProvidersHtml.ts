@@ -1,5 +1,12 @@
+import { META_PAGE_ID } from "@amicited/cloud-client/adMetaPage";
 import { publicAdCreativeImage } from "@amicited/cloud-client/adLibrary";
-import { MAX_AD_DISCOVERY_RESULTS } from "./WorkerProtocol.ts";
+import {
+  MAX_AD_DISCOVERY_RESULTS,
+  MetaCoverage,
+  type AdDiscoveryResult,
+} from "./WorkerProtocol.ts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 import { parse, type DefaultTreeAdapterTypes as Html } from "parse5";
 import {
@@ -20,6 +27,8 @@ import {
   type ProviderRequest,
 } from "./AdProviderData.ts";
 import { metaFilters } from "./AdProviderRequests.ts";
+
+const decodeMetaCoverage = Schema.decodeUnknownOption(MetaCoverage);
 
 const hiddenTags = new Set(["script", "style", "noscript", "template", "head", "iframe"]);
 const excludedMeta = new Set([
@@ -413,6 +422,18 @@ export async function meta(
   const connections = publicMetaConnections(document);
   const preloaded = preloadedMetaAds(connections, term, domain, country);
   if (preloaded.length) return preloaded;
+  return visibleMetaAds(document, term, domain, verifiedNative, selectedMarket, connections);
+}
+
+function visibleMetaAds(
+  document: Html.Node,
+  term: string,
+  domain: string | null,
+  verifiedNative: boolean,
+  selectedMarket: string,
+  connections: ReturnType<typeof publicMetaConnections>,
+  monitoring?: { pageId: string; excluded: ReadonlySet<string> },
+) {
   const page = cardData(document);
   if (denied.test(page.text)) return incomplete();
   const cards = new Set<Html.Element>();
@@ -455,7 +476,15 @@ export async function meta(
   for (const card of [...cards].slice(0, MAX_AD_DISCOVERY_RESULTS * 2)) {
     const { data, ids, advertiser } = details(card);
     const id = ids.values().next().value;
-    if (!advertiser || !id || ads.has(id)) continue;
+    const rawPageId = verifiedNative ? attr(card, "data-ad-page-id") : undefined;
+    const pageId = rawPageId && META_PAGE_ID.test(rawPageId) ? rawPageId : undefined;
+    if (
+      !advertiser ||
+      !id ||
+      ads.has(id) ||
+      (monitoring && (pageId !== monitoring.pageId || monitoring.excluded.has(id)))
+    )
+      continue;
     const firstSeen = cardDate(data.text, "Started running on");
     const text = visibleMetaCopy(card);
     const copyWords = text ? words(text) : "";
@@ -470,18 +499,23 @@ export async function meta(
       card.tagName === "article" &&
       firstSeen !== null &&
       (nativeCopy || data.imageUrl !== null);
-    const match = metaMatch(
-      data.links.map((link) => metaHref(link)?.href),
-      advertiser,
-      term,
-      domain,
-      nativeKeywordMatch || (!domain && matchesMetaCopy(text, queryWords)),
-      true,
-    );
+    const match = monitoring
+      ? { host: null }
+      : metaMatch(
+          data.links.map((link) => metaHref(link)?.href),
+          advertiser,
+          term,
+          domain,
+          nativeKeywordMatch || (!domain && matchesMetaCopy(text, queryWords)),
+          true,
+        );
     if (!match) continue;
     const format = data.video ? "video" : data.image ? "image" : "ad";
     const formatLabel = { video: "Video ad", image: "Image ad", ad: "Ad" }[format];
     const suffix = ` · ${formatLabel} ${id}`;
+    const cta = monitoring ? field(attr(card, "data-ad-cta-text"), 160) : "";
+    const landing = monitoring ? attr(card, "data-ad-cta-link") : undefined;
+    const host = landing ? metaLanding(landing) : null;
     ads.set(
       id,
       ad({
@@ -496,6 +530,11 @@ export async function meta(
         format,
         image_url: data.imageUrl,
         country: selectedMarket,
+        ...(pageId ? { page_id: pageId } : {}),
+        ...(monitoring && attr(card, "data-ad-active") === "true" ? { is_active: true } : {}),
+        ...(cta && host && landing === `https://${host}/`
+          ? { cta_text: cta, link_url: landing }
+          : {}),
         first_seen: firstSeen,
         last_seen: cardDate(data.text, "Ended on"),
         source_url: target(origins.meta, paths.meta, { id }),
@@ -503,6 +542,7 @@ export async function meta(
     );
     if (ads.size === MAX_AD_DISCOVERY_RESULTS) break;
   }
+  if (monitoring) return [...ads.values()];
   const confirmedEmpty =
     connections.length > 0 &&
     connections.every(
@@ -515,6 +555,79 @@ export async function meta(
     (!cards.size && !connections.length && emptyMeta.test(page.text))
     ? [...ads.values()]
     : incomplete();
+}
+
+const unverifiedPage = {
+  ads: [],
+  unavailable: true,
+  coverage: "unverified",
+  stop_reason: "unverified",
+  has_more: false,
+} as const;
+
+export async function metaPage(
+  request: ProviderRequest,
+  country: string,
+  pageId: string,
+  excluded: ReadonlySet<string>,
+): Promise<AdDiscoveryResult> {
+  const raw = await request(
+    target(origins.meta, paths.meta, {
+      ...metaFilters,
+      country,
+      search_type: "page",
+      view_all_page_id: pageId,
+    }),
+  );
+  if (raw.length > 500_000) return unverifiedPage;
+  const document = parse(raw);
+  const scopes = [...visible(document)].filter(
+    (node): node is Html.Element =>
+      "tagName" in node &&
+      node.tagName === "main" &&
+      attr(node, "data-ad-scope-page") !== undefined,
+  );
+  if (scopes.length !== 1) return unverifiedPage;
+  const scope = scopes[0]!;
+  if (
+    attr(scope, "data-ad-scope-page") !== pageId ||
+    attr(scope, "data-ad-scope-country") !== country
+  )
+    return unverifiedPage;
+  const total = attr(scope, "data-ad-reported-total");
+  const more = attr(scope, "data-ad-has-more");
+  if (more !== "true" && more !== "false") return unverifiedPage;
+  const decoded = Option.getOrNull(
+    decodeMetaCoverage({
+      coverage: attr(scope, "data-ad-coverage"),
+      stop_reason: attr(scope, "data-ad-stop"),
+      has_more: more === "true",
+      ...(total && /^(?:0|[1-9][0-9]{0,9})$/u.test(total) ? { reported_total: Number(total) } : {}),
+    }),
+  );
+  if (!decoded || decoded.coverage === "unverified" || decoded.coverage === "failed")
+    return unverifiedPage;
+  const projected = scope.childNodes.filter(
+    (node) => "tagName" in node && node.tagName === "article",
+  ).length;
+  const ads = visibleMetaAds(scope, "", null, true, country, [], { pageId, excluded });
+  if (
+    ads.length !== projected ||
+    (decoded.coverage === "complete" &&
+      (decoded.stop_reason !== "exhausted" ||
+        decoded.has_more ||
+        decoded.reported_total !== excluded.size + ads.length))
+  ) {
+    if (!ads.length) return unverifiedPage;
+    return {
+      ads,
+      unavailable: false,
+      coverage: "partial",
+      stop_reason: "unverified",
+      has_more: decoded.has_more,
+    };
+  }
+  return { ads, unavailable: false, ...decoded };
 }
 
 const googleField = (node: Html.Node, name: string) => {

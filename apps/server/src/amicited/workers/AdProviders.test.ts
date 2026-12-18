@@ -103,6 +103,68 @@ const airbnbApple = {
 };
 
 describe("desktop public ad discovery", () => {
+  it("requires a page-scoped native projection and returns verified Meta monitoring coverage", async () => {
+    const pageId = "20531316728";
+    const query = {
+      platform: "meta",
+      query: "Example advertiser",
+      country: "FR",
+      page_id: pageId,
+      exclude_ids: ["12345702"],
+    };
+    const envelope = (id: string, rows: string) =>
+      `<main data-ad-scope-page="${id}" data-ad-scope-country="FR" data-ad-coverage="partial" data-ad-stop="repeated" data-ad-has-more="true" data-ad-reported-total="107">${rows}</main>`;
+    const card = (archive: string, owner: string) =>
+      `<article data-ad-page-id="${owner}" data-ad-active="true" data-ad-cta-text="Shop now" data-ad-cta-link="https://brand.example/"><p>Library ID: ${archive}</p><p>Started running on Feb 28, 2024</p><a href="/profile.php?id=${owner}">Actual advertiser</a></article>`;
+    const request = vi.fn(async (_url: string) => envelope(pageId, card("12345701", pageId)));
+    const verified = { verifiedNativeMeta: true };
+    expect(await discoverAds(query, request)).toMatchObject({
+      unavailable: true,
+      coverage: "unverified",
+    });
+    expect(request).not.toHaveBeenCalled();
+    const result = await discoverAds(query, request, verified);
+    expect(isAdDiscoveryResult(result)).toBe(true);
+    expect(result).toMatchObject({
+      unavailable: false,
+      coverage: "partial",
+      stop_reason: "repeated",
+      has_more: true,
+      reported_total: 107,
+      ads: [
+        {
+          ad_id: "12345701",
+          page_id: pageId,
+          country: "FR",
+          first_seen: "2024-02-28",
+          is_active: true,
+          cta_text: "Shop now",
+          link_url: "https://brand.example/",
+        },
+      ],
+    });
+    const requestedUrl = request.mock.calls.at(0)?.[0];
+    expect(requestedUrl).toContain(`search_type=page&media_type=all&view_all_page_id=${pageId}`);
+    expect(isAdRequestAllowed("meta", requestedUrl!, undefined, "FR", pageId)).toBe(true);
+    expect(isAdRequestAllowed("meta", requestedUrl!, undefined, "FR", "20531316729")).toBe(false);
+    expect(isAdRequestAllowed("meta", requestedUrl!, undefined, "DE", pageId)).toBe(false);
+    for (const html of [
+      envelope("20531316729", card("12345701", pageId)),
+      envelope(pageId, card("12345701", "20531316729")),
+      envelope(pageId, card("12345702", pageId)),
+      envelope(pageId, card("12345701", pageId)).replace(
+        'scope-country="FR"',
+        'scope-country="DE"',
+      ),
+    ]) {
+      expect(await discoverAds(query, async () => html, verified)).toMatchObject({
+        unavailable: true,
+        coverage: "unverified",
+        ads: [],
+      });
+    }
+  });
+
   it("pins Meta, Google, Apple and Pinterest requests to the explicit market", async () => {
     const metaSearch = target(origins.meta, paths.meta, {
       active_status: "active",

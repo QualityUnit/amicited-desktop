@@ -1,3 +1,4 @@
+import { META_PAGE_ID } from "@amicited/cloud-client/adMetaPage";
 import { supportsAdCountry } from "@amicited/cloud-client/adCountry";
 import { isMarketAdRequestAllowed } from "./AdProvidersMarket.ts";
 import {
@@ -43,8 +44,11 @@ export function isAdRequestAllowed(
   rawUrl: string,
   body?: object,
   country?: string,
+  pageId?: string,
 ): boolean {
   if (country !== undefined && !supportsAdCountry(platform, country)) return false;
+  if (pageId !== undefined && (platform !== "meta" || !country || !META_PAGE_ID.test(pageId)))
+    return false;
   if (platform === "linkedin")
     return rawUrl.length <= 4096 && isMarketAdRequestAllowed(platform, rawUrl, body);
   if (!Object.hasOwn(origins, platform) || rawUrl.length > 4096) return false;
@@ -147,11 +151,15 @@ export function isAdRequestAllowed(
           })
         );
       }
-      case "meta":
+      case "meta": {
+        const filters = { ...metaFilters, country: country ?? metaFilters.country };
         return (
           url.pathname === paths.meta &&
-          termParams(params, "q", { ...metaFilters, country: country ?? metaFilters.country })
+          (pageId === undefined
+            ? termParams(params, "q", filters)
+            : matchesParams(params, { ...filters, search_type: "page", view_all_page_id: pageId }))
         );
+      }
       case "google": {
         const domain = params.get("domain");
         return (

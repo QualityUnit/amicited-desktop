@@ -38,6 +38,10 @@ const Creative = Schema.Struct({
   source_url: Schema.String,
   provenance: Schema.Literal("live"),
   image_url: Schema.NullOr(Schema.String),
+  page_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  is_active: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  cta_text: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  link_url: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 const Source = Schema.Struct({
   platform: Platform,

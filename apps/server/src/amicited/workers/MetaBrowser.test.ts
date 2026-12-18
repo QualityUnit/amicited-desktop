@@ -174,7 +174,7 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
       await expect(worker.request(url)).resolves.toContain("Library ID: 123456789");
       expect(await rendered.promise).toBe(true);
       expect(worker.isPublicPage()).toBe(true);
-      expect(readAds).toHaveBeenCalledExactlyOnceWith(url, signal);
+      expect(readAds).toHaveBeenCalledExactlyOnceWith(url, signal, undefined);
       expect((await success.page.screenshot({ type: "jpeg" })).subarray(0, 2).toString("hex")).toBe(
         "ffd8",
       );

@@ -1,3 +1,8 @@
+import {
+  MAX_META_EXCLUDED_IDS,
+  META_ARCHIVE_ID,
+  META_PAGE_ID,
+} from "@amicited/cloud-client/adMetaPage";
 import { isAdCountry } from "@amicited/cloud-client/adCountry";
 import {
   MAX_AD_DISCOVERY_RESULTS,
@@ -12,7 +17,6 @@ const META_PATH = "/ads/library/";
 const META_FILTERS = {
   active_status: "active",
   ad_type: "all",
-  search_type: "keyword_unordered",
   media_type: "all",
 };
 const QUERY = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .,'’&()\u002D]{1,199}$/u;
@@ -74,10 +78,15 @@ export function metaSearchQuery(rawUrl: unknown, fromBrowser = false) {
   }
   const url = new URL(rawUrl);
   const query = url.searchParams.get("q");
+  const pageId = url.searchParams.get("view_all_page_id");
   const country = url.searchParams.get("country");
-  if (url.href !== rawUrl || url.hash || !query || !QUERY.test(query) || !isAdCountry(country))
+  if (url.href !== rawUrl || url.hash || !isAdCountry(country)) return null;
+  if (pageId ? !META_PAGE_ID.test(pageId) || query !== null : !query || !QUERY.test(query))
     return null;
-  const required = new Map(Object.entries({ ...META_FILTERS, q: query, country }));
+  const mode = pageId
+    ? { search_type: "page", view_all_page_id: pageId }
+    : { search_type: "keyword_unordered", q: query! };
+  const required = new Map(Object.entries({ ...META_FILTERS, ...mode, country }));
   const keys = new Set<string>();
   for (const [key, value] of url.searchParams) {
     if (
@@ -89,7 +98,7 @@ export function metaSearchQuery(rawUrl: unknown, fromBrowser = false) {
       return null;
     keys.add(key);
   }
-  return [...required.keys()].every((key) => keys.has(key)) ? { query, country } : null;
+  return [...required.keys()].every((key) => keys.has(key)) ? { query, country, pageId } : null;
 }
 
 export function matchesMetaSearch(actual: string, admittedUrl: string | undefined) {
@@ -99,7 +108,8 @@ export function matchesMetaSearch(actual: string, admittedUrl: string | undefine
     expected !== null &&
     observed !== null &&
     expected.query === observed.query &&
-    expected.country === observed.country
+    expected.country === observed.country &&
+    expected.pageId === observed.pageId
   );
 }
 
@@ -109,6 +119,7 @@ async function readPublicCards(
   previousIds: string[],
   previousLastId: string | undefined,
   waitMs: number,
+  pageMode: boolean,
 ) {
   if (location.href !== expectedUrl) return null;
   const marker = /^Library\s+ID\s*:\s*(\d{5,24})$/i;
@@ -157,6 +168,73 @@ async function readPublicCards(
     const id = text.length <= 64 ? marker.exec(clean(text))?.[1] : undefined;
     return id && isShown(element) ? id : undefined;
   };
+  const pageSignals = () => {
+    if (!pageMode) return {};
+    const headers = document.querySelectorAll(
+      "main h1, main h2, main [role=heading], main [role=status], [role=main] h1, [role=main] h2, [role=main] [role=heading], [role=main] [role=status]",
+    );
+    const labels = Array.from(headers)
+      .slice(0, 40)
+      .filter((element) => !element.closest("article,[role=article]") && isShown(element))
+      .map((element) => shownText(element, 100));
+    const total = labels
+      .map((label) => /^(~|About )?([0-9][0-9,]{0,12}) results?$/i.exec(label))
+      .find((value) => value !== null);
+    const headerLinks = Array.from(
+      document.querySelectorAll(
+        "main header a[href], main h1 a[href], main h2 a[href], [role=main] [role=heading] a[href]",
+      ),
+    )
+      .slice(0, 20)
+      .filter((anchor) => !anchor.closest("article,[role=article]") && isShown(anchor, true))
+      .map((anchor) => anchor.getAttribute("href")?.slice(0, 4096));
+    const headingSponsors = Array.from(
+      document.querySelectorAll('h1,[role=heading][aria-level="1"]'),
+    )
+      .slice(0, 40)
+      .filter(
+        (heading) => !heading.closest("article,[role=article],[role=dialog]") && isShown(heading),
+      )
+      .flatMap((heading) => {
+        const links = Array.from(heading.querySelectorAll("a[href]"));
+        const wrappingLink = heading.closest("a[href]");
+        if (wrappingLink) links.push(wrappingLink);
+        const label = shownText(heading, 160);
+        const anchor = links[0];
+        return links.length === 1 &&
+          anchor &&
+          label &&
+          isShown(anchor, true) &&
+          shownText(anchor, 160, true) === label
+          ? [{ href: anchor.getAttribute("href")?.slice(0, 4096), label }]
+          : [];
+      });
+    const suggestions = Array.from(document.querySelectorAll("h1,h2,h3,[role=heading]"))
+      .slice(0, 40)
+      .some(
+        (heading) =>
+          !heading.closest("article,[role=article],[role=dialog]") &&
+          isShown(heading) &&
+          /^(?:Suggested ads|Related ads|Ads from other advertisers)$/i.test(
+            shownText(heading, 100),
+          ),
+      );
+    return {
+      headingSponsors,
+      suggestions,
+      empty: labels.some((label) =>
+        /^(?:No ads found|No ads match your search|No results found)[.!]?$/i.test(label),
+      ),
+      ended: labels.some((label) =>
+        /^(?:No more results|You’ve reached the end of the results|You've reached the end of the results)[.!]?$/i.test(
+          label,
+        ),
+      ),
+      reportedTotal: total?.[2] === undefined ? undefined : Number(total[2].replaceAll(",", "")),
+      exactTotal: total?.[2] !== undefined && total[1] === undefined,
+      headerLinks,
+    };
+  };
   const cardElement = (span: Element) => {
     let card: Element | null = span.closest("article,[role=article]");
     if (!card) {
@@ -194,7 +272,7 @@ async function readPublicCards(
   if (previousLastId && !hasNext()) {
     const last = markerMatching((id) => id === previousLastId);
     const target = last && cardElement(last);
-    if (!target || !scrollable(target)) return { url: location.href, cards: [] };
+    if (!target || !scrollable(target)) return { url: location.href, cards: [], ...pageSignals() };
     const grew = await new Promise<boolean>((resolve) => {
       const finish = (found: boolean) => {
         observer.disconnect();
@@ -219,7 +297,8 @@ async function readPublicCards(
       target.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
       checkGrowth();
     });
-    if (!grew || location.href !== expectedUrl) return { url: location.href, cards: [] };
+    if (!grew || location.href !== expectedUrl)
+      return { url: location.href, cards: [], ...pageSignals() };
   }
   const cards = [];
   let last: Element | undefined;
@@ -249,6 +328,8 @@ async function readPublicCards(
       {
         href: string;
         label: string;
+        evidence: boolean;
+        cta: boolean;
         bodies: string[];
         headlines: string[];
       }
@@ -256,7 +337,14 @@ async function readPublicCards(
     for (const anchor of anchors) {
       const href = anchor.getAttribute("href") ?? "";
       if (href && href.length <= 4096 && isShown(anchor, true)) {
-        links.set(anchor, { href, label: shownText(anchor, 160, true), bodies: [], headlines: [] });
+        links.set(anchor, {
+          href,
+          label: shownText(anchor, 160, true),
+          evidence: !anchor.closest(copySelector),
+          cta: anchor.matches("[role=button],[data-ad-preview=cta],[data-ad-comet-preview=cta]"),
+          bodies: [],
+          headlines: [],
+        });
       }
     }
     if (!links.size) continue;
@@ -310,12 +398,21 @@ async function readPublicCards(
       if (anchor && text) links.get(anchor)?.headlines.push(text);
     }
     let started: string | null = null;
+    let active: boolean | undefined;
     for (const element of cardSpans) {
       const label = (element.textContent ?? "").slice(0, 80);
-      if (startedLabel.test(clean(label)) && startedLabel.test(shownText(element, 80))) {
+      if (!started && startedLabel.test(clean(label)) && startedLabel.test(shownText(element, 80)))
         started = clean(label);
-        break;
+      if (
+        pageMode &&
+        !element.closest(copySelector) &&
+        /^(?:Active|Inactive)$/.test(clean(label))
+      ) {
+        const status = shownText(element, 16);
+        if (status === "Inactive") active = false;
+        else if (status === "Active" && active !== false) active = true;
       }
+      if (started && (!pageMode || active === false)) break;
     }
     const videos = Array.from(card.querySelectorAll("video"))
       .slice(0, 12)
@@ -350,6 +447,7 @@ async function readPublicCards(
       bodies,
       carousel: card.querySelector(carouselSelector) !== null,
       started,
+      active,
       video: videos.length > 0,
       image: images.length > 0,
       previews,
@@ -359,6 +457,7 @@ async function readPublicCards(
     url: location.href,
     cards,
     more: cards.length === maxCards || Boolean(last && scrollable(last)),
+    ...pageSignals(),
   };
 }
 
@@ -397,6 +496,42 @@ function destinationUrl(link: URL) {
   )
     return null;
   return `https://${target.hostname}/`;
+}
+
+function linkedPageId(url: URL) {
+  if (url.origin !== META_ORIGIN && url.origin !== "https://facebook.com") return null;
+  const name =
+    url.pathname === "/profile.php"
+      ? "id"
+      : url.pathname === META_PATH && !url.searchParams.has("id")
+        ? "view_all_page_id"
+        : null;
+  const values = name ? url.searchParams.getAll(name) : [];
+  return values.length === 1 && META_PAGE_ID.test(values[0]!) ? values[0]! : null;
+}
+
+function pageIdsFrom(values: unknown) {
+  const identities = new Set<string>();
+  if (Array.isArray(values)) {
+    for (const raw of values.slice(0, 20)) {
+      const url = safeHttps(raw, META_ORIGIN);
+      const id = url && linkedPageId(url);
+      if (id) identities.add(id);
+    }
+  }
+  return identities;
+}
+
+function headerSponsor(value: unknown) {
+  if (!Array.isArray(value)) return undefined;
+  const sponsors = new Map<string, string>();
+  for (const candidate of value.slice(0, 40)) {
+    const { href, label } = object(candidate);
+    const url = safeHttps(href, META_ORIGIN);
+    const key = url && advertiserUrl(url);
+    if (key && typeof label === "string" && label.length <= 160) sponsors.set(key, label);
+  }
+  return sponsors.size === 1 ? sponsors.entries().next().value : undefined;
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -532,7 +667,18 @@ function cardAdvertiser(advertisers: Map<string, string>, jointSponsors: unknown
 function appendCards(
   rows: readonly unknown[],
   query: string,
-  output: { articles: Map<string, string>; bytes: number },
+  output: {
+    articles: Map<string, string>;
+    bytes: number;
+    verified: Set<string>;
+    missingEvidence: boolean;
+    scopedSponsorUsed: boolean;
+    scopeConflict: boolean;
+    capped: boolean;
+  },
+  pageId: string | null,
+  excluded: ReadonlySet<string>,
+  listedSponsor: [string, string] | undefined,
 ) {
   const queryWords = words(query);
   const expectedWords = ` ${queryWords} `;
@@ -549,9 +695,23 @@ function appendCards(
     );
   };
   for (const value of rows.slice(0, MAX_CARDS_PER_SNAPSHOT)) {
-    if (output.articles.size >= MAX_AD_DISCOVERY_RESULTS) return;
-    const { id, links, jointSponsors, text, bodies, carousel, started, video, image, previews } =
-      object(value);
+    if (output.articles.size >= MAX_AD_DISCOVERY_RESULTS) {
+      output.capped = true;
+      return;
+    }
+    const {
+      id,
+      links,
+      jointSponsors,
+      text,
+      bodies,
+      carousel,
+      started,
+      active,
+      video,
+      image,
+      previews,
+    } = object(value);
     if (
       typeof id !== "string" ||
       !AD_ID.test(id) ||
@@ -561,18 +721,30 @@ function appendCards(
       continue;
     const advertisers = new Map<string, string>();
     const destinations = new Set<string>();
+    const advertiserIds = new Set<string>();
+    let action: { label: string; url: string } | undefined;
     const creativePreviews: { bodies: string[]; headlines: string[] }[] = [];
     for (const item of links.slice(0, 60)) {
-      const { href, label, bodies, headlines } = object(item);
+      const { href, label, bodies, headlines, evidence, cta } = object(item);
       const url = safeHttps(href, META_ORIGIN);
       if (!url) continue;
       const owner = advertiserUrl(url);
+      const observed = evidence === true ? linkedPageId(url) : null;
+      if (observed) advertiserIds.add(observed);
       if (owner && typeof label === "string" && label.trim().length >= 2) {
         advertisers.set(owner, label.trim().slice(0, 160));
       }
       const destination = destinationUrl(url);
       if (destination) {
         destinations.add(destination);
+        if (
+          !action &&
+          cta === true &&
+          evidence === true &&
+          typeof label === "string" &&
+          label.trim()
+        )
+          action = { label: label.trim().slice(0, 160).toWellFormed(), url: destination };
         const preview = {
           bodies: publicFields(bodies, creativeCopyLimit),
           headlines: publicFields(headlines, 256),
@@ -581,7 +753,27 @@ function appendCards(
       }
     }
     const sponsor = cardAdvertiser(advertisers, jointSponsors);
-    if (!sponsor) continue;
+    const numericPage = advertiserIds.size === 1 ? advertiserIds.values().next().value : undefined;
+    const matchesListing = Boolean(
+      listedSponsor &&
+      advertisers.size === 1 &&
+      sponsor?.[0] === listedSponsor[0] &&
+      sponsor[1] === listedSponsor[1] &&
+      (advertiserIds.size === 0 || numericPage === pageId) &&
+      active !== false,
+    );
+    if (pageId && listedSponsor && !matchesListing) output.scopeConflict = true;
+    const scopedSponsor = Boolean(pageId && !numericPage && matchesListing);
+    const verifiedPage = scopedSponsor ? (pageId ?? undefined) : numericPage;
+    if (!sponsor || (pageId && (verifiedPage !== pageId || active === false))) {
+      if (pageId) output.missingEvidence = true;
+      continue;
+    }
+    if (pageId) {
+      output.scopedSponsorUsed ||= scopedSponsor;
+      output.verified.add(id);
+      if (excluded.has(id)) continue;
+    }
     const [href, advertiser] = sponsor;
     const date = realStartLabel(started);
     const preview = Array.isArray(previews)
@@ -610,6 +802,7 @@ function appendCards(
         );
     const matchedDestination = [...destinations].some(matchesDestination);
     if (
+      !pageId &&
       !matchedDestination &&
       (domainQuery ||
         (!providerMatch && !matchesCopy && !` ${advertiserWords} `.includes(expectedWords)))
@@ -627,9 +820,18 @@ function appendCards(
       .slice(0, 10)
       .map((url) => `<a href="${escape(url)}">Visit website</a>`)
       .join("");
-    const article = `<article><p>Library ID: ${id}</p>${dateMarkup}<a href="${escape(href)}">${escape(advertiser)}</a><p data-ad-preview="message">${copy}</p>${media}${landing}</article>`;
+    const pageAttributes = verifiedPage ? ` data-ad-page-id="${verifiedPage}"` : "";
+    const status = pageId && active === true ? ' data-ad-active="true"' : "";
+    const cta =
+      pageId && action
+        ? ` data-ad-cta-text="${escape(action.label)}" data-ad-cta-link="${escape(action.url)}"`
+        : "";
+    const article = `<article${pageAttributes}${status}${cta}><p>Library ID: ${id}</p>${dateMarkup}<a href="${escape(href)}">${escape(advertiser)}</a><p data-ad-preview="message">${copy}</p>${media}${landing}</article>`;
     const bytes = Buffer.byteLength(article);
-    if (output.bytes + bytes > MAX_HTML_BYTES) continue;
+    if (output.bytes + bytes > MAX_HTML_BYTES - (pageId ? 512 : 0)) {
+      output.capped = true;
+      continue;
+    }
     output.bytes += bytes;
     output.articles.set(id, article);
   }
@@ -641,9 +843,16 @@ export async function readWorkerMetaAds(
   admittedUrl: string | undefined,
   workerIsCurrent: () => boolean,
 ) {
-  const search = Object.keys(params).length === 1 ? metaSearchQuery(params.url) : null;
+  const search = metaSearchQuery(params.url);
+  const excludedIds = params.exclude_ids;
   if (
     !search ||
+    Object.keys(params).some((key) => key !== "url" && key !== "exclude_ids") ||
+    (excludedIds !== undefined &&
+      (!search.pageId ||
+        !Array.isArray(excludedIds) ||
+        excludedIds.length > MAX_META_EXCLUDED_IDS ||
+        excludedIds.some((id) => typeof id !== "string" || !META_ARCHIVE_ID.test(id)))) ||
     params.url !== admittedUrl ||
     !workerIsCurrent() ||
     contents.isDestroyed() ||
@@ -652,17 +861,63 @@ export async function readWorkerMetaAds(
     return EMPTY;
   const url = contents.getURL();
   if (!matchesMetaSearch(url, admittedUrl)) return EMPTY;
-  const { query } = search;
+  const { query, country, pageId } = search;
+  const excluded = new Set<string>(Array.isArray(excludedIds) ? excludedIds : []);
   const isCurrent = () =>
     workerIsCurrent() &&
     !contents.isDestroyed() &&
     !contents.hostWebContents &&
     contents.getURL() === url;
   const abort = new AbortController();
-  const output = { articles: new Map<string, string>(), bytes: 0 };
+  const output = {
+    articles: new Map<string, string>(),
+    bytes: 0,
+    verified: new Set<string>(),
+    missingEvidence: false,
+    scopedSponsorUsed: false,
+    scopeConflict: false,
+    capped: false,
+  };
   let invalidated = false;
-  const finish = () =>
-    !invalidated && isCurrent() ? { html: [...output.articles.values()].join("") } : EMPTY;
+  let headerVerified = false;
+  let listedSponsor: [string, string] | undefined;
+  let empty = false;
+  let ended = false;
+  let reportedTotal: number | undefined;
+  let exactTotal = false;
+  let stop: "timeout" | "repeated" = "timeout";
+  const finish = () => {
+    if (invalidated || !isCurrent() || (output.scopedSponsorUsed && output.scopeConflict))
+      return EMPTY;
+    const cards = [...output.articles.values()].join("");
+    if (!pageId) return { html: cards };
+    const hasPage = headerVerified || output.verified.size > 0;
+    const capped = output.capped || output.articles.size >= MAX_AD_DISCOVERY_RESULTS;
+    const knownIds = new Set([...excluded, ...output.articles.keys()]);
+    const exhausted =
+      !capped &&
+      !output.missingEvidence &&
+      exactTotal &&
+      reportedTotal === knownIds.size &&
+      reportedTotal === output.verified.size &&
+      [...knownIds].every((id) => output.verified.has(id)) &&
+      ((empty && headerVerified && reportedTotal === 0) || (ended && reportedTotal > 0));
+    const coverage = capped
+      ? "truncated"
+      : exhausted
+        ? "complete"
+        : hasPage
+          ? "partial"
+          : "unverified";
+    const reason = capped ? "limit" : exhausted ? "exhausted" : hasPage ? stop : "unverified";
+    const hasMore =
+      capped || (!exhausted && reportedTotal !== undefined && reportedTotal > output.verified.size);
+    const total =
+      hasPage && reportedTotal !== undefined ? ` data-ad-reported-total="${reportedTotal}"` : "";
+    return {
+      html: `<main data-ad-scope-page="${pageId}" data-ad-scope-country="${country}" data-ad-coverage="${coverage}" data-ad-stop="${reason}" data-ad-has-more="${hasMore}"${total}>${cards}</main>`,
+    };
+  };
   const detached = () => {
     invalidated = true;
     abort.abort();
@@ -694,6 +949,7 @@ export async function readWorkerMetaAds(
             [...seen],
             lastId,
             SCROLL_WAIT_MS,
+            Boolean(pageId),
           ]);
           const result: unknown = await contents.executeJavaScriptInIsolatedWorld(WORLD_ID, [
             { code: `(${script})(...${args})` },
@@ -701,6 +957,36 @@ export async function readWorkerMetaAds(
           if (abort.signal.aborted || !isCurrent()) return finish();
           const snapshot = object(result);
           if (snapshot.url !== url) return EMPTY;
+          if (pageId) {
+            const headerIds = pageIdsFrom(snapshot.headerLinks);
+            if (headerIds.size > 1 || (headerIds.size === 1 && !headerIds.has(pageId)))
+              return EMPTY;
+            headerVerified ||= headerIds.has(pageId);
+            const sponsor = headerSponsor(snapshot.headingSponsors);
+            if (
+              snapshot.suggestions === true ||
+              (listedSponsor &&
+                sponsor &&
+                (listedSponsor[0] !== sponsor[0] || listedSponsor[1] !== sponsor[1]))
+            )
+              output.scopeConflict = true;
+            listedSponsor ??= sponsor;
+            empty ||= snapshot.empty === true;
+            ended ||= snapshot.ended === true;
+            const total = snapshot.reportedTotal;
+            if (
+              typeof total === "number" &&
+              Number.isSafeInteger(total) &&
+              total >= 0 &&
+              total <= 1_000_000_000
+            ) {
+              exactTotal =
+                snapshot.exactTotal === true &&
+                (reportedTotal === undefined || reportedTotal === total);
+              reportedTotal = total;
+            }
+          }
+
           if (!Array.isArray(snapshot.cards)) break;
           const cards = snapshot.cards.slice(0, MAX_CARDS_PER_SNAPSHOT).filter((card) => {
             const { id } = object(card);
@@ -709,9 +995,18 @@ export async function readWorkerMetaAds(
             lastId = id;
             return true;
           });
-          if (!cards.length) break;
-          appendCards(cards, query, output);
-          if (snapshot.more !== true || output.articles.size >= MAX_AD_DISCOVERY_RESULTS) break;
+          if (!cards.length) {
+            stop = "repeated";
+            break;
+          }
+          appendCards(cards, query ?? "", output, pageId, excluded, listedSponsor);
+          if (snapshot.more !== true) stop = "repeated";
+          if (
+            snapshot.more !== true ||
+            output.capped ||
+            output.articles.size >= MAX_AD_DISCOVERY_RESULTS
+          )
+            break;
         }
         return finish();
       })(),

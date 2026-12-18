@@ -16,6 +16,7 @@ export type OpenMetaWorkerPage = (
   signal: AbortSignal,
   profile?: MetaWorkerProfile,
   country?: string,
+  pageId?: string,
 ) => Promise<MetaWorkerPage>;
 
 const MAX_NETWORK_BYTES = 12_000_000;
@@ -30,17 +31,25 @@ const READ_TIMEOUT = META_AD_DOM_READ_TIMEOUT_MS + 1_000;
 const encoder = new TextEncoder();
 const bytes = (value: string) => encoder.encode(value).length;
 
-type ReadWorkerMetaAds = (url: string, signal: AbortSignal) => Promise<unknown>;
+type ReadWorkerMetaAds = (
+  url: string,
+  signal: AbortSignal,
+  excludeIds?: readonly string[],
+) => Promise<unknown>;
 type SendWorkerMetaAds = (
   method: "Amicited.readWorkerMetaAds",
-  params: { url: string },
+  params: { url: string; exclude_ids?: readonly string[] },
   options: { signal: AbortSignal; timeout: number },
 ) => Promise<unknown>;
 
 const workerAdsReader = (session: CDPSession): ReadWorkerMetaAds => {
   const send = session.send.bind(session) as unknown as SendWorkerMetaAds;
-  return (url, signal) =>
-    send("Amicited.readWorkerMetaAds", { url }, { signal, timeout: READ_TIMEOUT });
+  return (url, signal, excludeIds) =>
+    send(
+      "Amicited.readWorkerMetaAds",
+      { url, ...(excludeIds ? { exclude_ids: excludeIds } : {}) },
+      { signal, timeout: READ_TIMEOUT },
+    );
 };
 
 const normalizedFields = new Map([
@@ -181,6 +190,8 @@ export async function metaBrowser(
   onPublicPage: () => void,
   readWorkerAds?: ReadWorkerMetaAds,
   country?: string,
+  pageId?: string,
+  excludeIds?: readonly string[],
 ) {
   const options = { signal, timeout: CDP_TIMEOUT };
   const session = await page.context().newCDPSession(page);
@@ -211,11 +222,16 @@ export async function metaBrowser(
   let attempted = false;
   let approvedUrl: string | undefined;
   let accessDenied = false;
+  let timedOut = false;
   const isPublicPage = () =>
     approvedUrl !== undefined && !page.isClosed() && isSameSearchPage(page.url(), approvedUrl);
   const request: AdRequest = async (url, body) => {
     signal.throwIfAborted();
-    if (attempted || body !== undefined || !isAdRequestAllowed("meta", url, undefined, country))
+    if (
+      attempted ||
+      body !== undefined ||
+      !isAdRequestAllowed("meta", url, undefined, country, pageId)
+    )
       throw new Error("The ad library request is outside the permitted limits.");
     attempted = true;
     const responses: Response[] = [];
@@ -293,17 +309,20 @@ export async function metaBrowser(
         .waitFor({ state: "visible", timeout: CARDS_TIMEOUT });
       signal.throwIfAborted();
       if (!isPublicPage()) throw new Error("The Meta Ad Library page moved.");
-      const html = safeCardHtml(await readAds(url, signal));
+      const html = safeCardHtml(await readAds(url, signal, excludeIds));
       await freeze();
       await traffic.check();
       signal.throwIfAborted();
       if (!isPublicPage() || !html)
         throw new Error("The Meta Ad Library card results are unavailable.");
       return html;
+    } catch (error) {
+      timedOut = error instanceof Error && error.name === "TimeoutError";
+      throw error;
     } finally {
       page.off("response", observe);
     }
   };
 
-  return { request, isPublicPage, accessDenied: () => accessDenied };
+  return { request, isPublicPage, accessDenied: () => accessDenied, timedOut: () => timedOut };
 }

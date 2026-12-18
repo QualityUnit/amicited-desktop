@@ -1,3 +1,8 @@
+import {
+  META_PAGE_ID,
+  MAX_META_EXCLUDED_IDS,
+  META_ARCHIVE_ID,
+} from "@amicited/cloud-client/adMetaPage";
 import { supportsAdCountry } from "@amicited/cloud-client/adCountry";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -111,7 +116,16 @@ export const workerBrowser = (
         !discovery ||
         html !== "" ||
         (assignment.estimated_reward_credits ?? 0) > 0 ||
-        (assignment.version === 3) !== (discovery.country !== undefined) ||
+        assignment.version >= 3 !== (discovery.country !== undefined) ||
+        (assignment.version === 4) !== (discovery.page_id !== undefined) ||
+        (discovery.page_id !== undefined &&
+          (discovery.platform !== "meta" ||
+            assignment.estimated_reward_credits !== 0 ||
+            !META_PAGE_ID.test(discovery.page_id))) ||
+        (discovery.exclude_ids !== undefined &&
+          (!discovery.page_id ||
+            discovery.exclude_ids.length > MAX_META_EXCLUDED_IDS ||
+            discovery.exclude_ids.some((id) => !META_ARCHIVE_ID.test(id)))) ||
         (discovery.country !== undefined &&
           !supportsAdCountry(discovery.platform, discovery.country))
       ) {
@@ -262,6 +276,7 @@ async function executeMetaWorker(
   openMetaPage?: OpenMetaWorkerPage,
   metaProfile?: MetaWorkerProfile,
 ): Promise<AdDiscoveryResult> {
+  const pageId = discovery.page_id;
   const operation = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
   let native: Awaited<ReturnType<OpenMetaWorkerPage>> | undefined;
   let meta: Awaited<ReturnType<typeof metaBrowser>> | undefined;
@@ -304,11 +319,26 @@ async function executeMetaWorker(
   };
   const cancel = () => void close();
   operation.addEventListener("abort", cancel, { once: true });
+  const failure = (stop: "blocked" | "timeout" | "unverified"): AdDiscoveryResult => {
+    const reason = stop === "blocked" ? { reason: "access_denied" as const } : {};
+    return {
+      ads: [],
+      unavailable: true,
+      ...reason,
+      ...(pageId
+        ? {
+            coverage: stop === "unverified" ? ("unverified" as const) : ("failed" as const),
+            stop_reason: stop,
+            has_more: false,
+          }
+        : {}),
+    };
+  };
   update("loading");
   try {
-    let result: AdDiscoveryResult = { ads: [], unavailable: true };
+    let result = failure("unverified");
     try {
-      native = await openMetaPage?.(slot, operation, metaProfile, discovery.country);
+      native = await openMetaPage?.(slot, operation, metaProfile, discovery.country, pageId);
       operation.throwIfAborted();
       if (native) {
         status = "Loading the public search";
@@ -324,6 +354,8 @@ async function executeMetaWorker(
           },
           undefined,
           discovery.country,
+          pageId,
+          discovery.exclude_ids,
         );
         meta = activeMeta;
         const discovered = await discoverAds(
@@ -338,19 +370,26 @@ async function executeMetaWorker(
         const decoded = decodeAdDiscoveryResult(discovered);
         if (
           !decoded.unavailable &&
+          (!pageId || decoded.coverage !== undefined) &&
           decoded.ads.every(
             (ad) =>
               ad.platform === "meta" &&
+              (pageId === undefined || ad.page_id === pageId) &&
               (discovery.country === undefined || ad.country === discovery.country),
           )
         ) {
           result = decoded;
         } else if (activeMeta.accessDenied()) {
-          result = { ads: [], unavailable: true, reason: "access_denied" };
+          result = failure("blocked");
+        } else if (operation.aborted || activeMeta.timedOut()) {
+          result = failure("timeout");
+        } else if (decoded.unavailable && (!pageId || decoded.coverage !== undefined)) {
+          result = decoded;
         }
       }
     } catch {
       signal.throwIfAborted();
+      if (operation.aborted) result = failure("timeout");
     }
     if (result.unavailable) {
       status =

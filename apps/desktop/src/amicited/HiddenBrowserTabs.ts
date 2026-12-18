@@ -1,3 +1,4 @@
+import { META_PAGE_ID } from "@amicited/cloud-client/adMetaPage";
 import { isAdCountry } from "@amicited/cloud-client/adCountry";
 /** Pages the server drives with no window showing them, such as AmICited's tracking checks. */
 import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts";
@@ -68,6 +69,7 @@ const isMetaOriginUrl = (rawUrl: string) => {
 
 interface MetaLease {
   readonly country: string;
+  readonly pageId: string | null;
   contentsId?: number;
   mainFrame?: () => Electron.WebFrameMain;
   documentPending: boolean;
@@ -92,17 +94,20 @@ interface MetaSlot {
 
 const metaPartition = (environmentId: string) => {
   const match =
-    /^.+:amicited-meta:([1-9]\d?)(?::([a-f0-9]{64}):(show|hide))?(?::market:([A-Z]{2}))?$/.exec(
+    /^.+:amicited-meta:([1-9]\d?)(?::([a-f0-9]{64}):(show|hide))?(?::market:([A-Z]{2})(?::page:([1-9]\d{4,23}))?)?$/.exec(
       environmentId,
     );
   if (!match || match[0] !== environmentId) return null;
   const slot = Number(match[1]);
   const country = match[4] ?? "US";
-  if (slot > MAX_META_SLOTS || !isAdCountry(country)) return null;
+  const pageId = match[5] ?? null;
+  if (slot > MAX_META_SLOTS || !isAdCountry(country) || (pageId && !META_PAGE_ID.test(pageId)))
+    return null;
   const digest = match[2];
   return {
     slot,
     country,
+    pageId,
     partition: digest
       ? `persist:amicited-meta-worker:${digest}:${slot}`
       : `amicited-meta-worker:${slot}`,
@@ -172,10 +177,12 @@ const createMetaSlot = (
       respond({ cancel: true });
       return;
     }
+    const search = request.resourceType === "mainFrame" ? metaSearchQuery(request.url) : null;
     const document =
       lease.documentPending &&
       request.resourceType === "mainFrame" &&
-      metaSearchQuery(request.url)?.country === lease.country;
+      search?.country === lease.country &&
+      search.pageId === lease.pageId;
     const continuation =
       lease.continuation === "ready" &&
       lease.documentAttempts < MAX_META_DOCUMENTS &&
@@ -306,6 +313,7 @@ export const layer = Layer.effectDiscard(
         if (slot.lease) return;
         const lease: MetaLease = {
           country: scope.country,
+          pageId: scope.pageId,
           documentPending: false,
           documentAttempts: 0,
           publicPostIds: new Set(),
