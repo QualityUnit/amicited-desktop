@@ -739,6 +739,7 @@ Upstream runs CI on Blacksmith. This repository has no Blacksmith runners, so a 
 with a `blacksmith-*` label queues until GitHub cancels it a day later. Workflows we
 run use GitHub-hosted labels:
 
+- `.github/workflows/ci.yml` and `.github/workflows/release.yml` install the desktop package’s pinned Chromium headless shell for the Ad Library DOM test.
 - `.github/workflows/ci.yml`: `runs-on` is `ubuntu-24.04` or `macos-26`; job timeouts are raised for the 4 vCPU hosted runners.
 - `.github/workflows/windows-tests.yml`: `runs-on` is `windows-2025`.
 - `.github/workflows/release.yml`: `runs-on` and the desktop `runner` inputs are `ubuntu-24.04`, `ubuntu-24.04-arm` or `macos-26`; preflight, test and bundle timeouts are raised. The `finalize` job runs in the `release` environment and falls back to the workflow's `GITHUB_TOKEN` when upstream's Release App secrets are not set. `release-desktop.yml`: the packaging timeout is raised.
