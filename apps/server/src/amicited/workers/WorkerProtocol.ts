@@ -1,3 +1,4 @@
+import { MAX_AD_DISCOVERY_RESULTS } from "@amicited/cloud-client/adLibrary";
 import { WorkerAdPlatform, WorkerAdSearchId, WorkerKind } from "@amicited/cloud-client/workers";
 import * as Schema from "effect/Schema";
 
@@ -48,9 +49,11 @@ export const AdRecord = Schema.Struct({
   image_url: optionalText(2048),
 });
 export type AdRecord = typeof AdRecord.Type;
+export { MAX_AD_DISCOVERY_RESULTS };
+
 export const AdDiscoveryResult = Schema.Union([
   Schema.Struct({
-    ads: Schema.Array(AdRecord).check(Schema.isMaxLength(20)),
+    ads: Schema.Array(AdRecord).check(Schema.isMaxLength(MAX_AD_DISCOVERY_RESULTS)),
     unavailable: Schema.Literal(false),
     reason: Schema.optionalKey(Schema.Never),
   }),

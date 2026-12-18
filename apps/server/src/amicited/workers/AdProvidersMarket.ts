@@ -1,16 +1,17 @@
+import { publicAdCreativeImage } from "@amicited/cloud-client/adLibrary";
 import { parse, type DefaultTreeAdapterTypes as Html } from "parse5";
 
 import {
   ad,
   field,
   incomplete,
-  matchesName,
   parseHttps,
   target,
   validTerm,
+  words,
   type ProviderRequest,
 } from "./AdProviderData.ts";
-import type { AdRecord } from "./WorkerProtocol.ts";
+import { MAX_AD_DISCOVERY_RESULTS, type AdRecord } from "./WorkerProtocol.ts";
 
 const linkedinOrigin = "https://www.linkedin.com";
 const linkedinSearchPath = "/ad-library/search";
@@ -35,7 +36,7 @@ const attribute = (element: Html.Element, name: string) =>
 const hasClass = (element: Html.Element, name: string) =>
   (attribute(element, "class") ?? "").split(/\s+/).includes(name);
 
-function* visibleNodes(root: Html.Node): Generator<Html.Node> {
+function* visibleNodes(root: Html.Node, includeAriaHidden = false): Generator<Html.Node> {
   const pending = [root];
   while (pending.length) {
     const node = pending.pop()!;
@@ -43,7 +44,7 @@ function* visibleNodes(root: Html.Node): Generator<Html.Node> {
       "tagName" in node &&
       (ignoredTags.has(node.tagName) ||
         attribute(node, "hidden") !== undefined ||
-        attribute(node, "aria-hidden") === "true" ||
+        (!includeAriaHidden && attribute(node, "aria-hidden") === "true") ||
         /(?:display\s*:\s*none|visibility\s*:\s*hidden)/i.test(attribute(node, "style") ?? ""))
     )
       continue;
@@ -69,7 +70,22 @@ function nodeText(root: Html.Node, limit: number) {
   return field(text.join(" "), limit);
 }
 
-function linkedinCreative(card: Html.Element, term: string, keyword: boolean) {
+function linkedinImage(preview: Html.Element) {
+  for (const node of visibleNodes(preview, true)) {
+    if (
+      "tagName" in node &&
+      node.tagName === "img" &&
+      hasClass(node, "ad-preview__dynamic-dimensions-image")
+    ) {
+      const delayed = publicAdCreativeImage("linkedin", attribute(node, "data-delayed-url"));
+      const image = delayed ?? publicAdCreativeImage("linkedin", attribute(node, "src"));
+      if (image) return image;
+    }
+  }
+  return null;
+}
+
+function linkedinCreative(card: Html.Element, terms: readonly string[], keyword: boolean) {
   const nodes = [...visibleNodes(card)].filter((node): node is Html.Element => "tagName" in node);
   const preview = nodes.find((node) => hasClass(node, "base-ad-preview-card"));
   const detail = nodes.filter(
@@ -88,10 +104,12 @@ function linkedinCreative(card: Html.Element, term: string, keyword: boolean) {
   const copy = nodes.find((node) => hasClass(node, "commentary__content"));
   const title = headline ? nodeText(headline, 256) : "";
   const text = copy ? nodeText(copy, 1024) : "";
-  if (
-    !(keyword ? [advertiser, title, text] : [advertiser]).some((value) => matchesName(value, term))
-  )
-    return null;
+  const fields = keyword ? [advertiser, title, text] : [advertiser];
+  const matches = fields.some((value) => {
+    const fieldWords = new Set(words(value).split(" "));
+    return terms.every((term) => fieldWords.has(term));
+  });
+  if (!matches) return null;
   return ad({
     platform: "linkedin",
     ad_id: creative[1]!,
@@ -100,6 +118,7 @@ function linkedinCreative(card: Html.Element, term: string, keyword: boolean) {
     text: text || null,
     format,
     source_url: target(linkedinOrigin, creative[0]),
+    image_url: linkedinImage(preview),
   });
 }
 
@@ -110,6 +129,7 @@ async function linkedinPage(
 ) {
   const raw = await request(linkedinSearch(filter, term));
   if (raw.length > 1_500_000) return incomplete();
+  const terms = words(term).split(" ");
   const results = new Map<string, AdRecord>();
   let cards = false;
   let search = false;
@@ -121,8 +141,8 @@ async function linkedinPage(
       empty = true;
     if (!hasClass(node, "ad-preview")) continue;
     cards = true;
-    if (results.size >= 20) continue;
-    const creative = linkedinCreative(node, term, filter === "keyword");
+    if (results.size >= MAX_AD_DISCOVERY_RESULTS) continue;
+    const creative = linkedinCreative(node, terms, filter === "keyword");
     if (creative) results.set(creative.ad_id, creative);
   }
   if (!search || (!cards && !empty)) return incomplete();
@@ -144,5 +164,7 @@ export async function linkedin(
   for (const creative of keywords?.ads ?? []) {
     if (!combined.has(creative.ad_id)) combined.set(creative.ad_id, creative);
   }
-  return combined.size || keywords?.empty ? [...combined.values()].slice(0, 20) : incomplete();
+  return combined.size || keywords?.empty
+    ? [...combined.values()].slice(0, MAX_AD_DISCOVERY_RESULTS)
+    : incomplete();
 }

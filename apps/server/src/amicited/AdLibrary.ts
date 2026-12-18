@@ -6,7 +6,7 @@ import {
 import * as Schema from "effect/Schema";
 
 const decode = Schema.decodeUnknownSync(AdLibraryResponse);
-const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
 
 class AdLibraryRequestError extends Schema.TaggedError<AdLibraryRequestError>()(

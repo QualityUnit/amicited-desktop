@@ -1,4 +1,8 @@
-import type { AdLibraryCreative, AdLibraryResponse } from "@amicited/cloud-client/adLibrary";
+import type {
+  AdLibraryCreative,
+  AdLibraryResponse,
+  AdLibrarySearch,
+} from "@amicited/cloud-client/adLibrary";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -123,6 +127,224 @@ it("loads an existing search, hides it when the link changes, and starts a fresh
     .element(screen.getByRole("heading", { name: "Results for New advertiser" }))
     .toBeVisible();
   expect(start).toHaveBeenCalledOnce();
+});
+
+it("reveals more fetched ads without another request and resets the page for a new search", async () => {
+  const ads = Array.from({ length: 1000 }, (_, index) => ({
+    ...ad,
+    ad_id: String(index + 1),
+    title: `Creative number ${index + 1}`,
+    format: index === 999 ? "image" : "video",
+  }));
+  const start = vi.fn(async (input: AdLibrarySearch): Promise<AdLibraryResponse> => ({
+    ...job,
+    state: "complete",
+    query: input.query,
+    ads,
+    ...(input.query === "Airbnb" ? { historical_count: 950 } : {}),
+  }));
+  const poll = vi.fn();
+  await using screen = await render(
+    <AdLibrarySearchPanel workspaceId={workspaceId} startSearch={start} pollSearch={poll} />,
+    { router: "/ad-library" },
+  );
+  const query = screen.getByRole("textbox", { name: "Advertiser or website" });
+  const submit = screen.getByRole("button", { name: "Search ads" });
+  const more = screen.getByRole("button", { name: "Load more" });
+  await query.fill("Airbnb");
+  await submit.click();
+  await expect
+    .element(screen.getByRole("button", { name: /Creative number 20(?!\d)/ }))
+    .toBeVisible();
+  expect(screen.getByRole("button", { name: /Creative number 21(?!\d)/ }).elements()).toHaveLength(
+    0,
+  );
+  await more.click();
+  await expect
+    .element(screen.getByRole("button", { name: /Creative number 40(?!\d)/ }))
+    .toBeVisible();
+  await more.click();
+  await expect
+    .element(screen.getByRole("button", { name: /Creative number 45(?!\d)/ }))
+    .toBeVisible();
+  await expect.element(more).toBeVisible();
+  await expect
+    .element(screen.getByText("Includes 950 ads from earlier searches in this workspace."))
+    .toBeVisible();
+  await screen.getByRole("combobox", { name: "Format", exact: true }).click();
+  await page.getByRole("option", { name: "video", exact: true }).click();
+  await expect
+    .element(screen.getByText("Includes 949 ads from earlier searches in this workspace."))
+    .toBeVisible();
+  expect(screen.getByRole("button", { name: /Creative number 21(?!\d)/ }).elements()).toHaveLength(
+    0,
+  );
+  await more.click();
+  await expect
+    .element(screen.getByRole("button", { name: /Creative number 40(?!\d)/ }))
+    .toBeVisible();
+  expect(start).toHaveBeenCalledOnce();
+  expect(poll).not.toHaveBeenCalled();
+
+  await query.fill("Other company");
+  await submit.click();
+  await expect
+    .element(screen.getByRole("heading", { name: "Results for Other company" }))
+    .toBeVisible();
+  expect(screen.getByRole("button", { name: /Creative number 21(?!\d)/ }).elements()).toHaveLength(
+    0,
+  );
+  await expect.element(more).toBeVisible();
+  await expect
+    .element(screen.getByText("Includes 950 ads from earlier searches in this workspace."))
+    .not.toBeInTheDocument();
+});
+
+it("filters fetched results by creative facts and keeps unknown dates only with unrestricted dates", async () => {
+  const adImage = "https://is5-ssl.mzstatic.com/image/thumb/creative.png";
+  const ads: AdLibraryCreative[] = [
+    {
+      ...ad,
+      ad_id: "1",
+      title: "First day",
+      platform: "apple",
+      image_url: adImage,
+      first_seen: "2026-10-07",
+    },
+    {
+      ...ad,
+      ad_id: "2",
+      title: "Last day",
+      first_seen: "2026-10-09",
+      image_url: "https://untrusted.test/ad.png",
+    },
+    { ...ad, ad_id: "3", title: "Unknown day", first_seen: null, country: "FR" },
+    { ...ad, ad_id: "4", title: "Outside range", first_seen: "2026-10-10", format: "image" },
+    {
+      ...ad,
+      ad_id: "5",
+      title: "Another advertiser",
+      advertiser: "Booking.com",
+      first_seen: "2026-10-08",
+    },
+  ];
+  const start = vi.fn(async (input: AdLibrarySearch): Promise<AdLibraryResponse> => ({
+    ...job,
+    query: input.query,
+    state: "complete",
+    ads,
+  }));
+  const poll = vi.fn();
+  await using screen = await render(
+    <AdLibrarySearchPanel workspaceId={workspaceId} startSearch={start} pollSearch={poll} />,
+    { router: "/ad-library" },
+  );
+  const query = screen.getByRole("textbox", { name: "Advertiser or website" });
+  const submit = screen.getByRole("button", { name: "Search ads" });
+  await query.fill("Airbnb");
+  await submit.click();
+  const pick = async (label: string, value: string) => {
+    await screen.getByRole("combobox", { name: label, exact: true }).click();
+    await page.getByRole("option", { name: value, exact: true }).click();
+  };
+  const filters = screen.getByRole("group", { name: "Filter results" });
+  const heading = screen.getByRole("heading", { name: "Results for Airbnb" });
+  await expect.element(filters).toBeVisible();
+  expect(filters.element().previousElementSibling).toBe(submit.element().closest("form"));
+  expect(
+    filters.element().compareDocumentPosition(heading.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  const list = screen.getByRole("list", { name: "Public ads" });
+  const titles = () =>
+    list
+      .getByRole("button")
+      .elements()
+      .map((button) => button.firstElementChild?.textContent);
+  await expect.element(list.getByRole("button", { name: /Unknown day/ })).toBeVisible();
+  await pick("Advertiser", "Airbnb");
+  await pick("Format", "video");
+  await pick("Country", "US");
+  expect(titles()).toEqual(["First day", "Last day"]);
+  await pick("Image preview", "With image");
+  expect(titles()).toEqual(["First day"]);
+  await pick("Image preview", "Without image");
+  expect(titles()).toEqual(["Last day"]);
+
+  const clear = screen.getByRole("button", { name: "Clear filters" });
+  await clear.click();
+  const from = screen.getByLabelText("First seen from");
+  const through = screen.getByLabelText("First seen through");
+  await from.fill("2026-10-07");
+  await through.fill("2026-10-09");
+  expect(titles()).toEqual(["First day", "Last day", "Another advertiser"]);
+  await through.fill("2026-10-06");
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  await expect.element(list).not.toBeInTheDocument();
+  await clear.click();
+  expect(titles()).toHaveLength(5);
+
+  await from.fill("2026-10-09");
+  expect(titles()).toEqual(["Last day", "Outside range"]);
+  expect(start).toHaveBeenCalledOnce();
+  expect(poll).not.toHaveBeenCalled();
+  await query.fill("Other company");
+  await submit.click();
+  await expect
+    .element(screen.getByRole("heading", { name: "Results for Other company" }))
+    .toBeVisible();
+  expect(titles()).toHaveLength(5);
+  await expect.element(from).toHaveValue("");
+});
+
+it("shows only the allowlisted LinkedIn preview and preserves the creative link on image failure", async () => {
+  const adImage = `https://media.licdn.com/dms/image/v2/D5610AQG/image-shrink_1280/B56aIwlk/0/1796111486934?e=1798192800&v=beta&t=${"a".repeat(43)}`;
+  const source = "https://www.linkedin.com/ad-library/detail/123456";
+  const linkedin = { ...ad, platform: "linkedin", source_url: source, image_url: adImage };
+  const start = vi.fn(async (): Promise<AdLibraryResponse> => ({
+    ...job,
+    state: "complete",
+    ads: [
+      linkedin,
+      {
+        ...linkedin,
+        ad_id: "untrusted-image",
+        title: "Untrusted image source",
+        image_url: adImage.replace("media.licdn.com", "media.licdn.com.test"),
+      },
+    ],
+  }));
+  const setAttribute = Element.prototype.setAttribute;
+  using _preventImageRequest = vi
+    .spyOn(Element.prototype, "setAttribute")
+    .mockImplementation(function (this: Element, name, value) {
+      setAttribute.call(
+        this,
+        this.tagName === "IMG" && name === "src" ? "data-test-src" : name,
+        value,
+      );
+    });
+  await using screen = await render(
+    <AdLibrarySearchPanel workspaceId={workspaceId} startSearch={start} pollSearch={vi.fn()} />,
+    { router: "/ad-library" },
+  );
+  await screen.getByRole("textbox", { name: "Advertiser or website" }).fill("Airbnb");
+  await screen.getByRole("button", { name: "Search ads" }).click();
+  const details = screen.getByRole("article", { name: "Creative details" });
+  await expect.element(details).toBeVisible();
+  const image = details.element().querySelector("img");
+  expect(image?.getAttribute("data-test-src")).toBe(adImage);
+  expect(image?.getAttribute("referrerpolicy")).toBe("no-referrer");
+  expect(image?.getAttribute("loading")).toBe("lazy");
+  await act(() => {
+    image?.dispatchEvent(new Event("error"));
+  });
+  await expect.element(details.getByText("Image preview unavailable.")).toBeVisible();
+  await expect
+    .element(details.getByRole("link", { name: "Open original creative" }))
+    .toHaveAttribute("href", source);
+
+  await screen.getByRole("button", { name: /Untrusted image source/ }).click();
+  expect(details.element().querySelector("img")).toBeNull();
 });
 
 it("lets the user inspect a public creative and see source availability", async () => {

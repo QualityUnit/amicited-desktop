@@ -1,3 +1,4 @@
+import { MAX_AD_DISCOVERY_RESULTS } from "./WorkerProtocol.ts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { parse, type DefaultTreeAdapterTypes as Html } from "parse5";
@@ -252,7 +253,7 @@ function preloadedMetaAds(
   for (const connection of connections) {
     for (const edge of limited(connection.edges, 100)) {
       const group = record(record(edge)?.node);
-      for (const item of limited(group?.collated_results, 20)) {
+      for (const item of limited(group?.collated_results, MAX_AD_DISCOVERY_RESULTS)) {
         const row = record(item);
         const snapshot = record(row?.snapshot);
         const id = row?.ad_archive_id;
@@ -316,7 +317,7 @@ function preloadedMetaAds(
             source_url: target(origins.meta, paths.meta, { id }),
           }),
         );
-        if (ads.size === 20) return [...ads.values()];
+        if (ads.size === MAX_AD_DISCOVERY_RESULTS) return [...ads.values()];
       }
     }
   }
@@ -443,7 +444,7 @@ export async function meta(request: ProviderRequest, term: string, domain: strin
         source_url: target(origins.meta, paths.meta, { id }),
       }),
     );
-    if (ads.size === 20) break;
+    if (ads.size === MAX_AD_DISCOVERY_RESULTS) break;
   }
   const confirmedEmpty =
     connections.length > 0 &&
@@ -500,7 +501,7 @@ export async function google(request: ProviderRequest, _term: string, domain: st
           source_url: target(origins.google, match[0], { region: "US" }),
         }),
       );
-      if (ads.size === 20) return [...ads.values()];
+      if (ads.size === MAX_AD_DISCOVERY_RESULTS) return [...ads.values()];
     }
   }
   return ads.size ? [...ads.values()] : incomplete();

@@ -1,3 +1,4 @@
+import { publicAdCreativeImage } from "@amicited/cloud-client/adLibrary";
 import { isAdAccessDenied } from "./AdBrowser.ts";
 import {
   ad,
@@ -35,22 +36,6 @@ const company =
 
 function positiveId(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-}
-
-function appleImage(value: unknown): string | null {
-  const url = parseHttps(value);
-  return url &&
-    url.href.length <= 2048 &&
-    url.href === value &&
-    url.hostname.endsWith(".mzstatic.com") &&
-    url.pathname.startsWith("/image/thumb/") &&
-    !url.search &&
-    !url.hash &&
-    /^[A-Za-z0-9._~+@!$&(),=/-]+$/.test(url.pathname) &&
-    !url.pathname.endsWith("/") &&
-    !/[?#]/.test(String(value))
-    ? url.href
-    : null;
 }
 
 export async function apple(request: ProviderRequest, term: string, domain: string | null) {
@@ -126,7 +111,10 @@ export async function apple(request: ProviderRequest, term: string, domain: stri
             country: field(row.countryOrRegion, 64) || null,
             first_seen: dateField(row.firstImpressionDate),
             last_seen: dateField(row.lastImpressionDate),
-            image_url: [...assets, banner?.iconPictureUrl].map(appleImage).find(Boolean) ?? null,
+            image_url:
+              [...assets, banner?.iconPictureUrl]
+                .map((value) => publicAdCreativeImage("apple", value))
+                .find(Boolean) ?? null,
             source_url: target(origins.apple, `/ad-repository-ads/${adId}`),
           }),
         ];
@@ -148,8 +136,7 @@ function snapImage(value: unknown) {
     !value.startsWith(`https://cf-st.sc-cdn.net${url.pathname}`)
   )
     return null;
-  const image = `${url.origin}${url.pathname}`;
-  return image.length <= 2048 ? image : null;
+  return publicAdCreativeImage("snapchat", `${url.origin}${url.pathname}`);
 }
 
 export async function snapchat(request: ProviderRequest, term: string, domain: string | null) {
@@ -160,7 +147,7 @@ export async function snapchat(request: ProviderRequest, term: string, domain: s
   });
   if (response.request_status !== "SUCCESS") return incomplete();
   const previews = rows(response.ad_previews);
-  const ads = previews.slice(0, 10).flatMap((preview) => {
+  const ads = previews.flatMap((preview) => {
     const row = record(preview.ad_preview);
     if (preview.sub_request_status !== "SUCCESS" || !row) return [];
     const advertiser = field(row.paying_advertiser_name);

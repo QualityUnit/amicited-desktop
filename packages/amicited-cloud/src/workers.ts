@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
-import { AdLibraryPoll } from "./adLibrary.ts";
+import { AdLibraryPoll, MAX_AD_DISCOVERY_RESULTS } from "./adLibrary.ts";
 
 const websiteKinds = [
   "website.extract_content",
@@ -117,7 +117,9 @@ const WorkerAdHistory = Schema.Union([
   Schema.Struct({
     ...WorkerAdAccepted,
     outcome: Schema.Literal("completed"),
-    matchCount: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 })),
+    matchCount: Schema.Int.check(
+      Schema.isBetween({ minimum: 0, maximum: MAX_AD_DISCOVERY_RESULTS }),
+    ),
   }),
   Schema.Struct({
     ...WorkerAdAccepted,

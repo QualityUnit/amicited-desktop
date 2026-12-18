@@ -29,7 +29,7 @@ const EXCLUDED_PAGES = new Set([
   "share",
   "watch",
 ]);
-const MAX_CARDS = 20;
+const MAX_CARDS = 50;
 const MAX_HTML_BYTES = 500_000;
 const WORLD_ID = 1003;
 const READ_TIMEOUT_MS = 5_000;
@@ -68,7 +68,7 @@ export function metaSearchQuery(rawUrl: unknown, fromBrowser = false) {
   return [...required.keys()].every((key) => keys.has(key)) ? query : null;
 }
 
-function readPublicCards() {
+function readPublicCards(maxCards: number) {
   if (location.origin !== "https://www.facebook.com" || location.pathname !== "/ads/library/")
     return null;
   const marker = /^Library\s+ID\s*:\s*(\d{5,24})$/i;
@@ -104,7 +104,7 @@ function readPublicCards() {
   const spans = document.getElementsByTagName("span");
   const cards = [];
   const seen = new Set<string>();
-  for (let index = 0; index < Math.min(spans.length, 25_000) && cards.length < 20; index++) {
+  for (let index = 0; index < Math.min(spans.length, 25_000) && cards.length < maxCards; index++) {
     const span = spans[index]!;
     const id = markerId(span);
     if (!id || seen.has(id)) continue;
@@ -161,7 +161,7 @@ function readPublicCards() {
   return { url: location.href, cards };
 }
 
-const script = `(${readPublicCards.toString()})()`;
+const script = `(${readPublicCards.toString()})(${MAX_CARDS})`;
 
 function safeHttps(raw: unknown, base?: string) {
   if (typeof raw !== "string" || raw.length > 4096 || !URL.canParse(raw, base)) return null;

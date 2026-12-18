@@ -59,6 +59,36 @@ it("starts and reads an authenticated search on the desktop API", async () => {
   ]);
 });
 
+it("reads 1000 aggregated creatives and their historical count in one poll", async () => {
+  const { client, fetchCloud } = setup();
+  const ads = Array.from({ length: 1_000 }, (_, index) => ({
+    platform: "meta",
+    ad_id: String(100_000 + index),
+    advertiser: "Airbnb",
+    domain: "airbnb.com",
+    title: "Public creative",
+    text: "🌿".repeat(500),
+    format: "image",
+    country: "US",
+    first_seen: "2026-10-07",
+    last_seen: null,
+    source_url: `https://www.facebook.com/ads/library/?id=${100_000 + index}`,
+    provenance: "live",
+    image_url: null,
+  }));
+  const result = { ...search, state: "complete", ads, historical_count: 950 };
+  const payload = JSON.stringify(result);
+  expect(new TextEncoder().encode(payload).byteLength).toBeGreaterThan(2 * 1024 * 1024);
+  fetchCloud.mockResolvedValueOnce(new Response(payload));
+  const { signal } = new AbortController();
+  expect(await client.poll({ workspaceId, searchId }, signal)).toEqual(result);
+  expect(fetchCloud).toHaveBeenCalledOnce();
+
+  fetchCloud.mockResolvedValueOnce(Response.json({ ...result, ads: [...ads, ads[0]] }));
+  await expect(client.poll({ workspaceId, searchId }, signal)).rejects.toThrow();
+  expect(fetchCloud).toHaveBeenCalledTimes(2);
+});
+
 it("refuses a workspace mismatch and discards results after a workspace switch", async () => {
   const { client, fetchCloud, switchWorkspace, switchAccount } = setup();
   const { signal } = new AbortController();

@@ -1,3 +1,4 @@
+import { MAX_AD_DISCOVERY_RESULTS } from "./WorkerProtocol.ts";
 import type { Page, Request } from "playwright-core";
 
 import type { AdRequest } from "./AdBrowser.ts";
@@ -249,7 +250,7 @@ export async function googleBrowserRequest(
           heading.className = "domain-title";
           heading.textContent = domain.innerText.trim().slice(0, 256);
           group.append(heading);
-          for (const card of [...grid.querySelectorAll("creative-preview")].slice(0, 40)) {
+          for (const card of [...grid.querySelectorAll("creative-preview")].slice(0, ${MAX_AD_DISCOVERY_RESULTS})) {
             if (card.closest("creative-grid") !== grid) continue;
             const advertiser = card.querySelectorAll(".advertiser-name");
             const links = card.querySelectorAll('a[href*="/creative/"]');

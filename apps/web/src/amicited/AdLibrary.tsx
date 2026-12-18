@@ -1,11 +1,12 @@
-import type {
-  AdLibraryCreative,
-  AdLibraryResponse,
-  AdLibrarySearch,
+import {
+  type AdLibraryCreative,
+  type AdLibraryResponse,
+  type AdLibrarySearch,
+  publicAdCreativeImage,
 } from "@amicited/cloud-client/adLibrary";
 import { Link } from "@tanstack/react-router";
 import { ExternalLink, LibraryBig, Search } from "lucide-react";
-import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useState, type FormEvent, type ReactNode } from "react";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 
@@ -26,6 +27,13 @@ import { Spinner } from "~/components/ui/spinner";
 import { randomUUID } from "~/lib/utils";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAmicitedAccount } from "./amicitedAccount";
+import {
+  AdLibraryFilters,
+  emptyAdFilters,
+  filterAds,
+  invalidAdDates,
+  type AdFilters,
+} from "./AdLibraryFilters";
 
 const startCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.adLibrary.start",
@@ -35,6 +43,8 @@ const pollCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.adLibrary.poll",
   label: "adLibrary:poll",
 });
+
+const AD_PAGE_SIZE = 20;
 
 const platforms = [
   ["all", "All platforms"],
@@ -155,12 +165,10 @@ export function AdLibrarySearchPanel({
   const [query, setQuery] = useState("");
   const [platform, setPlatform] = useState<string>("all");
   const [search, setSearch] = useState<SearchState>();
-  const [selectedId, setSelectedId] = useState("");
   const [lastLinkedSearchId, setLastLinkedSearchId] = useState(linkedSearchId);
   if (lastLinkedSearchId !== linkedSearchId) {
     setLastLinkedSearchId(linkedSearchId);
     if (linkedSearchId) setSearch(undefined);
-    setSelectedId("");
   }
   const currentSearch = search?.linkedId === linkedSearchId ? search : undefined;
   const result = currentSearch?.result;
@@ -203,7 +211,6 @@ export function AdLibrarySearchPanel({
   }, [searchId, linkedSearchId, openingLink, result, phase, error]);
 
   async function submit(input: AdLibrarySearch) {
-    setSelectedId("");
     setSearch({ input });
     if (linkedSearchId) clearLink?.();
     try {
@@ -245,7 +252,6 @@ export function AdLibrarySearchPanel({
     });
   }
 
-  const selected = result?.ads.find((ad) => adKey(ad) === selectedId) ?? result?.ads[0];
   const waiting = phase === "queued" || phase === "running";
   const sources = result?.sources ?? [];
   const submittedPlatform = currentSearch?.input?.platform;
@@ -297,104 +303,184 @@ export function AdLibrarySearchPanel({
         </Button>
       </form>
 
-      {(!result || waiting) && (
-        <p className="text-sm text-muted-foreground">
-          Turn on personal workers and Public ad discovery in{" "}
-          <Link
-            to="/settings/general"
-            hash="background-workers"
-            className="text-foreground underline underline-offset-3"
-          >
-            Background workers
-          </Link>{" "}
-          to run a search on this device.
-        </p>
-      )}
-
-      {error && currentSearch ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm"
-        >
-          <span>{error}</span>
-          <Button
-            size="compact"
-            variant="outline"
-            type="button"
-            onClick={() => retrySearch(currentSearch)}
-          >
-            Try again
-          </Button>
-        </div>
-      ) : (
-        (openingLink || submitting || waiting) && (
-          <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner size="xs" aria-hidden />
-            {openingLink
-              ? "Loading search results…"
-              : submitting
-                ? "Starting search…"
-                : phase === "queued"
-                  ? "Waiting for a personal worker…"
-                  : "Searching public ad libraries…"}
+      <AdLibraryResults
+        key={result?.search_id ?? searchId ?? "pending"}
+        result={result}
+        waiting={waiting}
+        searchedSuccessfully={searchedSuccessfully}
+        emptyNote={selectedSource?.note}
+        sources={orderedSources}
+      >
+        {(!result || waiting) && (
+          <p className="text-sm text-muted-foreground">
+            Turn on personal workers and Public ad discovery in{" "}
+            <Link
+              to="/settings/general"
+              hash="background-workers"
+              className="text-foreground underline underline-offset-3"
+            >
+              Background workers
+            </Link>{" "}
+            to run a search on this device.
           </p>
-        )
-      )}
+        )}
 
+        {error && currentSearch ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm"
+          >
+            <span>{error}</span>
+            <Button
+              size="compact"
+              variant="outline"
+              type="button"
+              onClick={() => retrySearch(currentSearch)}
+            >
+              Try again
+            </Button>
+          </div>
+        ) : (
+          (openingLink || submitting || waiting) && (
+            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Spinner size="xs" aria-hidden />
+              {openingLink
+                ? "Loading search results…"
+                : submitting
+                  ? "Starting search…"
+                  : phase === "queued"
+                    ? "Waiting for a personal worker…"
+                    : "Searching public ad libraries…"}
+            </p>
+          )
+        )}
+      </AdLibraryResults>
+    </>
+  );
+}
+
+function message(error: unknown) {
+  return error instanceof Error ? error.message : "Could not load Ad Library results.";
+}
+
+function AdLibraryResults({
+  result,
+  waiting,
+  searchedSuccessfully,
+  emptyNote,
+  sources,
+  children,
+}: {
+  result: AdLibraryResponse | undefined;
+  waiting: boolean;
+  searchedSuccessfully: boolean;
+  emptyNote: string | undefined;
+  sources: AdLibraryResponse["sources"];
+  children: ReactNode;
+}) {
+  const ads = result?.ads ?? [];
+  const historyStart = Math.max(0, ads.length - (result?.historical_count ?? 0));
+  const [filters, setFilters] = useState(emptyAdFilters);
+  const [selectedId, setSelectedId] = useState("");
+  const [visibleAds, setVisibleAds] = useState(AD_PAGE_SIZE);
+  const matching = filterAds(ads, filters);
+  const historicalCount =
+    historyStart < ads.length ? filterAds(ads.slice(historyStart), filters).length : 0;
+  const selected = matching.find((ad) => adKey(ad) === selectedId) ?? matching[0];
+  const changeFilters = (next: AdFilters) => {
+    setFilters(next);
+    setSelectedId("");
+    setVisibleAds(AD_PAGE_SIZE);
+  };
+  return (
+    <>
+      {ads.length > 0 && <AdLibraryFilters ads={ads} filters={filters} onChange={changeFilters} />}
+      {children}
       {result && (
         <section className="space-y-4" aria-labelledby="ad-library-results">
           <div className="flex items-baseline justify-between gap-2">
             <h2 id="ad-library-results" className="text-base font-semibold">
               Results for {result.query}
             </h2>
-            {(result.ads.length > 0 || (!waiting && searchedSuccessfully)) && (
-              <span className="text-sm text-muted-foreground">
-                {result.ads.length} {result.ads.length === 1 ? "ad" : "ads"}
-              </span>
-            )}
+            {ads.length > 0 ? (
+              <p className="text-sm text-muted-foreground" aria-live="polite">
+                {matching.length < ads.length
+                  ? `${matching.length} of ${ads.length} ads`
+                  : `${ads.length} ${ads.length === 1 ? "ad" : "ads"}`}
+              </p>
+            ) : !waiting && searchedSuccessfully ? (
+              <span className="text-sm text-muted-foreground">0 ads</span>
+            ) : null}
           </div>
-          {selected ? (
-            <div className="grid items-start gap-4 md:grid-cols-[minmax(16rem,1fr)_2fr]">
-              <ul
-                aria-label="Public ads"
-                className="flex max-h-128 flex-col gap-1 overflow-y-auto rounded-lg border p-2"
-              >
-                {result.ads.map((ad) => (
-                  <li key={adKey(ad)}>
-                    <button
-                      type="button"
-                      aria-pressed={adKey(ad) === adKey(selected)}
-                      onClick={() => setSelectedId(adKey(ad))}
-                      className="flex w-full flex-col gap-1 rounded-md p-2 text-left text-sm hover:bg-muted aria-pressed:bg-muted"
-                    >
-                      <span className="line-clamp-2 font-medium">{ad.title}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {ad.advertiser} · {platformLabel(ad.platform)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <CreativeDetails ad={selected} />
-            </div>
+          {historicalCount > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Includes {historicalCount} {historicalCount === 1 ? "ad" : "ads"} from earlier
+              searches in this workspace.
+            </p>
+          )}
+          {ads.length > 0 ? (
+            <>
+              {selected ? (
+                <div className="grid items-start gap-4 md:grid-cols-[minmax(16rem,1fr)_2fr]">
+                  <ul
+                    aria-label="Public ads"
+                    className="flex max-h-128 flex-col gap-1 overflow-y-auto rounded-lg border p-2"
+                  >
+                    {matching.slice(0, visibleAds).map((ad) => (
+                      <li key={adKey(ad)}>
+                        <button
+                          type="button"
+                          aria-pressed={adKey(ad) === adKey(selected)}
+                          onClick={() => setSelectedId(adKey(ad))}
+                          className="flex w-full flex-col gap-1 rounded-md p-2 text-left text-sm hover:bg-muted aria-pressed:bg-muted"
+                        >
+                          <span className="line-clamp-2 font-medium">{ad.title}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {ad.advertiser} · {platformLabel(ad.platform)}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                    {matching.length > visibleAds && (
+                      <li className="p-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="w-full"
+                          onClick={() => setVisibleAds((count) => count + AD_PAGE_SIZE)}
+                        >
+                          Load more
+                        </Button>
+                      </li>
+                    )}
+                  </ul>
+                  <CreativeDetails ad={selected} />
+                </div>
+              ) : !invalidAdDates(filters) ? (
+                <p className="rounded-lg border p-4 text-sm text-muted-foreground">
+                  No ads match these filters.
+                </p>
+              ) : null}
+            </>
           ) : !waiting ? (
             <p className="rounded-lg border p-4 text-sm text-muted-foreground">
               {searchedSuccessfully
                 ? "Sources that completed the search found no matching ads. Try another advertiser or domain."
-                : selectedSource?.note ||
+                : emptyNote ||
                   (sources.length > 0
                     ? "The desktop could not verify results. Open a public library to search there directly."
                     : "The desktop could not verify results.")}
             </p>
           ) : null}
-          {orderedSources.length > 0 && (
+          {sources.length > 0 && (
             <details
               className="rounded-lg border p-4"
               open={result.ads.length === 0 && !waiting ? true : undefined}
             >
               <summary className="cursor-pointer text-sm font-medium">Public sources</summary>
               <ul className="mt-3 divide-y">
-                {orderedSources.map((source) => (
+                {sources.map((source) => (
                   <li key={source.platform} className="space-y-1 py-2 text-sm">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <PublicLink url={source.url}>{source.name}</PublicLink>
@@ -415,10 +501,6 @@ export function AdLibrarySearchPanel({
       )}
     </>
   );
-}
-
-function message(error: unknown) {
-  return error instanceof Error ? error.message : "Could not load Ad Library results.";
 }
 
 const adKey = (ad: AdLibraryCreative) => `${ad.platform}:${ad.ad_id}`;
@@ -447,16 +529,25 @@ function PublicLink({ url, children }: { url: string; children: string }) {
   );
 }
 
+function CreativeImage({ src }: { src: string }) {
+  const [unavailable, setUnavailable] = useState(false);
+  return unavailable ? (
+    <p className="text-xs text-muted-foreground">Image preview unavailable.</p>
+  ) : (
+    <img
+      className="max-h-72 w-full rounded-md object-contain"
+      src={src}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setUnavailable(true)}
+    />
+  );
+}
+
 function CreativeDetails({ ad }: { ad: AdLibraryCreative }) {
-  const image = safeHttps(ad.image_url);
-  const allowImage =
-    image &&
-    ((ad.platform === "apple" &&
-      image.hostname.endsWith(".mzstatic.com") &&
-      image.pathname.startsWith("/image/thumb/")) ||
-      (ad.platform === "snapchat" &&
-        image.hostname === "cf-st.sc-cdn.net" &&
-        /^\/d\/[A-Za-z0-9._~-]+$/.test(image.pathname)));
+  const image = publicAdCreativeImage(ad.platform, ad.image_url);
   return (
     <article aria-label="Creative details" className="space-y-4 rounded-lg border p-4 text-sm">
       <div>
@@ -464,14 +555,7 @@ function CreativeDetails({ ad }: { ad: AdLibraryCreative }) {
         <h3 className="font-semibold">{ad.title}</h3>
         <p className="text-muted-foreground">{ad.advertiser}</p>
       </div>
-      {allowImage && (
-        <img
-          className="max-h-72 w-full rounded-md object-contain"
-          src={image.href}
-          alt=""
-          referrerPolicy="no-referrer"
-        />
-      )}
+      {image && <CreativeImage key={image} src={image} />}
       {ad.text && <p className="whitespace-pre-wrap">{ad.text}</p>}
       <dl className="grid gap-2 text-xs sm:grid-cols-2">
         {[

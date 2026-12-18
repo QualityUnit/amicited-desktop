@@ -11,7 +11,7 @@ import { google, meta } from "./AdProvidersHtml.ts";
 import { apple, booking, microsoft, pinterest, snapchat } from "./AdProvidersJson.ts";
 import { linkedin } from "./AdProvidersMarket.ts";
 import { isAdRequestAllowed } from "./AdProviderRequests.ts";
-import type { AdRecord } from "./WorkerProtocol.ts";
+import { MAX_AD_DISCOVERY_RESULTS, type AdRecord } from "./WorkerProtocol.ts";
 
 export { isAdRequestAllowed };
 
@@ -51,7 +51,7 @@ export async function discoverAds(
       domainCandidate?.host ?? null,
     );
     const distinct = new Map(response.map((item) => [item.ad_id, item]));
-    return { ads: [...distinct.values()].slice(0, 20), unavailable: false };
+    return { ads: [...distinct.values()].slice(0, MAX_AD_DISCOVERY_RESULTS), unavailable: false };
   } catch (error) {
     if (isAdAccessDenied(error)) return { ads: [], unavailable: true, reason: "access_denied" };
     return { ads: [], unavailable: true };

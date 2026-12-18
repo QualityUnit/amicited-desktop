@@ -1,7 +1,11 @@
+import * as Schema from "effect/Schema";
 import { AdAccessDeniedError } from "./AdBrowser.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { bookingOperation, bookingQuery, origins, paths, target } from "./AdProviderData.ts";
 import { discoverAds, isAdRequestAllowed } from "./AdProviders.ts";
+import { AdDiscoveryResult, MAX_AD_DISCOVERY_RESULTS } from "./WorkerProtocol.ts";
+
+const isAdDiscoveryResult = Schema.is(AdDiscoveryResult);
 
 const snapAd = {
   id: "dc07e885-9c20-4c29-9ee3-1265eddc4b74",
@@ -91,11 +95,29 @@ const airbnbApple = {
   countryOrRegion: "FR",
   adAssets: [
     { pictureUrl: "https://badmzstatic.com/image/thumb/invalid" },
+    { pictureUrl: "https://other.mzstatic.com/image/thumb/invalid.png" },
+    { pictureUrl: "https://is5-ssl.mzstatic.com/image/thumb/invalid.png?tracker=1" },
+    { pictureUrl: "https://is5-ssl.mzstatic.com/image/thumb/invalid.png#fragment" },
     { pictureUrl: "https://is5-ssl.mzstatic.com/image/thumb/valid.png" },
   ],
 };
 
 describe("desktop public ad discovery", () => {
+  it("keeps up to 50 distinct Snapchat creatives from one already-fetched response", async () => {
+    const source = Array.from({ length: 60 }, (_, index) => ({
+      ...snapAd,
+      id: `dc07e885-9c20-4c29-9ee3-${(index + 1).toString().padStart(12, "0")}`,
+    }));
+    const request = vi.fn(async () => snap(source[0]!, source[0]!, ...source.slice(1)));
+    const result = await discoverAds({ platform: "snapchat", query: "Acme Play" }, request);
+    expect(result.unavailable).toBe(false);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(result.ads.map(({ ad_id }) => ad_id)).toEqual(source.slice(0, 50).map(({ id }) => id));
+    expect(MAX_AD_DISCOVERY_RESULTS).toBe(50);
+    expect(isAdDiscoveryResult(result)).toBe(true);
+    expect(isAdDiscoveryResult({ ...result, ads: [...result.ads, result.ads[0]] })).toBe(false);
+  });
+
   it("searches arbitrary Snap payers and verifies domain searches without fetching the destination", async () => {
     const request = vi.fn(async () =>
       snap(
