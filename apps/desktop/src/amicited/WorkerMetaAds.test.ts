@@ -159,7 +159,11 @@ it("exports validated ad fields as escaped inert HTML", async () => {
   );
 });
 
-async function readFixture(url: string, fixture: string) {
+async function readFixture(
+  url: string,
+  fixture: string,
+  options: { lease?: () => boolean; onRead?: () => void } = {},
+) {
   const { reader, contents } = setup({ url });
   const executablePath = process.env.AMICITED_WORKER_TEST_CHROME;
   const browser = await chromium.launch(
@@ -177,11 +181,22 @@ async function readFixture(url: string, fixture: string) {
     );
     const page = await context.newPage();
     await page.goto(url);
-    contents.executeJavaScriptInIsolatedWorld.mockImplementation((_world, scripts) =>
-      page.evaluate(scripts[0]!.code),
-    );
+    contents.executeJavaScriptInIsolatedWorld.mockImplementation(async (_world, scripts) => {
+      const result = await page.evaluate(scripts[0]!.code);
+      options.onRead?.();
+      return result;
+    });
 
-    return (await reader(url, url)).html;
+    return options.lease
+      ? (
+          await readWorkerMetaAds(
+            contents as unknown as Electron.WebContents,
+            { url },
+            url,
+            options.lease,
+          )
+        ).html
+      : (await reader(url, url)).html;
   } finally {
     await browser.close();
   }
@@ -372,4 +387,66 @@ it("combines only two advertisers in one explicit visible joint sponsorship", as
   expect(html).not.toContain('href="https://www.facebook.com/two/"');
   expect(html).toContain("Illustrated stories for new readers.");
   expect(html).not.toContain("Playbakecreate with Unrelated link");
+});
+
+function scrollingFixture(
+  batches: readonly (readonly number[])[],
+  ineligible: readonly number[] = [],
+) {
+  const pages = batches.map((ids) =>
+    ids
+      .map(
+        (id) =>
+          `<article style="min-height:180px"><span>Library ID: ${id}</span>${ineligible.includes(id) ? '<a href="/elsewhere/">An unrelated advertiser</a>' : '<a href="/airbnb/">Airbnb</a>'}</article>`,
+      )
+      .join(""),
+  );
+  return `<div id="results">${pages[0]}</div><script>
+    const cards = document.getElementById("results");
+    const pages = ${JSON.stringify(pages)};
+    let index = 0;
+    window.addEventListener("scroll", () => {
+      if (window.scrollY === 0 || window.scrollY + window.innerHeight < document.documentElement.scrollHeight) return;
+      if (index + 1 >= pages.length) return;
+      cards.innerHTML = pages[++index];
+      window.scrollTo(0, 0);
+    });
+  </script>`;
+}
+
+it("scrolls through virtualized Meta pages until 50 distinct eligible cards are collected", async () => {
+  const first = Array.from({ length: 20 }, (_, index) => 12345100 + index);
+  const second = Array.from({ length: 20 }, (_, index) => 12345119 + index);
+  const third = Array.from({ length: 20 }, (_, index) => 12345138 + index);
+  const excluded = first.slice(0, 7);
+  const html = await readFixture(queryUrl, scrollingFixture([first, second, third], excluded));
+  const result = [...html.matchAll(/Library ID: (\d+)/g)].map((match) => Number(match[1]));
+  expect(result).toEqual(
+    [...new Set([...first, ...second, ...third])]
+      .filter((id) => !excluded.includes(id))
+      .slice(0, 50),
+  );
+});
+
+it("keeps the first page when scrolling yields no new IDs", async () => {
+  const ids = Array.from({ length: 8 }, (_, index) => 12345200 + index);
+  const onRead = vi.fn();
+  const html = await readFixture(queryUrl, scrollingFixture([ids, ids]), { onRead });
+  expect(onRead).toHaveBeenCalledTimes(2);
+  expect([...html.matchAll(/Library ID: (\d+)/g)].map((match) => Number(match[1]))).toEqual(ids);
+});
+
+it("discards previously verified cards if the lease is lost during scrolling", async () => {
+  const first = Array.from({ length: 8 }, (_, index) => 12345300 + index);
+  const second = Array.from({ length: 8 }, (_, index) => 12345308 + index);
+  let reads = 0;
+  expect(
+    await readFixture(queryUrl, scrollingFixture([first, second]), {
+      onRead: () => {
+        reads++;
+      },
+      lease: () => reads < 2,
+    }),
+  ).toBe("");
+  expect(reads).toBe(2);
 });

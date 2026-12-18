@@ -49,6 +49,9 @@ const MAX_CARDS = 50;
 const MAX_HTML_BYTES = 500_000;
 const WORLD_ID = 1003;
 const READ_TIMEOUT_MS = 5_000;
+const SCROLL_BUDGET_MS = 3_000;
+const SCROLL_WAIT_MS = 750;
+const MAX_SNAPSHOTS = 8;
 const EMPTY = { html: "" };
 
 const UI_FILTERS: ReadonlyMap<string, readonly string[]> = new Map([
@@ -84,9 +87,14 @@ export function metaSearchQuery(rawUrl: unknown, fromBrowser = false) {
   return [...required.keys()].every((key) => keys.has(key)) ? query : null;
 }
 
-function readPublicCards(maxCards: number) {
-  if (location.origin !== "https://www.facebook.com" || location.pathname !== "/ads/library/")
-    return null;
+async function readPublicCards(
+  expectedUrl: string,
+  maxCards: number,
+  previousIds: string[],
+  previousLastId: string | undefined,
+  waitMs: number,
+) {
+  if (location.href !== expectedUrl) return null;
   const marker = /^Library\s+ID\s*:\s*(\d{5,24})$/i;
   const startedLabel = /^Started running on [A-Za-z]+ \d{1,2}, \d{4}$/;
   const blocked =
@@ -128,19 +136,82 @@ function readPublicCards(maxCards: number) {
     const text = element.textContent ?? "";
     return text.length <= 64 && isShown(element) ? marker.exec(clean(text))?.[1] : undefined;
   };
-  const spans = document.getElementsByTagName("span");
-  const cards = [];
-  const seen = new Set<string>();
-  for (let index = 0; index < Math.min(spans.length, 25_000) && cards.length < maxCards; index++) {
-    const span = spans[index]!;
-    const id = markerId(span);
-    if (!id || seen.has(id)) continue;
+  const cardElement = (span: Element) => {
     let card: Element | null = span.closest("article,[role=article]");
     if (!card) {
       card = span;
       for (let depth = 0; depth < 7; depth++) card = card?.parentElement ?? null;
     }
-    if (!card || card.matches("html,body,main,[role=main],[role=feed],[role=list]")) continue;
+    return card && !card.matches("html,body,main,[role=main],[role=feed],[role=list]")
+      ? card
+      : null;
+  };
+  const scrollable = (card: Element) => {
+    const viewport = document.scrollingElement;
+    if (viewport && viewport.scrollHeight > viewport.clientHeight + 1) return true;
+    for (let parent = card.parentElement; parent; parent = parent.parentElement) {
+      if (
+        /^(auto|scroll)$/u.test(getComputedStyle(parent).overflowY) &&
+        parent.scrollHeight > parent.clientHeight + 1
+      )
+        return true;
+    }
+    return false;
+  };
+  const spans = document.getElementsByTagName("span");
+  const spanLimit = 25_000;
+  const seen = new Set(previousIds);
+  const markerMatching = (qualifies: (id: string) => boolean) => {
+    for (let index = 0; index < Math.min(spans.length, spanLimit); index++) {
+      const span = spans[index]!;
+      const id = markerId(span);
+      if (id && qualifies(id)) return span;
+    }
+    return null;
+  };
+  const hasNext = () => markerMatching((id) => !seen.has(id)) !== null;
+  if (previousLastId && !hasNext()) {
+    const last = markerMatching((id) => id === previousLastId);
+    const target = last && cardElement(last);
+    if (!target || !scrollable(target)) return { url: location.href, cards: [] };
+    const grew = await new Promise<boolean>((resolve) => {
+      const finish = (found: boolean) => {
+        observer.disconnect();
+        window.clearTimeout(timer);
+        resolve(found);
+      };
+      const checkGrowth = () => {
+        if (location.href !== expectedUrl) finish(false);
+        else if (hasNext()) finish(true);
+      };
+      const observer = new MutationObserver(checkGrowth);
+      const timer = window.setTimeout(
+        () => finish(location.href === expectedUrl && hasNext()),
+        waitMs,
+      );
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+      });
+      target.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
+      checkGrowth();
+    });
+    if (!grew || location.href !== expectedUrl) return { url: location.href, cards: [] };
+  }
+  const cards = [];
+  let last: Element | undefined;
+  for (
+    let index = 0;
+    index < Math.min(spans.length, spanLimit) && cards.length < maxCards;
+    index++
+  ) {
+    const span = spans[index]!;
+    const id = markerId(span);
+    if (!id || seen.has(id)) continue;
+    const card = cardElement(span);
+    if (!card) continue;
     const cardSpans = card.getElementsByTagName("span");
     if (cardSpans.length > 600) continue;
     if (
@@ -250,6 +321,7 @@ function readPublicCards(maxCards: number) {
       .filter((source) => source?.startsWith("https://scontent") && source.length <= 2048)
       .slice(0, 3);
     seen.add(id);
+    last = card;
     cards.push({
       id,
       links: [...links.values()],
@@ -262,10 +334,14 @@ function readPublicCards(maxCards: number) {
       previews,
     });
   }
-  return { url: location.href, cards };
+  return {
+    url: location.href,
+    cards,
+    more: cards.length === maxCards || Boolean(last && scrollable(last)),
+  };
 }
 
-const script = `(${readPublicCards.toString()})(${MAX_CARDS})`;
+const script = readPublicCards.toString();
 
 function safeHttps(raw: unknown, base?: string) {
   if (typeof raw !== "string" || raw.length > 4096 || !URL.canParse(raw, base)) return null;
@@ -432,8 +508,11 @@ function cardAdvertiser(advertisers: Map<string, string>, jointSponsors: unknown
   return name.length <= 160 ? ([first, name] as const) : undefined;
 }
 
-function inertHtml(rows: unknown, query: string) {
-  if (!Array.isArray(rows)) return "";
+function appendCards(
+  rows: readonly unknown[],
+  query: string,
+  output: { articles: Map<string, string>; bytes: number },
+) {
   const queryWords = words(query);
   const expectedWords = ` ${queryWords} `;
   const requestedHost = query.toLowerCase().replace(/^www\./, "");
@@ -448,12 +527,17 @@ function inertHtml(rows: unknown, query: string) {
       words(registered.domainWithoutSuffix) === queryWords
     );
   };
-  const articles: string[] = [];
-  const ids = new Set<string>();
   for (const value of rows.slice(0, MAX_CARDS)) {
+    if (output.articles.size >= MAX_CARDS) return;
     const { id, links, jointSponsors, text, bodies, carousel, started, video, image, previews } =
       object(value);
-    if (typeof id !== "string" || !AD_ID.test(id) || ids.has(id) || !Array.isArray(links)) continue;
+    if (
+      typeof id !== "string" ||
+      !AD_ID.test(id) ||
+      output.articles.has(id) ||
+      !Array.isArray(links)
+    )
+      continue;
     const advertisers = new Map<string, string>();
     const destinations = new Set<string>();
     const creativePreviews: { bodies: string[]; headlines: string[] }[] = [];
@@ -510,7 +594,6 @@ function inertHtml(rows: unknown, query: string) {
         (!providerMatch && !matchesCopy && !` ${advertiserWords} `.includes(expectedWords)))
     )
       continue;
-    ids.add(id);
     const copy = escape(body);
     const dateMarkup = date ? `<p>${date}</p>` : "";
     const imageMarkup = preview
@@ -523,12 +606,12 @@ function inertHtml(rows: unknown, query: string) {
       .slice(0, 10)
       .map((url) => `<a href="${escape(url)}">Visit website</a>`)
       .join("");
-    articles.push(
-      `<article><p>Library ID: ${id}</p>${dateMarkup}<a href="${escape(href)}">${escape(advertiser)}</a><p data-ad-preview="message">${copy}</p>${media}${landing}</article>`,
-    );
+    const article = `<article><p>Library ID: ${id}</p>${dateMarkup}<a href="${escape(href)}">${escape(advertiser)}</a><p data-ad-preview="message">${copy}</p>${media}${landing}</article>`;
+    const bytes = Buffer.byteLength(article);
+    if (output.bytes + bytes > MAX_HTML_BYTES) continue;
+    output.bytes += bytes;
+    output.articles.set(id, article);
   }
-  const html = articles.join("");
-  return Buffer.byteLength(html) <= MAX_HTML_BYTES ? html : "";
 }
 
 export async function readWorkerMetaAds(
@@ -553,36 +636,62 @@ export async function readWorkerMetaAds(
     !contents.isDestroyed() &&
     !contents.hostWebContents &&
     contents.getURL() === url;
-  const expectedUrl = url;
   const abort = new AbortController();
-  const navigated = (event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>) => {
-    if (event.isMainFrame) abort.abort();
+  const output = { articles: new Map<string, string>(), bytes: 0 };
+  let invalidated = false;
+  const finish = () =>
+    !invalidated && isCurrent() ? { html: [...output.articles.values()].join("") } : EMPTY;
+  const detached = () => {
+    invalidated = true;
+    abort.abort();
   };
-  const detached = () => abort.abort();
+  const navigated = (event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>) => {
+    if (event.isMainFrame) detached();
+  };
+  const deadlineReached = () => abort.abort();
+  const scrollBudget = AbortSignal.timeout(SCROLL_BUDGET_MS);
   const timeout = AbortSignal.timeout(READ_TIMEOUT_MS);
-  timeout.addEventListener("abort", detached, { once: true });
+  timeout.addEventListener("abort", deadlineReached, { once: true });
   contents.on("did-start-navigation", navigated);
   contents.once("destroyed", detached);
   contents.once("render-process-gone", detached);
   try {
     return await Promise.race([
       new Promise<{ html: string }>((resolve) =>
-        abort.signal.addEventListener("abort", () => resolve(EMPTY), { once: true }),
+        abort.signal.addEventListener("abort", () => resolve(finish()), { once: true }),
       ),
       (async () => {
-        const result: unknown = await contents.executeJavaScriptInIsolatedWorld(WORLD_ID, [
-          { code: script },
-        ]);
-        const { url, cards } = object(result);
-        return abort.signal.aborted || !isCurrent() || url !== expectedUrl
-          ? EMPTY
-          : { html: inertHtml(cards, query) };
+        const seen = new Set<string>();
+        let lastId: string | undefined;
+        for (let index = 0; index < MAX_SNAPSHOTS; index++) {
+          if (abort.signal.aborted || !isCurrent()) return finish();
+          if (index && scrollBudget.aborted) break;
+          const args = JSON.stringify([url, MAX_CARDS, [...seen], lastId, SCROLL_WAIT_MS]);
+          const result: unknown = await contents.executeJavaScriptInIsolatedWorld(WORLD_ID, [
+            { code: `(${script})(...${args})` },
+          ]);
+          if (abort.signal.aborted || !isCurrent()) return finish();
+          const snapshot = object(result);
+          if (snapshot.url !== url) return EMPTY;
+          if (!Array.isArray(snapshot.cards)) break;
+          const cards = snapshot.cards.slice(0, MAX_CARDS).filter((card) => {
+            const { id } = object(card);
+            if (typeof id !== "string" || !AD_ID.test(id) || seen.has(id)) return false;
+            seen.add(id);
+            lastId = id;
+            return true;
+          });
+          if (!cards.length) break;
+          appendCards(cards, query, output);
+          if (snapshot.more !== true || output.articles.size >= MAX_CARDS) break;
+        }
+        return finish();
       })(),
     ]);
   } catch {
-    return EMPTY;
+    return finish();
   } finally {
-    timeout.removeEventListener("abort", detached);
+    timeout.removeEventListener("abort", deadlineReached);
     contents.off("did-start-navigation", navigated);
     contents.off("destroyed", detached);
     contents.off("render-process-gone", detached);
