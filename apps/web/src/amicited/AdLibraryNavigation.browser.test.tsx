@@ -16,6 +16,7 @@ type Account = typeof AccountStatus.Type;
 const controls = vi.hoisted(() => ({
   account: undefined as { current: Account | null; events: EventTarget } | undefined,
   start: vi.fn(),
+  poll: vi.fn(),
 }));
 
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -51,6 +52,28 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
                           ).pipe(Stream.map(({ detail }) => detail)),
                         );
                     }
+                    if (property === "amicited.domains.listCloud") {
+                      return ({ workspaceId }: { workspaceId: string }) =>
+                        Effect.succeed({
+                          total: 2,
+                          websites: [
+                            { workspaceId, domainId, hostname: "first.example" },
+                            { workspaceId, domainId: otherDomainId, hostname: "other.example" },
+                          ],
+                        });
+                    }
+                    if (property === "amicited.adLibrary.poll") {
+                      return (input: { searchId: string }) => {
+                        controls.poll(input);
+                        return Effect.succeed({
+                          search_id: input.searchId,
+                          state: "complete",
+                          query: "Linked",
+                          ads: [],
+                          sources: [],
+                        });
+                      };
+                    }
                     if (property === "amicited.adLibrary.start") {
                       return (input: unknown) => {
                         controls.start(input);
@@ -81,6 +104,8 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
+const domainId = "8c139160-4881-4c0f-b7a1-59ac9d3ca0c9";
+const otherDomainId = "f8132501-1db2-4595-87fa-196811a93538";
 const workspace = {
   id: "e631337e-5d91-4ff4-ae94-0276abba7c65",
   name: "Acme",
@@ -123,6 +148,7 @@ async function installSession(mode: "developer" | "marketer", initial: Account |
     const account = { current: initial, events: new EventTarget() };
     controls.account = account;
     controls.start.mockClear();
+    controls.poll.mockClear();
     storage.defer(() => {
       controls.account = undefined;
     });
@@ -165,9 +191,21 @@ it.each(["developer", "marketer"] as const)(
     await expect.element(results).toBeVisible();
     expect(controls.start).toHaveBeenCalledWith({
       workspaceId: workspace.id,
+      domainId,
       query: "Airbnb",
       requestId: expect.any(String),
     });
+
+    await screen.getByRole("combobox", { name: "Website", exact: true }).click();
+    await page.getByRole("option", { name: "other.example" }).click();
+    await expect.element(query).toHaveValue("");
+    await expect.element(results).not.toBeInTheDocument();
+    await query.fill("Airbnb");
+    await screen.getByRole("button", { name: "Search ads" }).click();
+    await expect.element(results).toBeVisible();
+    expect(controls.start).toHaveBeenLastCalledWith(
+      expect.objectContaining({ domainId: otherDomainId }),
+    );
 
     const otherWorkspace = {
       ...workspace,
@@ -186,6 +224,7 @@ it.each(["developer", "marketer"] as const)(
     await expect.element(results).toBeVisible();
     expect(controls.start).toHaveBeenLastCalledWith({
       workspaceId: otherWorkspace.id,
+      domainId,
       query: "Airbnb",
       requestId: expect.any(String),
     });
@@ -256,6 +295,28 @@ it.each(
     expect(router.state.location.pathname).toBe("/ad-library");
     await act(() => router.navigate({ to: "/visibility" }));
     await expect.element(entry).not.toBeInTheDocument();
+    expect(controls.start).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["developer", "marketer"] as const)(
+  "opens a worker result under the linked website in %s mode",
+  async (mode) => {
+    using _session = await installSession(mode, signedIn);
+    const searchId = "2376140c-09f5-4fad-9178-16a9e3959997";
+    const router = getRouter(
+      createMemoryHistory({
+        initialEntries: [`/ad-library?search=${searchId}&domainId=${otherDomainId}`],
+      }),
+    );
+    await router.load();
+    await using screen = await render(<AppRoot router={router} />, { router: false });
+    await expect.element(screen.getByRole("heading", { name: "Results for Linked" })).toBeVisible();
+    expect(controls.poll).toHaveBeenCalledExactlyOnceWith({
+      workspaceId: workspace.id,
+      domainId: otherDomainId,
+      searchId,
+    });
     expect(controls.start).not.toHaveBeenCalled();
   },
 );

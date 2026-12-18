@@ -12,6 +12,7 @@ export { publicAdCreativeImage } from "./adImage.ts";
 
 export const AdLibrarySearch = Schema.Struct({
   workspaceId: Id,
+  domainId: Id,
   query: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200)),
   platform: Schema.optionalKey(Platform),
   country: Schema.optionalKey(Country),
@@ -22,7 +23,7 @@ export const AdLibrarySearch = Schema.Struct({
       country === undefined || platform === undefined || supportsAdCountry(platform, country),
   ),
 );
-export const AdLibraryPoll = Schema.Struct({ workspaceId: Id, searchId: Id });
+export const AdLibraryPoll = Schema.Struct({ workspaceId: Id, domainId: Id, searchId: Id });
 
 const Creative = Schema.Struct({
   platform: Platform,

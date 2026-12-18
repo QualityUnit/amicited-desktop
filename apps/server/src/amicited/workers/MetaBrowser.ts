@@ -1,4 +1,7 @@
-import { META_AD_DOM_READ_TIMEOUT_MS } from "@amicited/cloud-client/adLimits";
+import {
+  META_AD_DOM_READ_TIMEOUT_MS,
+  META_PAGE_DOM_READ_TIMEOUT_MS,
+} from "@amicited/cloud-client/adLimits";
 import type { CDPSession, Page, Response } from "playwright-core";
 
 import type { AdRequest } from "./AdBrowser.ts";
@@ -27,7 +30,7 @@ const MAX_CARD_BYTES = 500_000;
 const NAVIGATION_TIMEOUT = 18_000;
 const CARDS_TIMEOUT = 18_000;
 const CDP_TIMEOUT = 5_000;
-const READ_TIMEOUT = META_AD_DOM_READ_TIMEOUT_MS + 1_000;
+
 const encoder = new TextEncoder();
 const bytes = (value: string) => encoder.encode(value).length;
 
@@ -48,7 +51,13 @@ const workerAdsReader = (session: CDPSession): ReadWorkerMetaAds => {
     send(
       "Amicited.readWorkerMetaAds",
       { url, ...(excludeIds ? { exclude_ids: excludeIds } : {}) },
-      { signal, timeout: READ_TIMEOUT },
+      {
+        signal,
+        timeout:
+          (new URL(url).searchParams.has("view_all_page_id")
+            ? META_PAGE_DOM_READ_TIMEOUT_MS
+            : META_AD_DOM_READ_TIMEOUT_MS) + 1_000,
+      },
     );
 };
 

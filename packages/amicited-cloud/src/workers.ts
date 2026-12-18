@@ -109,10 +109,15 @@ export const WorkerAdPlatform = Schema.Literals([
   "linkedin",
 ]);
 export type WorkerAdPlatform = typeof WorkerAdPlatform.Type;
+export const WorkerAdDomainId = AdLibraryPoll.fields.domainId;
 export const WorkerAdSearchId = AdLibraryPoll.fields.searchId;
 
 const WorkerAdActivity = { platform: WorkerAdPlatform };
-const WorkerAdAccepted = { ...WorkerAdActivity, searchId: Schema.optionalKey(WorkerAdSearchId) };
+const WorkerAdAccepted = {
+  ...WorkerAdActivity,
+  domainId: Schema.optionalKey(WorkerAdDomainId),
+  searchId: Schema.optionalKey(WorkerAdSearchId),
+};
 const WorkerAdHistory = Schema.Union([
   Schema.Struct({
     ...WorkerAdAccepted,

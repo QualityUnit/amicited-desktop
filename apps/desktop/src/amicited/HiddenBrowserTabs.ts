@@ -1,3 +1,4 @@
+import { META_PAGE_DOM_READ_TIMEOUT_MS } from "@amicited/cloud-client/adLimits";
 import { META_PAGE_ID } from "@amicited/cloud-client/adMetaPage";
 import { isAdCountry } from "@amicited/cloud-client/adCountry";
 /** Pages the server drives with no window showing them, such as AmICited's tracking checks. */
@@ -23,6 +24,7 @@ const MAX_META_DOCUMENTS = 3;
 const META_NAVIGATION_POST_WINDOW_MS = 3_000;
 const META_PUBLIC_POST_WINDOW_MS = 10_000;
 const MAX_META_PUBLIC_POSTS = 7;
+const MAX_META_PAGE_POSTS = 32;
 const MAX_META_PUBLIC_UPLOAD_BYTES = 16_384;
 const META_ORIGIN = "https://www.facebook.com";
 const META_STATIC_ORIGIN = "https://static.xx.fbcdn.net";
@@ -157,7 +159,7 @@ const createMetaSlot = (
       const publicLoad =
         sameFrame &&
         lease.admittedUrl !== undefined &&
-        lease.publicPostIds.size < MAX_META_PUBLIC_POSTS &&
+        lease.publicPostIds.size < (lease.pageId ? MAX_META_PAGE_POSTS : MAX_META_PUBLIC_POSTS) &&
         !lease.publicPostIds.has(request.id) &&
         lease.publicPostUntil !== undefined &&
         now <= lease.publicPostUntil &&
@@ -406,7 +408,9 @@ export const layer = Layer.effectDiscard(
           contents.on("did-navigate", (_event, url, status) => {
             if (status === 200 && url === lease.readableResponseUrl) {
               lease.admittedUrl = url;
-              lease.publicPostUntil = clock.currentTimeMillisUnsafe() + META_PUBLIC_POST_WINDOW_MS;
+              lease.publicPostUntil =
+                clock.currentTimeMillisUnsafe() +
+                (lease.pageId ? META_PAGE_DOM_READ_TIMEOUT_MS + 3_000 : META_PUBLIC_POST_WINDOW_MS);
             }
           });
           contents.on("dom-ready", () => {

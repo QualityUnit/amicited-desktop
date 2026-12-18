@@ -204,6 +204,7 @@ it("keeps matching sources visible after a later source finds nothing in the sam
   await userEvent.keyboard("{Escape}");
   await expect.element(dialog).not.toBeInTheDocument();
 
+  const domainId = "f8132501-1db2-4595-87fa-196811a93538";
   const searchId = "2376140c-09f5-4fad-9178-16a9e3959997";
   const finishedAt = "2026-12-17T14:59:30Z";
   const oneSearch: WorkerSnapshot["history"] = [
@@ -237,7 +238,13 @@ it("keeps matching sources visible after a later source finds nothing in the sam
       kind: "ads.discover",
       status: "completed",
       finishedAt,
-      adDiscovery: { platform: "linkedin", outcome: "completed", matchCount: 2, searchId },
+      adDiscovery: {
+        platform: "linkedin",
+        outcome: "completed",
+        matchCount: 2,
+        searchId,
+        domainId,
+      },
     },
   ];
   const idle = snapshot({ running: true, status: "waiting", history: oneSearch });
@@ -258,7 +265,9 @@ it("keeps matching sources visible after a later source finds nothing in the sam
     .getByRole("listitem")
     .filter({ hasText: "LinkedIn" })
     .getByRole("link", { name: "View results" });
-  await expect.element(results).toHaveAttribute("href", `/ad-library?search=${searchId}`);
+  await expect
+    .element(results)
+    .toHaveAttribute("href", `/ad-library?search=${searchId}&domainId=${domainId}`);
   expect(recent.getByRole("link", { name: "View results" }).elements()).toHaveLength(2);
 
   await userEvent.keyboard("{Escape}");

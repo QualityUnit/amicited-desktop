@@ -41,7 +41,7 @@ export class AdLibraryClient {
         message: "Select a country supported by the ad library platform.",
       });
     }
-    const result = await this.request(workspaceId, "/search", signal, {
+    const result = await this.request(workspaceId, input.domainId, "/search", signal, {
       query,
       platform,
       ...(country ? { country } : {}),
@@ -54,6 +54,7 @@ export class AdLibraryClient {
   async poll(input: AdLibraryPoll, signal: AbortSignal) {
     const result = await this.request(
       input.workspaceId,
+      input.domainId,
       `/search/${encodeURIComponent(input.searchId)}`,
       signal,
     );
@@ -63,6 +64,7 @@ export class AdLibraryClient {
 
   private async request(
     workspaceId: string,
+    domainId: string,
     path: string,
     signal: AbortSignal,
     body?: { query: string; platform: string | undefined; country?: string; request_id: string },
@@ -87,6 +89,7 @@ export class AdLibraryClient {
     await requireWorkspace();
     const url = new URL(`/v2/amicited/desktop-workers/ad-library${path}`, this.origin);
     url.searchParams.set("workspace_id", workspaceId);
+    url.searchParams.set("domain_id", domainId);
     const response = await this.fetchCloud(url, {
       method: body ? "POST" : "GET",
       headers: {

@@ -847,7 +847,7 @@ describe("desktop worker policy and queue", () => {
         ],
         unavailable: false,
       },
-      expected: { outcome: "completed", matchCount: 1, searchId: id(90) },
+      expected: { outcome: "completed", matchCount: 1, searchId: id(90), domainId: id(89) },
     },
     {
       acknowledgement: "accepted",
@@ -878,6 +878,7 @@ describe("desktop worker policy and queue", () => {
           url: "https://www.linkedin.com/ad-library/",
           discovery: { query: privateQuery, platform: "linkedin" },
           search_id: id(90),
+          ...(result.ads.length ? { domain_id: id(89) } : {}),
         },
       };
       const execution = Promise.withResolvers<typeof result>();

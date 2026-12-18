@@ -326,6 +326,16 @@ it.effect.each([
         headers?.({ id: 2, url: staticScript.url, webContentsId, statusCode: 302 }, respond);
         expect(respond).toHaveBeenLastCalledWith({ cancel: true });
         if (statusCode === 200) {
+          if (pageId && contents) {
+            contents.emit("did-navigate", {}, requestUrl, 200);
+            for (let index = 0; index <= 32; index++) {
+              listener?.(
+                { ...post, id: 100 + index, uploadData: [{ bytes: Buffer.alloc(1) }] },
+                respond,
+              );
+              expect(respond).toHaveBeenLastCalledWith({ cancel: index === 32 });
+            }
+          }
           headers?.({ id: 2, url: staticScript.url, webContentsId, statusCode: 304 }, respond);
           expect(respond).toHaveBeenLastCalledWith({});
           return;

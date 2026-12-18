@@ -1,6 +1,7 @@
 import {
   defaultWorkerSettings,
   WorkerActivity,
+  WorkerAdDomainId,
   WorkerAdPlatform,
   WorkerAdSearchId,
   WorkerDiagnostic,
@@ -54,6 +55,7 @@ const Pending = Schema.Struct({
     kind: WorkerAssignment.fields.kind,
     community: Schema.Boolean,
     adPlatform: Schema.optionalKey(WorkerAdPlatform),
+    adDomainId: Schema.optionalKey(WorkerAdDomainId),
     adSearchId: Schema.optionalKey(WorkerAdSearchId),
   }),
   submission: WorkerSubmission,
@@ -63,11 +65,15 @@ type Pending = typeof Pending.Type;
 const isAdDiscoveryResult = Schema.is(AdDiscoveryResult);
 
 function adHistory(entry: Pending, accepted: boolean): WorkerHistory["adDiscovery"] {
-  const { kind, community, adPlatform, adSearchId } = entry.assignment;
+  const { kind, community, adPlatform, adSearchId, adDomainId } = entry.assignment;
   if (kind !== "ads.discover" || community || !adPlatform) return undefined;
   const result = entry.submission.result;
   if (!accepted || !isAdDiscoveryResult(result)) return { platform: adPlatform, outcome: "failed" };
-  const identity = { platform: adPlatform, ...(adSearchId ? { searchId: adSearchId } : {}) };
+  const identity = {
+    platform: adPlatform,
+    ...(adDomainId ? { domainId: adDomainId } : {}),
+    ...(adSearchId ? { searchId: adSearchId } : {}),
+  };
   return result.unavailable
     ? { ...identity, outcome: result.reason === "access_denied" ? "access_denied" : "unavailable" }
     : { ...identity, outcome: "completed", matchCount: result.ads.length };
@@ -1153,6 +1159,9 @@ export class WorkerRuntime {
                 community,
                 ...(adPlatform ? { adPlatform } : {}),
                 ...(adSearchId ? { adSearchId } : {}),
+                ...(adSearchId && assignment.input.domain_id
+                  ? { adDomainId: assignment.input.domain_id }
+                  : {}),
               },
               submission: { assignment_id, result },
               timing,

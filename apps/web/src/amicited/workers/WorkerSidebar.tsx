@@ -621,7 +621,10 @@ function WorkersDialog({
                           render={
                             <Link
                               to="/ad-library"
-                              search={{ search: adDiscovery.searchId }}
+                              search={{
+                                search: adDiscovery.searchId,
+                                ...(adDiscovery.domainId ? { domainId: adDiscovery.domainId } : {}),
+                              }}
                               onClick={close}
                             />
                           }

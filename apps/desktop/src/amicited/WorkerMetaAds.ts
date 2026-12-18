@@ -7,6 +7,7 @@ import { isAdCountry } from "@amicited/cloud-client/adCountry";
 import {
   MAX_AD_DISCOVERY_RESULTS,
   META_AD_DOM_READ_TIMEOUT_MS,
+  META_PAGE_DOM_READ_TIMEOUT_MS,
 } from "@amicited/cloud-client/adLimits";
 import { publicAdCreativeImage } from "@amicited/cloud-client/adImage";
 import type { WebContents } from "electron";
@@ -56,9 +57,10 @@ const EXCLUDED_PAGES = new Set([
 const MAX_CARDS_PER_SNAPSHOT = 50;
 const MAX_HTML_BYTES = 500_000;
 const WORLD_ID = 1003;
-const SCROLL_BUDGET_MS = 7_000;
+const READ_RESERVE_MS = 2_000;
 const SCROLL_WAIT_MS = 1_500;
 const MAX_SNAPSHOTS = 8;
+const MAX_PAGE_SNAPSHOTS = 32;
 const EMPTY = { html: "" };
 
 const UI_FILTERS: ReadonlyMap<string, readonly string[]> = new Map([
@@ -1030,8 +1032,10 @@ export async function readWorkerMetaAds(
     stop = "timeout";
     abort.abort();
   };
-  const scrollBudget = AbortSignal.timeout(SCROLL_BUDGET_MS);
-  const timeout = AbortSignal.timeout(META_AD_DOM_READ_TIMEOUT_MS);
+  const readBudget = pageId ? META_PAGE_DOM_READ_TIMEOUT_MS : META_AD_DOM_READ_TIMEOUT_MS;
+  const maxSnapshots = pageId ? MAX_PAGE_SNAPSHOTS : MAX_SNAPSHOTS;
+  const scrollBudget = AbortSignal.timeout(readBudget - READ_RESERVE_MS);
+  const timeout = AbortSignal.timeout(readBudget);
   timeout.addEventListener("abort", deadlineReached, { once: true });
   contents.on("did-start-navigation", navigated);
   contents.once("destroyed", detached);
@@ -1045,7 +1049,7 @@ export async function readWorkerMetaAds(
         const seen = new Set<string>();
         const groups: { id: string; versions: number }[] = [];
         let lastId: string | undefined;
-        for (let index = 0; index < MAX_SNAPSHOTS; index++) {
+        for (let index = 0; index < maxSnapshots; index++) {
           if (abort.signal.aborted || !isCurrent()) return finish();
           if (index && scrollBudget.aborted) break;
           const args = JSON.stringify([
@@ -1053,7 +1057,7 @@ export async function readWorkerMetaAds(
             MAX_CARDS_PER_SNAPSHOT,
             [...seen],
             lastId,
-            SCROLL_WAIT_MS,
+            pageId ? 3_000 : SCROLL_WAIT_MS,
             Boolean(pageId),
           ]);
           const result: unknown = await contents.executeJavaScriptInIsolatedWorld(WORLD_ID, [

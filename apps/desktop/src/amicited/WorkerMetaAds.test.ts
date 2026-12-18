@@ -541,6 +541,21 @@ it("continues a pinned Page beyond 100 ads without claiming exhaustion from a mi
   expect(next).toContain('data-ad-coverage="partial"');
 });
 
+it("scrolls past nine previously collected Page batches without skipping unseen ads", async () => {
+  const batches = Array.from({ length: 15 }, (_, page) =>
+    Array.from({ length: 10 }, (_, index) => 12345100 + 10 * page + index),
+  );
+  const fixture = `<h1>~150 results</h1>${scrollingFixture(batches, [], (id) =>
+    confirmedCard(id).replace("<article>", '<article style="min-height:180px">'),
+  )}`;
+  const ids = batches.flat().map(String);
+  const next = await readFixture(pageUrl, fixture, { excludeIds: ids.slice(0, 90) });
+  expect(idsIn(next)).toEqual(ids.slice(90));
+  expect(next).toContain(
+    'data-ad-coverage="partial" data-ad-stop="repeated" data-ad-has-more="false"',
+  );
+});
+
 it("requires both an exact reported total and matching observed exclusions for complete coverage", async () => {
   const card = confirmedCard(12345701);
   const fixture = `<h1>1 result</h1>${card}<h2>No more results</h2>`;

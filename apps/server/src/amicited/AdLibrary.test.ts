@@ -2,11 +2,12 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { AdLibraryClient, adLibraryErrorMessage } from "./AdLibrary.ts";
 
+const domainId = "8c139160-4881-4c0f-b7a1-59ac9d3ca0c9";
 const workspaceId = "e631337e-5d91-4ff4-ae94-0276abba7c65";
 const searchId = "2376140c-09f5-4fad-9178-16a9e3959997";
 const requestId = "ce8c1027-908d-4c8f-b722-2dc548fbb068";
 const origin = "https://api.example.test";
-const request = { workspaceId, query: "Airbnb", platform: "meta", requestId };
+const request = { workspaceId, domainId, query: "Airbnb", platform: "meta", requestId };
 const search = { search_id: searchId, state: "queued", query: "Airbnb", ads: [], sources: [] };
 
 function setup() {
@@ -34,11 +35,16 @@ it("starts and reads an authenticated search on the desktop API", async () => {
     .mockResolvedValueOnce(Response.json({ ...search, state: "complete" }));
   const { signal } = new AbortController();
   expect(await client.start(request, signal)).toEqual(search);
-  expect(await client.poll({ workspaceId, searchId }, signal)).toMatchObject({ state: "complete" });
+  expect(await client.poll({ workspaceId, domainId, searchId }, signal)).toMatchObject({
+    state: "complete",
+  });
   expect(account.client).toHaveBeenCalledWith(workspaceId);
   expect(fetchCloud.mock.calls).toEqual([
     [
-      new URL(`/v2/amicited/desktop-workers/ad-library/search?workspace_id=${workspaceId}`, origin),
+      new URL(
+        `/v2/amicited/desktop-workers/ad-library/search?workspace_id=${workspaceId}&domain_id=${domainId}`,
+        origin,
+      ),
       expect.objectContaining({
         method: "POST",
         headers: { Authorization: "Bearer fixture-token", "Content-Type": "application/json" },
@@ -48,7 +54,7 @@ it("starts and reads an authenticated search on the desktop API", async () => {
     ],
     [
       new URL(
-        `/v2/amicited/desktop-workers/ad-library/search/${searchId}?workspace_id=${workspaceId}`,
+        `/v2/amicited/desktop-workers/ad-library/search/${searchId}?workspace_id=${workspaceId}&domain_id=${domainId}`,
         origin,
       ),
       expect.objectContaining({
@@ -106,11 +112,11 @@ it("reads 1000 aggregated creatives and their historical count in one poll", asy
   expect(new TextEncoder().encode(payload).byteLength).toBeGreaterThan(2 * 1024 * 1024);
   fetchCloud.mockResolvedValueOnce(new Response(payload));
   const { signal } = new AbortController();
-  expect(await client.poll({ workspaceId, searchId }, signal)).toEqual(result);
+  expect(await client.poll({ workspaceId, domainId, searchId }, signal)).toEqual(result);
   expect(fetchCloud).toHaveBeenCalledOnce();
 
   fetchCloud.mockResolvedValueOnce(Response.json({ ...result, ads: [...ads, ads[0]] }));
-  await expect(client.poll({ workspaceId, searchId }, signal)).rejects.toThrow();
+  await expect(client.poll({ workspaceId, domainId, searchId }, signal)).rejects.toThrow();
   expect(fetchCloud).toHaveBeenCalledTimes(2);
 });
 
@@ -146,7 +152,7 @@ it("keeps upstream details private and rejects an unrelated poll response", asyn
     "Your AmICited account cannot search ads in this workspace.",
   );
   fetchCloud.mockResolvedValueOnce(Response.json({ ...search, search_id: requestId }));
-  await expect(client.poll({ workspaceId, searchId }, signal)).rejects.toThrow(
+  await expect(client.poll({ workspaceId, domainId, searchId }, signal)).rejects.toThrow(
     "Unexpected Ad Library search.",
   );
 });

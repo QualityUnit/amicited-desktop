@@ -59,7 +59,11 @@ type LoadedWebsites = Extract<WebsiteResult, { state: "loaded" }>;
 export function useWebsiteLists(
   environmentId: EnvironmentId | null,
   workspaceIds: readonly string[],
-  { refreshPlanOnShow = false, query = "" }: { refreshPlanOnShow?: boolean; query?: string } = {},
+  {
+    refreshPlanOnShow = false,
+    query = "",
+    preferredDomainId,
+  }: { refreshPlanOnShow?: boolean; query?: string; preferredDomainId?: string | undefined } = {},
 ) {
   const read = useAtomCommand(listCloud);
   const [lists, setLists] = useState<ReadonlyMap<string, WebsiteResult>>(() => new Map());
@@ -100,6 +104,7 @@ export function useWebsiteLists(
           workspaceId,
           limit,
           ...(requestTerm ? { query: requestTerm } : {}),
+          ...(preferredDomainId ? { preferredDomainId } : {}),
           ...(refreshPlan ? { refreshPlan } : {}),
         },
       });
@@ -131,7 +136,12 @@ export function useWebsiteLists(
     settle((loaded) => ({ ...loaded, loadingMore: true, loadMoreFailed: false }));
     const result = await read({
       environmentId,
-      input: { workspaceId, offset: current.nextOffset, ...(term ? { query: term } : {}) },
+      input: {
+        workspaceId,
+        ...(preferredDomainId ? { preferredDomainId } : {}),
+        offset: current.nextOffset,
+        ...(term ? { query: term } : {}),
+      },
     }).catch(() => undefined);
     settle((loaded) => {
       if (result?._tag !== "Success")

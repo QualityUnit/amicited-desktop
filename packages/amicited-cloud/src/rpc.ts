@@ -216,6 +216,7 @@ export const cloudRpcs = [
     payload: {
       workspaceId: Schema.optionalKey(Schema.String),
       refreshPlan: Schema.optionalKey(Schema.Boolean),
+      preferredDomainId: Schema.optionalKey(Schema.String.check(Schema.isUUID())),
       query: Schema.optionalKey(Schema.String),
       offset: Schema.optionalKey(Schema.Number),
       limit: Schema.optionalKey(Schema.Number),

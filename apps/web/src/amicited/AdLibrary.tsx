@@ -5,7 +5,7 @@ import {
   type AdLibrarySearch,
   publicAdCreativeImage,
 } from "@amicited/cloud-client/adLibrary";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ExternalLink, LibraryBig, Search } from "lucide-react";
 import { useEffect, useEffectEvent, useState, type FormEvent, type ReactNode } from "react";
 import * as Cause from "effect/Cause";
@@ -27,6 +27,7 @@ import { SidebarMenuButton } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
 import { randomUUID } from "~/lib/utils";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useWebsiteLists } from "./SetupWebsitePicker";
 import { useAmicitedAccount } from "./amicitedAccount";
 import {
   AdLibraryFilters,
@@ -122,35 +123,157 @@ interface SearchLink {
   clearLink?: () => void;
 }
 
-export function AdLibraryPage({ linkedSearchId, clearLink }: SearchLink) {
+export function AdLibraryPage() {
+  const { search, domainId } = useSearch({ from: "/_chat/ad-library", shouldThrow: false }) ?? {};
+  const navigate = useNavigate();
   const workspace = useAdLibraryWorkspace();
-  const start = useAtomCommand(startCommand, { reportFailure: false });
-  const poll = useAtomCommand(pollCommand, { reportFailure: false });
   if (!workspace) return null;
   const { current, environmentId } = workspace;
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-7">
       <h1 className="text-xl font-semibold">Ad Library</h1>
-      <AdLibrarySearchPanel
-        key={`${environmentId}:${current.id}:${current.email}`}
-        workspaceId={current.id}
-        linkedSearchId={linkedSearchId}
-        {...(clearLink ? { clearLink } : {})}
-        startSearch={async (input) => {
-          const result = await start({ environmentId, input });
-          if (result._tag === "Success") return result.value;
-          throw new Error(commandError(result.cause, "Could not start the search."));
-        }}
-        pollSearch={async (searchId) => {
-          const result = await poll({
-            environmentId,
-            input: { workspaceId: current.id, searchId },
-          });
-          if (result._tag === "Success") return result.value;
-          throw new Error(commandError(result.cause, "Could not refresh the search."));
-        }}
+      <WebsiteLibrary
+        key={`${environmentId}:${current.id}:${current.email}:${domainId ?? ""}`}
+        {...workspace}
+        linkedSearchId={search}
+        selectedDomainId={domainId}
+        selectDomain={(value) =>
+          void navigate({
+            to: "/ad-library",
+            search: value ? { domainId: value } : {},
+            replace: true,
+          })
+        }
       />
     </main>
+  );
+}
+
+function WebsiteLibrary({
+  current,
+  environmentId,
+  linkedSearchId,
+  selectedDomainId,
+  selectDomain,
+}: Pick<SearchLink, "linkedSearchId"> &
+  NonNullable<ReturnType<typeof useAdLibraryWorkspace>> & {
+    selectedDomainId: string | undefined;
+    selectDomain: (domainId?: string) => void;
+  }) {
+  const [picked, setPicked] = useState<string>();
+  const { lists, retry, loadMore } = useWebsiteLists(environmentId, [current.id], {
+    preferredDomainId: selectedDomainId,
+  });
+  const start = useAtomCommand(startCommand, { reportFailure: false });
+  const poll = useAtomCommand(pollCommand, { reportFailure: false });
+  const catalog = lists.get(current.id);
+  const missingDomain =
+    selectedDomainId &&
+    catalog?.state === "loaded" &&
+    !catalog.websites.some(
+      (site) => site.workspaceId === current.id && site.domainId === selectedDomainId,
+    );
+  if (!catalog || catalog.state === "loading") return <p role="status">Loading websites…</p>;
+  if (catalog.state === "failed")
+    return (
+      <div role="alert">
+        Could not load websites.{" "}
+        <Button variant="outline" size="sm" onClick={() => void retry(current.id)}>
+          Retry
+        </Button>
+      </div>
+    );
+  if (missingDomain) {
+    return (
+      <div role="alert">
+        This website is unavailable in this workspace.{" "}
+        <Button variant="outline" size="sm" onClick={() => selectDomain()}>
+          Choose another website
+        </Button>
+      </div>
+    );
+  }
+  const websites = catalog.websites.flatMap((site) =>
+    site.workspaceId === current.id && site.domainId
+      ? [{ value: site.domainId, label: site.hostname }]
+      : [],
+  );
+  const domainId =
+    websites.find((site) => site.value === picked)?.value ??
+    selectedDomainId ??
+    websites.find((site) => site.label === current.websites[0])?.value ??
+    websites[0]?.value;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        {domainId ? (
+          <>
+            <label htmlFor="ad-library-website" className="text-sm font-medium">
+              Website
+            </label>
+            <Select
+              items={websites}
+              value={domainId}
+              onValueChange={(value) => {
+                if (value && value !== domainId) {
+                  if (selectedDomainId || linkedSearchId) selectDomain(value);
+                  else setPicked(value);
+                }
+              }}
+            >
+              <SelectTrigger id="ad-library-website" className="min-w-36">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {websites.map((site) => (
+                  <SelectItem key={site.value} value={site.value}>
+                    {site.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </>
+        ) : (
+          <p role="status">Add a website to this workspace to search ads.</p>
+        )}
+        {catalog.nextOffset !== undefined && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={catalog.loadingMore}
+            onClick={() => void loadMore(current.id)}
+          >
+            {catalog.loadMoreFailed
+              ? "Retry loading websites"
+              : catalog.loadingMore
+                ? "Loading…"
+                : "Show more websites"}
+          </Button>
+        )}
+      </div>
+      {domainId && (
+        <AdLibrarySearchPanel
+          key={domainId}
+          domainId={domainId}
+          workspaceId={current.id}
+          linkedSearchId={linkedSearchId}
+          clearLink={() => selectDomain(domainId)}
+          startSearch={async (input) => {
+            const result = await start({ environmentId, input });
+            if (result._tag === "Success") return result.value;
+            throw new Error(commandError(result.cause, "Could not start the search."));
+          }}
+          pollSearch={async (searchId) => {
+            const result = await poll({
+              environmentId,
+              input: { workspaceId: current.id, domainId, searchId },
+            });
+            if (result._tag === "Success") return result.value;
+            throw new Error(commandError(result.cause, "Could not refresh the search."));
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -163,12 +286,14 @@ interface SearchState {
 
 export function AdLibrarySearchPanel({
   workspaceId,
+  domainId,
   startSearch,
   pollSearch,
   linkedSearchId,
   clearLink,
 }: SearchLink & {
   workspaceId: string;
+  domainId: string;
   startSearch: (input: AdLibrarySearch) => Promise<AdLibraryResponse>;
   pollSearch: (searchId: string) => Promise<AdLibraryResponse>;
 }) {
@@ -272,6 +397,7 @@ export function AdLibrarySearchPanel({
     setCountry(country);
     void submit({
       workspaceId,
+      domainId,
       query: term,
       ...(filter ? { platform: filter } : {}),
       ...(country ? { country } : {}),
@@ -476,7 +602,7 @@ function AdLibraryResults({
           {historicalCount > 0 && (
             <p className="text-sm text-muted-foreground">
               Includes {historicalCount} {historicalCount === 1 ? "ad" : "ads"} from earlier
-              searches in this workspace.
+              searches for this website.
             </p>
           )}
           {ads.length > 0 ? (

@@ -9,6 +9,7 @@ import { page } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../test/render";
 import { AdLibrarySearchPanel } from "./AdLibrary";
 
+const domainId = "8c139160-4881-4c0f-b7a1-59ac9d3ca0c9";
 const workspaceId = "e631337e-5d91-4ff4-ae94-0276abba7c65";
 const searchId = "2376140c-09f5-4fad-9178-16a9e3959997";
 const job: AdLibraryResponse = {
@@ -53,7 +54,12 @@ it("shows queued status and personal worker setup after starting a search", asyn
     sources: [{ ...metaSource, status: "live", pending: false }],
   }));
   await using screen = await render(
-    <AdLibrarySearchPanel workspaceId={workspaceId} startSearch={start} pollSearch={poll} />,
+    <AdLibrarySearchPanel
+      domainId={domainId}
+      workspaceId={workspaceId}
+      startSearch={start}
+      pollSearch={poll}
+    />,
     { router: "/ad-library" },
   );
   using _timers = fakeTimers();
@@ -62,6 +68,7 @@ it("shows queued status and personal worker setup after starting a search", asyn
   await expect.element(screen.getByText("Waiting for a personal worker…")).toBeVisible();
   expect(start).toHaveBeenCalledWith({
     workspaceId,
+    domainId,
     query: "Airbnb",
     requestId: expect.any(String),
   });
@@ -97,6 +104,7 @@ it("loads an existing search, hides it when the link changes, and starts a fresh
   const clearLink = vi.fn();
   const panel = (linkedSearchId?: string) => (
     <AdLibrarySearchPanel
+      domainId={domainId}
       workspaceId={workspaceId}
       linkedSearchId={linkedSearchId}
       clearLink={clearLink}
@@ -154,7 +162,12 @@ it("submits a supported search country and opens matching non-US creative links"
     sources: [{ platform: "google", name: "Google", url: sourceUrl, status: "live", note: "" }],
   }));
   await using screen = await render(
-    <AdLibrarySearchPanel workspaceId={workspaceId} startSearch={start} pollSearch={vi.fn()} />,
+    <AdLibrarySearchPanel
+      domainId={domainId}
+      workspaceId={workspaceId}
+      startSearch={start}
+      pollSearch={vi.fn()}
+    />,
     { router: "/ad-library" },
   );
   const platform = screen.getByRole("combobox", { name: "Platform", exact: true });
@@ -204,7 +217,12 @@ it("reveals more fetched ads without another request and resets the page for a n
   }));
   const poll = vi.fn();
   await using screen = await render(
-    <AdLibrarySearchPanel workspaceId={workspaceId} startSearch={start} pollSearch={poll} />,
+    <AdLibrarySearchPanel
+      domainId={domainId}
+      workspaceId={workspaceId}
+      startSearch={start}
+      pollSearch={poll}
+    />,
     { router: "/ad-library" },
   );
   const query = screen.getByRole("textbox", { name: "Advertiser or website" });
@@ -228,12 +246,12 @@ it("reveals more fetched ads without another request and resets the page for a n
     .toBeVisible();
   await expect.element(more).toBeVisible();
   await expect
-    .element(screen.getByText("Includes 950 ads from earlier searches in this workspace."))
+    .element(screen.getByText("Includes 950 ads from earlier searches for this website."))
     .toBeVisible();
   await screen.getByRole("combobox", { name: "Format", exact: true }).click();
   await page.getByRole("option", { name: "video", exact: true }).click();
   await expect
-    .element(screen.getByText("Includes 949 ads from earlier searches in this workspace."))
+    .element(screen.getByText("Includes 949 ads from earlier searches for this website."))
     .toBeVisible();
   expect(screen.getByRole("button", { name: /Creative number 21(?!\d)/ }).elements()).toHaveLength(
     0,
@@ -255,7 +273,7 @@ it("reveals more fetched ads without another request and resets the page for a n
   );
   await expect.element(more).toBeVisible();
   await expect
-    .element(screen.getByText("Includes 950 ads from earlier searches in this workspace."))
+    .element(screen.getByText("Includes 950 ads from earlier searches for this website."))
     .not.toBeInTheDocument();
 });
 
@@ -323,7 +341,12 @@ it("filters fetched results by creative facts and keeps unknown dates only with 
   }));
   const poll = vi.fn();
   await using screen = await render(
-    <AdLibrarySearchPanel workspaceId={workspaceId} startSearch={start} pollSearch={poll} />,
+    <AdLibrarySearchPanel
+      domainId={domainId}
+      workspaceId={workspaceId}
+      startSearch={start}
+      pollSearch={poll}
+    />,
     { router: "/ad-library" },
   );
   const query = screen.getByRole("textbox", { name: "Advertiser or website" });
@@ -402,7 +425,12 @@ it("shows only the allowlisted LinkedIn preview and preserves the creative link 
   }));
   using _images = capturePreviewUrls();
   await using screen = await render(
-    <AdLibrarySearchPanel workspaceId={workspaceId} startSearch={start} pollSearch={vi.fn()} />,
+    <AdLibrarySearchPanel
+      domainId={domainId}
+      workspaceId={workspaceId}
+      startSearch={start}
+      pollSearch={vi.fn()}
+    />,
     { router: "/ad-library" },
   );
   await screen.getByRole("textbox", { name: "Advertiser or website" }).fill("Airbnb");
@@ -445,7 +473,12 @@ it("lets the user inspect a public creative and see source availability", async 
     ],
   }));
   await using screen = await render(
-    <AdLibrarySearchPanel workspaceId={workspaceId} startSearch={start} pollSearch={vi.fn()} />,
+    <AdLibrarySearchPanel
+      domainId={domainId}
+      workspaceId={workspaceId}
+      startSearch={start}
+      pollSearch={vi.fn()}
+    />,
     { router: "/ad-library" },
   );
   await screen.getByRole("textbox", { name: "Advertiser or website" }).fill("Airbnb");
@@ -469,7 +502,12 @@ it("reuses the request identity when a failed start is retried", async () => {
     .mockRejectedValueOnce(new Error("Search is temporarily unavailable."))
     .mockResolvedValueOnce({ ...job, state: "complete" });
   await using screen = await render(
-    <AdLibrarySearchPanel workspaceId={workspaceId} startSearch={start} pollSearch={vi.fn()} />,
+    <AdLibrarySearchPanel
+      domainId={domainId}
+      workspaceId={workspaceId}
+      startSearch={start}
+      pollSearch={vi.fn()}
+    />,
     { router: "/ad-library" },
   );
   await screen.getByRole("textbox", { name: "Advertiser or website" }).fill("Airbnb");
@@ -493,7 +531,12 @@ it.each(["external", "live", "unavailable"] as const)(
       sources: [{ ...metaSource, status }],
     }));
     await using screen = await render(
-      <AdLibrarySearchPanel workspaceId={workspaceId} startSearch={start} pollSearch={vi.fn()} />,
+      <AdLibrarySearchPanel
+        domainId={domainId}
+        workspaceId={workspaceId}
+        startSearch={start}
+        pollSearch={vi.fn()}
+      />,
       { router: "/ad-library" },
     );
     await screen.getByRole("textbox", { name: "Advertiser or website" }).fill("Airbnb");
@@ -537,7 +580,12 @@ it("offers the selected platform's manual source even if another source searched
     ],
   }));
   await using screen = await render(
-    <AdLibrarySearchPanel workspaceId={workspaceId} startSearch={start} pollSearch={vi.fn()} />,
+    <AdLibrarySearchPanel
+      domainId={domainId}
+      workspaceId={workspaceId}
+      startSearch={start}
+      pollSearch={vi.fn()}
+    />,
     { router: "/ad-library" },
   );
   await screen.getByRole("textbox", { name: "Advertiser or website" }).fill("Airbnb");
@@ -546,6 +594,7 @@ it("offers the selected platform's manual source even if another source searched
   await screen.getByRole("button", { name: "Search ads" }).click();
   expect(start).toHaveBeenCalledWith({
     workspaceId,
+    domainId,
     query: "Airbnb",
     platform: "temu",
     requestId: expect.any(String),

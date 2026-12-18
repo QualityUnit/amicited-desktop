@@ -5,7 +5,12 @@ import {
   META_ARCHIVE_ID,
   META_PAGE_ID,
 } from "@amicited/cloud-client/adMetaPage";
-import { WorkerAdPlatform, WorkerAdSearchId, WorkerKind } from "@amicited/cloud-client/workers";
+import {
+  WorkerAdDomainId,
+  WorkerAdPlatform,
+  WorkerAdSearchId,
+  WorkerKind,
+} from "@amicited/cloud-client/workers";
 import * as Schema from "effect/Schema";
 
 export interface MetaWorkerProfile {
@@ -169,6 +174,7 @@ export const WorkerAssignment = Schema.Struct({
     html: SnapshotHtml,
     viewer_allowed: Schema.optionalKey(Schema.Boolean),
     discovery: Schema.optionalKey(Schema.NullOr(AdDiscoveryInput)),
+    domain_id: Schema.optionalKey(Schema.NullOr(WorkerAdDomainId)),
     search_id: Schema.optionalKey(Schema.NullOr(WorkerAdSearchId)),
     scan: Schema.optionalKey(Schema.NullOr(ScanInput)),
   }),
