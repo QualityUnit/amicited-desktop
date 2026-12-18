@@ -8,6 +8,7 @@ import {
   validTerm,
   type ProviderRequest,
 } from "./AdProviderData.ts";
+import { isMetaMonthRange } from "@amicited/cloud-client/adMetaPage";
 import { google, meta, metaPage } from "./AdProvidersHtml.ts";
 import { apple, booking, microsoft, pinterest, snapchat } from "./AdProvidersJson.ts";
 import { linkedin } from "./AdProvidersMarket.ts";
@@ -29,11 +30,15 @@ export async function discoverAds(
     country,
     page_id,
     exclude_ids,
+    start_date,
+    end_date,
   }: Omit<AdDiscoveryInput, "platform"> & { platform: string },
   request: ProviderRequest,
   { verifiedNativeMeta = false }: { verifiedNativeMeta?: boolean } = {},
 ): Promise<AdDiscoveryResult> {
   if (
+    ((start_date !== undefined || end_date !== undefined) &&
+      (!page_id || !isMetaMonthRange(start_date, end_date))) ||
     query.length > 200 ||
     !Object.hasOwn(providers, platform) ||
     (country !== undefined && !supportsAdCountry(platform, country))
@@ -58,7 +63,10 @@ export async function discoverAds(
   let pending = Promise.resolve();
   const guarded: ProviderRequest = (url, body) => {
     const call = pending.then(async () => {
-      if (++count > 5 || !isAdRequestAllowed(platform, url, body, country, page_id))
+      if (
+        ++count > 5 ||
+        !isAdRequestAllowed(platform, url, body, country, page_id, start_date, end_date)
+      )
         return incomplete();
       const raw = await request(url, body);
       length += NodeBuffer.Buffer.byteLength(raw, "utf8");
@@ -72,7 +80,8 @@ export async function discoverAds(
     return call;
   };
   try {
-    if (page_id && country) return await metaPage(guarded, country, page_id, new Set(exclude_ids));
+    if (page_id && country)
+      return await metaPage(guarded, country, page_id, new Set(exclude_ids), start_date, end_date);
     const domain = domainCandidate?.host ?? null;
     const response = await (platform === "meta"
       ? meta(guarded, term, domain, verifiedNativeMeta, country)

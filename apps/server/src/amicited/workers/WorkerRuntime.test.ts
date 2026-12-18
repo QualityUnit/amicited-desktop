@@ -594,6 +594,7 @@ describe("desktop worker policy and queue", () => {
         { kind: "ads.discover", version: 2 },
         { kind: "ads.discover", version: 3 },
         { kind: "ads.discover", version: 4 },
+        { kind: "ads.discover", version: 5 },
       ],
     });
     expect(execute.mock.calls.map(([job]) => job.assignment_id)).toEqual([

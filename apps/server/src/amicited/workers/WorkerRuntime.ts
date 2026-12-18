@@ -939,7 +939,7 @@ export class WorkerRuntime {
         capabilities: [...new Set(revision.categories)]
           .filter((kind) => !isPersonalOnly(kind) || revision.personal)
           .flatMap((kind) =>
-            (kind === "ads.discover" ? [1, 2, 3, 4] : [1]).map((version) => ({ kind, version })),
+            (kind === "ads.discover" ? [1, 2, 3, 4, 5] : [1]).map((version) => ({ kind, version })),
           ),
         max_input_bytes: maxInputBytes,
         submissions: pending.map((entry) => entry.submission),

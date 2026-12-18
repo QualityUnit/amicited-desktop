@@ -656,6 +656,19 @@ it("reads only active verified versions in the parent Page's public summary dial
       <span>4 ad versions</span>${parent}${confirmedCard(12345702)}
       ${confirmedCard(12345703, pageId, "Inactive")}${confirmedCard(12345704, "20531316729")}
     </div>`;
+  const historical = await readFixture(
+    pageUrl.replace("active_status=active", "active_status=all") +
+      "&start_date%5Bmin%5D=2026-11-01&start_date%5Bmax%5D=2026-12-01",
+    fixture.replace(
+      confirmedCard(12345703, pageId, "Inactive"),
+      confirmedCard(12345703, pageId, "Inactive").replace(
+        "Started running on Feb 28, 2024",
+        "Jul 7, 2026 - Dec 11, 2026",
+      ),
+    ),
+    { excludeIds: ["12345701"] },
+  );
+  expect(idsIn(historical)).toEqual(["12345702", "12345703"]);
   const html = await readFixture(pageUrl, fixture, { excludeIds: ["12345701"] });
   expect(idsIn(html)).toEqual(["12345702"]);
   expect(html).toContain('data-ad-coverage="partial"');
@@ -700,4 +713,33 @@ it("waits for dismissal before opening another group and prioritizes unseen vers
       await readFixture(pageUrl, fixture, { excludeIds: ["12345701", "12345702", "12345703"] }),
     ),
   ).toEqual(["12345704"]);
+});
+
+it("reads overlapping inactive and active dates from the monthly Page without accepting unrelated dates", async () => {
+  const url =
+    pageUrl.replace("active_status=active", "active_status=all") +
+    "&start_date%5Bmin%5D=2026-11-01&start_date%5Bmax%5D=2026-12-01";
+  const inactive = (id: number, range: string) =>
+    confirmedCard(id, pageId, "Inactive").replace("Started running on Feb 28, 2024", range);
+  const html = await readFixture(
+    url,
+    [
+      inactive(12345701, "Aug 18, 2026 - Nov 1, 2026"),
+      inactive(12345702, "Nov 30, 2026 – Dec 11, 2026"),
+      inactive(12345703, "Aug 18, 2026 - Oct 31, 2026"),
+      inactive(12345704, "Nov 30, 2026 – Nov 31, 2026"),
+      confirmedCard(12345705),
+      confirmedCard(12345706, pageId, "Inactive"),
+      confirmedCard(12345707).replace("Feb 28, 2024", "Dec 1, 2026"),
+    ].join(""),
+  );
+  expect(idsIn(html)).toEqual(["12345701", "12345702", "12345705"]);
+  expect(html).toContain(
+    'data-ad-active="false" data-ad-first="2026-08-18" data-ad-last="2026-11-01"',
+  );
+  expect(html).toContain('data-ad-active="true" data-ad-first="2024-02-28"');
+  expect(html).toContain('data-ad-coverage="partial"');
+  const moved = setup({ url: url.replace("2026-11-01", "2026-11-02") });
+  expect((await moved.reader(url, url)).html).toBe("");
+  expect(moved.contents.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled();
 });

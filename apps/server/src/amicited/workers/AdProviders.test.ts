@@ -3,7 +3,7 @@ import { AdAccessDeniedError } from "./AdBrowser.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { bookingOperation, bookingQuery, origins, paths, target } from "./AdProviderData.ts";
 import { discoverAds, isAdRequestAllowed } from "./AdProviders.ts";
-import { AdDiscoveryResult, MAX_AD_DISCOVERY_RESULTS } from "./WorkerProtocol.ts";
+import { WorkerAssignment, AdDiscoveryResult, MAX_AD_DISCOVERY_RESULTS } from "./WorkerProtocol.ts";
 
 const isAdDiscoveryResult = Schema.is(AdDiscoveryResult);
 
@@ -956,4 +956,67 @@ describe("desktop public ad discovery", () => {
     ).toBe(false);
     expect(isAdRequestAllowed("booking", bookingUrl)).toBe(false);
   });
+});
+
+it("admits a monthly private v5 scope only and verifies overlapping inactive projections", async () => {
+  const page_id = "20531316728";
+  const discovery = {
+    platform: "meta",
+    query: "Example advertiser",
+    country: "FR",
+    page_id,
+    start_date: "2026-12-01",
+    end_date: "2026-12-31",
+  };
+  const assignment = {
+    assignment_id: snapAd.id,
+    task_id: snapAd.id,
+    slot: 1,
+    kind: "ads.discover",
+    version: 5,
+    estimated_reward_credits: 0,
+    expires_at: "2027-01-03",
+    input: { url: "https://www.facebook.com/ads/library/", html: "", discovery },
+  };
+  const valid = Schema.is(WorkerAssignment);
+  expect(valid(assignment)).toBe(true);
+  expect(valid({ ...assignment, version: 4 })).toBe(false);
+  expect(valid({ ...assignment, estimated_reward_credits: 1 })).toBe(false);
+  for (const patch of [
+    { start_date: undefined },
+    { end_date: undefined },
+    { start_date: "2026-12-00" },
+    { start_date: "2026-11-30" },
+    { end_date: "2026-12-32" },
+    { start_date: "2026-12-05", end_date: "2026-12-03" },
+    { page_id: undefined },
+  ])
+    expect(
+      valid({
+        ...assignment,
+        input: { ...assignment.input, discovery: { ...discovery, ...patch } },
+      }),
+    ).toBe(false);
+  const card = (id: string, last: string) =>
+    `<article data-ad-page-id="${page_id}" data-ad-active="false" data-ad-first="2026-10-12" data-ad-last="${last}"><p>Library ID: ${id}</p><a href="/profile.php?id=${page_id}">Actual advertiser</a></article>`;
+  const request = vi.fn(
+    async (_url: string) =>
+      `<main data-ad-scope-page="${page_id}" data-ad-scope-country="FR" data-ad-coverage="partial" data-ad-stop="repeated" data-ad-has-more="false">${card("12345701", "2026-12-01")}${card("12345702", "2026-11-30")}</main>`,
+  );
+  const result = await discoverAds(discovery, request, { verifiedNativeMeta: true });
+  const url = request.mock.calls[0]![0];
+  expect(new URL(url).searchParams.get("active_status")).toBe("all");
+  expect(new URL(url).searchParams.get("start_date[min]")).toBe("2026-12-01");
+  expect(new URL(url).searchParams.get("start_date[max]")).toBe("2027-01-01");
+  expect(isAdRequestAllowed("meta", url, undefined, "FR", page_id)).toBe(false);
+  expect(
+    isAdRequestAllowed("meta", url, undefined, "FR", page_id, "2026-12-02", "2026-12-31"),
+  ).toBe(false);
+  expect(result).toMatchObject({
+    coverage: "partial",
+    ads: [
+      { ad_id: "12345701", first_seen: "2026-10-12", last_seen: "2026-12-01", is_active: false },
+    ],
+  });
+  expect(isAdDiscoveryResult(result)).toBe(true);
 });

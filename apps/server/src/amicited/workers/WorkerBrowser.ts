@@ -1,4 +1,5 @@
 import {
+  isMetaMonthRange,
   META_PAGE_ID,
   MAX_META_EXCLUDED_IDS,
   META_ARCHIVE_ID,
@@ -117,7 +118,10 @@ export const workerBrowser = (
         html !== "" ||
         (assignment.estimated_reward_credits ?? 0) > 0 ||
         assignment.version >= 3 !== (discovery.country !== undefined) ||
-        (assignment.version === 4) !== (discovery.page_id !== undefined) ||
+        (assignment.version === 5
+          ? !isMetaMonthRange(discovery.start_date, discovery.end_date)
+          : discovery.start_date !== undefined || discovery.end_date !== undefined) ||
+        assignment.version >= 4 !== (discovery.page_id !== undefined) ||
         (discovery.page_id !== undefined &&
           (discovery.platform !== "meta" ||
             assignment.estimated_reward_credits !== 0 ||
@@ -338,7 +342,14 @@ async function executeMetaWorker(
   try {
     let result = failure("unverified");
     try {
-      native = await openMetaPage?.(slot, operation, metaProfile, discovery.country, pageId);
+      native = await openMetaPage?.(
+        slot,
+        operation,
+        metaProfile,
+        discovery.country,
+        pageId,
+        ...(discovery.end_date ? ([discovery.start_date, discovery.end_date] as const) : []),
+      );
       operation.throwIfAborted();
       if (native) {
         status = "Loading the public search";
@@ -356,6 +367,8 @@ async function executeMetaWorker(
           discovery.country,
           pageId,
           discovery.exclude_ids,
+          discovery.start_date,
+          discovery.end_date,
         );
         meta = activeMeta;
         const discovered = await discoverAds(

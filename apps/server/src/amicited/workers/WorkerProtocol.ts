@@ -1,6 +1,8 @@
 import { isAdCountry, supportsAdCountry } from "@amicited/cloud-client/adCountry";
 import { MAX_AD_DISCOVERY_RESULTS } from "@amicited/cloud-client/adLibrary";
 import {
+  isMetaMonthRange,
+  isMetaDay,
   MAX_META_EXCLUDED_IDS,
   META_ARCHIVE_ID,
   META_PAGE_ID,
@@ -24,6 +26,8 @@ export function workerMetaEnvironmentId(
   profile?: MetaWorkerProfile,
   country?: string,
   pageId?: string,
+  startDate?: string,
+  endDate?: string,
 ) {
   if (country !== undefined && !isAdCountry(country))
     throw new Error("Invalid Meta worker market.");
@@ -35,7 +39,14 @@ export function workerMetaEnvironmentId(
       ? `${name}:${profile.digest}:${profile.show ? "show" : "hide"}`
       : name;
   const market = country ? `${scoped}:market:${country}` : scoped;
-  return pageId ? `${market}:page:${pageId}` : market;
+  if (
+    (endDate !== undefined || startDate !== undefined) &&
+    (!pageId || !isMetaMonthRange(startDate, endDate))
+  )
+    throw new Error("Invalid Meta history date.");
+  return pageId
+    ? `${market}:page:${pageId}${endDate ? ":history:" + startDate + ":" + endDate : ""}`
+    : market;
 }
 
 const Id = Schema.String.check(Schema.isUUID(4));
@@ -53,6 +64,8 @@ const AdDiscoveryInput = Schema.Struct({
   platform: WorkerAdPlatform,
   country: Schema.optionalKey(Schema.String.check(Schema.makeFilter(isAdCountry))),
   page_id: Schema.optionalKey(Schema.String.check(Schema.isPattern(META_PAGE_ID))),
+  start_date: Schema.optionalKey(Schema.String.check(Schema.makeFilter(isMetaDay))),
+  end_date: Schema.optionalKey(Schema.String.check(Schema.makeFilter(isMetaDay))),
   exclude_ids: Schema.optionalKey(
     Schema.Array(Schema.String.check(Schema.isPattern(META_ARCHIVE_ID))).check(
       Schema.isMaxLength(MAX_META_EXCLUDED_IDS),
@@ -166,7 +179,7 @@ export const WorkerAssignment = Schema.Struct({
   task_id: Id,
   slot: Slot,
   kind: WorkerKind,
-  version: Schema.Literals([1, 2, 3, 4]),
+  version: Schema.Literals([1, 2, 3, 4, 5]),
   estimated_reward_credits: Schema.optionalKey(Credits),
   expires_at: Schema.String,
   input: Schema.Struct({
@@ -180,9 +193,15 @@ export const WorkerAssignment = Schema.Struct({
   }),
 }).check(
   Schema.makeFilter(({ version, kind, estimated_reward_credits, input: { discovery } }) => {
-    if (version === 4 || discovery?.page_id !== undefined || discovery?.exclude_ids !== undefined)
+    if (
+      version === 5
+        ? !isMetaMonthRange(discovery?.start_date, discovery?.end_date)
+        : discovery?.start_date !== undefined || discovery?.end_date !== undefined
+    )
+      return false;
+    if (version >= 4 || discovery?.page_id !== undefined || discovery?.exclude_ids !== undefined)
       return (
-        version === 4 &&
+        version >= 4 &&
         kind === "ads.discover" &&
         estimated_reward_credits === 0 &&
         discovery?.platform === "meta" &&

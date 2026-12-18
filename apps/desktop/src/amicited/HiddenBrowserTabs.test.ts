@@ -35,6 +35,7 @@ it.effect.each([
     isMeta: false,
     country: "US",
     pageId: undefined,
+    history: false,
     continuations: [],
     workerScope: undefined,
   },
@@ -49,6 +50,13 @@ it.effect.each([
       pageId: "20531316728",
     },
 
+    {
+      name: "historical Meta Page lease",
+      country: "FR",
+      pageId: "20531316728",
+      history: true,
+      continuations: [500],
+    },
     { name: "Meta worker after another HTTP error", continuations: [500] },
     {
       name: "persistent hidden Meta worker",
@@ -68,20 +76,35 @@ it.effect.each([
         ? `env-1:amicited-meta:1:${firstDigest}:${scenario.workerScope.show ? "show" : "hide"}`
         : "env-1:amicited-meta:1") +
       (scenario.country ? `:market:${scenario.country}` : "") +
-      (scenario.pageId ? `:page:${scenario.pageId}` : ""),
+      (scenario.pageId ? `:page:${scenario.pageId}` : "") +
+      (scenario.history ? ":history:2026-11-01:2026-11-30" : ""),
     country: scenario.country ?? "US",
     profileId: INCOGNITO_BROWSER_PROFILE_ID,
     isMeta: true,
   })),
 ])(
   "opens and cleans up a $name hidden page",
-  ({ key, environmentId, profileId, isMeta, country, pageId, continuations, workerScope }) => {
+  ({
+    key,
+    environmentId,
+    profileId,
+    isMeta,
+    country,
+    pageId,
+    history,
+    continuations,
+    workerScope,
+  }) => {
     const marketUrl = metaUrl.replace("country=US", `country=${country}`);
-    const requestUrl = pageId
+    const currentUrl = pageId
       ? marketUrl
           .replace("search_type=keyword_unordered", "search_type=page")
           .replace("q=Airbnb", `view_all_page_id=${pageId}`)
       : marketUrl;
+    const requestUrl = history
+      ? currentUrl.replace("active_status=active", "active_status=all") +
+        "&start_date%5Bmin%5D=2026-11-01&start_date%5Bmax%5D=2026-12-01"
+      : currentUrl;
     type RequestListener = (
       request: Partial<Pick<Electron.OnBeforeRequestListenerDetails, "uploadData">> &
         Pick<
@@ -212,6 +235,13 @@ it.effect.each([
         };
         for (const blocked of [
           { ...request, url: `${url}&q=Another` },
+          ...(history
+            ? [
+                { ...request, url: currentUrl },
+                { ...request, url: url.replace("2026-11-01", "2026-11-02") },
+                { ...request, url: url.replace("2026-12-01", "2026-11-30") },
+              ]
+            : []),
           ...(pageId
             ? [
                 { ...request, url: url.replace(pageId, "20531316729") },

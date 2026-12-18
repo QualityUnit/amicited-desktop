@@ -1,4 +1,4 @@
-import { META_PAGE_ID } from "@amicited/cloud-client/adMetaPage";
+import { META_PAGE_ID, metaHistoryFilters } from "@amicited/cloud-client/adMetaPage";
 import { publicAdCreativeImage } from "@amicited/cloud-client/adLibrary";
 import {
   MAX_AD_DISCOVERY_RESULTS,
@@ -432,7 +432,7 @@ function visibleMetaAds(
   verifiedNative: boolean,
   selectedMarket: string,
   connections: ReturnType<typeof publicMetaConnections>,
-  monitoring?: { pageId: string; excluded: ReadonlySet<string> },
+  monitoring?: { pageId: string; excluded: ReadonlySet<string>; historical?: boolean },
 ) {
   const page = cardData(document);
   if (denied.test(page.text)) return incomplete();
@@ -485,7 +485,9 @@ function visibleMetaAds(
       (monitoring && (pageId !== monitoring.pageId || monitoring.excluded.has(id)))
     )
       continue;
-    const firstSeen = cardDate(data.text, "Started running on");
+    const firstSeen = monitoring?.historical
+      ? dateField(attr(card, "data-ad-first"))
+      : cardDate(data.text, "Started running on");
     const text = visibleMetaCopy(card);
     const copyWords = text ? words(text) : "";
     const nativeCopy =
@@ -531,12 +533,18 @@ function visibleMetaAds(
         image_url: data.imageUrl,
         country: selectedMarket,
         ...(pageId ? { page_id: pageId } : {}),
-        ...(monitoring && attr(card, "data-ad-active") === "true" ? { is_active: true } : {}),
+        ...(monitoring && attr(card, "data-ad-active") === "true"
+          ? { is_active: true }
+          : monitoring?.historical && attr(card, "data-ad-active") === "false"
+            ? { is_active: false }
+            : {}),
         ...(cta && host && landing === `https://${host}/`
           ? { cta_text: cta, link_url: landing }
           : {}),
         first_seen: firstSeen,
-        last_seen: cardDate(data.text, "Ended on"),
+        last_seen: monitoring?.historical
+          ? dateField(attr(card, "data-ad-last"))
+          : cardDate(data.text, "Ended on"),
         source_url: target(origins.meta, paths.meta, { id }),
       }),
     );
@@ -570,11 +578,14 @@ export async function metaPage(
   country: string,
   pageId: string,
   excluded: ReadonlySet<string>,
+  startDate?: string,
+  endDate?: string,
 ): Promise<AdDiscoveryResult> {
   const raw = await request(
     target(origins.meta, paths.meta, {
       ...metaFilters,
       country,
+      ...metaHistoryFilters(startDate, endDate),
       search_type: "page",
       view_all_page_id: pageId,
     }),
@@ -610,7 +621,23 @@ export async function metaPage(
   const projected = scope.childNodes.filter(
     (node) => "tagName" in node && node.tagName === "article",
   ).length;
-  const ads = visibleMetaAds(scope, "", null, true, country, [], { pageId, excluded });
+  const ads = visibleMetaAds(scope, "", null, true, country, [], {
+    pageId,
+    excluded,
+    historical: !!startDate,
+  }).filter(
+    (ad) =>
+      !startDate ||
+      !endDate ||
+      (ad.first_seen &&
+        ad.first_seen <= endDate &&
+        (ad.is_active === true
+          ? !ad.last_seen
+          : ad.is_active === false &&
+            ad.last_seen &&
+            ad.last_seen >= startDate &&
+            ad.last_seen >= ad.first_seen)),
+  );
   if (
     ads.length !== projected ||
     (decoded.coverage === "complete" &&

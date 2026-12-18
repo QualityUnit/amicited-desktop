@@ -98,7 +98,7 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
                image.onload = image.onerror = resolve;
                image.src = src;
              });
-             Promise.all(Array.from({length: 210}, (_, i) => [
+             Promise.all(Array.from({length: 550}, (_, i) => [
                load("data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" id="' + i + '"/>')),
                load("/blocked-resource/" + i),
              ]).flat())
@@ -161,6 +161,7 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
         html: await success.page.locator("article").innerHTML(),
       }));
       const rendered = Promise.withResolvers<boolean>();
+      const excluded = Array.from({ length: 100 }, (_, index) => String(100000 + index));
       const worker = await metaBrowser(
         success.page,
         signal,
@@ -168,18 +169,24 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
         success.close,
         () => rendered.resolve(success.page.url().includes("total_impressions")),
         readAds,
+        "SK",
+        "104007422384508",
+        excluded,
+        "2026-11-01",
+        "2026-11-30",
       );
       expect(worker.isPublicPage()).toBe(false);
       await expect(worker.request(`${origin}/private`)).rejects.toThrow("permitted limits");
       await expect(worker.request(url)).resolves.toContain("Library ID: 123456789");
       expect(await rendered.promise).toBe(true);
       expect(worker.isPublicPage()).toBe(true);
-      expect(readAds).toHaveBeenCalledExactlyOnceWith(url, signal, undefined);
+      expect(readAds).toHaveBeenCalledExactlyOnceWith(url, signal, excluded);
       expect((await success.page.screenshot({ type: "jpeg" })).subarray(0, 2).toString("hex")).toBe(
         "ffd8",
       );
       expect(received).toBeGreaterThan(0);
       expect(uploaded).toBeGreaterThanOrEqual(bodyLength);
+      expect(localAttempts + blockedAttempts).toBeGreaterThan(1024);
       expect(localAttempts).toBeGreaterThan(192);
       expect(blockedAttempts).toBeGreaterThan(192);
       await success.close();

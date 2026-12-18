@@ -1,4 +1,8 @@
 import {
+  isMetaDay,
+  isMetaMonthRange,
+  metaHistoryFilters,
+  shiftedMetaDay,
   MAX_META_EXCLUDED_IDS,
   META_ARCHIVE_ID,
   META_PAGE_ID,
@@ -85,10 +89,25 @@ export function metaSearchQuery(rawUrl: unknown, fromBrowser = false) {
   if (url.href !== rawUrl || url.hash || !isAdCountry(country)) return null;
   if (pageId ? !META_PAGE_ID.test(pageId) || query !== null : !query || !QUERY.test(query))
     return null;
+  const startDate = url.searchParams.get("start_date[min]") ?? undefined;
+  const max = url.searchParams.get("start_date[max]");
+  const endDate = isMetaDay(max) ? shiftedMetaDay(max, -1) : undefined;
+  if (
+    (startDate !== undefined || max !== null) &&
+    (!pageId || !isMetaMonthRange(startDate, endDate))
+  )
+    return null;
   const mode = pageId
     ? { search_type: "page", view_all_page_id: pageId }
     : { search_type: "keyword_unordered", q: query! };
-  const required = new Map(Object.entries({ ...META_FILTERS, ...mode, country }));
+  const required = new Map(
+    Object.entries({
+      ...META_FILTERS,
+      ...metaHistoryFilters(startDate, endDate),
+      ...mode,
+      country,
+    }),
+  );
   const keys = new Set<string>();
   for (const [key, value] of url.searchParams) {
     if (
@@ -100,7 +119,9 @@ export function metaSearchQuery(rawUrl: unknown, fromBrowser = false) {
       return null;
     keys.add(key);
   }
-  return [...required.keys()].every((key) => keys.has(key)) ? { query, country, pageId } : null;
+  return [...required.keys()].every((key) => keys.has(key))
+    ? { query, country, pageId, startDate, endDate }
+    : null;
 }
 
 export function matchesMetaSearch(actual: string, admittedUrl: string | undefined) {
@@ -111,7 +132,9 @@ export function matchesMetaSearch(actual: string, admittedUrl: string | undefine
     observed !== null &&
     expected.query === observed.query &&
     expected.country === observed.country &&
-    expected.pageId === observed.pageId
+    expected.pageId === observed.pageId &&
+    expected.startDate === observed.startDate &&
+    expected.endDate === observed.endDate
   );
 }
 
@@ -126,6 +149,8 @@ async function readPublicCards(
 ) {
   if (location.href !== expectedUrl) return null;
   const marker = /^Library\s+ID\s*:\s*(\d{5,24})$/i;
+  const historical = pageMode && new URL(expectedUrl).searchParams.get("active_status") === "all";
+  const rangeLabel = /^([A-Za-z]+ \d{1,2}, \d{4})\s*[-–—]\s*([A-Za-z]+ \d{1,2}, \d{4})$/;
   const startedLabel = /^Started running on [A-Za-z]+ \d{1,2}, \d{4}$/;
   const blocked =
     "[hidden],[aria-hidden=true],script,style,noscript,template,button,input,textarea,select";
@@ -493,9 +518,18 @@ async function readPublicCards(
       if (anchor && text) links.get(anchor)?.headlines.push(text);
     }
     let started: string | null = null;
+    let ended: string | null = null;
     let active: boolean | undefined;
     for (const element of cardSpans) {
       const label = (element.textContent ?? "").slice(0, 80);
+      if (historical && element.closest(copySelector)) continue;
+      if (historical && !started && rangeLabel.test(clean(label))) {
+        const range = rangeLabel.exec(shownText(element, 80));
+        if (range) {
+          started = "Started running on " + range[1];
+          ended = "Started running on " + range[2];
+        }
+      }
       if (!started && startedLabel.test(clean(label)) && startedLabel.test(shownText(element, 80)))
         started = clean(label);
       if (
@@ -537,12 +571,16 @@ async function readPublicCards(
     last = card;
     cards.push({
       id,
-      versions: pageMode && !dialog && active === true ? summaryGroup(card)?.count : undefined,
+      versions:
+        pageMode && !dialog && (active === true || historical)
+          ? summaryGroup(card)?.count
+          : undefined,
       links: [...links.values()],
       jointSponsors: jointSponsorPairs.length === 1 ? jointSponsorPairs[0] : undefined,
       bodies,
       carousel: card.querySelector(carouselSelector) !== null,
       started,
+      ended,
       active,
       video: videos.length > 0,
       image: images.length > 0,
@@ -551,10 +589,11 @@ async function readPublicCards(
   }
   if (dialog) {
     await closeSummary(dialog);
-    if (!cards.some((item) => item.id === summaryId && item.active === true)) return null;
+    if (!cards.some((item) => item.id === summaryId && (historical || item.active === true)))
+      return null;
     return {
       url: location.href,
-      cards: cards.filter((item) => item.active === true && item.id !== summaryId),
+      cards: cards.filter((item) => (historical || item.active === true) && item.id !== summaryId),
     };
   }
   return {
@@ -741,6 +780,14 @@ function realStartLabel(value: unknown) {
   return year > 0 && day > 0 && day <= maximum + leapDay ? value : null;
 }
 
+function deliveryDay(value: unknown) {
+  const label = realStartLabel(value);
+  if (!label) return null;
+  const [, month, day, year] = STARTED.exec(label)!;
+  const number = MONTHS.findIndex((name) => name === month || name.slice(0, 3) === month) + 1;
+  return year + "-" + String(number).padStart(2, "0") + "-" + day!.padStart(2, "0");
+}
+
 function isSubstantiveCopy(copy: string, queryWords: string, advertiserWords: string) {
   const normalized = words(copy);
   return (
@@ -783,6 +830,8 @@ function appendCards(
   pageId: string | null,
   excluded: ReadonlySet<string>,
   listedSponsor: [string, string] | undefined,
+  startDate?: string,
+  endDate?: string,
 ) {
   const queryWords = words(query);
   const expectedWords = ` ${queryWords} `;
@@ -811,6 +860,7 @@ function appendCards(
       bodies,
       carousel,
       started,
+      ended,
       active,
       video,
       image,
@@ -863,14 +913,29 @@ function appendCards(
       sponsor &&
       advertisers.get(listedSponsor[0]) === listedSponsor[1] &&
       (advertiserIds.size === 0 || numericPage === pageId) &&
-      active !== false,
+      (startDate !== undefined || active !== false),
     );
     if (pageId && listedSponsor && !matchesListing) output.scopeConflict = true;
     const scopedSponsor = Boolean(pageId && !numericPage && matchesListing);
     const verifiedPage = scopedSponsor ? (pageId ?? undefined) : numericPage;
-    if (!sponsor || (pageId && (verifiedPage !== pageId || active === false))) {
+    if (!sponsor || (pageId && (verifiedPage !== pageId || (!startDate && active === false)))) {
       if (pageId) output.missingEvidence = true;
       continue;
+    }
+    let dates = "";
+    if (startDate && endDate) {
+      const first = deliveryDay(started);
+      const last = deliveryDay(ended);
+      if (
+        !first ||
+        first > endDate ||
+        typeof active !== "boolean" ||
+        (active ? !!ended : !last || last < startDate || last < first)
+      ) {
+        output.missingEvidence = true;
+        continue;
+      }
+      dates = ' data-ad-first="' + first + '"' + (last ? ' data-ad-last="' + last + '"' : "");
     }
     if (pageId) {
       output.scopedSponsorUsed ||= scopedSponsor;
@@ -924,7 +989,8 @@ function appendCards(
       .map((url) => `<a href="${escape(url)}">Visit website</a>`)
       .join("");
     const pageAttributes = verifiedPage ? ` data-ad-page-id="${verifiedPage}"` : "";
-    const status = pageId && active === true ? ' data-ad-active="true"' : "";
+    const status =
+      pageId && (active === true || startDate) ? ` data-ad-active="${active}"${dates}` : "";
     const cta =
       pageId && action
         ? ` data-ad-cta-text="${escape(action.label)}" data-ad-cta-link="${escape(action.url)}"`
@@ -964,7 +1030,7 @@ export async function readWorkerMetaAds(
     return EMPTY;
   const url = contents.getURL();
   if (!matchesMetaSearch(url, admittedUrl)) return EMPTY;
-  const { query, country, pageId } = search;
+  const { query, country, pageId, startDate, endDate } = search;
   const excluded = new Set<string>(Array.isArray(excludedIds) ? excludedIds : []);
   const isCurrent = () =>
     workerIsCurrent() &&
@@ -1122,7 +1188,16 @@ export async function readWorkerMetaAds(
             stop = "repeated";
             break;
           }
-          appendCards(cards, query ?? "", output, pageId, excluded, listedSponsor);
+          appendCards(
+            cards,
+            query ?? "",
+            output,
+            pageId,
+            excluded,
+            listedSponsor,
+            startDate,
+            endDate,
+          );
           if (pageId) {
             for (const card of cards) {
               const { id, versions } = object(card);
@@ -1178,7 +1253,16 @@ export async function readWorkerMetaAds(
               output.missingEvidence = true;
               continue;
             }
-            appendCards(summary.cards, "", output, pageId, excluded, listedSponsor);
+            appendCards(
+              summary.cards,
+              "",
+              output,
+              pageId,
+              excluded,
+              listedSponsor,
+              startDate,
+              endDate,
+            );
           }
         }
         return finish();

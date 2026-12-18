@@ -1,4 +1,8 @@
-import { META_PAGE_ID } from "@amicited/cloud-client/adMetaPage";
+import {
+  META_PAGE_ID,
+  metaHistoryFilters,
+  isMetaMonthRange,
+} from "@amicited/cloud-client/adMetaPage";
 import { supportsAdCountry } from "@amicited/cloud-client/adCountry";
 import { isMarketAdRequestAllowed } from "./AdProvidersMarket.ts";
 import {
@@ -45,7 +49,14 @@ export function isAdRequestAllowed(
   body?: object,
   country?: string,
   pageId?: string,
+  startDate?: string,
+  endDate?: string,
 ): boolean {
+  if (
+    (endDate !== undefined || startDate !== undefined) &&
+    (!pageId || !isMetaMonthRange(startDate, endDate))
+  )
+    return false;
   if (country !== undefined && !supportsAdCountry(platform, country)) return false;
   if (pageId !== undefined && (platform !== "meta" || !country || !META_PAGE_ID.test(pageId)))
     return false;
@@ -157,7 +168,12 @@ export function isAdRequestAllowed(
           url.pathname === paths.meta &&
           (pageId === undefined
             ? termParams(params, "q", filters)
-            : matchesParams(params, { ...filters, search_type: "page", view_all_page_id: pageId }))
+            : matchesParams(params, {
+                ...filters,
+                ...metaHistoryFilters(startDate, endDate),
+                search_type: "page",
+                view_all_page_id: pageId,
+              }))
         );
       }
       case "google": {

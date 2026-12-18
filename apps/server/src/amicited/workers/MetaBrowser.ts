@@ -20,12 +20,15 @@ export type OpenMetaWorkerPage = (
   profile?: MetaWorkerProfile,
   country?: string,
   pageId?: string,
+  startDate?: string,
+  endDate?: string,
 ) => Promise<MetaWorkerPage>;
 
 const MAX_NETWORK_BYTES = 12_000_000;
 const MAX_DECODED_BYTES = 24_000_000;
 const MAX_REQUESTS = 192;
 const MAX_REQUEST_ATTEMPTS = 1_024;
+const MAX_CONTINUATION_ATTEMPTS = 2_048;
 const MAX_CARD_BYTES = 500_000;
 const NAVIGATION_TIMEOUT = 18_000;
 const CARDS_TIMEOUT = 18_000;
@@ -111,7 +114,12 @@ function beforeAbort<A>(promise: Promise<A>, signal: AbortSignal): Promise<A | u
   });
 }
 
-function monitorTraffic(session: CDPSession, budget: TransferBudget, close: () => Promise<void>) {
+function monitorTraffic(
+  session: CDPSession,
+  budget: TransferBudget,
+  close: () => Promise<void>,
+  maxAttempts: number,
+) {
   let total = 0;
   let decoded = 0;
   let requests = 0;
@@ -138,7 +146,7 @@ function monitorTraffic(session: CDPSession, budget: TransferBudget, close: () =
     );
 
   session.on("Network.requestWillBeSent", ({ requestId, request }) => {
-    if (++attempts > MAX_REQUEST_ATTEMPTS) {
+    if (++attempts > maxAttempts) {
       stop();
       return;
     }
@@ -201,10 +209,17 @@ export async function metaBrowser(
   country?: string,
   pageId?: string,
   excludeIds?: readonly string[],
+  startDate?: string,
+  endDate?: string,
 ) {
   const options = { signal, timeout: CDP_TIMEOUT };
   const session = await page.context().newCDPSession(page);
-  const traffic = monitorTraffic(session, budget, close);
+  const traffic = monitorTraffic(
+    session,
+    budget,
+    close,
+    pageId && excludeIds?.length ? MAX_CONTINUATION_ATTEMPTS : MAX_REQUEST_ATTEMPTS,
+  );
   const readAds = readWorkerAds ?? workerAdsReader(session);
   await session.send("Network.enable", {}, options);
   await session.send("Network.setBypassServiceWorker", { bypass: true }, options);
@@ -239,7 +254,7 @@ export async function metaBrowser(
     if (
       attempted ||
       body !== undefined ||
-      !isAdRequestAllowed("meta", url, undefined, country, pageId)
+      !isAdRequestAllowed("meta", url, undefined, country, pageId, startDate, endDate)
     )
       throw new Error("The ad library request is outside the permitted limits.");
     attempted = true;
