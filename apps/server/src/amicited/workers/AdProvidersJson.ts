@@ -1,3 +1,4 @@
+import { isAdAccessDenied } from "./AdBrowser.ts";
 import {
   ad,
   bookingOperation,
@@ -243,13 +244,16 @@ export async function microsoft(request: ProviderRequest, term: string, domain: 
     const ads = values.slice(0, 12).flatMap((row) => microsoftAd(row, domain));
     return ads.length ? ads : incomplete();
   }
-  const { values, count } = await microsoftRows(request, paths.microsoftAdvertisers, {
+  const advertisers = await microsoftRows(request, paths.microsoftAdvertisers, {
     searchText: term,
     top: "3",
+  }).catch((error: unknown) => {
+    if (isAdAccessDenied(error)) throw error;
+    return undefined;
   });
   const accounts = [
     ...new Set(
-      values
+      (advertisers?.values ?? [])
         .slice(0, 3)
         .flatMap((row) =>
           positiveId(row.AdvertiserId) && matchesName(field(row.AdvertiserName), term)
@@ -258,28 +262,44 @@ export async function microsoft(request: ProviderRequest, term: string, domain: 
         ),
     ),
   ];
-  if (count && !accounts.length) return incomplete();
-  const reports = await Promise.allSettled(
-    accounts.map(async (id) => {
-      const result = await microsoftRows(request, paths.microsoftAds, {
+  const combined: ReturnType<typeof microsoftAd> = [];
+  for (const id of accounts) {
+    try {
+      const { values } = await microsoftRows(request, paths.microsoftAds, {
         advertiserId: String(id),
         top: "12",
       });
-      const ads = result.values
-        .slice(0, 12)
-        .flatMap((row) =>
-          row.AdvertiserId === id && matchesName(field(row.AdvertiserName), term)
-            ? microsoftAd(row, null)
-            : [],
-        );
-      return result.count && !ads.length ? incomplete() : ads;
-    }),
-  );
-  const combined = reports.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
-  return !combined.length &&
-    (reports.some((result) => result.status === "rejected") || count > values.length)
-    ? incomplete()
-    : combined;
+      combined.push(
+        ...values
+          .slice(0, 12)
+          .flatMap((row) =>
+            row.AdvertiserId === id && matchesName(field(row.AdvertiserName), term)
+              ? microsoftAd(row, null)
+              : [],
+          ),
+      );
+    } catch (error) {
+      if (isAdAccessDenied(error)) {
+        if (combined.length) return combined;
+        throw error;
+      }
+    }
+  }
+  if (combined.length) return combined;
+  const { count, values } = await microsoftRows(request, paths.microsoftAds, {
+    searchText: term,
+    top: "12",
+  });
+  const keywords = values
+    .slice(0, 12)
+    .flatMap((row) =>
+      [field(row.Title), field(row.Description, 1024), field(row.AdvertiserName)].some((value) =>
+        matchesName(value, term),
+      )
+        ? microsoftAd(row, null)
+        : [],
+    );
+  return count && !keywords.length ? incomplete() : keywords;
 }
 
 async function pinterestData(

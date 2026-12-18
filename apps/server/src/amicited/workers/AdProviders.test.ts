@@ -1,3 +1,4 @@
+import { AdAccessDeniedError } from "./AdBrowser.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { bookingOperation, bookingQuery, origins, paths, target } from "./AdProviderData.ts";
 import { discoverAds, isAdRequestAllowed } from "./AdProviders.ts";
@@ -196,6 +197,80 @@ describe("desktop public ad discovery", () => {
     expect(request).toHaveBeenCalledTimes(3);
   });
 
+  it.each(["empty", "unavailable", "unverified", "no creatives"])(
+    "uses the Microsoft creative keyword search when the advertiser search is %s",
+    async (accounts) => {
+      const request = vi.fn(async (url: string) => {
+        const parsed = new URL(url);
+        if (parsed.pathname === paths.microsoftAdvertisers) {
+          if (accounts === "unavailable") throw new Error("429");
+          if (accounts === "unverified")
+            return ms([{ AdvertiserId: 7, AdvertiserName: "Other company" }]);
+          if (accounts === "no creatives")
+            return ms([{ AdvertiserId: 7, AdvertiserName: "Help Desk Inc." }]);
+          return ms([]);
+        }
+        if (parsed.searchParams.has("advertiserId")) return ms([]);
+        expect(parsed.searchParams.get("searchText")).toBe("help desk");
+        expect(parsed.searchParams.get("top")).toBe("12");
+        return ms([
+          { AdId: 41, AdvertiserName: "Acme Support", Title: "Improve your help desk" },
+          { AdId: 42, AdvertiserName: "Studio Cloud", Description: "Free Help-Desk tools" },
+          { AdId: 43, AdvertiserName: "Help Desk Services", Title: "Working remotely" },
+          {
+            AdId: 44,
+            AdvertiserName: "Unrelated",
+            Title: "We help desktop users",
+            Description: "One desktop app",
+          },
+          { AdId: 45, AdvertiserName: "Unrelated", Title: "A desk that can help" },
+        ]);
+      });
+      const result = await discoverAds({ platform: "microsoft", query: "help desk" }, request);
+      expect(result.unavailable).toBe(false);
+      expect(result.ads.map(({ ad_id }) => ad_id)).toEqual(["41", "42", "43"]);
+      expect(request).toHaveBeenCalledTimes(accounts === "no creatives" ? 3 : 2);
+    },
+  );
+
+  it.each([false, true])(
+    "stops Microsoft after the first denied request (account found: %s)",
+    async (hasAccounts) => {
+      const request = vi.fn(async (url: string) => {
+        if (hasAccounts && new URL(url).pathname === paths.microsoftAdvertisers)
+          return ms([
+            { AdvertiserId: 7, AdvertiserName: "Help Desk Inc." },
+            { AdvertiserId: 8, AdvertiserName: "Help Desk Partners" },
+          ]);
+        throw new AdAccessDeniedError();
+      });
+      expect(await discoverAds({ platform: "microsoft", query: "help desk" }, request)).toEqual({
+        ads: [],
+        unavailable: true,
+        reason: "access_denied",
+      });
+      expect(request).toHaveBeenCalledTimes(hasAccounts ? 2 : 1);
+    },
+  );
+
+  it("separates Microsoft keyword zero results from invalid or irrelevant records", async () => {
+    for (const [response, unavailable] of [
+      [ms([]), false],
+      ['{"value":[]}', true],
+      [ms([{ AdId: 44, AdvertiserName: "Other", Title: "Help desktop apps" }]), true],
+    ] as const) {
+      const request = vi.fn(async (url: string) => {
+        if (new URL(url).pathname === paths.microsoftAdvertisers) return ms([]);
+        return response;
+      });
+      expect(await discoverAds({ platform: "microsoft", query: "help desk" }, request)).toEqual({
+        ads: [],
+        unavailable,
+      });
+      expect(request).toHaveBeenCalledTimes(2);
+    }
+  });
+
   it("validates Pinterest IDs, truncates to five sequential requests, and verifies creatives", async () => {
     let inProgress = false;
     const request = vi.fn(async (url: string) => {
@@ -276,7 +351,7 @@ describe("desktop public ad discovery", () => {
       Promise.resolve(`<main>
       <article><a href="/marriott">Marriott</a><a href="/ads/library/?id=12345678">View ad</a><a href="https://l.facebook.com/l.php?u=https%3A%2F%2Fwww.marriott.com%2Foffer%3Ftoken%3Dsecret">Official site</a><div>Started running on Dec 7, 2026</div><div style="white-space: pre-wrap">Book your next stay.</div><video></video></article>
       <article hidden><a href="/marriott">Marriott</a><div>Library ID: 99999999</div></article>
-      <article><a href="/another">Another group</a><div>Library ID: 76543210</div><div style="white-space: pre-wrap">Unrelated copy</div></article></main>`),
+      <article><a href="/another">Another group</a><div>Library ID: 76543210</div><div style="white-space: pre-wrap">Find rooms near marriott.com.</div></article></main>`),
     );
     const result = await discoverAds({ platform: "meta", query: "marriott.com" }, request);
     expect(result).toEqual({
@@ -337,6 +412,31 @@ describe("desktop public ad discovery", () => {
     });
   });
 
+  it("matches whole keyword phrases only in visible Meta creative copy", async () => {
+    const request = vi.fn(
+      async () => `<main>
+      <nav>Help Desk</nav><input value="help desk">
+      <article><span>Library ID: 12345001</span><a href="/acme/">Acme Support</a><p data-ad-preview="message">Run your HELP‑DESK from one place.</p></article>
+      <article><span>Library ID: 12345002</span><a href="/acme/">Acme Support</a><p data-ad-preview="message">For help desks</p></article>
+      <article><span>Library ID: 12345003</span><a href="/acme/">Acme Support</a><p data-ad-preview="message" hidden>Your help desk in one place.</p></article>
+      <article><span>Library ID: 12345004</span><a href="/acme/">Acme Support</a><p data-ad-preview="message">Help desk</p></article>
+      <article><span>Library ID: 12345005</span><a href="/acme/">Acme Support</a><p>Browse help desk results</p></article>
+      <article><span>Library ID: 12345006</span><a href="/acme/">Acme Support</a><p data-ad-preview="message">Get help instantly at your desk</p></article>
+    </main>`,
+    );
+    expect(await discoverAds({ platform: "meta", query: "help desk" }, request)).toEqual({
+      unavailable: false,
+      ads: [
+        expect.objectContaining({
+          advertiser: "Acme Support",
+          ad_id: "12345001",
+          text: "Run your HELP‑DESK from one place.",
+        }),
+      ],
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("uses bounded visible Meta copy or distinguishes copyless creatives by format and ID", async () => {
     const copy = `${"a".repeat(94)}🌎 Continue reading the original visible ad copy.`;
     const request = vi.fn(() =>
@@ -386,7 +486,7 @@ describe("desktop public ad discovery", () => {
       page_name: "Unrelated brand",
       snapshot: {
         page_name: "Unrelated brand",
-        body: { text: "Someplace near Airbnb" },
+        body: { text: "Your next getaway starts here" },
         link_url: "https://notairbnb.com/",
       },
     };
@@ -417,6 +517,46 @@ describe("desktop public ad discovery", () => {
     expect(await discoverAds({ platform: "meta", query: "Airbnb" }, request)).toEqual(expected);
     expect(await discoverAds({ platform: "meta", query: "airbnb.com" }, request)).toEqual(expected);
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("matches a Meta keyword in the public preload body or in a specific carousel title", async () => {
+    const body = {
+      ...metaAirbnb,
+      snapshot: { ...metaAirbnb.snapshot, body: { text: "A help desk for hosts." } },
+    };
+    const carousel = {
+      ...metaAirbnb,
+      ad_archive_id: "1113452178290222",
+      snapshot: {
+        ...metaAirbnb.snapshot,
+        cards: [
+          { title: "Room booking", body: { text: "Find your next stay." } },
+          { title: "A better help desk", body: { text: "Manage your requests." } },
+        ],
+      },
+    };
+    const unrelated = {
+      ...metaAirbnb,
+      ad_archive_id: "1113452178290223",
+      snapshot: {
+        ...metaAirbnb.snapshot,
+        body: { text: "Help desk" },
+        caption: "A better help desk",
+      },
+    };
+    const request = async () =>
+      `<script type="application/json">${JSON.stringify(metaPayload(body, carousel, unrelated))}</script>`;
+    expect(await discoverAds({ platform: "meta", query: "help desk" }, request)).toEqual({
+      unavailable: false,
+      ads: [
+        expect.objectContaining({ ad_id: body.ad_archive_id, text: "A help desk for hosts." }),
+        expect.objectContaining({
+          ad_id: carousel.ad_archive_id,
+          title: "A better help desk",
+          text: "Manage your requests.",
+        }),
+      ],
+    });
   });
 
   it("keeps Meta carousel copy with its own destination and rejects data outside the public search connection", async () => {

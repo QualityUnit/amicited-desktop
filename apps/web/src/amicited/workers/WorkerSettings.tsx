@@ -1,6 +1,6 @@
 import { WorkerKind, WorkerProfileName, type WorkerSettings } from "@amicited/cloud-client/workers";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import { Button } from "~/components/ui/button";
@@ -14,6 +14,8 @@ import {
 } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import { isElectron } from "~/env";
+import { useAmicitedAccount, useSelectAmicitedWorkspace } from "../amicitedAccount";
+import { WorkspaceSelect } from "../SetupWebsitePicker";
 
 import {
   communityTerms,
@@ -32,10 +34,58 @@ export function WorkerSettingsSection() {
 }
 
 function WorkerSettingsConnection() {
-  return <WorkerSettingsPanel controller={useWorkers()} />;
+  const controller = useWorkers();
+  return (
+    <WorkerSettingsPanel
+      controller={controller}
+      workspaceSelector={<WorkerWorkspaceSetting offline={controller.offline} />}
+    />
+  );
 }
 
-export function WorkerSettingsPanel({ controller }: { controller: WorkersController }) {
+function WorkerWorkspaceSetting({ offline }: { offline: boolean }) {
+  const labelId = useId();
+  const { account, current, environmentId } = useAmicitedAccount();
+  const { canSelect, selectWorkspace } = useSelectAmicitedWorkspace(environmentId);
+  const [switching, setSwitching] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (!account?.accountWide || account.state !== "signed_in" || !current) return null;
+  return (
+    <SettingsRow
+      title={<span id={labelId}>Worker workspace</span>}
+      description="Choose which workspace provides personal tasks, including Ad Library searches."
+      status={
+        switching ? (
+          <span role="status">Switching workspace…</span>
+        ) : failed ? (
+          <span role="alert">Could not switch workspaces. Try again.</span>
+        ) : undefined
+      }
+      control={
+        <WorkspaceSelect
+          labelId={labelId}
+          current={current}
+          workspaces={account.workspaces}
+          disabled={offline || !canSelect || switching}
+          onChange={async ({ id }) => {
+            setFailed(false);
+            setSwitching(true);
+            setFailed(!(await selectWorkspace(id)));
+            setSwitching(false);
+          }}
+        />
+      }
+    />
+  );
+}
+
+export function WorkerSettingsPanel({
+  controller,
+  workspaceSelector,
+}: {
+  controller: WorkersController;
+  workspaceSelector?: ReactNode;
+}) {
   const { snapshot, offline, canUpdate } = controller;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -124,6 +174,7 @@ export function WorkerSettingsPanel({ controller }: { controller: WorkersControl
           </p>
         ) : null}
       </div>
+      {workspaceSelector}
       {snapshot.browserReady ? null : (
         <SettingsRow
           title="Internal browser setup"

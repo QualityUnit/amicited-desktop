@@ -1,4 +1,5 @@
 import * as NodeBuffer from "node:buffer";
+import { isAdAccessDenied } from "./AdBrowser.ts";
 import {
   domainInfo,
   field,
@@ -8,17 +9,18 @@ import {
 } from "./AdProviderData.ts";
 import { google, meta } from "./AdProvidersHtml.ts";
 import { apple, booking, microsoft, pinterest, snapchat } from "./AdProvidersJson.ts";
+import { linkedin } from "./AdProvidersMarket.ts";
 import { isAdRequestAllowed } from "./AdProviderRequests.ts";
 import type { AdRecord } from "./WorkerProtocol.ts";
 
 export { isAdRequestAllowed };
 
-const providers = { apple, booking, google, meta, microsoft, pinterest, snapchat };
+const providers = { apple, booking, google, linkedin, meta, microsoft, pinterest, snapchat };
 
 export async function discoverAds(
   { query, platform }: { query: string; platform: string },
   request: ProviderRequest,
-): Promise<{ ads: AdRecord[]; unavailable: boolean }> {
+): Promise<{ ads: AdRecord[]; unavailable: boolean; reason?: "access_denied" }> {
   if (query.length > 200 || !Object.hasOwn(providers, platform))
     return { ads: [], unavailable: true };
   const term = field(query.normalize("NFKC"), 201);
@@ -50,7 +52,8 @@ export async function discoverAds(
     );
     const distinct = new Map(response.map((item) => [item.ad_id, item]));
     return { ads: [...distinct.values()].slice(0, 20), unavailable: false };
-  } catch {
+  } catch (error) {
+    if (isAdAccessDenied(error)) return { ads: [], unavailable: true, reason: "access_denied" };
     return { ads: [], unavailable: true };
   } finally {
     await pending;

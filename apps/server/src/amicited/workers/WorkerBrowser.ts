@@ -165,18 +165,24 @@ export const workerBrowser = (
         try {
           const request = renderGoogle
             ? await googleBrowserRequest(page, discoverySignal, budget, close)
-            : await adBrowserRequest(page, discoverySignal, budget, (url, body) => {
-                const parsed = URL.parse(url);
-                return (
-                  parsed !== null &&
-                  parsed.protocol === "https:" &&
-                  !parsed.username &&
-                  !parsed.password &&
-                  !parsed.port &&
-                  !parsed.hash &&
-                  isAdRequestAllowed(discovery.platform, url, body)
-                );
-              });
+            : await adBrowserRequest(
+                page,
+                discoverySignal,
+                budget,
+                (url, body) => {
+                  const parsed = URL.parse(url);
+                  return (
+                    parsed !== null &&
+                    parsed.protocol === "https:" &&
+                    !parsed.username &&
+                    !parsed.password &&
+                    !parsed.port &&
+                    !parsed.hash &&
+                    isAdRequestAllowed(discovery.platform, url, body)
+                  );
+                },
+                discovery.platform === "linkedin" ? "text/html" : "application/json",
+              );
           const discovered = await discoverAds(discovery, async (url, body) => {
             const response = await request(url, body);
             if (!renderGoogle) renderedUrl = page.url();
@@ -185,7 +191,7 @@ export const workerBrowser = (
           });
           const decoded = decodeAdDiscoveryResult(discovered);
           if (
-            !decoded.unavailable &&
+            decoded.unavailable ||
             decoded.ads.every((ad) => ad.platform === discovery.platform)
           ) {
             result = decoded;

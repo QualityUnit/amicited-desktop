@@ -8,12 +8,16 @@ const searchWorkspaces = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.account.searchWorkspaces",
   label: "account:searchWorkspaces",
 });
-type Found = { readonly id: string; readonly name: string };
+type Found = { readonly id: string; readonly name: string; readonly ownerEmail?: string };
+type SearchScope = { readonly term: string };
 type Pages = {
-  term: string;
+  scope: SearchScope;
   rows: readonly Found[];
   nextCursor?: string | undefined;
+  loadedCursors?: ReadonlySet<string>;
   failed?: boolean;
+  loadingMore?: boolean;
+  loadMoreFailed?: boolean;
 };
 
 /**
@@ -25,65 +29,99 @@ export function useWorkspaceSearch(query: string, { enabled = true } = {}) {
   const search = useAtomCommand(searchWorkspaces, { reportFailure: false });
   const read = useEffectEvent(search);
   const [pages, setPages] = useState<Pages | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const generation = useRef(0);
   const term = query.trim();
+  const [scope, setScope] = useState({ term, environmentId, enabled });
+  if (scope.term !== term || scope.environmentId !== environmentId || scope.enabled !== enabled) {
+    setScope({ term, environmentId, enabled });
+  }
+  const flight = useRef<{ scope: SearchScope; cursor: string; failed?: boolean } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Debounced server search for the typed term.
   useEffect(() => {
-    if (!environmentId || !enabled) return;
-    const request = ++generation.current;
+    if (!scope.environmentId || !scope.enabled) return;
+    const environmentId = scope.environmentId;
+    let active = true;
     const timer = setTimeout(
       () => {
-        void read({ environmentId, input: { query: term } })
+        void read({ environmentId, input: { query: scope.term } })
           .catch(() => undefined)
           .then((found) => {
-            if (request !== generation.current) return;
-            setLoadingMore(false);
+            if (!active) return;
             setPages(
               found?._tag === "Success"
-                ? { term, rows: found.value.workspaces, nextCursor: found.value.nextCursor }
-                : { term, rows: [], failed: true },
+                ? { scope, rows: found.value.workspaces, nextCursor: found.value.nextCursor }
+                : { scope, rows: [], failed: true },
             );
           });
       },
-      term ? 250 : 0,
+      scope.term ? 250 : 0,
     );
-    return () => clearTimeout(timer);
-  }, [environmentId, enabled, term]);
-  const done = pages?.term === term;
-  const loadMore = () => {
-    const cursor = done ? pages.nextCursor : undefined;
-    if (!environmentId || !cursor || loadingMore) return;
-    const request = generation.current;
-    setLoadingMore(true);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      if (flight.current?.scope === scope) flight.current = null;
+    };
+  }, [scope]);
+  const current = enabled && pages?.scope === scope ? pages : null;
+  const loadMore = (automatic: boolean) => {
+    const cursor = current?.nextCursor;
+    if (
+      !environmentId ||
+      !current ||
+      !cursor ||
+      current.loadingMore ||
+      (automatic && current.loadMoreFailed)
+    )
+      return;
+    const pending = flight.current;
+    if (
+      pending?.scope === scope &&
+      (pending.failed === undefined ||
+        (pending.cursor === cursor && (!pending.failed || automatic || !current.loadMoreFailed)))
+    )
+      return;
+    const request: NonNullable<typeof flight.current> = { scope, cursor };
+    flight.current = request;
+    setPages((previous) =>
+      previous?.scope === scope ? { ...previous, loadingMore: true } : previous,
+    );
     void search({ environmentId, input: { query: term, cursor } })
       .catch(() => undefined)
       .then((found) => {
-        if (request !== generation.current) return;
-        setLoadingMore(false);
-        if (found?._tag !== "Success") return;
-        setPages((previous) =>
-          previous?.term === term
-            ? {
-                term,
-                rows: [
-                  ...previous.rows,
-                  ...found.value.workspaces.filter(
-                    (w) => !previous.rows.some((r) => r.id === w.id),
-                  ),
-                ],
-                nextCursor: found.value.nextCursor,
-              }
-            : previous,
-        );
+        if (flight.current !== request) return;
+        request.failed = found?._tag !== "Success";
+        setPages((previous) => {
+          if (previous?.scope !== scope) return previous;
+          if (found?._tag !== "Success")
+            return { ...previous, loadingMore: false, loadMoreFailed: true };
+          const ids = new Set(previous.rows.map(({ id }) => id));
+          const additions = found.value.workspaces.filter(({ id }) => {
+            if (ids.has(id)) return false;
+            ids.add(id);
+            return true;
+          });
+          const loadedCursors = new Set(previous.loadedCursors).add(cursor);
+          const nextCursor = found.value.nextCursor;
+          return {
+            scope,
+            rows: [...previous.rows, ...additions],
+            loadedCursors,
+            nextCursor:
+              additions.length && nextCursor && !loadedCursors.has(nextCursor)
+                ? nextCursor
+                : undefined,
+          };
+        });
       });
   };
   return {
-    rows: done ? pages.rows : [],
-    searching: enabled && !done,
-    failed: done && !!pages.failed,
-    hasMore: done && !!pages.nextCursor,
-    loadingMore,
-    loadMore,
+    rows: current?.rows ?? [],
+    searching: enabled && !current,
+    failed: !!current?.failed,
+    hasMore: !!current?.nextCursor,
+    loadingMore: !!current?.loadingMore,
+    loadMoreFailed: !!current?.loadMoreFailed,
+    canAutoLoadMore: !!current?.nextCursor && !current.loadingMore && !current.loadMoreFailed,
+    loadMore: () => loadMore(false),
+    autoLoadMore: () => loadMore(true),
   };
 }

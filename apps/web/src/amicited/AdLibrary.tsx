@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import { connectionAtomRuntime } from "~/connection/runtime";
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import {
@@ -37,14 +38,28 @@ const pollCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
 
 const platforms = [
   ["all", "All platforms"],
-  ["apple", "Apple"],
-  ["booking", "Booking.com"],
-  ["google", "Google"],
   ["meta", "Meta"],
+  ["google", "Google"],
+  ["linkedin", "LinkedIn"],
+  ["tiktok", "TikTok"],
+  ["snapchat", "Snapchat"],
+  ["apple", "Apple"],
   ["microsoft", "Microsoft"],
   ["pinterest", "Pinterest"],
-  ["snapchat", "Snapchat"],
+  ["x", "X"],
+  ["amazon", "Amazon"],
+  ["booking", "Booking.com"],
+  ["aliexpress", "AliExpress"],
+  ["reddit", "Reddit"],
+  ["temu", "Temu"],
+  ["zalando", "Zalando"],
 ] as const;
+
+const sourceStatus = {
+  live: { label: "Live source", variant: "success" },
+  external: { label: "Search on platform", variant: "secondary" },
+  unavailable: { label: "Search failed", variant: "warning" },
+} as const;
 
 export function useAdLibraryWorkspace() {
   const { account, current, environmentId } = useAmicitedAccount();
@@ -182,14 +197,24 @@ export function AdLibrarySearchPanel({
     }
   }
 
+  function retrySearch(previous: SearchState) {
+    if (previous.result) setSearch({ input: previous.input, result: previous.result });
+    else void submit(previous.input);
+  }
+
   function searchAds(event: FormEvent) {
     event.preventDefault();
     const term = query.trim();
     if (submitting || term.length < 2) return;
+    const filter = platform === "all" ? undefined : platform;
+    if (search?.input.query === term && search.input.platform === filter && phase !== "complete") {
+      if (search.error) retrySearch(search);
+      return;
+    }
     void submit({
       workspaceId,
       query: term,
-      ...(platform === "all" ? {} : { platform }),
+      ...(filter ? { platform: filter } : {}),
       requestId: randomUUID(),
     });
   }
@@ -197,6 +222,18 @@ export function AdLibrarySearchPanel({
   const result = search?.result;
   const selected = result?.ads.find((ad) => adKey(ad) === selectedId) ?? result?.ads[0];
   const waiting = phase === "queued" || phase === "running";
+  const sources = result?.sources ?? [];
+  const submittedPlatform = search?.input.platform;
+  const selectedSource = sources.find((source) => source.platform === submittedPlatform);
+  const orderedSources = selectedSource
+    ? [selectedSource, ...sources.filter((source) => source !== selectedSource)]
+    : sources;
+  const searchedSources = submittedPlatform
+    ? sources.filter((source) => source === selectedSource)
+    : sources;
+  const searchedSuccessfully = searchedSources.some(
+    (source) => source.status === "live" && !source.pending,
+  );
 
   return (
     <>
@@ -259,10 +296,7 @@ export function AdLibrarySearchPanel({
             size="compact"
             variant="outline"
             type="button"
-            onClick={() => {
-              if (search.result) setSearch({ input: search.input, result: search.result });
-              else void submit(search.input);
-            }}
+            onClick={() => retrySearch(search)}
           >
             Try again
           </Button>
@@ -286,9 +320,11 @@ export function AdLibrarySearchPanel({
             <h2 id="ad-library-results" className="text-base font-semibold">
               Results for {result.query}
             </h2>
-            <span className="text-sm text-muted-foreground">
-              {result.ads.length} {result.ads.length === 1 ? "ad" : "ads"}
-            </span>
+            {(result.ads.length > 0 || (!waiting && searchedSuccessfully)) && (
+              <span className="text-sm text-muted-foreground">
+                {result.ads.length} {result.ads.length === 1 ? "ad" : "ads"}
+              </span>
+            )}
           </div>
           {selected ? (
             <div className="grid items-start gap-4 md:grid-cols-[minmax(16rem,1fr)_2fr]">
@@ -316,27 +352,31 @@ export function AdLibrarySearchPanel({
             </div>
           ) : !waiting ? (
             <p className="rounded-lg border p-4 text-sm text-muted-foreground">
-              No public ads matched this search. Check source availability below.
+              {searchedSuccessfully
+                ? "Sources that completed the search found no matching ads. Try another advertiser or domain."
+                : selectedSource?.note ||
+                  (sources.length > 0
+                    ? "The desktop could not verify results. Open a public library to search there directly."
+                    : "The desktop could not verify results.")}
             </p>
           ) : null}
-          {result.sources.length > 0 && (
+          {orderedSources.length > 0 && (
             <details
               className="rounded-lg border p-4"
               open={result.ads.length === 0 && !waiting ? true : undefined}
             >
               <summary className="cursor-pointer text-sm font-medium">Public sources</summary>
               <ul className="mt-3 divide-y">
-                {result.sources.map((source) => (
+                {orderedSources.map((source) => (
                   <li key={source.platform} className="space-y-1 py-2 text-sm">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <PublicLink url={source.url}>{source.name}</PublicLink>
-                      <span className="text-xs text-muted-foreground">
-                        {source.status === "live"
-                          ? "Live search"
-                          : source.status === "external"
-                            ? "Open public library"
-                            : "Unavailable"}
-                      </span>
+                      <Badge
+                        size="sm"
+                        variant={source.pending ? "secondary" : sourceStatus[source.status].variant}
+                      >
+                        {source.pending ? "Searching…" : sourceStatus[source.status].label}
+                      </Badge>
                     </div>
                     <p className="text-xs text-muted-foreground">{source.note}</p>
                   </li>

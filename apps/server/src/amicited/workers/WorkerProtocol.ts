@@ -35,6 +35,7 @@ const AdPlatform = Schema.Literals([
   "microsoft",
   "pinterest",
   "booking",
+  "linkedin",
 ]);
 const AdDiscoveryInput = Schema.Struct({
   query: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200)),
@@ -104,7 +105,7 @@ export const WorkerAssignment = Schema.Struct({
   task_id: Id,
   slot: Slot,
   kind: WorkerKind,
-  version: Schema.Literal(1),
+  version: Schema.Literals([1, 2]),
   estimated_reward_credits: Schema.optionalKey(Credits),
   expires_at: Schema.String,
   input: Schema.Struct({
@@ -114,7 +115,13 @@ export const WorkerAssignment = Schema.Struct({
     discovery: Schema.optionalKey(Schema.NullOr(AdDiscoveryInput)),
     scan: Schema.optionalKey(Schema.NullOr(ScanInput)),
   }),
-});
+}).check(
+  Schema.makeFilter(({ version, kind, input }) =>
+    input.discovery?.platform === "linkedin"
+      ? kind === "ads.discover" && version === 2
+      : version === 1,
+  ),
+);
 export type WorkerAssignment = typeof WorkerAssignment.Type;
 
 const WorkerResult = Schema.Union([

@@ -4,7 +4,7 @@ import type * as NodeNet from "node:net";
 import { chromium } from "playwright-core";
 import { describe, expect, it } from "vite-plus/test";
 
-import { adBrowserRequest } from "./AdBrowser.ts";
+import { adBrowserRequest, AdAccessDeniedError } from "./AdBrowser.ts";
 import type { Direction } from "./WorkerTransport.ts";
 
 describe("ad discovery Chromium network", () => {
@@ -21,7 +21,9 @@ describe("ad discovery Chromium network", () => {
         body: Buffer.concat(body).toString(),
         cookie: req.headers.cookie,
       });
-      if (url === "/redirect") {
+      if (url === "/denied") {
+        res.writeHead(403).end();
+      } else if (url === "/redirect") {
         res.writeHead(302, { location: "/target" }).end();
       } else if (url === "/large") {
         res
@@ -75,12 +77,14 @@ describe("ad discovery Chromium network", () => {
         expect(frame.subarray(0, 2).toString("hex")).toBe("ffd8");
         await expect(request(`${origin}/two`, { query: "Acme" })).resolves.toContain("Acme");
         await expect(request(`${origin}/redirect`)).rejects.toThrow("unavailable");
+        await expect(request(`${origin}/denied`)).rejects.toBeInstanceOf(AdAccessDeniedError);
         await expect(request(`${origin}/large`)).rejects.toThrow("download limit");
         await expect(request("http://127.0.0.1:1/blocked")).rejects.toThrow("permitted limits");
         expect(requests).toEqual([
           { url: "/one", method: "GET", body: "", cookie: undefined },
           { url: "/two", method: "POST", body: '{"query":"Acme"}', cookie: undefined },
           { url: "/redirect", method: "GET", body: "", cookie: undefined },
+          { url: "/denied", method: "GET", body: "", cookie: undefined },
           { url: "/large", method: "GET", body: "", cookie: undefined },
         ]);
         expect(ledger.upload).toBeGreaterThan(0);

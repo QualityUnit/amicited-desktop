@@ -48,6 +48,7 @@ const RPC_AGGREGATES = {
   "amicited.account.reopenSignIn": "amicited",
   "amicited.account.searchWorkspaces": "amicited",
   "amicited.account.removeWorkspace": "amicited",
+  "amicited.account.selectWorkspace": "amicited",
   "amicited.account.signOut": "amicited",
   "amicited.domains.older": "amicited",
   "amicited.domains.adopt": "amicited",

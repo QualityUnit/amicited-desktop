@@ -31,6 +31,7 @@ const Source = Schema.Struct({
   name: Schema.String,
   url: Schema.String,
   status: Schema.Literals(["live", "external", "unavailable"]),
+  pending: Schema.optionalKey(Schema.Boolean),
   note: Schema.String,
 });
 

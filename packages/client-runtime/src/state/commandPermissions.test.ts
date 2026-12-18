@@ -156,6 +156,7 @@ describe("command permissions", () => {
     "amicited.account.cancelSignIn",
     "amicited.account.reopenSignIn",
     "amicited.account.removeWorkspace",
+    "amicited.account.selectWorkspace",
     "amicited.account.signOut",
     "amicited.domains.adopt",
     "amicited.setup.write",

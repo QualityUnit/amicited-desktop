@@ -868,7 +868,9 @@ export class WorkerRuntime {
         registered_slots: registered,
         capabilities: [...new Set(revision.categories)]
           .filter((kind) => !isPersonalOnly(kind) || revision.personal)
-          .map((kind) => ({ kind, version: 1 })),
+          .flatMap((kind) =>
+            (kind === "ads.discover" ? [1, 2] : [1]).map((version) => ({ kind, version })),
+          ),
         max_input_bytes: maxInputBytes,
         submissions: pending.map((entry) => entry.submission),
         releases,

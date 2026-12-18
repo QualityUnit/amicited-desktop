@@ -1,3 +1,4 @@
+import { isMarketAdRequestAllowed } from "./AdProvidersMarket.ts";
 import {
   bookingOperation,
   bookingQuery,
@@ -37,6 +38,8 @@ export const metaFilters = {
 };
 
 export function isAdRequestAllowed(platform: string, rawUrl: string, body?: object): boolean {
+  if (platform === "linkedin")
+    return rawUrl.length <= 4096 && isMarketAdRequestAllowed(platform, rawUrl, body);
   if (!Object.hasOwn(origins, platform) || rawUrl.length > 4096) return false;
   try {
     const url = new URL(rawUrl);

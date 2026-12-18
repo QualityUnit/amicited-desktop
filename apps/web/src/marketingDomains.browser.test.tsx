@@ -36,6 +36,15 @@ import type { CloudWebsite } from "@amicited/cloud-client/rpc";
 import { pageCloudWebsites } from "@amicited/cloud-client/setup";
 import { act, render } from "../test/render";
 import { LIVE_REFRESH_MIN_INTERVAL_MS } from "./hooks/useLiveRefresh";
+type WorkspaceSearchReply =
+  | {
+      _tag: "Success";
+      value: {
+        workspaces: readonly { id: string; name: string; ownerEmail?: string }[];
+        nextCursor?: string;
+      };
+    }
+  | { _tag: "Failure" };
 const state = vi.hoisted(() => ({
   projectRoots: [] as string[],
   threadSelections: [] as unknown[],
@@ -51,7 +60,17 @@ const state = vi.hoisted(() => ({
   failSave: false,
   emptyDomains: false,
   detectedCms: "unknown" as Cms,
-  workspaces: [] as Array<{ id: string; name: string; plan: string; canCreateDomains?: boolean }>,
+  workspaces: [] as Array<{
+    id: string;
+    name: string;
+    plan: string;
+    ownerEmail?: string;
+    email?: string;
+    canCreateDomains?: boolean;
+  }>,
+  currentWorkspaceId: "test",
+  beforeWorkspaceSelect: null as null | ((id: string) => Promise<boolean>),
+  workspacePage: null as null | ((query: string, cursor?: string) => Promise<WorkspaceSearchReply>),
   loadWebsites: null as
     | null
     | ((
@@ -106,9 +125,13 @@ vi.mock("./localApi", async (original) => ({
     dialogs: { pickFolder: async () => state.folderPath },
   }),
 }));
-vi.mock("./amicited/amicitedAccount", async () => {
-  const { useEffect } = await import("react");
+vi.mock("./amicited/amicitedAccount", async (original) => {
+  const [{ useEffect }, { useSelectAmicitedWorkspace }] = await Promise.all([
+    import("react"),
+    original<typeof import("./amicited/amicitedAccount")>(),
+  ]);
   return {
+    useSelectAmicitedWorkspace,
     OlderWebsites: ({ onCount }: { onCount(count: number): void }) => {
       useEffect(() => onCount(0), [onCount]);
       return null;
@@ -120,7 +143,7 @@ vi.mock("./amicited/amicitedAccount", async () => {
       return {
         environmentId: "local",
         account: { workspaces, accountWide: true },
-        current: workspaces.find(({ id }) => id === "test"),
+        current: workspaces.find(({ id }) => id === state.currentWorkspaceId),
       };
     },
   };
@@ -166,6 +189,7 @@ vi.mock("./state/use-atom-command", () => ({
         destinationPath?: string;
         path?: string;
         query?: string;
+        cursor?: string;
         offset?: number;
         limit?: number;
       };
@@ -197,8 +221,31 @@ vi.mock("./state/use-atom-command", () => ({
           ? { _tag: "Success", value: pageCloudWebsites(loaded.value, input) }
           : loaded;
       }
+      if (command.label === "account:selectWorkspace") {
+        const workspaceId = input?.workspaceId;
+        if (
+          !workspaceId ||
+          (state.beforeWorkspaceSelect && !(await state.beforeWorkspaceSelect(workspaceId)))
+        ) {
+          return {
+            _tag: "Failure",
+            cause: Cause.fail(new Error("Could not select the workspace.")),
+          };
+        }
+        state.currentWorkspaceId = workspaceId;
+        return {
+          _tag: "Success",
+          value: {
+            state: "signed_in",
+            currentWorkspaceId: workspaceId,
+            signingIn: false,
+            workspaces: state.workspaces,
+          },
+        };
+      }
       if (command.label === "account:searchWorkspaces") {
         const term = input?.query?.trim().toLowerCase() ?? "";
+        if (state.workspacePage) return state.workspacePage(term, input?.cursor);
         return {
           _tag: "Success",
           value: {
@@ -752,6 +799,8 @@ function setupWebsitePicker() {
     { id: "side", name: "Side project", plan: "Starter" },
     { id: "test", name: "Acme", plan: "Free" },
   ];
+  state.currentWorkspaceId = "test";
+  state.beforeWorkspaceSelect = null;
   state.loadWebsites = null;
   state.cloudPrompts = [];
   state.importedWebsite = null;
@@ -759,6 +808,9 @@ function setupWebsitePicker() {
     [Symbol.dispose]() {
       state.emptyDomains = false;
       state.workspaces = [];
+      state.workspacePage = null;
+      state.currentWorkspaceId = "test";
+      state.beforeWorkspaceSelect = null;
       state.loadWebsites = null;
       state.cloudPrompts = [];
       state.importedWebsite = null;
@@ -849,7 +901,9 @@ it("loads five workspaces independently and retries only the failed group", asyn
   const current = screen.getByRole("region", { name: "Acme" });
   const other = screen.getByRole("region", { name: "Side project" });
   await expect.element(current.getByRole("heading")).toHaveTextContent("Acme · Free");
-  await expect.element(current.getByRole("button", { name: "Pick", exact: true })).toBeVisible();
+  await expect
+    .element(current.getByRole("button", { name: ownWebsite.hostname, exact: true }))
+    .toBeVisible();
   await expect.element(other.getByRole("status")).toHaveTextContent("Loading websites…");
   expect(load.mock.calls.map(([id]) => id)).toEqual(["test", "side", "third", "fourth", "fifth"]);
   failSide({ _tag: "Failure" });
@@ -861,8 +915,12 @@ it("loads five workspaces independently and retries only the failed group", asyn
     value: [{ ...otherWebsite, hostname: ownWebsite.hostname }],
   });
   await other.getByRole("button", { name: "Retry" }).click();
-  await expect.element(other.getByRole("button", { name: "Pick", exact: true })).toBeVisible();
-  await expect.element(current.getByRole("button", { name: "Pick", exact: true })).toBeVisible();
+  await expect
+    .element(other.getByRole("button", { name: ownWebsite.hostname, exact: true }))
+    .toBeVisible();
+  await expect
+    .element(current.getByRole("button", { name: ownWebsite.hostname, exact: true }))
+    .toBeVisible();
   expect(load.mock.calls.map(([id]) => id)).toEqual([
     "test",
     "side",
@@ -874,7 +932,7 @@ it("loads five workspaces independently and retries only the failed group", asyn
   expect(state.requests.filter((request) => request.label === "setup:cloud-prompts")).toEqual([]);
 });
 
-it("searches six workspaces and loads websites only for the chosen workspace", async () => {
+it("activates the chosen workspace before loading its websites", async () => {
   using _fixture = setupWebsitePicker();
   const { cache } = await import("./marketingDomainStore");
   const { MarketingSetupHost } = await import("./marketingSetup");
@@ -895,14 +953,246 @@ it("searches six workspaces and loads websites only for the chosen workspace", a
   expect(state.requests.filter((request) => request.label === "setup:cloud-websites")).toEqual([]);
   await screen.getByRole("textbox", { name: "Search workspaces" }).fill("side");
   await expect.element(workspaces.getByRole("button", { name: /Acme/ })).not.toBeInTheDocument();
-  await workspaces.getByRole("button", { name: /Side project/ }).click();
+  let confirmSelection!: (accepted: boolean) => void;
+  const selection = new Promise<boolean>((resolve) => {
+    confirmSelection = resolve;
+  });
+  state.beforeWorkspaceSelect = vi.fn(async () => selection).mockResolvedValueOnce(false);
+  const sideProject = workspaces.getByRole("button", { name: /Side project/ });
+  await sideProject.click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Could not open this workspace. Please try again.");
+  expect(state.currentWorkspaceId).toBe("test");
+  expect(state.requests.filter((request) => request.label === "setup:cloud-websites")).toEqual([]);
+  await sideProject.click();
+  await expect.element(sideProject).toBeDisabled();
+  expect(state.requests.filter((request) => request.label === "account:selectWorkspace")).toEqual([
+    { label: "account:selectWorkspace", workspaceId: "side" },
+    { label: "account:selectWorkspace", workspaceId: "side" },
+  ]);
+  expect(state.requests.filter((request) => request.label === "setup:cloud-websites")).toEqual([]);
+  await act(() => confirmSelection(true));
   await expect.element(screen.getByText("Side project · Starter", { exact: true })).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Pick", exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: otherWebsite.hostname, exact: true }))
+    .toBeVisible();
   expect(state.requests.filter((request) => request.label === "setup:cloud-websites")).toEqual([
     { label: "setup:cloud-websites", workspaceId: "side" },
   ]);
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect.element(screen.getByRole("heading", { name: "Pick a workspace" })).toBeVisible();
+});
+
+it.each(["setup", "dropdown"] as const)(
+  "keeps the %s workspace search stationary while scrolling loads the next page",
+  async (mode) => {
+    using _fixture = setupWebsitePicker();
+    const { cache } = await import("./marketingDomainStore");
+    const { MarketingSetupHost } = await import("./marketingSetup");
+    cache.clear();
+    const previousViewport = { width: window.innerWidth, height: window.innerHeight };
+    await using viewport = new AsyncDisposableStack();
+    viewport.defer(() => page.viewport(previousViewport.width, previousViewport.height));
+    await page.viewport(1024, 640);
+    const first = [
+      { id: "test", name: "Acme", ownerEmail: "fresh@acme.example" },
+      { id: "side", name: "Side project" },
+      { id: "page-3", name: "Personal Workspace", ownerEmail: "first@personal.example" },
+      { id: "page-4", name: "Personal Workspace", ownerEmail: "second@personal.example" },
+      ...Array.from({ length: 6 }, (_, index) => ({
+        id: `page-${index + 5}`,
+        name: `Paged workspace ${index + 5}`,
+      })),
+    ];
+    state.workspaces[0] = {
+      id: "side",
+      name: "Side project",
+      plan: "Starter",
+      ownerEmail: "old@side.example",
+      email: "viewer@side.example",
+    };
+    state.workspaces[1] = {
+      id: "test",
+      name: "Acme",
+      plan: "Free",
+      ownerEmail: "old@acme.example",
+    };
+    state.workspaces.push(...first.slice(2, 6).map((row) => ({ ...row, plan: "Free" })));
+    const next = [
+      { id: "personal-next", name: "Personal Workspace", ownerEmail: "third@personal.example" },
+      { id: "follow-up", name: "Workspace on next page" },
+    ];
+    const search = vi.fn(
+      async (_query: string, cursor?: string): Promise<WorkspaceSearchReply> => ({
+        _tag: "Success",
+        value: cursor ? { workspaces: next } : { workspaces: first, nextCursor: "next" },
+      }),
+    );
+    state.workspacePage = search;
+    await using screen = await render(
+      mode === "setup" ? <MarketingSetupHost /> : <NewDomainDialog open onOpenChange={() => {}} />,
+    );
+    if (mode === "dropdown")
+      await screen.getByRole("combobox", { name: "Workspace", exact: true }).click();
+    const field = page.getByRole(mode === "setup" ? "textbox" : "combobox", {
+      name: "Search workspaces",
+    });
+    const row = (name: RegExp) => page.getByRole(mode === "setup" ? "button" : "option", { name });
+    await expect.element(field).toBeVisible();
+    await expect.element(row(/Acme.*fresh@acme.example.*Free/)).toBeVisible();
+    await expect.element(row(/Personal Workspace.*first@personal.example/)).toBeInTheDocument();
+    await expect.element(row(/Personal Workspace.*second@personal.example/)).toBeInTheDocument();
+    await expect.element(row(/Side project.*Starter/)).toBeInTheDocument();
+    await expect.element(page.getByText(/old@|viewer@/)).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Show more workspaces" })).toBeVisible();
+    expect(search.mock.calls).toEqual([["", undefined]]);
+    const top = field.element().getBoundingClientRect().top;
+    const body = field.element().closest('[data-am="am-setup-body"]');
+    row(/Paged workspace 10/)
+      .element()
+      .scrollIntoView({ block: "nearest" });
+    await expect.element(row(/Workspace on next page/)).toBeInTheDocument();
+    await expect.element(row(/Personal Workspace.*third@personal.example/)).toBeInTheDocument();
+    if (mode === "setup") expect(body?.scrollTop).toBe(0);
+    expect(search.mock.calls).toEqual([
+      ["", undefined],
+      ["", "next"],
+    ]);
+    expect(field.element().getBoundingClientRect().top).toBeCloseTo(top);
+  },
+);
+
+it("keeps workspace pagination manual after an error and stops at a repeated cursor", async () => {
+  using _fixture = setupWebsitePicker();
+  const first = Array.from({ length: 10 }, (_, index) => ({
+    id: `page-${index}`,
+    name: `Workspace result ${index}`,
+  }));
+  const search = vi.fn(async (_query: string, cursor?: string): Promise<WorkspaceSearchReply> =>
+    cursor
+      ? { _tag: "Failure" }
+      : { _tag: "Success", value: { workspaces: first, nextCursor: "next" } },
+  );
+  state.workspacePage = search;
+  await using screen = await render(<NewDomainDialog open onOpenChange={() => {}} />);
+  await screen.getByRole("combobox", { name: "Workspace", exact: true }).click();
+  await page.getByRole("button", { name: "Show more workspaces" }).click();
+  await expect
+    .element(page.getByRole("alert").getByText("Couldn’t load more workspaces."))
+    .toBeVisible();
+  expect(search.mock.calls).toEqual([
+    ["", undefined],
+    ["", "next"],
+  ]);
+  search.mockImplementationOnce(async () => ({
+    _tag: "Success",
+    value: {
+      workspaces: [{ id: "manual", name: "Workspace loaded on retry" }],
+      nextCursor: "next",
+    },
+  }));
+  await page.getByRole("button", { name: "Show more workspaces" }).click();
+  await expect
+    .element(page.getByRole("option", { name: "Workspace loaded on retry" }))
+    .toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Show more workspaces" }))
+    .not.toBeInTheDocument();
+  expect(search.mock.calls).toEqual([
+    ["", undefined],
+    ["", "next"],
+    ["", "next"],
+  ]);
+});
+
+it("discards a workspace page that resolves after the search changes", async () => {
+  using _fixture = setupWebsitePicker();
+  let resolveStale!: (reply: WorkspaceSearchReply) => void;
+  const stale = new Promise<WorkspaceSearchReply>((resolve) => {
+    resolveStale = resolve;
+  });
+  const first = Array.from({ length: 10 }, (_, index) => ({
+    id: `page-${index}`,
+    name: `Workspace result ${index}`,
+  }));
+  const search = vi.fn(async (query: string, cursor?: string): Promise<WorkspaceSearchReply> => {
+    if (cursor) return stale;
+    return {
+      _tag: "Success",
+      value:
+        query === "new term"
+          ? { workspaces: [{ id: "new", name: "New search workspace" }] }
+          : { workspaces: first, nextCursor: "next" },
+    };
+  });
+  state.workspacePage = search;
+  await using screen = await render(<NewDomainDialog open onOpenChange={() => {}} />);
+  await screen.getByRole("combobox", { name: "Workspace", exact: true }).click();
+  await page.getByRole("button", { name: "Show more workspaces" }).click();
+  await vi.waitFor(() => expect(search).toHaveBeenLastCalledWith("", "next"));
+  await page.getByRole("combobox", { name: "Search workspaces" }).fill("new term");
+  await expect.element(page.getByRole("option", { name: "New search workspace" })).toBeVisible();
+  await act(() =>
+    resolveStale({
+      _tag: "Success",
+      value: { workspaces: [{ id: "old", name: "Old search workspace" }] },
+    }),
+  );
+  await expect
+    .element(page.getByRole("option", { name: "Old search workspace" }))
+    .not.toBeInTheDocument();
+  expect(search.mock.calls).toEqual([
+    ["", undefined],
+    ["", "next"],
+    ["new term", undefined],
+  ]);
+});
+
+it("selects a domain row once by keyboard and leaves disabled rows inactive", async () => {
+  const { WebsiteGroup } = await import("./amicited/SetupWebsitePicker");
+  const onPick = vi.fn();
+  const group = (pickDisabled: boolean) => (
+    <WebsiteGroup
+      workspace={{
+        id: "test",
+        name: "Acme",
+        plan: "Free",
+        email: "viewer@example.com",
+        userName: "Viewer",
+        access: "free",
+        sessionEnded: false,
+        attentionCount: 0,
+        websites: [],
+      }}
+      result={{
+        state: "loaded",
+        websites: [{ ...ownWebsite, brand: "Acme Brand" }],
+        total: 1,
+        term: "",
+      }}
+      grouped={false}
+      pickDisabled={pickDisabled}
+      onPick={onPick}
+      onRetry={() => {}}
+      onLoadMore={() => {}}
+    />
+  );
+  await using screen = await render(group(true));
+  const row = screen.getByRole("button", { name: `Acme Brand ${ownWebsite.hostname}` });
+  await expect.element(row).toBeDisabled();
+  const button = row.element();
+  if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a native domain button");
+  button.click();
+  expect(onPick).not.toHaveBeenCalled();
+  await screen.rerender(group(false));
+  await expect.element(row).toBeEnabled();
+  row.element().focus();
+  await userEvent.keyboard("{Enter}");
+  expect(onPick).toHaveBeenCalledExactlyOnceWith({ ...ownWebsite, brand: "Acme Brand" });
+  await expect
+    .element(screen.getByRole("button", { name: "Pick", exact: true }))
+    .not.toBeInTheDocument();
 });
 
 it("imports a website into its own workspace without switching and loads its prompts", async () => {
@@ -917,7 +1207,8 @@ it("imports a website into its own workspace without switching and loads its pro
   state.cloudPrompts = ["Which products should I compare?"];
   state.detectedCms = "webflow";
   await using screen = await render(<MarketingSetupHost />);
-  await screen.getByRole("button", { name: "Pick", exact: true }).click();
+  const websiteRow = screen.getByRole("button", { name: otherWebsite.hostname, exact: true });
+  await websiteRow.getByText(otherWebsite.hostname, { exact: true }).click();
   await expect.element(screen.getByText("Side project", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Webflow", { exact: true })).toBeVisible();
   state.detectedCms = "unknown";
@@ -957,7 +1248,9 @@ it("offers to use an existing website in another workspace and keeps the add for
     value: id === "side" ? [otherWebsite] : [],
   });
   await using screen = await render(<MarketingSetupHost />);
-  await expect.element(screen.getByRole("button", { name: "Pick", exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: otherWebsite.hostname, exact: true }))
+    .toBeVisible();
   await screen.getByRole("button", { name: "Add a new website" }).click();
   await expect
     .element(screen.getByRole("option", { name: "Add a local-only domain" }))
@@ -995,7 +1288,7 @@ it.each([true, false])(
     await expect.element(workspace.getByText("View only", { exact: true })).toBeVisible();
     if (canList) {
       await expect
-        .element(workspace.getByRole("button", { name: "Pick", exact: true }))
+        .element(workspace.getByRole("button", { name: ownWebsite.hostname, exact: true }))
         .toBeVisible();
     } else {
       await expect.element(workspace.getByRole("alert")).toBeVisible();

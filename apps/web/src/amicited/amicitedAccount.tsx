@@ -57,6 +57,10 @@ const signOut = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.account.signOut",
   label: "account:signOut",
 });
+const selectWorkspace = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  tag: "amicited.account.selectWorkspace",
+  label: "account:selectWorkspace",
+});
 const older = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.domains.older",
   label: "account:older",
@@ -93,6 +97,22 @@ export function useAmicitedAccount(
   const current = account?.workspaces.find((w) => w.id === account.currentWorkspaceId);
   return { account, current, environmentId };
 }
+export function useSelectAmicitedWorkspace(
+  environmentId: import("@t3tools/contracts").EnvironmentId | null,
+) {
+  const select = useAtomCommand(selectWorkspace, { reportFailure: false });
+  const canSelect = useAtomValue(
+    environmentId ? selectWorkspace.permissionAtom(environmentId) : noPermission,
+  );
+  return {
+    canSelect,
+    selectWorkspace: async (workspaceId: string) => {
+      if (!environmentId || !canSelect) return false;
+      const result = await select({ environmentId, input: { workspaceId } }).catch(() => undefined);
+      return result?._tag === "Success" && result.value.currentWorkspaceId === workspaceId;
+    },
+  };
+}
 function useAccountActions() {
   const state = useAmicitedAccount();
   const doAdd = useAtomCommand(add),
@@ -113,27 +133,34 @@ function useAccountActions() {
 export function AmicitedAccountGate({ children }: { children: ReactNode }) {
   const actions = useAccountActions();
   const readDomains = useEffectEvent(useAtomCommand(domains));
-  const [loadedWorkspaceId, setLoadedWorkspaceId] = useState<string | undefined>(undefined);
+  const [loadedAccountScope, setLoadedAccountScope] = useState<string>();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { account, current, environmentId } = actions;
   const currentId = account?.currentWorkspaceId;
+  const accountScope =
+    environmentId && account?.state === "signed_in" && current
+      ? JSON.stringify([environmentId, account.accountWide ? current.email : current.id])
+      : undefined;
   const needsWorkspaceEntry = pathname === "/ad-library" && (!current || current.sessionEnded);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A new sign-in invalidates the environment's domain cache.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Drop the environment's authorized domain cache when the account scope exits.
   useEffect(() => {
-    if (!environmentId) return;
-    publish(environmentId, []);
-    if (!currentId || needsWorkspaceEntry) return;
+    if (!environmentId || !accountScope) return;
+    return () => publish(environmentId, []);
+  }, [environmentId, accountScope]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh authorized domains without unmounting clients when the selected workspace changes.
+  useEffect(() => {
+    if (!environmentId || !currentId || !accountScope || needsWorkspaceEntry) return;
     let active = true;
     void readDomains({ environmentId, input: undefined }).then((r) => {
       if (active && r._tag === "Success") {
         publish(environmentId, r.value);
-        setLoadedWorkspaceId(currentId);
+        setLoadedAccountScope(accountScope);
       }
     });
     return () => {
       active = false;
     };
-  }, [environmentId, currentId, needsWorkspaceEntry]);
+  }, [environmentId, currentId, accountScope, needsWorkspaceEntry]);
   if (["/pair", "/connect-agent"].includes(pathname)) return children;
   if (!environmentId && pathname !== "/ad-library") return children;
   if (!account)
@@ -152,7 +179,7 @@ export function AmicitedAccountGate({ children }: { children: ReactNode }) {
       />
     );
   }
-  if (account.state === "signed_in" && currentId !== loadedWorkspaceId)
+  if (account.state === "signed_in" && accountScope !== loadedAccountScope)
     return (
       <main data-am="am-setup-loading">
         <WindowDragStrip />

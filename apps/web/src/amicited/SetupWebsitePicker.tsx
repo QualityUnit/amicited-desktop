@@ -29,6 +29,7 @@ import { SelectButton } from "../components/ui/select";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "../hooks/useLiveRefresh";
 import { useAtomCommand } from "../state/use-atom-command";
+import { observeIntersection } from "../lib/observeIntersection";
 import { useWorkspaceSearch } from "./workspaceSearch";
 import { DomainLogo, DomainName } from "./DomainLogo";
 
@@ -190,6 +191,23 @@ function ShowMoreButton({
   );
 }
 
+function observeWorkspacePage(
+  node: HTMLElement | null,
+  rootSelector: string,
+  search: ReturnType<typeof useWorkspaceSearch>,
+) {
+  if (!node || !search.canAutoLoadMore) return;
+  const root = node.closest(rootSelector);
+  if (!root) return;
+  return observeIntersection(
+    node,
+    (entry) => {
+      if (entry.isIntersecting) search.autoLoadMore();
+    },
+    { root },
+  );
+}
+
 export function WorkspacePicker({
   workspaces,
   onSelect,
@@ -202,59 +220,81 @@ export function WorkspacePicker({
   const [search, setSearch] = useState("");
   const remote = useWorkspaceSearch(search);
   const current = workspaces[0];
+  const fresh = new Map(remote.rows.map((row) => [row.id, row]));
+  const pinned = current && (fresh.get(current.id) ?? current);
   const shown = [
     // The current workspace may sort past the first page, so it leads the unsearched list.
-    ...(current && !search.trim() ? [current] : []),
+    ...(pinned && !search.trim() ? [pinned] : []),
     ...remote.rows.filter((row) => search.trim() || row.id !== current?.id),
-  ].map((row) => ({
-    id: row.id,
-    name: row.name,
-    detail: workspaces.find((workspace) => workspace.id === row.id)?.plan ?? "Workspace",
-  }));
+  ].map((row) => {
+    const saved = workspaces.find((workspace) => workspace.id === row.id);
+    return {
+      ...row,
+      ownerEmail: fresh.has(row.id) ? row.ownerEmail : saved?.ownerEmail,
+      plan: saved?.plan,
+    };
+  });
   return (
-    <section className="am-website-picker">
+    <section className="am-website-picker am-setup-workspace-picker">
       <Input
         aria-label="Search workspaces"
         placeholder="Search workspaces"
         value={search}
         onChange={(event) => setSearch(event.target.value)}
       />
-      {shown.length === 0 ? (
-        <p className="am-muted">
-          {remote.searching
-            ? "Searching workspaces…"
-            : remote.failed
-              ? "Couldn't load your workspaces."
-              : "No matching workspaces."}
-        </p>
-      ) : (
-        <ul className="am-website-list">
-          {shown.map((workspace) => (
-            <li key={workspace.id}>
-              <button
-                type="button"
-                className="am-website-row am-workspace-choice"
-                disabled={disabled}
-                onClick={() => onSelect(workspace.id)}
+      <div className="am-workspace-scroll">
+        {shown.length === 0 ? (
+          <p className="am-muted">
+            {remote.searching
+              ? "Searching workspaces…"
+              : remote.failed
+                ? "Couldn't load your workspaces."
+                : "No matching workspaces."}
+          </p>
+        ) : (
+          <ul className="am-website-list">
+            {shown.map((workspace, index) => (
+              <li
+                key={workspace.id}
+                ref={
+                  index === shown.length - 1
+                    ? (node) => observeWorkspacePage(node, ".am-workspace-scroll", remote)
+                    : undefined
+                }
               >
-                <span className="am-brand-avatar" aria-hidden="true">
-                  {workspace.name[0]?.toUpperCase()}
-                </span>
-                <span className="am-website-label">
-                  <strong>{workspace.name}</strong>
-                  <small>{workspace.detail}</small>
-                </span>
-                <ChevronRight aria-hidden="true" size={16} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {remote.hasMore && (
-        <ShowMoreButton onClick={remote.loadMore} loading={remote.loadingMore}>
-          Show more workspaces
-        </ShowMoreButton>
-      )}
+                <button
+                  type="button"
+                  className="am-website-row am-workspace-choice"
+                  disabled={disabled}
+                  onClick={() => onSelect(workspace.id)}
+                >
+                  <span className="am-brand-avatar" aria-hidden="true">
+                    {workspace.name[0]?.toUpperCase()}
+                  </span>
+                  <span className="am-website-label">
+                    <strong>{workspace.name}</strong>
+                    {workspace.ownerEmail && <small>{workspace.ownerEmail}</small>}
+                    {(workspace.plan || !workspace.ownerEmail) && (
+                      <small>{workspace.plan || "Workspace"}</small>
+                    )}
+                  </span>
+                  <ChevronRight aria-hidden="true" size={16} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {remote.hasMore && (
+          <ShowMoreButton onClick={remote.loadMore} loading={remote.loadingMore}>
+            Show more workspaces
+          </ShowMoreButton>
+        )}
+        {remote.loadMoreFailed && !remote.loadingMore && (
+          <p role="alert" className="am-muted">
+            Couldn’t load more workspaces.
+          </p>
+        )}
+      </div>
     </section>
   );
 }
@@ -277,11 +317,13 @@ export function WorkspaceSelect({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const remote = useWorkspaceSearch(query, { enabled: open });
+  const fresh = new Map(remote.rows.map((row) => [row.id, row]));
   const rows = [
     // The selected workspace may sort past the first page, so it leads the unsearched list.
-    ...(query.trim() ? [] : [current]),
+    ...(query.trim() ? [] : [fresh.get(current.id) ?? current]),
     ...remote.rows.filter((row) => query.trim() || row.id !== current.id),
   ];
+  const byId = new Map(rows.map((row) => [row.id, row]));
   const ids = rows.map((row) => row.id);
   return (
     <Combobox
@@ -295,7 +337,7 @@ export function WorkspaceSelect({
       }}
       value={current.id}
       onValueChange={(id) => {
-        const row = rows.find((candidate) => candidate.id === id);
+        const row = id ? byId.get(id) : undefined;
         if (row && row.id !== current.id) onChange(row);
       }}
     >
@@ -320,23 +362,51 @@ export function WorkspaceSelect({
               ? "Couldn't load your workspaces."
               : "No matching workspaces."}
         </ComboboxEmpty>
-        <ComboboxList>
-          {(id: string) => {
-            const row = rows.find((candidate) => candidate.id === id);
-            const plan = workspaces.find((workspace) => workspace.id === id)?.plan;
-            return (
-              <ComboboxItem key={id} value={id}>
-                <span className="truncate">{row?.name}</span>
-                {plan && <span className="text-xs text-muted-foreground">{plan}</span>}
-              </ComboboxItem>
-            );
-          }}
-        </ComboboxList>
+        <div className="am-workspace-dropdown">
+          <ComboboxList>
+            {(id: string) => {
+              const row = byId.get(id);
+              const saved = workspaces.find((workspace) => workspace.id === id);
+              const ownerEmail = fresh.has(id) ? fresh.get(id)?.ownerEmail : saved?.ownerEmail;
+              return (
+                <ComboboxItem
+                  key={id}
+                  value={id}
+                  ref={
+                    id === ids.at(-1)
+                      ? (node) =>
+                          observeWorkspacePage(node, '[data-slot="scroll-area-viewport"]', remote)
+                      : undefined
+                  }
+                >
+                  <span className="flex w-full min-w-0 items-center gap-2">
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate">{row?.name}</span>
+                      {ownerEmail && (
+                        <span className="text-xs break-all text-muted-foreground">
+                          {ownerEmail}
+                        </span>
+                      )}
+                    </span>
+                    {saved?.plan && (
+                      <span className="shrink-0 text-xs text-muted-foreground">{saved.plan}</span>
+                    )}
+                  </span>
+                </ComboboxItem>
+              );
+            }}
+          </ComboboxList>
+        </div>
         {remote.hasMore && (
-          <div className="border-t px-1 py-1">
+          <div className="shrink-0 border-t px-1 py-1">
             <ShowMoreButton onClick={remote.loadMore} loading={remote.loadingMore}>
               Show more workspaces
             </ShowMoreButton>
+            {remote.loadMoreFailed && !remote.loadingMore && (
+              <p role="alert" className="px-2 text-xs text-muted-foreground">
+                Couldn’t load more workspaces.
+              </p>
+            )}
           </div>
         )}
       </ComboboxPopup>
@@ -408,30 +478,35 @@ export function WebsiteGroup({
         (result.websites.length ? (
           <ul className="am-website-list">
             {result.websites.map((website) => (
-              <li className="am-website-row" key={`${workspace.id}:${website.hostname}`}>
-                <DomainLogo
-                  key={website.hostname}
-                  hostname={website.hostname}
-                  className="am-brand-logo"
-                  fallback={
-                    <span className="am-brand-avatar" aria-hidden="true">
-                      {(website.brand ?? website.hostname)[0]?.toUpperCase()}
-                    </span>
-                  }
-                />
-                <span className="am-website-label">
-                  {website.brand ? (
-                    <>
-                      <strong>{website.brand}</strong>
-                      <small>{website.hostname}</small>
-                    </>
-                  ) : (
-                    <strong>{website.hostname}</strong>
-                  )}
-                </span>
-                <Button type="button" disabled={pickDisabled} onClick={() => onPick(website)}>
-                  Pick
-                </Button>
+              <li key={`${workspace.id}:${website.hostname}`}>
+                <button
+                  type="button"
+                  className="am-website-row am-workspace-choice"
+                  disabled={pickDisabled}
+                  onClick={() => onPick(website)}
+                >
+                  <DomainLogo
+                    key={website.hostname}
+                    hostname={website.hostname}
+                    className="am-brand-logo"
+                    fallback={
+                      <span className="am-brand-avatar" aria-hidden="true">
+                        {(website.brand ?? website.hostname)[0]?.toUpperCase()}
+                      </span>
+                    }
+                  />
+                  <span className="am-website-label">
+                    {website.brand ? (
+                      <>
+                        <strong>{website.brand}</strong>
+                        <small>{website.hostname}</small>
+                      </>
+                    ) : (
+                      <strong>{website.hostname}</strong>
+                    )}
+                  </span>
+                  <ChevronRight aria-hidden="true" size={16} />
+                </button>
               </li>
             ))}
           </ul>

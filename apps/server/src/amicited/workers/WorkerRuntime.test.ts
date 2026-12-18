@@ -439,6 +439,56 @@ describe("desktop worker policy and queue", () => {
     await h.runtime.dispose();
   });
 
+  it("advertises both ad discovery versions and executes only the version supported by each provider", async () => {
+    const execute = vi.fn<WorkerBrowser["execute"]>(async () => ({ ads: [], unavailable: false }));
+    const discovery = (slot: number, version: number, platform: string) => ({
+      ...assignment(slot),
+      kind: "ads.discover",
+      version,
+      input: { url: "", html: "", discovery: { query: "Airbnb", platform } },
+    });
+    const h = harness({
+      execute,
+      exchange: async () => ({
+        ...exchangeResponse(),
+        assignments: [
+          discovery(1, 1, "linkedin"),
+          discovery(2, 2, "apple"),
+          { ...assignment(3), version: 2 },
+          discovery(4, 2, "linkedin"),
+          discovery(5, 1, "apple"),
+        ],
+      }),
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.update({
+      ...defaultWorkerSettings,
+      personal: true,
+      categories: [...defaultWorkerSettings.categories, "ads.discover"],
+      profiles: {
+        ...defaultWorkerSettings.profiles,
+        wifi: { ...defaultWorkerSettings.profiles.wifi, workers: 5 },
+      },
+    });
+    await h.runtime.tick();
+    expect(h.requests.find(({ path }) => path === "exchange")?.data).toMatchObject({
+      capabilities: [
+        ...defaultWorkerSettings.categories.map((kind) => ({ kind, version: 1 })),
+        { kind: "ads.discover", version: 1 },
+        { kind: "ads.discover", version: 2 },
+      ],
+    });
+    expect(execute.mock.calls.map(([job]) => job.assignment_id)).toEqual([id(4), id(5)]);
+
+    h.setExchange(async () => exchangeResponse());
+    h.advance(31_000);
+    await h.runtime.tick();
+    expect(h.requests.filter(({ path }) => path === "exchange").at(-1)?.data).toMatchObject({
+      releases: [id(1), id(2), id(3)],
+    });
+    await h.runtime.dispose();
+  });
+
   it("drains current execution on a capacity cut and drops an outstanding view when paused", async () => {
     const render = Promise.withResolvers<{ links: string[] }>();
     const capture = Promise.withResolvers<string>();

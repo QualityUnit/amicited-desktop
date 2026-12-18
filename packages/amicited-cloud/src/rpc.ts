@@ -120,9 +120,14 @@ export const CloudWebsitePage = Schema.Struct({
   total: Schema.Number,
   nextOffset: Schema.optionalKey(Schema.Number),
 });
-export const AccountWorkspace = Schema.Struct({
+const accountWorkspaceRowFields = {
   id: Schema.String,
   name: Schema.String,
+  ownerEmail: Schema.optionalKey(Schema.String),
+  canCreateDomains: Schema.optionalKey(Schema.Boolean),
+};
+export const AccountWorkspace = Schema.Struct({
+  ...accountWorkspaceRowFields,
   email: Schema.String,
   userName: Schema.String,
   avatarUrl: Schema.optionalKey(Schema.String),
@@ -130,7 +135,6 @@ export const AccountWorkspace = Schema.Struct({
   access: Schema.Literals(["free", "full", "unknown"]),
   sessionEnded: Schema.Boolean,
   attentionCount: Schema.Number,
-  canCreateDomains: Schema.optionalKey(Schema.Boolean),
   websites: Schema.Array(Schema.String),
   projectIds: Schema.optionalKey(Schema.Array(Schema.String)),
 });
@@ -163,13 +167,7 @@ export const cloudRpcs = [
   Rpc.make("amicited.account.searchWorkspaces", {
     payload: { query: Schema.String, cursor: Schema.optionalKey(Schema.String) },
     success: Schema.Struct({
-      workspaces: Schema.Array(
-        Schema.Struct({
-          id: Schema.String,
-          name: Schema.String,
-          canCreateDomains: Schema.optionalKey(Schema.Boolean),
-        }),
-      ),
+      workspaces: Schema.Array(Schema.Struct(accountWorkspaceRowFields)),
       nextCursor: Schema.optionalKey(Schema.String),
     }),
     error: DomainFailure,
@@ -178,6 +176,11 @@ export const cloudRpcs = [
     Rpc.make(`amicited.account.${method}`, { success: AccountStatus, error: DomainFailure }),
   ),
   Rpc.make("amicited.account.removeWorkspace", {
+    payload: { workspaceId: Schema.String },
+    success: AccountStatus,
+    error: DomainFailure,
+  }),
+  Rpc.make("amicited.account.selectWorkspace", {
     payload: { workspaceId: Schema.String },
     success: AccountStatus,
     error: DomainFailure,

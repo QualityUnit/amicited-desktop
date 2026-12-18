@@ -188,6 +188,7 @@ function metaMatch(
   advertiser: string,
   term: string,
   domain: string | null,
+  keywordMatch: boolean,
   visibleCard = false,
 ) {
   const hosts = [...new Set(links.map(metaLanding).filter((host) => host !== null))];
@@ -206,13 +207,27 @@ function metaMatch(
         );
       })
     : undefined;
-  if (!linkedBrand && !matchesName(advertiser, term)) return null;
+  if (!keywordMatch && !linkedBrand && !matchesName(advertiser, term)) return null;
   return { host: linkedBrand ?? (hosts.length === 1 ? hosts[0]! : null) };
 }
 
 function publicMetaCopy(value: unknown, maximum: number) {
   const copy = field(record(value)?.text ?? value, maximum);
   return /\{\{|\}\}/.test(copy) ? "" : copy;
+}
+
+function matchesMetaCopy(copy: string | null, queryWords: string) {
+  const copyWords = copy ? words(copy) : "";
+  return (
+    Boolean(queryWords) && copyWords !== queryWords && ` ${copyWords} `.includes(` ${queryWords} `)
+  );
+}
+
+function matchesMetaCreative(creative: Record<string, unknown>, queryWords: string) {
+  return (
+    matchesMetaCopy(publicMetaCopy(creative.body, 1024), queryWords) ||
+    matchesMetaCopy(publicMetaCopy(creative.title, 256), queryWords)
+  );
 }
 
 function metaEpoch(value: unknown) {
@@ -233,6 +248,7 @@ function preloadedMetaAds(
   domain: string | null,
 ) {
   const ads = new Map<string, ReturnType<typeof ad>>();
+  const queryWords = domain ? "" : words(term);
   for (const connection of connections) {
     for (const edge of limited(connection.edges, 100)) {
       const group = record(record(edge)?.node);
@@ -257,18 +273,26 @@ function preloadedMetaAds(
           const card = record(entry);
           return card ? [card] : [];
         });
+        const snapshotMatches = Boolean(queryWords) && matchesMetaCreative(snapshot, queryWords);
+        const keywordCard =
+          queryWords && !snapshotMatches
+            ? cards.find((entry) => matchesMetaCreative(entry, queryWords))
+            : undefined;
         const match = metaMatch(
           [snapshot.link_url, ...cards.map((entry) => entry.link_url)],
           advertiser,
           term,
           domain,
+          snapshotMatches || Boolean(keywordCard),
         );
         if (!match) continue;
         const creative = domain
           ? cards.find((entry) => matchesHost(metaLanding(entry.link_url), domain))
-          : cards[0];
+          : (keywordCard ?? cards[0]);
         const primary =
-          !domain || matchesHost(metaLanding(snapshot.link_url), domain) ? snapshot : creative;
+          domain && !matchesHost(metaLanding(snapshot.link_url), domain)
+            ? creative
+            : (keywordCard ?? snapshot);
         const text = publicMetaCopy(primary?.body, 1024) || publicMetaCopy(creative?.body, 1024);
         const title = publicMetaCopy(primary?.title, 256) || publicMetaCopy(creative?.title, 256);
         const format = field(snapshot.display_format, 64).toUpperCase();
@@ -383,19 +407,21 @@ export async function meta(request: ProviderRequest, term: string, domain: strin
     }
   }
   const ads = new Map<string, ReturnType<typeof ad>>();
+  const queryWords = domain ? "" : words(term);
   for (const card of [...cards].slice(0, 100)) {
     const { data, ids, advertiser } = details(card);
     const id = ids.values().next().value;
     if (!advertiser || !id || ads.has(id)) continue;
+    const text = visibleMetaCopy(card);
     const match = metaMatch(
       data.links.map((link) => metaHref(link)?.href),
       advertiser,
       term,
       domain,
+      !domain && matchesMetaCopy(text, queryWords),
       true,
     );
     if (!match) continue;
-    const text = visibleMetaCopy(card);
     const format = data.video ? "video" : data.image ? "image" : "ad";
     const formatLabel = { video: "Video ad", image: "Image ad", ad: "Ad" }[format];
     const suffix = ` · ${formatLabel} ${id}`;

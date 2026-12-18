@@ -1,4 +1,5 @@
 import * as NodeBuffer from "node:buffer";
+import * as Schema from "effect/Schema";
 import type { Page } from "playwright-core";
 
 import type { TransferBudget } from "./WorkerTransport.ts";
@@ -21,6 +22,13 @@ interface RequestPaused {
   responseErrorReason?: string;
   responseHeaders?: { name: string; value: string }[];
 }
+
+export class AdAccessDeniedError extends Schema.TaggedError<AdAccessDeniedError>()(
+  "AdAccessDeniedError",
+  {},
+) {}
+
+export const isAdAccessDenied = Schema.is(AdAccessDeniedError);
 
 export type AdRequest = (url: string, body?: object) => Promise<string>;
 
@@ -75,6 +83,7 @@ export async function adBrowserRequest(
       headers.reduce((size, { name, value }) => size + byteLength(name) + byteLength(value) + 4, 4),
       "download",
     );
+    if (status === 403) throw new AdAccessDeniedError();
     if (
       status !== 200 ||
       event.responseErrorReason ||

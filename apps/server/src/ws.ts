@@ -2056,6 +2056,11 @@ export const layerWsRpc = (
             try: () => cloud.account!.removeWorkspace(workspaceId),
             catch: () => new DomainFailure({ message: "Could not remove workspace." }),
           }),
+        "amicited.account.selectWorkspace": ({ workspaceId }) =>
+          Effect.tryPromise({
+            try: () => cloud.account!.selectWorkspace(workspaceId),
+            catch: () => new DomainFailure({ message: "Could not switch workspaces." }),
+          }),
         "amicited.account.signOut": () =>
           Effect.tryPromise({
             try: () => cloud.account!.signOut(),
