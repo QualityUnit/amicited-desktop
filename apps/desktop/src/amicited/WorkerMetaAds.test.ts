@@ -88,6 +88,29 @@ it("rejects the obsolete displayed-tab shortcut even with a valid worker documen
   expect(contents.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled();
 });
 
+it("keeps all visible query words in Meta copy without treating query echoes or domains as matches", async () => {
+  const search = async (term: string) => {
+    const url = queryUrl.replace("Airbnb", encodeURIComponent(term));
+    const { reader, contents } = setup({ url });
+    const links = [{ href: "/publisher/", label: "Small Publisher" }];
+    contents.executeJavaScriptInIsolatedWorld.mockResolvedValue({
+      url,
+      cards: [
+        { id: "12345001", links, text: "Our books are CUSTOMIZED for children" },
+        { id: "12345002", links, text: "Customized books" },
+        { id: "12345003", links, text: "Customized bookshelves for children" },
+        { id: "12345004", links, text: "Read about publisher.com today" },
+      ],
+    });
+    return (await reader(url, url)).html;
+  };
+  const html = await search("customized books");
+  expect(html).toContain("Our books are CUSTOMIZED for children");
+  expect(html).not.toContain("12345002");
+  expect(html).not.toContain("12345003");
+  expect(await search("publisher.com")).toBe("");
+});
+
 it("exports validated ad fields as escaped inert HTML", async () => {
   const { reader, contents } = setup({ url: browserUrl });
   contents.executeJavaScriptInIsolatedWorld.mockResolvedValue({

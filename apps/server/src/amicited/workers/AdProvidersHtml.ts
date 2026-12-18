@@ -219,9 +219,9 @@ function publicMetaCopy(value: unknown, maximum: number) {
 
 function matchesMetaCopy(copy: string | null, queryWords: string) {
   const copyWords = copy ? words(copy) : "";
-  return (
-    Boolean(queryWords) && copyWords !== queryWords && ` ${copyWords} `.includes(` ${queryWords} `)
-  );
+  if (!queryWords || !copyWords || copyWords === queryWords) return false;
+  const tokens = new Set(copyWords.split(" "));
+  return queryWords.split(" ").every((term) => tokens.has(term));
 }
 
 function matchesMetaCreative(creative: Record<string, unknown>, queryWords: string) {

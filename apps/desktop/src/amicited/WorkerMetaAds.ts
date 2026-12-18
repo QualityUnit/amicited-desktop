@@ -218,6 +218,7 @@ const escape = (value: string) =>
 function inertHtml(rows: unknown, query: string) {
   if (!Array.isArray(rows)) return "";
   const queryWords = words(query);
+  const terms = queryWords.split(" ");
   const expectedWords = ` ${queryWords} `;
   const requestedHost = query.toLowerCase().replace(/^www\./, "");
   const domainQuery = DNS_HOST.test(requestedHost);
@@ -251,13 +252,23 @@ function inertHtml(rows: unknown, query: string) {
     }
     if (advertisers.size !== 1) continue;
     const [href, advertiser] = advertisers.entries().next().value!;
+    const body = typeof text === "string" ? text.slice(0, 1024) : "";
+    const bodyWords = words(body);
+    const tokens = new Set(bodyWords.split(" "));
+    const matchesCopy =
+      !domainQuery &&
+      queryWords.length > 0 &&
+      bodyWords !== queryWords &&
+      !/\{\{|\}\}/.test(body) &&
+      terms.every((term) => tokens.has(term));
     if (
+      !matchesCopy &&
       !` ${words(advertiser)} `.includes(expectedWords) &&
       ![...destinations].some(matchesDestination)
     )
       continue;
     ids.add(id);
-    const copy = typeof text === "string" ? escape(text.slice(0, 1024)) : "";
+    const copy = escape(body);
     const date = typeof started === "string" && STARTED.test(started) ? `<p>${started}</p>` : "";
     const media = `${video === true ? "<video></video>" : ""}${image === true ? "<img>" : ""}`;
     const landing = [...destinations]

@@ -434,7 +434,7 @@ describe("desktop public ad discovery", () => {
     });
   });
 
-  it("matches whole keyword phrases only in visible Meta creative copy", async () => {
+  it("matches all whole keywords in one visible Meta creative regardless of order", async () => {
     const request = vi.fn(
       async () => `<main>
       <nav>Help Desk</nav><input value="help desk">
@@ -443,7 +443,7 @@ describe("desktop public ad discovery", () => {
       <article><span>Library ID: 12345003</span><a href="/acme/">Acme Support</a><p data-ad-preview="message" hidden>Your help desk in one place.</p></article>
       <article><span>Library ID: 12345004</span><a href="/acme/">Acme Support</a><p data-ad-preview="message">Help desk</p></article>
       <article><span>Library ID: 12345005</span><a href="/acme/">Acme Support</a><p>Browse help desk results</p></article>
-      <article><span>Library ID: 12345006</span><a href="/acme/">Acme Support</a><p data-ad-preview="message">Get help instantly at your desk</p></article>
+      <article><span>Library ID: 12345006</span><a href="/acme/">Acme Support</a><p data-ad-preview="message">At your desk, get help instantly</p></article>
     </main>`,
     );
     expect(await discoverAds({ platform: "meta", query: "help desk" }, request)).toEqual({
@@ -454,6 +454,7 @@ describe("desktop public ad discovery", () => {
           ad_id: "12345001",
           text: "Run your HELP‑DESK from one place.",
         }),
+        expect.objectContaining({ ad_id: "12345006", text: "At your desk, get help instantly" }),
       ],
     });
     expect(request).toHaveBeenCalledTimes(1);
