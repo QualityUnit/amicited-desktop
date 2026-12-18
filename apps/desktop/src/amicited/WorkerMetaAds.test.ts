@@ -627,3 +627,62 @@ it("accepts Meta's explicit empty Page heading only with an uncontested page and
     expect(await readFixture(pageUrl, fixture)).not.toContain('data-ad-coverage="complete"');
   }
 });
+
+it("reads only active verified versions in the parent Page's public summary dialog", async () => {
+  const parent = confirmedCard(12345701);
+  const group = parent.replace(
+    "</article>",
+    `<div>4 ads use this creative and text</div>
+    <div role="button" onclick="document.getElementById('summary').hidden=false">See summary details</div></article>`,
+  );
+  const fixture = `<h1>~4 results</h1>${group}
+    <div id="summary" role="dialog" hidden>Summary Data
+      <div role="button" onclick="this.parentElement.hidden=true">Close</div>
+      <span>4 ad versions</span>${parent}${confirmedCard(12345702)}
+      ${confirmedCard(12345703, pageId, "Inactive")}${confirmedCard(12345704, "20531316729")}
+    </div>`;
+  const html = await readFixture(pageUrl, fixture, { excludeIds: ["12345701"] });
+  expect(idsIn(html)).toEqual(["12345702"]);
+  expect(html).toContain('data-ad-coverage="partial"');
+  expect(
+    idsIn(await readFixture(pageUrl, fixture.replace(parent, confirmedCard(12345705)))),
+  ).toEqual(["12345701"]);
+  expect(
+    idsIn(
+      await readFixture(
+        pageUrl,
+        fixture.replace('<div role="button"', '<a href="#" role="button"'),
+      ),
+    ),
+  ).toEqual(["12345701"]);
+});
+
+it("waits for dismissal before opening another group and prioritizes unseen versions on resume", async () => {
+  const group = (id: number) => {
+    const parent = confirmedCard(id);
+    return (
+      parent.replace(
+        "</article>",
+        `<div>2 ads use this creative and text</div>
+      <div role="button" onclick="document.getElementById('summary${id}').hidden=false">See summary details</div></article>`,
+      ) +
+      `<div id="summary${id}" role="dialog" hidden>Summary Data
+        <div role="button" onclick="window.postMessage('${id}', '*')">Close</div>
+        <span>2 ad versions</span>${parent}${confirmedCard(id + 1)}
+      </div>`
+    );
+  };
+  const fixture = `<h1>~4 results</h1>${group(12345701)}${group(12345703)}
+    <script>window.onmessage = event => document.getElementById('summary' + event.data).hidden = true</script>`;
+  expect(idsIn(await readFixture(pageUrl, fixture))).toEqual([
+    "12345701",
+    "12345703",
+    "12345702",
+    "12345704",
+  ]);
+  expect(
+    idsIn(
+      await readFixture(pageUrl, fixture, { excludeIds: ["12345701", "12345702", "12345703"] }),
+    ),
+  ).toEqual(["12345704"]);
+});

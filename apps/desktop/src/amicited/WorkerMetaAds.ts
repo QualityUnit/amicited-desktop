@@ -120,6 +120,7 @@ async function readPublicCards(
   previousLastId: string | undefined,
   waitMs: number,
   pageMode: boolean,
+  summaryId?: string,
 ) {
   if (location.href !== expectedUrl) return null;
   const marker = /^Library\s+ID\s*:\s*(\d{5,24})$/i;
@@ -314,18 +315,96 @@ async function readPublicCards(
     if (!grew || location.href !== expectedUrl)
       return { url: location.href, cards: [], ...pageSignals() };
   }
+  const control = (root: Element, label: string) =>
+    Array.from(root.querySelectorAll<HTMLDivElement>('div[role="button"]')).find(
+      (button) =>
+        !button.closest(
+          `a,form,button,[href],${copySelector},[data-ad-preview=cta],[data-ad-comet-preview=cta]`,
+        ) &&
+        !button.querySelector('a,button,input,[role="button"]') &&
+        isShown(button, true) &&
+        clean(button.innerText) === label,
+    );
+  const summaryGroup = (card: Element) => {
+    if (!(card instanceof HTMLElement) || card.closest('[role="dialog"]')) return;
+    const count = Number(
+      /\b([2-9]|[1-9]\d{1,2}) ads use this creative and text\b/.exec(clean(card.innerText))?.[1],
+    );
+    if (!count) return;
+    const button = control(card, "See summary details");
+    if (button) return { count, button };
+  };
+  const waitForDialog = (ready: () => boolean) =>
+    new Promise<void>((resolve) => {
+      const finish = () => {
+        observer.disconnect();
+        window.clearTimeout(timer);
+        resolve();
+      };
+      const check = () => {
+        if (location.href !== expectedUrl || ready()) finish();
+      };
+      const observer = new MutationObserver(check);
+      const timer = window.setTimeout(finish, waitMs);
+      observer.observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true,
+      });
+      check();
+    });
+  const closeSummary = async (item: HTMLElement) => {
+    control(item, "Close")?.click();
+    await waitForDialog(() => !item.isConnected || !isShown(item));
+  };
+  let dialog: HTMLElement | undefined;
+  if (summaryId) {
+    const marker = markerMatching((id) => id === summaryId);
+    const parent = marker && cardElement(marker);
+    const group = pageMode && parent && summaryGroup(parent);
+    if (!group || location.href !== expectedUrl) return null;
+    const findSummary = () =>
+      Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).find(
+        (item) => isShown(item) && clean(item.innerText).startsWith("Summary Data "),
+      );
+    if (findSummary()) return null;
+    group.button.click();
+
+    let ready = false;
+    await waitForDialog(() => {
+      const item = findSummary();
+      if (!item) return false;
+      const count = Number(/\b(\d+) ad versions\b/.exec(clean(item.innerText))?.[1]);
+      const ids = new Set(Array.from(item.querySelectorAll("span"), markerId).filter(Boolean));
+      if (group.count === count && ids.size === count && control(item, "Close")) {
+        ready = true;
+        return true;
+      }
+      return false;
+    });
+    dialog = ready ? findSummary() : undefined;
+    if (!dialog || location.href !== expectedUrl) {
+      if (location.href === expectedUrl) {
+        const open = findSummary();
+        if (open) await closeSummary(open);
+      }
+      return null;
+    }
+  }
+  const visibleSpans = dialog?.getElementsByTagName("span") ?? spans;
   const cards = [];
   let last: Element | undefined;
   for (
     let index = 0;
-    index < Math.min(spans.length, spanLimit) && cards.length < maxCards;
+    index < Math.min(visibleSpans.length, spanLimit) && cards.length < maxCards;
     index++
   ) {
-    const span = spans[index]!;
+    const span = visibleSpans[index]!;
     const id = markerId(span);
     if (!id || seen.has(id)) continue;
     const card = cardElement(span);
-    if (!card) continue;
+    if (!card || (dialog && !dialog.contains(card))) continue;
     const cardSpans = card.getElementsByTagName("span");
     if (cardSpans.length > 600) continue;
     if (
@@ -456,6 +535,7 @@ async function readPublicCards(
     last = card;
     cards.push({
       id,
+      versions: pageMode && !dialog && active === true ? summaryGroup(card)?.count : undefined,
       links: [...links.values()],
       jointSponsors: jointSponsorPairs.length === 1 ? jointSponsorPairs[0] : undefined,
       bodies,
@@ -466,6 +546,14 @@ async function readPublicCards(
       image: images.length > 0,
       previews,
     });
+  }
+  if (dialog) {
+    await closeSummary(dialog);
+    if (!cards.some((item) => item.id === summaryId && item.active === true)) return null;
+    return {
+      url: location.href,
+      cards: cards.filter((item) => item.active === true && item.id !== summaryId),
+    };
   }
   return {
     url: location.href,
@@ -938,7 +1026,10 @@ export async function readWorkerMetaAds(
   const navigated = (event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>) => {
     if (event.isMainFrame) detached();
   };
-  const deadlineReached = () => abort.abort();
+  const deadlineReached = () => {
+    stop = "timeout";
+    abort.abort();
+  };
   const scrollBudget = AbortSignal.timeout(SCROLL_BUDGET_MS);
   const timeout = AbortSignal.timeout(META_AD_DOM_READ_TIMEOUT_MS);
   timeout.addEventListener("abort", deadlineReached, { once: true });
@@ -952,6 +1043,7 @@ export async function readWorkerMetaAds(
       ),
       (async () => {
         const seen = new Set<string>();
+        const groups: { id: string; versions: number }[] = [];
         let lastId: string | undefined;
         for (let index = 0; index < MAX_SNAPSHOTS; index++) {
           if (abort.signal.aborted || !isCurrent()) return finish();
@@ -1027,6 +1119,19 @@ export async function readWorkerMetaAds(
             break;
           }
           appendCards(cards, query ?? "", output, pageId, excluded, listedSponsor);
+          if (pageId) {
+            for (const card of cards) {
+              const { id, versions } = object(card);
+              if (
+                typeof versions === "number" &&
+                Number.isSafeInteger(versions) &&
+                versions > 1 &&
+                typeof id === "string" &&
+                output.verified.has(id)
+              )
+                groups.push({ id, versions });
+            }
+          }
           if (snapshot.more !== true) stop = "repeated";
           if (
             snapshot.more !== true ||
@@ -1034,6 +1139,43 @@ export async function readWorkerMetaAds(
             output.articles.size >= MAX_AD_DISCOVERY_RESULTS
           )
             break;
+        }
+        if (pageId && !output.scopeConflict) {
+          let priorVariants = Array.from(excluded).filter((id) => !seen.has(id)).length;
+          let cursor = 0;
+          while (cursor < groups.length && priorVariants >= groups[cursor]!.versions - 1) {
+            priorVariants -= groups[cursor]!.versions - 1;
+            cursor++;
+          }
+          const ordered = groups.slice(cursor).concat(groups.slice(0, cursor));
+          for (const { id } of ordered.slice(0, 40)) {
+            if (
+              abort.signal.aborted ||
+              !isCurrent() ||
+              output.capped ||
+              output.articles.size >= MAX_AD_DISCOVERY_RESULTS
+            )
+              break;
+            const args = JSON.stringify([
+              url,
+              MAX_CARDS_PER_SNAPSHOT,
+              [],
+              null,
+              SCROLL_WAIT_MS,
+              true,
+              id,
+            ]);
+            const raw: unknown = await contents.executeJavaScriptInIsolatedWorld(WORLD_ID, [
+              { code: `(${script})(...${args})` },
+            ]);
+            if (abort.signal.aborted || !isCurrent()) return finish();
+            const summary = object(raw);
+            if (summary.url !== url || !Array.isArray(summary.cards)) {
+              output.missingEvidence = true;
+              continue;
+            }
+            appendCards(summary.cards, "", output, pageId, excluded, listedSponsor);
+          }
         }
         return finish();
       })(),
