@@ -579,3 +579,51 @@ it("verifies an exact advertiser heading on an admitted Page only when every vis
     idsIn(await readFixture(pageUrl, nikeHeading + first + "<h2>Suggested ads</h2>" + second)),
   ).toEqual([]);
 });
+
+it("attributes an explicit partnership to either listed sponsor without trusting unrelated ads", async () => {
+  const title = '<a href="/nike/"><div role="heading" aria-level="1">Nike</div></a>';
+  const nike = '<a href="/nike/">Nike</a>';
+  const partner = '<a href="/partner/">Partner</a>';
+  const card = (id: number, sponsors: string) =>
+    confirmedCard(id).replace(`<a href="/profile.php?id=${pageId}">Example Page</a>`, sponsors);
+  const partnerCard = (id: number, sponsors: string) =>
+    card(id, `<div><span>${sponsors}</span> Sponsored</div>`);
+  const fixture =
+    title +
+    '<div role="heading">~27 results</div>' +
+    card(12345701, nike) +
+    partnerCard(12345702, partner + " with " + nike) +
+    partnerCard(12345703, nike + " with " + partner);
+  const result = await readFixture(pageUrl, fixture);
+  expect(idsIn(result)).toEqual(["12345701", "12345702", "12345703"]);
+  expect(result).toContain('data-ad-coverage="partial"');
+  expect(result).toContain('data-ad-reported-total="27"');
+  expect(
+    idsIn(
+      await readFixture(
+        pageUrl,
+        fixture + partnerCard(12345704, partner + ' with <a href="/other/">Other</a>'),
+      ),
+    ),
+  ).toEqual([]);
+  expect(idsIn(await readFixture(pageUrl, fixture + card(12345705, nike + partner)))).toEqual([]);
+});
+
+it("accepts Meta's explicit empty Page heading only with an uncontested page and no ad evidence", async () => {
+  const title = '<a href="/nike/"><div role="heading" aria-level="1">Nike</div></a>';
+  const none = '<div role="heading">No ads match your search criteria</div>';
+  const result = await readFixture(pageUrl, title + none);
+  expect(result).toContain(
+    'data-ad-coverage="complete" data-ad-stop="exhausted" data-ad-has-more="false" data-ad-reported-total="0"',
+  );
+  for (const fixture of [
+    none,
+    title + "<div hidden>" + none + "</div>",
+    title + none + "<span>Library ID: 12345701</span>",
+    title + none + "<h2>Suggested ads</h2>",
+    title + none + '<div role="heading">~27 results</div>',
+    title + "<article>" + none + "</article>",
+  ]) {
+    expect(await readFixture(pageUrl, fixture)).not.toContain('data-ad-coverage="complete"');
+  }
+});

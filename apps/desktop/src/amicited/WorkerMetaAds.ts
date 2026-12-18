@@ -177,7 +177,16 @@ async function readPublicCards(
       .slice(0, 40)
       .filter((element) => !element.closest("article,[role=article]") && isShown(element))
       .map((element) => shownText(element, 100));
-    const total = labels
+    const headings = Array.from(document.querySelectorAll('[role="heading"]'))
+      .slice(0, 40)
+      .filter(
+        (element) => !element.closest("article,[role=article],[role=dialog]") && isShown(element),
+      )
+      .map((element) => shownText(element, 100));
+    const approximate = headings.filter((label) =>
+      /^(?:~|About )[0-9][0-9,]{0,12} results?$/i.test(label),
+    );
+    const total = [...labels, ...approximate]
       .map((label) => /^(~|About )?([0-9][0-9,]{0,12}) results?$/i.exec(label))
       .find((value) => value !== null);
     const headerLinks = Array.from(
@@ -220,6 +229,11 @@ async function readPublicCards(
           ),
       );
     return {
+      explicitEmpty:
+        headings.includes("No ads match your search criteria") &&
+        !headings.some((label) => /[0-9] results?$/i.test(label)) &&
+        spans.length <= spanLimit &&
+        !markerMatching(() => true),
       headingSponsors,
       suggestions,
       empty: labels.some((label) =>
@@ -756,9 +770,8 @@ function appendCards(
     const numericPage = advertiserIds.size === 1 ? advertiserIds.values().next().value : undefined;
     const matchesListing = Boolean(
       listedSponsor &&
-      advertisers.size === 1 &&
-      sponsor?.[0] === listedSponsor[0] &&
-      sponsor[1] === listedSponsor[1] &&
+      sponsor &&
+      advertisers.get(listedSponsor[0]) === listedSponsor[1] &&
       (advertiserIds.size === 0 || numericPage === pageId) &&
       active !== false,
     );
@@ -971,6 +984,20 @@ export async function readWorkerMetaAds(
             )
               output.scopeConflict = true;
             listedSponsor ??= sponsor;
+            if (
+              snapshot.explicitEmpty === true &&
+              listedSponsor &&
+              !output.scopeConflict &&
+              !seen.size &&
+              !excluded.size &&
+              reportedTotal === undefined &&
+              snapshot.reportedTotal === undefined
+            ) {
+              headerVerified = true;
+              reportedTotal = 0;
+              exactTotal = true;
+              empty = true;
+            }
             empty ||= snapshot.empty === true;
             ended ||= snapshot.ended === true;
             const total = snapshot.reportedTotal;
