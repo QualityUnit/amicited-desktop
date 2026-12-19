@@ -902,6 +902,7 @@ export default function Sidebar({
   routeReveal,
   renderProjectFolder,
   resolveThreadLocation,
+  resolveWorkingDomain,
   resolveProjectFolders,
   onNewDomain,
   headerActions,
@@ -916,6 +917,7 @@ export default function Sidebar({
   resolveProjectFolders?: (
     groups: ReturnType<typeof useSidebarProjectGroups>,
   ) => ReturnType<typeof useSidebarProjectGroups>;
+  resolveWorkingDomain?: (thread: EnvironmentThreadShell) => string | undefined;
   resolveThreadLocation?: (thread: EnvironmentThreadShell) => string | null | undefined;
   renderProjectFolder?: (
     props: React.ComponentProps<typeof SidebarProjectFolderHeader>,
@@ -3408,6 +3410,9 @@ export default function Sidebar({
                             }
                             thread={thread}
                             variant={rowVariant}
+                            workingDomain={
+                              section === "working" ? resolveWorkingDomain?.(thread) : undefined
+                            }
                             locationLabel={resolveThreadLocation?.(thread)}
                             navigationParent={
                               folderRow ??

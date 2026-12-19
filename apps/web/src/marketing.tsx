@@ -822,6 +822,9 @@ function MarketingHistory({
           );
         }}
         onNewDomain={() => setNewProjectOpen(true)}
+        resolveWorkingDomain={(thread) =>
+          domainForChatProject(domains.rows, thread.projectId)?.hostname
+        }
         resolveThreadLocation={(thread) => {
           const folder = domainForChatProject(domains.rows, thread.projectId)?.siteFiles;
           const location = thread.worktreePath ?? folder;
