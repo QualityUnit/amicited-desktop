@@ -25,19 +25,22 @@ vi.mock("@amicited/tools/public-address", async (importOriginal) => {
   return {
     ...actual,
     checkedAddresses: (host: string, signal?: AbortSignal) =>
-      host === "scan.example.com"
+      ["scan.example.com", "other.example.com", "scan.example.org"].includes(host)
         ? Promise.resolve([{ address: "127.0.0.1", family: 4 }])
         : actual.checkedAddresses(host, signal),
   };
 });
 
 it("scans only the assigned public page and returns complete, conditional, and bounded results", async () => {
+  let clock = 0;
+  const time = vi.spyOn(performance, "now").mockImplementation(() => clock);
   const gotSlowRequest = Promise.withResolvers<void>();
   const requests: { path: string; headers: NodeHttp.IncomingHttpHeaders }[] = [];
   const page = (html: string) => `<!doctype html><html><body>${html}</body></html>`;
   const site = NodeHttp.createServer((request, response) => {
     const path = request.url ?? "";
     requests.push({ path, headers: request.headers });
+    if (path !== "/page?keep=a%2Bb") clock += 15_000;
     switch (path) {
       case "/page?keep=a%2Bb":
         response
@@ -150,7 +153,31 @@ it("scans only the assigned public page and returns complete, conditional, and b
       etag: '"fresh"',
       last_modified: "Wed, 21 Oct 2015 07:28:00 GMT",
     });
-    expect(first.download_bytes).toBe(received);
+    const duplicate = new AbortController();
+    const reachedGate = Promise.withResolvers<void>();
+    const sibling = scanPartnerPage(
+      "http://other.example.com/early",
+      {},
+      duplicate.signal,
+      {
+        speed: () => null,
+        charge: async () => reachedGate.resolve(),
+      },
+      () => undefined,
+    );
+    await reachedGate.promise;
+    const parallel = await scanPartnerPage(
+      "http://scan.example.org/parallel",
+      {},
+      signal,
+      budget,
+      () => undefined,
+    );
+    expect(parallel.scan_status).toBe("complete");
+    duplicate.abort(new Error("Paused"));
+    await expect(sibling).rejects.toThrow("Paused");
+    expect(requests.map(({ path }) => path)).toEqual(["/page?keep=a%2Bb", "/parallel"]);
+    expect(first.download_bytes + parallel.download_bytes).toBe(received);
     expect(first.links).toHaveLength(72);
     expect(first.links.slice(0, 2)).toEqual([
       {
@@ -253,6 +280,7 @@ it("scans only the assigned public page and returns complete, conditional, and b
     await cancelled;
     expect(requests.map(({ path }) => path)).toEqual([
       "/page?keep=a%2Bb",
+      "/parallel",
       "/with-base",
       "/unchanged",
       "/unchanged",
@@ -267,6 +295,7 @@ it("scans only the assigned public page and returns complete, conditional, and b
       "/slow",
     ]);
   } finally {
+    time.mockRestore();
     site.closeAllConnections();
     await new Promise<void>((resolve) => site.close(() => resolve()));
   }

@@ -1,6 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off -- Pin the Node socket to the checked addresses and interpret HTTP-date retry headers.
 import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
+import * as Effect from "effect/Effect";
+import { getDomain } from "tldts";
 
 import { checkedAddresses, isPublicIpAddress, pinnedLookup } from "@amicited/tools/public-address";
 import { defaultTreeAdapter, parse, type DefaultTreeAdapterTypes as Html } from "parse5";
@@ -12,6 +14,27 @@ import {
   type PartnerScanResult,
 } from "./WorkerProtocol.ts";
 import { paceWorkerTransfer, type TransferBudget } from "./WorkerTransport.ts";
+
+const DOMAIN_INTERVAL_MS = 15_000;
+const nextRequest = new Map<string, number>();
+
+async function waitForDomain(url: URL, signal: AbortSignal) {
+  const domain = getDomain(url.hostname) ?? bareHost(url);
+  for (;;) {
+    signal.throwIfAborted();
+    const now = performance.now();
+    for (const [key, until] of nextRequest) {
+      if (until > now) break;
+      nextRequest.delete(key);
+    }
+    const until = nextRequest.get(domain);
+    if (until === undefined) {
+      nextRequest.set(domain, now + DOMAIN_INTERVAL_MS);
+      return;
+    }
+    await Effect.runPromise(Effect.sleep(Math.ceil(until - now)), { signal });
+  }
+}
 
 const MAX_ELEMENTS = 100_000;
 const MAX_RETRY_SECONDS = 604_800;
@@ -223,6 +246,8 @@ export async function scanPartnerPage(
   try {
     await paceWorkerTransfer(upload, "upload", budget, operation);
     await budget.charge(upload, "upload");
+    operation.throwIfAborted();
+    await waitForDomain(url, operation);
     operation.throwIfAborted();
     const response = await openAssignedPage(url, addresses, headers, operation);
     try {
