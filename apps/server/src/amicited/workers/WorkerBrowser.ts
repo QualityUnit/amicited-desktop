@@ -20,6 +20,7 @@ import {
   type AdDiscoveryInput,
   type MetaWorkerProfile,
   WORKER_INPUT_LIMIT,
+  validPartnerScan,
   type WorkerAssignment,
   type WorkerResult,
 } from "./WorkerProtocol.ts";
@@ -102,12 +103,7 @@ export const workerBrowser = (
     const { kind } = assignment;
     const { url, html, discovery, scan, viewer_allowed: viewerAllowed } = assignment.input;
     if (kind === "website.discover_external_links") {
-      if (
-        !scan ||
-        html !== "" ||
-        viewerAllowed !== false ||
-        assignment.estimated_reward_credits !== 0
-      )
+      if (!scan || !validPartnerScan(assignment))
         throw new Error("The partner link scan assignment is invalid.");
       report("loading");
       return scanPartnerPage(url, scan, signal, budget, () => report("extracting"));

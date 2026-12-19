@@ -131,6 +131,8 @@ function RewardRow({
           <p className="font-medium tabular-nums">{formatCredits(reward.credits)} credits</p>
           <p className="text-xs text-muted-foreground">{rewardStatuses[reward.status]}</p>
         </div>
+      ) : task?.community && task.status === "completed" && task.scan?.outcome === "complete" ? (
+        <span className="text-xs text-muted-foreground">Pending verification</span>
       ) : (
         <span className="text-xs text-muted-foreground">No reward recorded</span>
       )}

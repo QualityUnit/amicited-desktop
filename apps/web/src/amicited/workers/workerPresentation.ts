@@ -136,4 +136,4 @@ export function displayEarnings(snapshot: WorkerSnapshot | null, offline: boolea
 }
 
 export const communityTerms =
-  "Earn 50% of the credits charged for eligible tasks from other workspaces. Rewards are verified, may be held for review, and become available after a variable hold. Earned credits can only be used for AmICited services.";
+  "Earn 50% of the credits charged for eligible tasks from other workspaces. If Partner link scans are enabled, each verified public partner page earns 0.005 credits. Rewards are verified, may be held for review, and become available after a variable hold. Earned credits can only be used for AmICited services.";

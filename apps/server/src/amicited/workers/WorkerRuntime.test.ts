@@ -436,6 +436,65 @@ describe("desktop worker policy and queue", () => {
     await elsewhere.runtime.dispose();
   });
 
+  it("runs public community partner pages independently of personal consent and cancels revoked work", async () => {
+    const job: WorkerAssignment = {
+      ...assignment(1),
+      kind: "website.discover_external_links",
+      estimated_reward_credits: 0.005,
+      input: { url: "https://example.com/public", html: "", viewer_allowed: false, scan: {} },
+    };
+    const settings = { ...defaultWorkerSettings, categories: [job.kind], personal: true };
+    const execute = vi.fn<WorkerBrowser["execute"]>(
+      async (_job, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }),
+    );
+    const h = harness({ execute, exchange: async () => exchangeResponse(job) });
+    await startPersonal(h.runtime);
+    await h.runtime.update(settings);
+    await h.runtime.tick();
+    expect(execute).not.toHaveBeenCalled();
+    expect(h.requests[0]?.data).not.toHaveProperty("community_partner_scans_enabled");
+    await h.runtime.update({ ...settings, personal: false, community: true });
+    h.setExchange(async () =>
+      exchangeResponse(
+        ...[
+          { url: "http://example.com/" },
+          { url: "https://example.com/?token=private" },
+          { url: "https://secret@example.com/" },
+          { scan: { etag: "cached" } },
+          { scan: { last_modified: "yesterday" } },
+          { viewer_allowed: true },
+        ].map((patch, index) => ({
+          ...job,
+          assignment_id: id(10 + index),
+          input: { ...job.input, ...patch },
+        })),
+        { ...job, assignment_id: id(22), estimated_reward_credits: 0 },
+        { ...job, assignment_id: id(23) },
+      ),
+    );
+    await h.runtime.tick();
+    const request = h.requests.filter(({ path }) => path === "exchange").at(-1)?.data;
+    expect(request).toMatchObject({
+      community_partner_scans_enabled: true,
+      personal_enabled: false,
+      capabilities: [{ kind: job.kind, version: 1 }],
+    });
+    expect(request).not.toHaveProperty("partner_scans_enabled");
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]?.[0].assignment_id).toBe(id(23));
+    expect(h.runtime.snapshot().workers[0]).toMatchObject({
+      viewerAllowed: false,
+      estimatedRewardCredits: 0.005,
+    });
+    await h.runtime.update(settings);
+    expect(execute.mock.calls[0]?.[1].aborted).toBe(true);
+    expect(h.runtime.snapshot().history[0]).toMatchObject({ community: true, status: "cancelled" });
+    await h.runtime.dispose();
+  });
+
   it("claims only explicitly opted-in personal link scans and restores empty scan submissions intact", async () => {
     const scan = (slot: number, sequence = slot): WorkerAssignment => ({
       ...assignment(slot, sequence),

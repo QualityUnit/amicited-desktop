@@ -221,6 +221,31 @@ export const WorkerAssignment = Schema.Struct({
 );
 export type WorkerAssignment = typeof WorkerAssignment.Type;
 
+export function validPartnerScan(assignment: WorkerAssignment) {
+  const { input, estimated_reward_credits: reward } = assignment;
+  if (
+    assignment.version !== 1 ||
+    !input.scan ||
+    input.viewer_allowed !== false ||
+    input.html !== "" ||
+    input.discovery ||
+    input.domain_id ||
+    input.search_id
+  )
+    return false;
+  if (reward === 0) return true;
+  if (reward !== 0.005 || input.scan.etag != null || input.scan.last_modified != null) return false;
+  const url = URL.parse(input.url);
+  return (
+    url?.protocol === "https:" &&
+    !url.username &&
+    !url.password &&
+    !url.port &&
+    !input.url.includes("?") &&
+    !input.url.includes("#")
+  );
+}
+
 const WorkerResult = Schema.Union([
   PartnerScanResult,
   AdDiscoveryResult,

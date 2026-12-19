@@ -31,6 +31,7 @@ import {
   WORKER_INPUT_LIMIT,
   WorkerAssignment,
   WorkerAssignmentRef,
+  validPartnerScan,
   WorkerExchangeResponse,
   WorkerSubmission,
 } from "./WorkerProtocol.ts";
@@ -215,11 +216,11 @@ const unknownHost: WorkerHostSnapshot = {
 
 const isCommunity = (assignment: WorkerAssignment) =>
   (assignment.estimated_reward_credits ?? 0) > 0;
-const isPersonalOnly = (kind: WorkerAssignment["kind"]) =>
+const requiresDirectNetwork = (kind: WorkerAssignment["kind"]) =>
   kind === "ads.discover" || kind === "website.discover_external_links";
 const isEligible = (settings: WorkerSettings, kind: WorkerAssignment["kind"], community: boolean) =>
   settings.categories.includes(kind) &&
-  (community ? !isPersonalOnly(kind) && settings.community : settings.personal);
+  (community ? kind !== "ads.discover" && settings.community : settings.personal);
 
 const isWorkerNetworkError = Schema.is(WorkerNetworkError);
 const decodeExchange = Schema.decodeUnknownSync(WorkerExchangeResponse);
@@ -592,7 +593,7 @@ export class WorkerRuntime {
       previous.community !== settings.community ||
       previous.categories.join() !== settings.categories.join();
     if (limitsChanged || consentChanged) this.stopTransfer();
-    if (limitsChanged) this.cancelActive(true, ({ kind }) => isPersonalOnly(kind));
+    if (limitsChanged) this.cancelActive(true, ({ kind }) => requiresDirectNetwork(kind));
     if (previous.showWorkerBrowser && !settings.showWorkerBrowser) {
       this.cancelActive(
         true,
@@ -784,7 +785,9 @@ export class WorkerRuntime {
                 personal: false,
                 community: false,
                 showWorkerBrowser: false,
-                categories: this.state.settings.categories.filter((kind) => !isPersonalOnly(kind)),
+                categories: this.state.settings.categories.filter(
+                  (kind) => !requiresDirectNetwork(kind),
+                ),
               },
             }
           : {}),
@@ -821,7 +824,7 @@ export class WorkerRuntime {
     this.host = host;
     if (this.profile() !== previousProfile || host.online !== wasOnline) {
       this.stopTransfer();
-      this.cancelActive(true, ({ kind }) => isPersonalOnly(kind));
+      this.cancelActive(true, ({ kind }) => requiresDirectNetwork(kind));
       this.resetExchange();
       this.earningsAt = 0;
     }
@@ -1099,10 +1102,13 @@ export class WorkerRuntime {
         ...(revision.personal && revision.categories.includes("website.discover_external_links")
           ? { partner_scans_enabled: true }
           : {}),
+        ...(revision.community && revision.categories.includes("website.discover_external_links")
+          ? { community_partner_scans_enabled: true }
+          : {}),
         slots,
         registered_slots: registered,
         capabilities: [...new Set(revision.categories)]
-          .filter((kind) => !isPersonalOnly(kind) || revision.personal)
+          .filter((kind) => kind !== "ads.discover" || revision.personal)
           .flatMap((kind) =>
             (kind === "ads.discover" ? [1, 2, 3, 4, 5] : [1]).map((version) => ({ kind, version })),
           ),
@@ -1178,11 +1184,7 @@ export class WorkerRuntime {
         assignment.slot > (this.limits?.workers ?? 0) ||
         this.active.size >= (this.limits?.workers ?? 0) ||
         !isEligible(this.state.settings, assignment.kind, isCommunity(assignment)) ||
-        (assignment.kind === "website.discover_external_links" &&
-          (assignment.estimated_reward_credits !== 0 ||
-            assignment.input.viewer_allowed !== false ||
-            !assignment.input.scan ||
-            assignment.input.html !== "")) ||
+        (assignment.kind === "website.discover_external_links" && !validPartnerScan(assignment)) ||
         !(Date.parse(assignment.expires_at) > this.options.now())
       ) {
         this.releases.add(assignment.assignment_id);

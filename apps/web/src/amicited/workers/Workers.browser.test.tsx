@@ -523,6 +523,7 @@ it("shows partner scan progress, then keeps its outcome in the waiting slot and 
         step: "extracting",
         kind: "website.discover_external_links",
         viewerAllowed: false,
+        estimatedRewardCredits: 0.005,
         scan,
       }),
     ],
@@ -535,6 +536,7 @@ it("shows partner scan progress, then keeps its outcome in the waiting slot and 
   await expect.element(slot.getByText(/Extracting external links/)).toBeVisible();
   await expect.element(slot.getByText("example.com/partners/…")).toBeVisible();
   await expect.element(slot.getByText("0 bytes downloaded")).toBeVisible();
+  await expect.element(slot.getByText(/Estimated reward 0[.,]005 credits/)).toBeVisible();
   await expect.element(slot.getByText(/distinct target domains/)).not.toBeInTheDocument();
 
   const denied = { ...scan, outcome: "denied" as const };
@@ -561,4 +563,11 @@ it("shows partner scan progress, then keeps its outcome in the waiting slot and 
   const history = dialog.getByRole("list", { name: "Task and reward history" });
   await expect.element(history.getByText("Access denied")).toBeVisible();
   await expect.element(history.getByText(/Completed/)).not.toBeInTheDocument();
+  await expect.element(history.getByText("Pending verification")).not.toBeInTheDocument();
+  const submitted = snapshot({
+    ...waiting,
+    history: [{ ...waiting.history[0]!, community: true, scan: { ...scan, outcome: "complete" } }],
+  });
+  await screen.rerender(<WorkerFooter controller={controller(submitted)} />);
+  await expect.element(history.getByText("Pending verification")).toBeVisible();
 });
