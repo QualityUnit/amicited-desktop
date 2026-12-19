@@ -1023,3 +1023,36 @@ it("stops a Most recent partition at a fully verified older batch and reports pa
   );
   expect(contents.executeJavaScriptInIsolatedWorld).toHaveBeenCalledTimes(2);
 });
+
+it("keeps the admitted Library ID when the matching heading and card use a different profile ID", async () => {
+  const profile = "61581625595500";
+  const heading = `<header><h1><a href="/profile.php?id=${profile}">Example Page</a></h1></header>`;
+  const body =
+    heading + confirmedCard(12345701, profile) + confirmedCard(12345702, "61581625595501");
+  const html = await readFixture(pageUrl, body);
+  expect(idsIn(html)).toEqual(["12345701"]);
+  expect(html).toContain(`data-ad-page-id="${pageId}"`);
+  expect(
+    idsIn(
+      await readFixture(
+        pageUrl,
+        `<header><a href="/ads/library/?view_all_page_id=${profile}">Conflict</a></header>` + body,
+      ),
+    ),
+  ).toEqual([]);
+});
+
+it("uses a unique public advertiser option, never a numeric profile, for keyword cards", async () => {
+  const card = confirmedCard(12345701, "61581625595500").replace("Example Page", "Airbnb");
+  const field = '<input placeholder="Search by keyword or advertiser"/>';
+  const option = '<li role="option" id="pageID:830873986770505">Airbnb<br>Bookstore</li>';
+  const html = await readFixture(queryUrl, field + option + card);
+  expect(html).toContain('data-ad-page-id="830873986770505"');
+  expect(
+    await readFixture(
+      queryUrl,
+      field + option + option.replace("830873986770505", "830873986770506") + card,
+    ),
+  ).not.toContain("data-ad-page-id=");
+  expect(await readFixture(queryUrl, card)).not.toContain("data-ad-page-id=");
+});

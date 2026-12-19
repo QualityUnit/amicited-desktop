@@ -833,9 +833,39 @@ async function readPublicCards(
   return {
     url: location.href,
     cards,
+    advertiserSearch: !!document.querySelector('input[placeholder*="keyword" i]'),
     more: cards.length === maxCards || Boolean(last && scrollable(last)),
     ...pageSignals(),
   };
+}
+
+async function advertiserOption(expectedUrl: string, name: string) {
+  const input = document.querySelector<HTMLInputElement>('input[placeholder*="keyword" i]');
+  if (
+    !input ||
+    location.href !== expectedUrl ||
+    !input.getClientRects().length ||
+    input.closest("article,[role=article],[role=dialog]")
+  )
+    return null;
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  if (!set) return null;
+  input.focus();
+  set.call(input, name);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  await new Promise((resolve) => window.setTimeout(resolve, 1400));
+  if (location.href !== expectedUrl || input.value !== name || !input.isConnected) return null;
+  const ids = new Set(
+    Array.from(document.querySelectorAll<HTMLElement>('li[role=option][id^="pageID:"]'))
+      .filter(
+        (option) =>
+          option.getClientRects().length &&
+          !option.closest("article,[role=article],[aria-hidden=true]") &&
+          option.innerText.split("\n")[0]?.trim() === name,
+      )
+      .map((option) => option.id.slice(7)),
+  );
+  return ids.size === 1 ? [...ids][0] : null;
 }
 
 const script = readPublicCards.toString();
@@ -889,13 +919,14 @@ function linkedPageId(url: URL) {
   return values.length === 1 && META_PAGE_ID.test(values[0]!) ? values[0]! : null;
 }
 
-function pageIdsFrom(values: unknown) {
+function pageIdsFrom(values: unknown, profileId: string | null | undefined, pageId: string) {
   const identities = new Set<string>();
   if (Array.isArray(values)) {
     for (const raw of values.slice(0, 20)) {
       const url = safeHttps(raw, META_ORIGIN);
       const id = url && linkedPageId(url);
-      if (id) identities.add(id);
+      if (id && (id !== profileId || id === pageId || url?.pathname === META_PATH))
+        identities.add(id);
     }
   }
   return identities;
@@ -1068,6 +1099,7 @@ function appendCards(
   query: string,
   output: {
     articles: Map<string, string>;
+    advertisers: Map<string, string>;
     bytes: number;
     verified: Set<string>;
     beforeRange: number;
@@ -1165,15 +1197,17 @@ function appendCards(
       listedSponsor &&
       sponsor &&
       advertisers.get(listedSponsor[0]) === listedSponsor[1] &&
-      (advertiserIds.size === 0 || numericPage === pageId) &&
+      (advertiserIds.size === 0 ||
+        numericPage === pageId ||
+        (numericPage && linkedPageId(new URL(listedSponsor[0])) === numericPage)) &&
       (startDate !== undefined || active !== false),
     );
     if (pageId && listedSponsor && !matchesListing) {
       output.missingEvidence = true;
       continue;
     }
-    const scopedSponsor = Boolean(pageId && !numericPage && matchesListing);
-    const verifiedPage = scopedSponsor ? (pageId ?? undefined) : numericPage;
+    const scopedSponsor = Boolean(pageId && numericPage !== pageId && matchesListing);
+    const verifiedPage = pageId ? (scopedSponsor ? pageId : numericPage) : undefined;
     if (!sponsor || (pageId && (verifiedPage !== pageId || (!startDate && active === false)))) {
       if (pageId) output.missingEvidence = true;
       continue;
@@ -1273,6 +1307,8 @@ function appendCards(
     }
     output.bytes += bytes;
     output.articles.set(id, article);
+    if (!pageId && (!Array.isArray(jointSponsors) || jointSponsors.length === 0))
+      output.advertisers.set(id, advertiser);
   }
 }
 
@@ -1313,6 +1349,7 @@ export async function readWorkerMetaAds(
   const abort = new AbortController();
   const output = {
     articles: new Map<string, string>(),
+    advertisers: new Map<string, string>(),
     bytes: 0,
     verified: new Set<string>(),
     beforeRange: 0,
@@ -1459,6 +1496,7 @@ export async function readWorkerMetaAds(
         };
         let lastId: string | undefined;
         let attemptedDetails = false;
+        let advertiserSearch = false;
         for (let index = 0; index < maxSnapshots; index++) {
           if (abort.signal.aborted || !isCurrent()) return finish();
           if (index && scrollBudget.aborted) break;
@@ -1476,12 +1514,14 @@ export async function readWorkerMetaAds(
           if (abort.signal.aborted || !isCurrent()) return finish();
           const snapshot = object(result);
           if (snapshot.url !== url) return EMPTY;
+          advertiserSearch ||= snapshot.advertiserSearch === true;
           if (pageId) {
-            const headerIds = pageIdsFrom(snapshot.headerLinks);
+            const sponsor = headerSponsor(snapshot.headingSponsors);
+            const profileId = sponsor && linkedPageId(new URL(sponsor[0]));
+            const headerIds = pageIdsFrom(snapshot.headerLinks, profileId, pageId);
             if (headerIds.size > 1 || (headerIds.size === 1 && !headerIds.has(pageId)))
               return EMPTY;
             headerVerified ||= headerIds.has(pageId);
-            const sponsor = headerSponsor(snapshot.headingSponsors);
             if (
               snapshot.suggestions === true ||
               (listedSponsor &&
@@ -1633,6 +1673,35 @@ export async function readWorkerMetaAds(
             break;
         }
         await collectGroups(40);
+        if (!pageId && advertiserSearch && !scrollBudget.aborted && isCurrent()) {
+          const names = new Set(output.advertisers.values());
+          const name =
+            [...names].find((value) => value.toLowerCase() === query?.toLowerCase()) ??
+            names.values().next().value;
+          if (name && QUERY.test(name)) {
+            const args = JSON.stringify([url, name]);
+            const id: unknown = await contents.executeJavaScriptInIsolatedWorld(WORLD_ID, [
+              { code: `(${advertiserOption.toString()})(...${args})` },
+            ]);
+            if (
+              typeof id === "string" &&
+              META_PAGE_ID.test(id) &&
+              isCurrent() &&
+              !abort.signal.aborted
+            ) {
+              const attribute = ' data-ad-page-id="' + id + '"';
+              for (const [key, label] of output.advertisers) {
+                if (label !== name || output.bytes + attribute.length > MAX_HTML_BYTES - 512)
+                  continue;
+                output.articles.set(
+                  key,
+                  output.articles.get(key)!.replace("<article", "<article" + attribute),
+                );
+                output.bytes += attribute.length;
+              }
+            }
+          }
+        }
         return finish();
       })(),
     ]);
