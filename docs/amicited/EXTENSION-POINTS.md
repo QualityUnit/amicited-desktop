@@ -42,7 +42,7 @@ No patch files are required; this supersedes section 2 of the specification.
 - `apps/web/src/components/T3Wordmark.tsx`: draws the AmICited bar mark under the upstream export name.
 - `apps/web/src/components/ui/standalone-page.tsx`: the lockup next to the mark reads the product name.
 
-New web adapter files (`src/marketing.tsx` and `routes/_chat.{home,tasks,marketing-settings,issues,visibility,prompts,settings.account}.tsx`)
+New web adapter files (`src/marketing.tsx` and `routes/_chat.{home,tasks,marketing-settings,issues,visibility,prompts,settings.account,ad-library}.tsx`)
 only bridge upstream environment RPC, routing and task creation to `@amicited/ui-marketing`.
 Home Ask and New task seed the selected assistant and send through the upstream
 composer once it mounts. Fix this with AI opens the same composer for review.
@@ -739,6 +739,7 @@ Upstream runs CI on Blacksmith. This repository has no Blacksmith runners, so a 
 with a `blacksmith-*` label queues until GitHub cancels it a day later. Workflows we
 run use GitHub-hosted labels:
 
+- `.github/workflows/ci.yml` and `.github/workflows/release.yml` install the desktop package’s pinned Chromium headless shell for the Ad Library DOM test.
 - `.github/workflows/ci.yml`: `runs-on` is `ubuntu-24.04` or `macos-26`; job timeouts are raised for the 4 vCPU hosted runners.
 - `.github/workflows/windows-tests.yml`: `runs-on` is `windows-2025`.
 - `.github/workflows/release.yml`: `runs-on` and the desktop `runner` inputs are `ubuntu-24.04`, `ubuntu-24.04-arm` or `macos-26`; preflight, test and bundle timeouts are raised. The `finalize` job runs in the `release` environment and falls back to the workflow's `GITHUB_TOKEN` when upstream's Release App secrets are not set. `release-desktop.yml`: the packaging timeout is raised.
@@ -942,3 +943,23 @@ on the changed line only.
 - `apps/web/src/components/chat/TimelineWorkGroupRows.tsx`: the quiet thinking row reads Working beside the mark.
 - `apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`: the mark replaces the shield beside Needs your OK.
 - `apps/web/src/components/chat/DraftHeroHeadline.tsx`: the marketer heading yields to `amicited/VisibilityHero.tsx` when the draft's website has an answered check.
+
+## Desktop workers
+
+- `packages/amicited-cloud/src/workers.ts` defines worker settings, live status, earnings and commands. The package export and `src/rpc.ts` register the protocol. `packages/client-runtime/src/rpc/client.ts` subscribes to status updates.
+- `packages/contracts/src/clientRpcPermissions.ts`, `apps/server/src/auth/RpcAuthorization.ts` and `apps/server/src/observability/RpcInstrumentation.ts` register worker permissions and instrumentation.
+- `apps/server/src/preview/ServerBrowser.ts` and `ServerBrowserContexts.ts` provide disposable, sandboxed browser contexts to `apps/server/src/amicited/workers/`. The Google Ad Library renderer opts into JavaScript through the worker context. Worker contexts block service workers and downloads and use independent browsing data. The Google worker applies its public request policy before loading provider resources.
+- `apps/desktop/src/amicited/HiddenBrowserTabs.ts` gives personal Meta searches a persistent Electron profile per account, workspace and worker slot. `apps/server/src/amicited/workers/WorkerRuntime.ts` supplies the local account and workspace scope. The profile is separate from regular tabs and community tasks. Unscoped Meta tabs use disposable sessions. The isolated main frame can send one bodyless, same-origin request during initial navigation. Once the public search commits with HTTP 200, the page has ten seconds to make up to seven same-frame, same-origin requests of at most 16 KiB each to render and paginate results. The worker reads visible cards and matches the advertiser or a verified landing domain.
+- `apps/desktop/src/preview/DesktopBrowserHost.ts` restricts extraction to the worker’s own successful public search. Show Worker Browser in Background workers makes the successful personal search visible in a read-only window. Closing the task closes its tab.
+- `apps/server/src/amicited/workers/MetaBrowser.ts` opens the search once. After an HTML 403, it waits up to five seconds for up to two same-URL page reloads initiated by the site. Only a matching HTTP 200 HTML document can supply ads. A persistent 403 reports access denied and leaves the public library link available.
+- `apps/server/src/amicited/workers/PartnerScan.ts` uses DNS-pinned, single-page public requests for opt-in personal and community partner link scans. Community scans require both Community tasks and Partner link scans, a public HTTPS page without a query string, and no cached validators. Cloud authorizes each assigned URL and verifies completed pages before awarding 0.001 credits. The worker applies the device's network limits and parses the returned HTML without loading page resources.
+- `apps/web/src/marketing.tsx`, `components/sidebar/SidebarChrome.tsx` and `components/AppSidebarLayout.tsx` mount the worker controls. `amicited/MarketerSettings.tsx` and `components/settings/SettingsPanels.tsx` expose participation and resource limits. `components/usage/UsagePage.tsx` shows worker credits alongside agent spending.
+- `apps/server/src/server.ts` and `apps/server/src/ws.ts` connect the scheduler to the local authenticated session. `packages/amicited-cloud/src/account.ts` identifies the signed-in account and selected workspace for local state isolation.
+
+## Desktop Ad Library
+
+- `apps/web/src/marketing.tsx` mounts Ad Library in the Marketer sidebar, and `components/sidebar/SidebarChrome.tsx` mounts it above Worker controls in the native Developer footer. Both entries share the row and `/ad-library` route registered by `routeTree.gen.ts`. Both sidebars and the route require a signed-in AmICited account with an active workspace. The route reuses the account gate when the workspace is missing or expired.
+- `packages/amicited-cloud/src/rpc.ts` registers Ad Library search and polling, `apps/server/src/auth/RpcAuthorization.ts` applies orchestration operate and read scopes, and `apps/server/src/observability/RpcInstrumentation.ts` classifies both methods as AmICited.
+- `apps/server/src/ws.ts` passes the server's signed-in account to `amicited/AdLibrary.ts`. That client uses the authenticated desktop worker search and status endpoints and pins requests to the current account and workspace.
+- Live discovery returns up to 100 verified ads per source. The Meta worker reads additional rendered cards by scrolling for up to seven seconds, within the worker’s overall request, transfer and time limits. Desktop result pagination uses the ads already received.
+- Meta Page monitoring uses a personal version 4 assignment with an exact Page ID and country. The desktop reads active public ads in bounded batches, excludes IDs already collected by the workspace and reports how the batch stopped. A batch that reaches its cap, loses access or lacks proof of exhaustion cannot establish complete coverage.

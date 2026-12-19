@@ -23,7 +23,7 @@ export interface SavedAccount {
 const ACCOUNT_SECRET = "account";
 /** Admins can see every workspace, so sign-in keeps one page and search finds the rest. */
 export const WORKSPACE_PAGE_SIZE = 10;
-type WorkspaceRow = Pick<Workspace, "id" | "name" | "canCreateDomains">;
+type WorkspaceRow = Pick<Workspace, "id" | "name" | "canCreateDomains" | "ownerEmail">;
 /** FlowHunt orders workspaces by name, then id, and resumes after the last one it returned. */
 type WorkspaceCursor = { name: string; id: string };
 type WorkspaceFilter = {
@@ -220,11 +220,16 @@ export class AccountConnections {
   }
   /** The workspace product usage is counted for: the selected one of a live account sign-in. */
   async usageWorkspace() {
+    return (await this.workerWorkspace())?.id;
+  }
+  async workerWorkspace() {
     if (!this.options.accountSignIn) return undefined;
     await this.load();
     const id = this.saved.currentWorkspaceId ?? this.saved.workspaces[0]?.id;
     const workspace = this.saved.workspaces.find((w) => w.id === id);
-    return workspace && !workspace.sessionEnded ? workspace.id : undefined;
+    return workspace && !workspace.sessionEnded
+      ? { id: workspace.id, email: workspace.email }
+      : undefined;
   }
   private secretsFor(id: string) {
     return this.options.secrets(this.options.accountSignIn ? ACCOUNT_SECRET : id);
@@ -567,6 +572,7 @@ export class AccountConnections {
         id: w.id,
         name: labels[index]!,
         ...(w.canCreateDomains === undefined ? {} : { canCreateDomains: w.canCreateDomains }),
+        ...(w.ownerEmail === undefined ? {} : { ownerEmail: w.ownerEmail }),
       }));
       const matched = all.filter((w) => w.name.toLowerCase().includes(name.toLowerCase()));
       const start = Number(cursor) || 0;
@@ -577,13 +583,18 @@ export class AccountConnections {
       };
     }
     if (!current) return { workspaces: [] };
-    const token = await this.client(current.id).accountAccessToken();
+    const generation = this.generation;
+    const client = this.client(current.id);
+    const token = await client.accountAccessToken();
     // One extra row tells whether another page follows.
     const rows = await account.workspaces(token, {
       ...(name ? { name } : {}),
       ...(cursor ? { after: decodeWorkspaceCursor(cursor) } : {}),
       limit: WORKSPACE_PAGE_SIZE + 1,
     });
+    if (generation !== this.generation || this.clients.get(current.id) !== client) {
+      return { workspaces: [] };
+    }
     const page = rows.slice(0, WORKSPACE_PAGE_SIZE);
     const last = page.at(-1);
     return {
@@ -614,6 +625,50 @@ export class AccountConnections {
     });
     if (refreshPlan) await this.refreshPlans(id);
     return id;
+  }
+  async selectWorkspace(id: string) {
+    await this.load();
+    const generation = this.generation;
+    const account = this.options.accountSignIn;
+    const current = this.saved.workspaces.find((w) => w.id === this.currentId());
+    if (!current || current.sessionEnded || this.pending)
+      throw new Error("Workspace not available.");
+    const saved = this.saved.workspaces.find((w) => w.id === id);
+    if (!account && !saved) throw new Error("Workspace not available.");
+    const client = this.client(account ? current.id : id);
+    const row = account
+      ? (await account.workspaces(await client.accountAccessToken(), { workspaceId: id })).find(
+          (w) => w.id === id,
+        )
+      : undefined;
+    if (account ? !row : (await client.status()).state !== "connected")
+      throw new Error("Workspace not available.");
+
+    await this.serial(async () => {
+      if (generation !== this.generation || this.clients.get(account ? current.id : id) !== client)
+        throw new Error("Workspace not available.");
+      const previous = this.saved.workspaces.find((w) => w.id === id);
+      const selected = row
+        ? accountWorkspace(
+            row,
+            {
+              email: current.email,
+              name: current.userName,
+              ...(current.avatarUrl ? { avatarUrl: current.avatarUrl } : {}),
+            },
+            previous,
+          )
+        : previous;
+      if (!selected) throw new Error("Workspace not available.");
+      await this.save({
+        workspaces: previous
+          ? this.saved.workspaces.map((w) => (w.id === id ? selected : w))
+          : [...this.saved.workspaces, selected],
+        currentWorkspaceId: id,
+      });
+    });
+    if (!this.catalogPlans.has(id)) void this.refreshPlans(id);
+    return this.status();
   }
   async removeWorkspace(id: string) {
     await this.cancelSignIn();
@@ -949,14 +1004,21 @@ export async function readAccountWorkspaces(
   if (!Array.isArray(rows)) throw new Error("AmICited did not return your workspaces.");
   return rows.flatMap((row: unknown) => {
     if (!row || typeof row !== "object") return [];
-    const { workspace_id: id, workspace_name: name, role } = row as Record<string, unknown>;
+    const {
+      workspace_id: id,
+      workspace_name: name,
+      owner_email: owner,
+      role,
+    } = row as Record<string, unknown>;
     const canCreate = canCreateDomains(role);
+    const ownerEmail = typeof owner === "string" ? owner.trim() : "";
     return typeof id === "string"
       ? [
           {
             id,
             name: typeof name === "string" ? name : "",
             ...(canCreate === undefined ? {} : { canCreateDomains: canCreate }),
+            ...(/^[^\s@]+@[^\s@]+$/.test(ownerEmail) ? { ownerEmail } : {}),
           },
         ]
       : [];

@@ -63,6 +63,7 @@ import { DomainsSettings, NewDomainDialog } from "../marketingDomains";
 import { LocalProjectsSettings, NewProjectDialog } from "../marketingProjects";
 import { TrialOffersRow } from "../rpc/amicitedCloud";
 import { McpApprovalSettings } from "./McpApprovalSettings";
+import { WorkerSettingsSection } from "./workers/WorkerSettings";
 import {
   AccountAvatar,
   AccountSettings,
@@ -253,6 +254,7 @@ function GeneralPanel() {
   const update = useUpdateScopedSettings();
   return (
     <MarketerPage>
+      <WorkerSettingsSection />
       <SettingsSection title="Notifications">
         <NotificationSettings />
         <SettingsRow

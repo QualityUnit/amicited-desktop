@@ -269,6 +269,9 @@ it("starts a task in a hidden domain from the sidebar picker", async () => {
   appAtomRegistry.refresh(
     getProjectFileQueryAtom(ENVIRONMENT_ID, "/workspace/render", T3_PROJECT_FILE_NAME),
   );
+  await expect
+    .element(page.getByRole("button", { name: "New chat", exact: true }))
+    .not.toBeInTheDocument();
   await page.getByRole("button", { name: "Archived", exact: true }).click();
   await expect.element(page.getByText("No archived chats")).toBeVisible();
   await page.getByRole("button", { name: "New task", exact: true }).click();

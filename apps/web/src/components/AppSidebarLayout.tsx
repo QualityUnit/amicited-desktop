@@ -1,3 +1,4 @@
+import { CollapsedWorkerSidebar } from "~/amicited/workers/WorkerSidebar";
 import { useAtomValue } from "@effect/atom-react";
 import * as Schema from "effect/Schema";
 import {
@@ -493,6 +494,7 @@ export function AppSidebarLayout({
           {sidebarContent ?? <ThreadSidebar routeReveal={sidebarRouteReveal} />}
           <SidebarRail onDoubleClick={resetSidebarWidth} />
         </Sidebar>
+        <CollapsedWorkerSidebar />
         {children}
         <BackgroundThreadAnnouncer />
         <SidebarControl marketer={marketer} />

@@ -1,4 +1,5 @@
 import { Tracking } from "./amicited/Tracking.ts";
+import { Workers } from "./amicited/workers/Workers.ts";
 import { BrowserConnections } from "@amicited/cloud-client/connections";
 import { Connections } from "./amicited/Connections.ts";
 import { CloudClient } from "@amicited/cloud-client";
@@ -7,11 +8,15 @@ import { DomainFavicons } from "./amicited/DomainFavicons.ts";
 import { AmicitedAgents } from "./amicited/Agents.ts";
 import { AmicitedIssues } from "./amicited/Issues.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   AuthSessionId,
+  AuthSettingsWriteScope,
+  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+  ORCHESTRATION_PROTOCOL_VERSION,
   EnvironmentId,
   ProjectId,
   ThreadId,
@@ -27,6 +32,8 @@ import {
   type ServerConfigStreamEvent,
   type ServerProvider,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Option from "effect/Option";
 import * as Deferred from "effect/Deferred";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -38,7 +45,7 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { Headers } from "effect/http";
+import { Headers, HttpRouter, HttpServer } from "effect/http";
 import { RpcGroup, RpcMessage, RpcServer } from "effect/rpc";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
@@ -106,6 +113,7 @@ import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as VcsProcess from "./vcs/VcsProcess.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
@@ -129,6 +137,7 @@ import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectEnrichment from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import {
+  layer as websocketRoutes,
   layerWsRpc,
   subscribeOrchestrationV2Shell,
   subscribeOrchestrationV2Thread,
@@ -689,6 +698,115 @@ const layerConfigSources = Layer.mergeAll(
     ),
   ),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+it.live("worker subscriptions use the desktop service across WebSocket upgrades", () =>
+  Effect.gen(function* () {
+    const defaultWorkers = yield* Workers;
+    const unsupported = Option.getOrThrow(yield* Stream.runHead(defaultWorkers.changes));
+    const snapshot = { ...unsupported, supported: true, browserReady: true };
+    const services = yield* Layer.build(
+      HttpRouter.serve(
+        websocketRoutes.pipe(
+          Layer.provide(Layer.mock(Workers)({ changes: Stream.succeed(snapshot) })),
+        ),
+        { disableListenLog: true },
+      ).pipe(
+        Layer.provideMerge(NodeHttpServer.layerTest),
+        Layer.provide(
+          Layer.mergeAll(
+            layerUnusedConfigRpcServices,
+            layerConfigSources,
+            Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+            Layer.mock(ServerBrowser.ServerBrowser)({
+              profileReporter: Effect.succeed(() => Effect.void),
+            }),
+            Layer.mock(VcsProcess.VcsProcess)({}),
+            Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+            Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+            Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+              scratchRoot: Effect.succeedNone,
+              namedProjectsRoot: process.cwd(),
+            }),
+            Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({
+              getProviders: Effect.succeed([]),
+              streamChanges: Stream.never,
+            }),
+            Layer.mock(UsageLimitSources.UsageLimitSources)({
+              current: Effect.succeed([]),
+              streamChanges: Stream.make([]),
+            }),
+            Layer.mock(AnalyticsService.AnalyticsService)({
+              recordOwners: () => Effect.void,
+              record: () => Effect.void,
+            }),
+            Layer.mock(SessionStore.SessionStore)({
+              cookieName: "worker-test",
+              legacyCookieName: undefined,
+              markConnected: () => Effect.void,
+              markDisconnected: () => Effect.void,
+              awaitInvalidation: () => Effect.never,
+            }),
+            Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+              authenticateWebSocketUpgrade: () =>
+                Effect.succeed({
+                  sessionId: AuthSessionId.make("workers-test"),
+                  subject: "workers-test",
+                  method: "bearer-access-token",
+                  scopes: [AuthSettingsWriteScope],
+                }),
+            }),
+            Layer.succeed(
+              AmicitedCloud,
+              new CloudClient({
+                secrets: {
+                  read: async () => undefined,
+                  write: async () => {},
+                  clear: async () => {},
+                },
+                openExternal: async () => {},
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+    const server = Context.get(services, HttpServer.HttpServer);
+    const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+    const received = Promise.withResolvers<unknown>();
+    const socket = yield* Effect.acquireRelease(
+      Effect.sync(
+        () =>
+          new WebSocket(
+            `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
+          ),
+      ),
+      (connection) => Effect.sync(() => connection.close()),
+    );
+    socket.addEventListener("open", () =>
+      socket.send(
+        JSON.stringify({
+          _tag: "Request",
+          id: "workers",
+          tag: "amicited.workers.subscribe",
+          payload: null,
+          headers: [],
+        }),
+      ),
+    );
+    socket.addEventListener("error", () => received.reject(new Error("Worker WebSocket failed")));
+    socket.addEventListener("close", () =>
+      received.reject(new Error("Worker WebSocket closed without a snapshot")),
+    );
+    socket.addEventListener("message", ({ data }) => {
+      const frame = JSON.parse(String(data));
+      if (frame._tag === "Chunk") received.resolve(frame.values[0]);
+      if (frame._tag === "Exit" || frame._tag === "Defect")
+        received.reject(new Error(JSON.stringify(frame)));
+    });
+    assert.deepEqual(yield* Effect.promise(() => received.promise), snapshot);
+  }),
 );
 
 it.effect("editor discovery preserves initial config and updates through discovery and ACK", () =>
