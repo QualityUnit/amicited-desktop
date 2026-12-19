@@ -128,6 +128,226 @@ async function startPersonal(runtime: WorkerRuntime) {
 }
 
 describe("desktop worker policy and queue", () => {
+  it.each([false, true])(
+    "sustains two busy slots in one exchange per batch with community=%s",
+    async (community) => {
+      const h = harness();
+      await startPersonal(h.runtime);
+      await h.runtime.update({ ...defaultWorkerSettings, personal: true, community });
+      for (let batch = 0; batch <= 30; batch++) {
+        const tasks =
+          batch === 30
+            ? []
+            : [1, 2].map((slot) => ({
+                ...assignment(slot, batch * 2 + slot),
+                estimated_reward_credits: community ? 0.001 : 0,
+              }));
+        const previous = batch === 0 ? [] : [id(batch * 2 - 1), id(batch * 2)];
+        h.setExchange(async () => ({
+          ...exchangeResponse(...tasks),
+          acknowledgements: previous.map((assignment_id) => ({
+            assignment_id,
+            status: "accepted",
+          })),
+        }));
+        await h.runtime.tick();
+        const request = h.requests.filter(({ path }) => path === "exchange").at(-1)?.data;
+        expect(request).toMatchObject({
+          slots: [1, 2],
+          submissions: previous.map((assignment_id) => ({ assignment_id })),
+        });
+        if (tasks.length) {
+          await h.waitFor((current) =>
+            current.workers.every((worker) => worker.step === "submitting"),
+          );
+          h.advance(2000);
+        }
+      }
+      await h.runtime.tick();
+      expect(h.runtime.snapshot().history).toHaveLength(60);
+      expect(h.requests.filter(({ path }) => path === "exchange")).toHaveLength(31);
+      expect(h.requests.filter(({ path }) => path === "earnings")).toHaveLength(community ? 3 : 1);
+      h.advance(239_999);
+      await h.runtime.tick();
+      if (!community) expect(h.requests.filter(({ path }) => path === "earnings")).toHaveLength(1);
+      h.advance(1);
+      await h.runtime.tick();
+      if (!community) expect(h.requests.filter(({ path }) => path === "earnings")).toHaveLength(2);
+      await h.runtime.dispose();
+    },
+  );
+
+  it("skips busy queue polls until eight leases need renewal, then submits and replaces all eight", async () => {
+    const work = Promise.withResolvers<{ links: string[] }>();
+    const slots = Array.from({ length: 8 }, (_, index) => index + 1);
+    const expires_at = "2026-12-17T15:02:00Z";
+    const h = harness({
+      exchange: async () =>
+        exchangeResponse(...slots.map((slot) => ({ ...assignment(slot), expires_at }))),
+      execute: () => work.promise,
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.update({
+      ...defaultWorkerSettings,
+      personal: true,
+      profiles: {
+        ...defaultWorkerSettings.profiles,
+        wifi: { ...defaultWorkerSettings.profiles.wifi, workers: 8 },
+      },
+    });
+    const requests = () => h.requests.filter(({ path }) => path === "exchange");
+    await h.runtime.tick();
+    h.advance(59_999);
+    await h.runtime.tick();
+    expect(requests()).toHaveLength(1);
+    h.advance(1);
+    h.setExchange(async () => ({
+      ...exchangeResponse(),
+      renewals: slots.map((slot) => ({
+        assignment_id: id(slot),
+        expires_at: "2026-12-17T15:03:00Z",
+      })),
+    }));
+    await h.runtime.tick();
+    expect(requests()[1]?.data).toMatchObject({ slots: [], renewals: slots.map(id) });
+    h.advance(30_000);
+    await h.runtime.tick();
+    expect(requests()).toHaveLength(2);
+    work.resolve({ links: [] });
+    await h.waitFor((current) => current.workers.every((worker) => worker.step === "submitting"));
+    h.setExchange(async () => ({
+      ...exchangeResponse(...slots.map((slot) => assignment(slot, slot + 8))),
+      acknowledgements: slots.map((slot) => ({ assignment_id: id(slot), status: "accepted" })),
+    }));
+    await h.runtime.tick();
+    expect(requests()[2]?.data).toMatchObject({
+      slots,
+      renewals: [],
+      submissions: slots.map((slot) => ({ assignment_id: id(slot) })),
+    });
+    expect(h.runtime.snapshot().history).toHaveLength(8);
+    expect(h.runtime.snapshot().workers.map((worker) => worker.assignmentId)).toEqual(
+      slots.map((slot) => id(slot + 8)),
+    );
+    await h.runtime.dispose();
+  });
+
+  it("keeps an unacknowledged recovered slot reserved and promptly releases its replacement", async () => {
+    const execute = vi.fn(async () => ({ links: [] }));
+    const h = harness({
+      execute,
+      state: {
+        ...initialWorkerState(deviceId),
+        pending: [
+          {
+            workspace: `owner:${workspaceId}`,
+            assignment: {
+              assignment_id: id(1),
+              kind: "website.extract_links",
+              slot: 1,
+              community: false,
+              expires_at: end,
+            },
+            submission: { assignment_id: id(1), result: { links: [] } },
+          },
+        ],
+      },
+      exchange: async () => exchangeResponse(assignment(1, 2), assignment(2, 1)),
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.tick();
+    expect(h.state().pending).toHaveLength(1);
+    expect(execute).not.toHaveBeenCalled();
+    h.setExchange(async () => exchangeResponse());
+    await h.runtime.tick();
+    expect(h.requests.filter(({ path }) => path === "exchange").at(-1)?.data).toMatchObject({
+      slots: [1, 2],
+      releases: [id(2)],
+      submissions: [{ assignment_id: id(1) }],
+    });
+    h.advance(29_999);
+    await h.runtime.tick();
+    expect(h.requests.filter(({ path }) => path === "exchange")).toHaveLength(2);
+    h.setExchange(async () => ({
+      ...exchangeResponse(assignment(1, 3), assignment(1, 4), assignment(2, 3)),
+      acknowledgements: [{ assignment_id: id(1), status: "rejected" }],
+    }));
+    h.advance(1);
+    await h.runtime.tick();
+    expect(execute).toHaveBeenCalledOnce();
+    expect(h.runtime.snapshot().history[0]).toMatchObject({
+      assignmentId: id(1),
+      status: "failed",
+    });
+    await h.runtime.dispose();
+  });
+
+  it("drains recovered batches within the upload cap without spinning on missing acknowledgements", async () => {
+    const pending = Array.from({ length: 9 }, (_, index) => ({
+      workspace: `owner:${workspaceId}`,
+      assignment: {
+        assignment_id: id(index + 1),
+        kind: "website.extract_links" as const,
+        slot: index + 1,
+        community: false,
+        expires_at: end,
+      },
+      submission: { assignment_id: id(index + 1), result: { links: [] } },
+    }));
+    const h = harness({ state: { ...initialWorkerState(deviceId), pending } });
+    await startPersonal(h.runtime);
+    await h.runtime.update({
+      ...defaultWorkerSettings,
+      personal: true,
+      profiles: {
+        ...defaultWorkerSettings.profiles,
+        wifi: { ...defaultWorkerSettings.profiles.wifi, dailyMb: 0.006 },
+      },
+    });
+    const requests = () => h.requests.filter(({ path }) => path === "exchange");
+    await h.runtime.tick();
+    await h.runtime.tick();
+    expect(requests()).toHaveLength(1);
+    expect(requests()[0]?.data).toMatchObject({
+      slots: [],
+      submissions: pending.slice(0, 8).map((entry) => entry.submission),
+    });
+    h.advance(30_000);
+    h.setExchange(async () => ({
+      ...exchangeResponse(),
+      acknowledgements: pending
+        .slice(0, 8)
+        .map(({ assignment }) => ({ assignment_id: assignment.assignment_id, status: "accepted" })),
+    }));
+    await h.runtime.tick();
+    await h.runtime.tick();
+    expect(requests()[2]?.data).toMatchObject({ slots: [], submissions: [pending[8]!.submission] });
+    await h.runtime.dispose();
+  });
+
+  it("refreshes pending personal earnings until settled and refreshes on review and workspace switch", async () => {
+    let pending = 0.001;
+    const h = harness({
+      earnings: () => ({ pending, earned_today: 0, earned_all_time: 0, slots: [] }),
+    });
+    await startPersonal(h.runtime);
+    const count = () => h.requests.filter(({ path }) => path === "earnings").length;
+    await h.runtime.tick();
+    pending = 0;
+    h.advance(30_000);
+    await h.runtime.tick();
+    expect(count()).toBe(2);
+    h.advance(30_000);
+    await h.runtime.tick();
+    expect(count()).toBe(2);
+    await h.runtime.review(id(44));
+    expect(count()).toBe(3);
+    h.setWorkspace(id(45));
+    await h.runtime.tick();
+    expect(count()).toBe(4);
+    await h.runtime.dispose();
+  });
+
   it("reports HTTP queue failures and keeps the last failure scoped after recovery", async () => {
     const h = harness({
       exchange: async () => {
@@ -922,9 +1142,7 @@ describe("desktop worker policy and queue", () => {
     });
     h.setExchange(async () => exchangeResponse());
     await runtime.tick();
-    expect(h.requests.filter(({ path }) => path === "exchange").at(-1)?.data).toMatchObject({
-      slots: [],
-    });
+    expect(h.requests.filter(({ path }) => path === "exchange")).toHaveLength(1);
     expect(launch).toHaveBeenCalledTimes(3);
     await runtime.run(false);
     capture.resolve("data:image/jpeg;base64,abc");
@@ -1052,7 +1270,7 @@ describe("desktop worker policy and queue", () => {
         signal.addEventListener("abort", () => stop.resolve(), { once: true });
         downloading.resolve();
         await stop.promise;
-        await budget.charge(1111, "download").catch(() => undefined);
+        await budget.charge(9111, "download").catch(() => undefined);
         read.resolve();
         signal.throwIfAborted();
         return exchangeResponse();
@@ -1065,7 +1283,7 @@ describe("desktop worker policy and queue", () => {
       personal: true,
       profiles: {
         ...defaultWorkerSettings.profiles,
-        wifi: { ...defaultWorkerSettings.profiles.wifi, dailyMb: 0.0011 },
+        wifi: { ...defaultWorkerSettings.profiles.wifi, dailyMb: 0.009 },
       },
     });
     const tick = runtime.tick();
@@ -1079,13 +1297,13 @@ describe("desktop worker policy and queue", () => {
       bytesToday: 0,
       status: "blocked",
     });
-    expect(h.state().bytes).toEqual({ "2026-12-17:wifi": 1111 });
+    expect(h.state().bytes).toEqual({ "2026-12-17:wifi": 9111 });
     const restarted = harness({ state: h.state() });
     await restarted.runtime.sampleHost();
     await restarted.runtime.tick();
     expect(restarted.runtime.snapshot()).toMatchObject({
       profile: "wifi",
-      bytesToday: 1111,
+      bytesToday: 9111,
       remainingBytes: 0,
       status: "blocked",
     });

@@ -39,10 +39,12 @@ import { type Direction, WorkerNetworkError, workerTransport } from "./WorkerTra
 
 const HISTORY_LIMIT = 100;
 const NETWORK_TICK_MS = 1_000;
+const RENEW_BEFORE_MS = 60_000;
 const MIN_CLAIM_BYTES = 4_096;
 const MAX_INPUT_BYTES = WORKER_EXCHANGE_LIMIT * WORKER_INPUT_LIMIT;
 const SUBMISSION_RECOVERY_MS = 48 * 60 * 60 * 1_000;
 const EARNINGS_INTERVAL_MS = 30_000;
+const PERSONAL_EARNINGS_INTERVAL_MS = 300_000;
 
 const ExecutionTiming = Schema.Struct({
   finishedAt: WorkerHistory.fields.finishedAt,
@@ -246,7 +248,7 @@ export class WorkerRuntime {
   private account: WorkerAccount | undefined;
   private readonly options: Options;
   private exchangeAt = 0;
-  private earningsAt = 0;
+  private lastEarningsAt = Number.NEGATIVE_INFINITY;
   private earningsStatus: WorkerSnapshot["earningsStatus"] = "unavailable";
   private transfer: AbortController | undefined;
   private storage = Promise.resolve();
@@ -671,7 +673,6 @@ export class WorkerRuntime {
     if (!workspace || !partition) throw new Error("Sign in to request review.");
     await this.request(workspace, "earnings/review", { assignment_id: assignmentId });
     if (partition === this.partition && !this.transportBlock()) {
-      this.earningsAt = this.options.now() + EARNINGS_INTERVAL_MS;
       await this.refreshEarnings(workspace, partition);
       this.publish();
     }
@@ -794,7 +795,7 @@ export class WorkerRuntime {
       };
     }
     const partition = this.partition;
-    this.earningsAt = 0;
+    this.lastEarningsAt = Number.NEGATIVE_INFINITY;
     this.earningsStatus = partition && this.state.earnings[partition] ? "stale" : "unavailable";
     this.publish();
     if (ownerChanged) await this.persistOrPause();
@@ -826,7 +827,7 @@ export class WorkerRuntime {
       this.stopTransfer();
       this.cancelActive(true, ({ kind }) => requiresDirectNetwork(kind));
       this.resetExchange();
-      this.earningsAt = 0;
+      this.lastEarningsAt = Number.NEGATIVE_INFINITY;
     }
     if (this.state.running && this.optedIn) this.enforce();
     else if (this.transportBlock()) this.stopTransfer();
@@ -836,7 +837,7 @@ export class WorkerRuntime {
     const day = this.day();
     if (day !== this.observedDay) {
       this.observedDay = day;
-      this.earningsAt = 0;
+      this.lastEarningsAt = Number.NEGATIVE_INFINITY;
       this.resetExchange();
     }
     for (const active of this.active.values()) {
@@ -909,8 +910,17 @@ export class WorkerRuntime {
       }
       if (partition !== this.partition || this.transfer || this.transportBlock() || this.closed)
         return;
-      if (this.earningsAt <= now && this.optedIn) {
-        this.earningsAt = now + EARNINGS_INTERVAL_MS;
+      const earnings = this.state.earnings[partition];
+      const interval =
+        this.state.settings.community ||
+        earnings?.pending ||
+        earnings?.held ||
+        earnings?.history.some(
+          ({ status }) => status === "pending_verification" || status === "pending_reward",
+        )
+          ? EARNINGS_INTERVAL_MS
+          : PERSONAL_EARNINGS_INTERVAL_MS;
+      if (now - this.lastEarningsAt >= interval && this.optedIn) {
         await this.refreshEarnings(workspace, partition);
       }
     } catch {
@@ -985,6 +995,7 @@ export class WorkerRuntime {
   }
 
   private async refreshEarnings(workspace: string, partition: string) {
+    this.lastEarningsAt = this.options.now();
     if (!this.state.earnings[partition]) {
       this.earningsStatus = "loading";
       this.publish();
@@ -995,7 +1006,7 @@ export class WorkerRuntime {
         await this.request(workspace, "earnings", undefined, { timezone: this.options.timezone() }),
       );
       if (partition !== this.partition || day !== this.day()) {
-        this.earningsAt = 0;
+        this.lastEarningsAt = Number.NEGATIVE_INFINITY;
         return;
       }
       const deviceId = this.state.deviceId;
@@ -1076,9 +1087,12 @@ export class WorkerRuntime {
     }
     const queued = this.state.pending.filter((entry) => entry.workspace === partition);
     const pending = queued.slice(0, WORKER_EXCHANGE_LIMIT);
+    const submitting = new Set(pending.map((entry) => entry.assignment.assignment_id));
     const occupied = new Set([
-      ...this.active.keys(),
-      ...queued.map((entry) => entry.assignment.slot),
+      ...[...this.active.values()]
+        .filter((entry) => !submitting.has(entry.assignment.assignment_id))
+        .map((entry) => entry.assignment.slot),
+      ...queued.slice(pending.length).map((entry) => entry.assignment.slot),
     ]);
     const remaining = this.remaining ?? Infinity;
     const available = Math.max(
@@ -1092,6 +1106,20 @@ export class WorkerRuntime {
     const slots = registered.filter((slot) => !occupied.has(slot)).slice(0, available);
     const maxInputBytes = Math.max(0, Math.min(MAX_INPUT_BYTES, remaining - MIN_CLAIM_BYTES));
     const releases = [...this.releases].slice(0, WORKER_EXCHANGE_LIMIT);
+    const renewals = [...this.active.values()]
+      .filter(
+        (entry) =>
+          entry.activity.step !== "submitting" &&
+          Date.parse(entry.assignment.expires_at) <= now + RENEW_BEFORE_MS,
+      )
+      .toSorted(
+        (left, right) =>
+          Date.parse(left.assignment.expires_at) - Date.parse(right.assignment.expires_at),
+      );
+    if (!slots.length && !pending.length && !releases.length && !renewals.length) {
+      if (expired.length) await this.persistOrPause();
+      return;
+    }
     const revision = this.state.settings;
     const response = decodeExchange(
       await this.request(workspace, "exchange", {
@@ -1115,12 +1143,7 @@ export class WorkerRuntime {
         max_input_bytes: maxInputBytes,
         submissions: pending.map((entry) => entry.submission),
         releases,
-        renewals: [...this.active.values()]
-          .filter((entry) => entry.activity.step !== "submitting")
-          .toSorted(
-            (left, right) =>
-              Date.parse(left.assignment.expires_at) - Date.parse(right.assignment.expires_at),
-          )
+        renewals: renewals
           .slice(0, WORKER_EXCHANGE_LIMIT)
           .map((entry) => entry.assignment.assignment_id),
       }),
@@ -1152,8 +1175,6 @@ export class WorkerRuntime {
           community: entry.assignment.community,
           ...(adDiscovery ? { adDiscovery } : {}),
         });
-        this.earningsAt = 0;
-        this.exchangeAt = 0;
       }
     }
     for (const renewed of response.renewals ?? []) {
@@ -1163,11 +1184,24 @@ export class WorkerRuntime {
         }
       }
     }
+    const remainingSubmissions = this.state.pending.filter(
+      (entry) => entry.workspace === partition,
+    );
+    const reserved = new Set([
+      ...this.active.keys(),
+      ...remainingSubmissions.map((entry) => entry.assignment.slot),
+    ]);
+    const known = new Set([
+      ...queued.map((entry) => entry.assignment.assignment_id),
+      ...[...this.active.values()].map((entry) => entry.assignment.assignment_id),
+      ...releases,
+    ]);
     for (const raw of response.assignments) {
       const decoded = decodeAssignment(raw);
       if (Option.isNone(decoded)) {
         const ref = decodeAssignmentRef(raw);
-        if (Option.isSome(ref)) this.releases.add(ref.value.assignment_id);
+        if (Option.isSome(ref) && !known.has(ref.value.assignment_id))
+          this.releases.add(ref.value.assignment_id);
         this.taskFailed = true;
         this.recordFailure({
           category: "task",
@@ -1176,13 +1210,16 @@ export class WorkerRuntime {
         continue;
       }
       const assignment = decoded.value;
+      if (known.has(assignment.assignment_id) || this.releases.has(assignment.assignment_id))
+        continue;
+      known.add(assignment.assignment_id);
       if (
         !this.state.running ||
         this.executionBlock() ||
         !slots.includes(assignment.slot) ||
-        this.active.has(assignment.slot) ||
+        reserved.has(assignment.slot) ||
         assignment.slot > (this.limits?.workers ?? 0) ||
-        this.active.size >= (this.limits?.workers ?? 0) ||
+        reserved.size >= (this.limits?.workers ?? 0) ||
         !isEligible(this.state.settings, assignment.kind, isCommunity(assignment)) ||
         (assignment.kind === "website.discover_external_links" && !validPartnerScan(assignment)) ||
         !(Date.parse(assignment.expires_at) > this.options.now())
@@ -1190,6 +1227,7 @@ export class WorkerRuntime {
         this.releases.add(assignment.assignment_id);
         continue;
       }
+      reserved.add(assignment.slot);
       this.start(
         isCommunity(assignment) && assignment.input.viewer_allowed
           ? { ...assignment, input: { ...assignment.input, viewer_allowed: false } }
@@ -1197,6 +1235,15 @@ export class WorkerRuntime {
         partition,
       );
     }
+    if (
+      this.releases.size ||
+      (renewals.length > WORKER_EXCHANGE_LIMIT &&
+        response.renewals?.some((entry) => Date.parse(entry.expires_at) > now + RENEW_BEFORE_MS)) ||
+      remainingSubmissions
+        .slice(0, WORKER_EXCHANGE_LIMIT)
+        .some((entry) => !submitting.has(entry.assignment.assignment_id))
+    )
+      this.exchangeAt = 0;
     await this.persistOrPause();
   }
 
@@ -1386,6 +1433,7 @@ export class WorkerRuntime {
           ...(active.activity.scan ? { scan: { ...active.activity.scan, outcome: "failed" } } : {}),
         });
         this.releases.add(assignment_id);
+        if (this.failures === 0) this.exchangeAt = 0;
       } finally {
         this.publish();
       }
