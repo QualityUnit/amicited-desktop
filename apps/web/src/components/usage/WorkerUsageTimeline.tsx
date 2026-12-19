@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import type { WorkerDay } from "@amicited/cloud-client/workers";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import {
@@ -10,7 +11,7 @@ import {
 import { useState } from "react";
 import { formatCredits } from "~/amicited/workers/workerPresentation";
 import { usageLinePath } from "./UsageProviderChart";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 
 const outcomes = [
   ["completed", "Completed", "text-success-foreground"],
@@ -26,10 +27,12 @@ const duration = (ms: number) => (ms === 0 ? "0ms" : formatDuration(ms));
 
 export function WorkerUsageTimeline({
   daily,
+  communityEnabled,
   hourly = [],
   now,
   offline,
 }: {
+  communityEnabled: boolean;
   daily: readonly WorkerDay[];
   hourly?: readonly WorkerDay[];
   now: string;
@@ -111,6 +114,7 @@ export function WorkerUsageTimeline({
       />
       <Trend
         title="Credits earned"
+        showCommunityPrompt={!communityEnabled}
         summary={synced ? formatCredits(sum(credits)) : "–"}
         byHour={byHour}
         days={days}
@@ -152,6 +156,7 @@ function Trend({
   series,
   format,
   counts = false,
+  showCommunityPrompt = false,
 }: {
   byHour: boolean;
   title: string;
@@ -161,6 +166,7 @@ function Trend({
   series: Series[];
   format: (v: number) => string;
   counts?: boolean;
+  showCommunityPrompt?: boolean;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
   const index = selected === null ? null : Math.min(selected, days.length - 1);
@@ -201,7 +207,15 @@ function Trend({
             </span>
           ))}
       </div>
-      {!values.length || !visible.length ? (
+      {showCommunityPrompt && (
+        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-lg bg-muted/50 px-3 py-3 text-center text-sm">
+          <span>Community tasks are off. Turn them on to earn credits.</span>
+          <InlineButton render={<Link to="/settings/general" hash="background-workers" />}>
+            Open worker settings
+          </InlineButton>
+        </div>
+      )}
+      {showCommunityPrompt && !peak ? null : !values.length || !visible.length ? (
         <p className="rounded-lg bg-muted/40 py-6 text-center text-xs text-muted-foreground">
           {counts
             ? "No tasks recorded in this period."

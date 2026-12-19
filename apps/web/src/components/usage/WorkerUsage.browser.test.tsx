@@ -97,7 +97,11 @@ it("opens the Workers tab by URL with no provider data and leaves it when choosi
   await expect
     .element(modal.getByRole("region", { name: "Average processing time" }))
     .toBeVisible();
-  await expect.element(modal.getByRole("region", { name: "Credits earned" })).toBeVisible();
+  const earned = modal.getByRole("region", { name: "Credits earned" });
+  await expect
+    .element(earned.getByRole("link", { name: "Open worker settings" }))
+    .toHaveAttribute("href", "/settings/general#background-workers");
+  await expect.element(earned.getByText(/Community tasks are off/)).toBeVisible();
   await expect.element(modal.getByText("Recent activity", { exact: true })).not.toBeInTheDocument();
   await expect
     .element(modal.getByRole("button", { name: "Refresh usage" }))
@@ -171,6 +175,7 @@ const today = {
 it("sums daily outcomes and credits, weights processing by measured tasks and navigates gaps", async () => {
   await using screen = await render(
     <WorkerUsageTimeline
+      communityEnabled
       now="2026-03-24T12:00:00"
       offline
       daily={[
@@ -192,6 +197,7 @@ it("sums daily outcomes and credits, weights processing by measured tasks and na
   const activity = screen.getByRole("region", { name: "Task activity" });
   const processing = screen.getByRole("region", { name: "Average processing time" });
   const earnings = screen.getByRole("region", { name: "Credits earned" });
+  await expect.element(earnings.getByText(/Community tasks are off/)).not.toBeInTheDocument();
   await expect.element(activity.getByText("4 tasks")).toBeVisible();
   await expect.element(processing.getByText("2.5s")).toBeVisible();
   await expect.element(earnings.getByText("0.003")).toBeVisible();
@@ -209,6 +215,7 @@ it("sums daily outcomes and credits, weights processing by measured tasks and na
 it("keeps a measured zero distinct from missing earnings", async () => {
   await using screen = await render(
     <WorkerUsageTimeline
+      communityEnabled
       now="2026-03-24T12:00:00"
       offline={false}
       daily={[
@@ -235,6 +242,7 @@ it("keeps a measured zero distinct from missing earnings", async () => {
 it("shows 24 hourly buckets with smooth lines and preserves gaps in measurements", async () => {
   await using screen = await render(
     <WorkerUsageTimeline
+      communityEnabled
       now="2026-03-24T12:23:00Z"
       offline={false}
       daily={[]}

@@ -120,6 +120,9 @@ export function WorkerFooter({
   const { notice, hasToday } = displayEarnings(snapshot, offline, now);
   const amount =
     hasToday && snapshot?.earnings ? formatCredits(snapshot.earnings.earnedToday) : "–";
+  const showCredits =
+    snapshot?.settings.community || (hasToday && (snapshot?.earnings?.earnedToday ?? 0) > 0);
+  const creditsLabel = showCredits ? ` · ${amount} credits today` : "";
   const action = enabled ? "Pause workers" : retry ? "Retry workers" : "Start workers";
   const detail = error ?? (offline ? "Worker connection unavailable" : snapshot?.reason);
   const ActionIcon = enabled ? PauseIcon : retry ? RotateCwIcon : PlayIcon;
@@ -208,7 +211,7 @@ export function WorkerFooter({
                   variant="ghost-muted"
                   size={collapsed ? "icon-sm" : "micro"}
                   className={collapsed ? "w-full" : "max-w-full"}
-                  aria-label={`Open worker list · ${status} ${count} · ${amount} credits today${retry ? " · Failure details" : ""}`}
+                  aria-label={`Open worker list · ${status} ${count}${creditsLabel}${retry ? " · Failure details" : ""}`}
                   aria-haspopup="dialog"
                   onClick={() => setDialog("workers")}
                 />
@@ -238,8 +241,9 @@ export function WorkerFooter({
               )}
             </TooltipTrigger>
             <TooltipPopup side={collapsed ? "right" : "top"}>
-              {status} {count} · {amount} credits today
-              {notice ? ` · ${notice}` : null}
+              {status} {count}
+              {creditsLabel}
+              {showCredits && notice ? ` · ${notice}` : null}
               {detail ? ` · ${detail}` : null}
               {retry ? " · Failure details" : null}
               {adStatus ? ` · ${adStatus}` : null}
@@ -247,29 +251,33 @@ export function WorkerFooter({
           </Tooltip>
           {collapsed ? <p className="text-center text-3xs tabular-nums">{count}</p> : null}
         </div>
-        <div
-          className={cn(
-            "min-w-0 font-medium tabular-nums",
-            collapsed ? "w-full pb-1 text-center text-3xs leading-3" : "shrink-0 pe-1 text-2xs",
-            notice && "text-muted-foreground",
-          )}
-        >
-          {!collapsed ? (
-            <span aria-hidden="true" className="pe-1 text-muted-foreground">
-              ·
-            </span>
-          ) : null}
-          {amount}{" "}
-          {collapsed ? (
-            <>
-              <span className="sr-only">credits today</span>
-              <CoinsIcon className="mx-auto size-2.5" aria-hidden="true" />
-            </>
-          ) : (
-            "credits today"
-          )}
-          {notice === "Last synced earnings" ? <span className="sr-only"> · {notice}</span> : null}
-        </div>
+        {showCredits && (
+          <div
+            className={cn(
+              "min-w-0 font-medium tabular-nums",
+              collapsed ? "w-full pb-1 text-center text-3xs leading-3" : "shrink-0 pe-1 text-2xs",
+              notice && "text-muted-foreground",
+            )}
+          >
+            {!collapsed ? (
+              <span aria-hidden="true" className="pe-1 text-muted-foreground">
+                ·
+              </span>
+            ) : null}
+            {amount}{" "}
+            {collapsed ? (
+              <>
+                <span className="sr-only">credits today</span>
+                <CoinsIcon className="mx-auto size-2.5" aria-hidden="true" />
+              </>
+            ) : (
+              "credits today"
+            )}
+            {notice === "Last synced earnings" ? (
+              <span className="sr-only"> · {notice}</span>
+            ) : null}
+          </div>
+        )}
       </div>
       {!collapsed && adStatus ? (
         <p role="status" className="truncate px-1 text-caption text-muted-foreground">

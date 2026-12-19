@@ -206,6 +206,7 @@ export function WorkerEarningsPanel({ controller }: { controller: WorkersControl
         </dl>
       </div>
       <WorkerUsageTimeline
+        communityEnabled={snapshot.settings.community}
         hourly={snapshot.hourly ?? []}
         daily={snapshot.daily ?? []}
         now={now}

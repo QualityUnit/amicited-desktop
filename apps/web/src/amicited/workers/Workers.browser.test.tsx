@@ -295,6 +295,23 @@ it("keeps matching sources visible after a later source finds nothing in the sam
     .not.toBeInTheDocument();
 });
 
+it("shows zero earnings only when community tasks are enabled in both sidebar layouts", async () => {
+  await using screen = await render(<WorkerFooter controller={controller(snapshot())} />);
+  for (const collapsed of [true, false]) {
+    for (const community of [true, false]) {
+      const settings = { ...defaultWorkerSettings, community };
+      await screen.rerender(
+        <WorkerFooter controller={controller(snapshot({ settings }))} collapsed={collapsed} />,
+      );
+      const list = screen.getByRole("button", { name: /Open worker list/ });
+      expect(list.element().getAttribute("aria-label")?.includes("0.00 credits today")).toBe(
+        community,
+      );
+      expect(screen.getByText(/credits today/).elements()).toHaveLength(community ? 1 : 0);
+    }
+  }
+});
+
 it("follows the selected slot through consecutive tasks and keeps restricted pages private", async () => {
   const png =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR42mNgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==";
@@ -312,7 +329,7 @@ it("follows the selected slot through consecutive tasks and keeps restricted pag
   );
   const api = controller(active, { frame });
   await using screen = await render(<WorkerFooter controller={api} />);
-  await expect.element(screen.getByText(/0\.00 credits today/)).toBeVisible();
+  await expect.element(screen.getByText(/0\.00 credits today/)).not.toBeInTheDocument();
   const list = screen.getByRole("button", { name: /Workers 3\/4/ });
   await list.click();
   const dialog = page.getByRole("dialog", { name: "Background workers" });
