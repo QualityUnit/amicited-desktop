@@ -228,16 +228,23 @@ describe("desktop worker policy and queue", () => {
     expect(h.runtime.snapshot().daily).toMatchObject([
       { completed: 101, measured: 1, durationMs: 230 },
     ]);
+    expect(h.runtime.snapshot().hourly).toMatchObject([
+      { day: "2026-12-17T14:00:00.000Z", completed: 100, measured: 0 },
+      { day: "2026-12-17T15:00:00.000Z", completed: 1, measured: 1, durationMs: 230 },
+    ]);
     const restarted = harness({ state: decodeWorkerState(h.state()).state });
     await restarted.runtime.refreshAccount();
+    expect(restarted.runtime.snapshot().hourly).toEqual(h.runtime.snapshot().hourly);
     expect(restarted.runtime.snapshot().daily).toEqual(h.runtime.snapshot().daily);
     restarted.setWorkspace(id(99));
     await restarted.runtime.refreshAccount();
     expect(restarted.runtime.snapshot().daily).toEqual([]);
+    expect(restarted.runtime.snapshot().hourly).toEqual([]);
     restarted.setWorkspace(workspaceId);
     restarted.advance(30 * 86_400_000);
     await restarted.runtime.refreshAccount();
     expect(restarted.runtime.snapshot().daily).toEqual([]);
+    expect(restarted.runtime.snapshot().hourly).toEqual([]);
     await restarted.runtime.dispose();
     expect(h.runtime.snapshot().history.slice(0, 1)).toMatchObject([
       {
@@ -434,10 +441,24 @@ describe("desktop worker policy and queue", () => {
       ...assignment(slot, sequence),
       kind: "website.discover_external_links",
       estimated_reward_credits: 0,
-      input: { url: "https://example.com/partners", html: "", viewer_allowed: false, scan: {} },
+      input: {
+        url: "https://tenant.example.com/partners/private-email%40example.net?token=secret#hidden",
+        html: "",
+        viewer_allowed: false,
+        scan: {},
+      },
     });
     const result = { scan_status: "complete", links: [], download_bytes: 123 } as const;
-    const execute = vi.fn<WorkerBrowser["execute"]>(async () => result);
+    const resume = Promise.withResolvers<void>();
+    const execute = vi.fn<WorkerBrowser["execute"]>(
+      async (_assignment, _signal, report, budget) => {
+        await budget.charge(50, "download");
+        await budget.charge(73, "download");
+        await resume.promise;
+        report("extracting");
+        return result;
+      },
+    );
     const h = harness({ execute, exchange: async () => exchangeResponse(scan(1)) });
     await startPersonal(h.runtime);
     await h.runtime.tick();
@@ -461,6 +482,19 @@ describe("desktop worker policy and queue", () => {
       ]),
     });
     expect(execute).toHaveBeenCalledOnce();
+    const loading = await h.waitFor(
+      (snapshot) => snapshot.workers[0]?.scan?.downloadedBytes === 50,
+    );
+    expect(loading.workers[0]).toMatchObject({
+      step: "loading",
+      viewerAllowed: false,
+      scan: { target: { domain: "example.com", path: "/partners/…" }, downloadedBytes: 50 },
+    });
+    expect(loading.workers[0]?.scan).not.toHaveProperty("linkCount");
+    const extracted = h.waitFor((snapshot) => snapshot.workers[0]?.step === "extracting");
+    resume.resolve();
+    expect((await extracted).workers[0]?.scan?.downloadedBytes).toBe(123);
+    await h.waitFor((snapshot) => snapshot.workers[0]?.step === "submitting");
     await h.runtime.dispose();
 
     const persisted = JSON.parse(JSON.stringify(h.state()));
@@ -473,12 +507,142 @@ describe("desktop worker policy and queue", () => {
       exchange: async () => exchangeResponse(),
     });
     await recovered.runtime.sampleHost();
+    await recovered.runtime.refreshAccount();
+    expect(recovered.runtime.snapshot().workers[0]).toMatchObject({
+      step: "submitting",
+      scan: { downloadedBytes: 123, linkCount: 0, targetDomainCount: 0 },
+    });
     await recovered.runtime.tick();
     expect(recovered.requests.find(({ path }) => path === "exchange")?.data).toMatchObject({
       submissions: [{ assignment_id: id(3), result }],
     });
+    recovered.setExchange(async () => ({
+      ...exchangeResponse(),
+      acknowledgements: [{ assignment_id: id(3), status: "accepted" }],
+    }));
+    recovered.advance(30_000);
+    await recovered.runtime.tick();
+    expect(recovered.runtime.snapshot()).toMatchObject({
+      status: "waiting",
+      history: [
+        { scan: { outcome: "complete", downloadedBytes: 123, linkCount: 0, targetDomainCount: 0 } },
+      ],
+      lastScans: [{ slot: 1, outcome: "complete", linkCount: 0 }],
+    });
+    expect(recovered.runtime.snapshot().workers[0]).not.toHaveProperty("scan");
     await recovered.runtime.dispose();
+
+    const restarted = harness({ state: decodeWorkerState(recovered.state()).state });
+    await restarted.runtime.sampleHost();
+    await restarted.runtime.refreshAccount();
+    expect(restarted.runtime.snapshot().lastScans?.[0]?.outcome).toBe("complete");
+    restarted.setWorkspace(id(99));
+    await restarted.runtime.refreshAccount();
+    expect(restarted.runtime.snapshot().lastScans).toBeUndefined();
+    expect(restarted.runtime.snapshot().workers[0]).not.toHaveProperty("scan");
+    await restarted.runtime.dispose();
   });
+
+  it("clears cancelled scan progress before reusing a slot in another workspace", async () => {
+    const scan = (sequence: number, url: string): WorkerAssignment => ({
+      ...assignment(1, sequence),
+      kind: "website.discover_external_links",
+      estimated_reward_credits: 0,
+      input: { url, html: "", viewer_allowed: false, scan: {} },
+    });
+    const first = scan(1, "https://example.com/partners");
+    const second = scan(2, "https://example.org/about");
+    const resumeFirst = Promise.withResolvers<void>();
+    const lateReport = Promise.withResolvers<void>();
+    const finishSecond = Promise.withResolvers<void>();
+    const currentStarted = Promise.withResolvers<void>();
+    const h = harness({
+      exchange: async () => exchangeResponse(first),
+      execute: async (job, _signal, report, budget) => {
+        if (job.assignment_id === first.assignment_id) {
+          await budget.charge(42, "download");
+          await resumeFirst.promise;
+          report("extracting");
+          lateReport.resolve();
+        } else {
+          currentStarted.resolve();
+          await finishSecond.promise;
+        }
+        return { scan_status: "complete", links: [], download_bytes: 0 };
+      },
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.update({
+      ...defaultWorkerSettings,
+      personal: true,
+      categories: [...defaultWorkerSettings.categories, first.kind],
+    });
+    await h.runtime.tick();
+    await h.waitFor((snapshot) => snapshot.workers[0]?.scan?.downloadedBytes === 42);
+    h.setWorkspace(id(99));
+    h.setExchange(async () => exchangeResponse(second));
+    await h.runtime.tick();
+    await currentStarted.promise;
+    resumeFirst.resolve();
+    await lateReport.promise;
+    const current = h.runtime.snapshot();
+    expect(current.history).toEqual([]);
+    expect(current.workers[0]).toMatchObject({
+      assignmentId: second.assignment_id,
+      step: "loading",
+      scan: { target: { domain: "example.org", path: "/about" } },
+    });
+    expect(current.workers[0]?.scan?.downloadedBytes).toBeUndefined();
+    await h.runtime.run(false);
+    finishSecond.resolve();
+    await h.runtime.dispose();
+    expect(h.state().pending).toEqual([]);
+    expect(h.runtime.snapshot().history[0]?.scan?.outcome).toBe("cancelled");
+    expect(h.runtime.snapshot().lastScans).toBeUndefined();
+  });
+
+  it.each([
+    ["unchanged", "accepted", "unchanged", "completed"],
+    ["denied", "accepted", "denied", "unavailable"],
+    ["failed", "accepted", "failed", "failed"],
+    ["complete", "rejected", "submission_failed", "failed"],
+  ] as const)(
+    "records a %s scan with a %s submission as %s and counts it as %s",
+    async (scan_status, acknowledgement, outcome, bucket) => {
+      const job: WorkerAssignment = {
+        ...assignment(1),
+        kind: "website.discover_external_links",
+        estimated_reward_credits: 0,
+        input: { url: "https://example.com/", html: "", viewer_allowed: false, scan: {} },
+      };
+      const result = { scan_status, links: [], download_bytes: 0 };
+      const h = harness({
+        execute: async () => result,
+        exchange: async () => exchangeResponse(job),
+      });
+      await startPersonal(h.runtime);
+      await h.runtime.update({
+        ...defaultWorkerSettings,
+        personal: true,
+        categories: [...defaultWorkerSettings.categories, job.kind],
+      });
+      await h.runtime.tick();
+      await h.waitFor((snapshot) => snapshot.workers[0]?.step === "submitting");
+      h.setExchange(async () => ({
+        ...exchangeResponse(),
+        acknowledgements: [{ assignment_id: job.assignment_id, status: acknowledgement }],
+      }));
+      h.advance(30_000);
+      await h.runtime.tick();
+
+      const snapshot = h.runtime.snapshot();
+      expect(snapshot.lastScans).toMatchObject([{ slot: 1, outcome, downloadedBytes: 0 }]);
+      expect(snapshot.history[0]?.scan?.linkCount).toBe(scan_status === "complete" ? 0 : undefined);
+      expect(snapshot.daily?.[0]?.[bucket]).toBe(1);
+      expect(snapshot.workers[0]?.scan).toBeUndefined();
+      await h.runtime.dispose();
+    },
+  );
 
   it("claims no tasks until the internal browser is installed explicitly", async () => {
     let installed = false;
@@ -499,6 +663,10 @@ describe("desktop worker policy and queue", () => {
     let earnedToday = 0.001;
     const h = harness({
       earnings: () => ({
+        hourly: [
+          { device_id: deviceId, hour: "2026-12-17T15:00:00Z", earned: 0.003 },
+          { device_id: id(90), hour: "2026-12-17T15:00:00Z", earned: 1 },
+        ],
         earned_today: 1.01,
         earned_all_time: 2,
         available: 2,
@@ -524,6 +692,9 @@ describe("desktop worker policy and queue", () => {
         held: 0.075,
       },
     });
+    expect(
+      runtime.snapshot().hourly?.find((row) => row.day === "2026-12-17T15:00:00.000Z")?.earned,
+    ).toBe(0.003);
     h.advance(24 * 60 * 60 * 1000);
     await runtime.sampleHost();
     expect(runtime.snapshot()).toMatchObject({

@@ -8,6 +8,8 @@ import {
   WorkerDiagnostic,
   WorkerEarnings,
   WorkerHistory,
+  WorkerLastScan,
+  WorkerScanProgress,
   type WorkerProfileName,
   WorkerSettings,
   WorkerSnapshot,
@@ -17,11 +19,14 @@ import * as NodeCrypto from "node:crypto";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import { partnerScanCounts, partnerScanTarget } from "./PartnerScan.ts";
 import type { WorkerBrowser, WorkerView } from "./WorkerBrowser.ts";
 import type { WorkerHostSnapshot } from "./WorkerHost.ts";
 import {
   AdDiscoveryResult,
   CloudEarnings,
+  PARTNER_SCAN_MAX_BYTES,
+  PartnerScanResult,
   WORKER_EXCHANGE_LIMIT,
   WORKER_INPUT_LIMIT,
   WorkerAssignment,
@@ -44,7 +49,7 @@ const ExecutionTiming = Schema.Struct({
 });
 type ExecutionTiming = typeof ExecutionTiming.Type;
 type HistoryDetails = Partial<
-  Pick<WorkerHistory, "adDiscovery" | "community" | "durationMs" | "finishedAt">
+  Pick<WorkerHistory, "adDiscovery" | "community" | "durationMs" | "finishedAt" | "scan">
 >;
 
 const Pending = Schema.Struct({
@@ -61,8 +66,10 @@ const Pending = Schema.Struct({
   }),
   submission: WorkerSubmission,
   timing: Schema.optionalKey(ExecutionTiming),
+  scan: Schema.optionalKey(WorkerScanProgress),
 });
 type Pending = typeof Pending.Type;
+const isPartnerScanResult = Schema.is(PartnerScanResult);
 const isAdDiscoveryResult = Schema.is(AdDiscoveryResult);
 
 function adHistory(entry: Pending, accepted: boolean): WorkerHistory["adDiscovery"] {
@@ -80,6 +87,20 @@ function adHistory(entry: Pending, accepted: boolean): WorkerHistory["adDiscover
     : { ...identity, outcome: "completed", matchCount: result.ads.length };
 }
 
+function pendingScanHistory(
+  entry: Pending,
+  outcome?: "submission_failed" | "cancelled",
+): HistoryDetails {
+  if (entry.assignment.kind !== "website.discover_external_links") return {};
+  const result = entry.submission.result;
+  return {
+    scan: {
+      ...(entry.scan ?? (isPartnerScanResult(result) ? partnerScanCounts(result) : {})),
+      outcome: outcome ?? (isPartnerScanResult(result) ? result.scan_status : "failed"),
+    },
+  };
+}
+
 const Ledger = Schema.Record(Schema.String, Schema.Number);
 export const WorkerState = Schema.Struct({
   deviceId: Schema.String.check(Schema.isUUID(4)),
@@ -89,7 +110,11 @@ export const WorkerState = Schema.Struct({
   bytes: Ledger,
   pending: Schema.Array(Pending),
   daily: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(WorkerDay))),
+  hourly: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(WorkerDay))),
   history: Schema.Record(Schema.String, Schema.Array(WorkerHistory)),
+  lastScans: Schema.optionalKey(
+    Schema.Record(Schema.String, WorkerSnapshot.fields.lastScans.schema),
+  ),
   earnings: Schema.Record(Schema.String, WorkerEarnings),
   diagnostics: Schema.optionalKey(Schema.Record(Schema.String, WorkerDiagnostic)),
 });
@@ -333,12 +358,23 @@ export class WorkerRuntime {
     return null;
   }
 
-  private daily(partition: string, today: string, event?: WorkerHistory, earned?: number) {
-    const saved = this.state.daily?.[partition];
+  private buckets(
+    partition: string,
+    period: "daily" | "hourly",
+    event?: WorkerHistory,
+    earned?: number | Map<number, number>,
+  ) {
+    const saved = this.state[period]?.[partition];
+    const hourly = period === "hourly";
+    const hourMs = 3_600_000;
+    const hourStart = (time: number) => Math.floor(time / hourMs) * hourMs;
+    const iso = (time: number) => DateTime.formatIso(DateTime.makeUnsafe(time));
+    const currentHour = hourStart(this.options.now());
+    const today = hourly ? iso(currentHour) : this.day();
     const rows = new Map(saved?.map((row) => [row.day, row]));
-    const oldest = DateTime.formatIsoDateUtc(
-      DateTime.subtract(DateTime.makeUnsafe(today), { days: 29 }),
-    );
+    const oldest = hourly
+      ? iso(currentHour - 23 * hourMs)
+      : DateTime.formatIsoDateUtc(DateTime.subtract(DateTime.makeUnsafe(today), { days: 29 }));
     const get = (day: string): WorkerDay =>
       rows.get(day) ?? {
         day,
@@ -349,7 +385,7 @@ export class WorkerRuntime {
         measured: 0,
         durationMs: 0,
       };
-    if (!saved) {
+    if (!saved && !hourly) {
       const previous = this.state.earnings[partition];
       if (previous) rows.set(previous.day, { ...get(previous.day), earned: previous.earnedToday });
     }
@@ -359,11 +395,12 @@ export class WorkerRuntime {
       for (const task of event ? [...tasks, event] : tasks) {
         const time = Date.parse(task.finishedAt);
         if (!Number.isFinite(time)) continue;
-        const day = local.format(time);
+        const day = hourly ? iso(hourStart(time)) : local.format(time);
         const row = get(day);
-        const outcome = task.adDiscovery?.outcome;
+        const outcome = task.adDiscovery?.outcome ?? task.scan?.outcome;
         const key =
-          task.status === "completed" && (outcome === "access_denied" || outcome === "unavailable")
+          task.status === "completed" &&
+          (outcome === "access_denied" || outcome === "unavailable" || outcome === "denied")
             ? "unavailable"
             : task.status;
         rows.set(day, {
@@ -374,7 +411,14 @@ export class WorkerRuntime {
         });
       }
     }
-    if (earned !== undefined) rows.set(today, { ...get(today), earned });
+    if (typeof earned === "number") rows.set(today, { ...get(today), earned });
+    if (earned instanceof Map) {
+      for (let i = 0; i < 24; i++) {
+        const time = currentHour - i * hourMs;
+        const key = iso(time);
+        rows.set(key, { ...get(key), earned: earned.get(time) ?? 0 });
+      }
+    }
     return [...rows.values()].filter((row) => row.day >= oldest && row.day <= today);
   }
 
@@ -390,9 +434,29 @@ export class WorkerRuntime {
         ? Option.getOrUndefined(Option.map(DateTime.make(this.exchangeAt), DateTime.formatIso))
         : undefined;
     const maxWorkers = enabled ? (this.limits?.workers ?? 0) : 0;
+    const lastScans = partition ? this.state.lastScans?.[partition] : undefined;
+    const pendingScans = new Map<number, WorkerActivity>();
+    if (running && !blocked && partition) {
+      for (const entry of this.state.pending) {
+        const { assignment, scan } = entry;
+        if (entry.workspace !== partition || assignment.kind !== "website.discover_external_links")
+          continue;
+        pendingScans.set(assignment.slot, {
+          slot: assignment.slot,
+          assignmentId: assignment.assignment_id,
+          kind: assignment.kind,
+          step: "submitting",
+          startedAt: scan?.startedAt ?? null,
+          viewerAllowed: false,
+          scan: scan ?? {},
+        });
+      }
+    }
     const slots = new Set([
       ...Array.from({ length: maxWorkers }, (_, index) => index + 1),
       ...this.active.keys(),
+      ...pendingScans.keys(),
+      ...(lastScans?.map(({ slot }) => slot) ?? []),
       ...(earnings?.slots.map(({ slot }) => slot) ?? []),
     ]);
     const day = this.day();
@@ -409,7 +473,9 @@ export class WorkerRuntime {
             ? "active"
             : this.error || this.taskFailed
               ? "failed"
-              : "waiting",
+              : pendingScans.size
+                ? "active"
+                : "waiting",
       reason: !enabled
         ? "Background workers are available in the desktop app."
         : !this.optedIn
@@ -431,6 +497,7 @@ export class WorkerRuntime {
         .map(
           (slot) =>
             this.active.get(slot)?.activity ??
+            pendingScans.get(slot) ??
             this.latest.get(slot) ?? {
               slot,
               assignmentId: null,
@@ -445,7 +512,9 @@ export class WorkerRuntime {
       memoryMb: this.host.memoryMb,
       earningsStatus:
         this.earningsStatus === "fresh" && earnings?.day !== day ? "stale" : this.earningsStatus,
-      daily: partition ? this.daily(partition, day) : [],
+      daily: partition ? this.buckets(partition, "daily") : [],
+      hourly: partition ? this.buckets(partition, "hourly") : [],
+      ...(lastScans ? { lastScans } : {}),
       history: partition ? (this.state.history[partition] ?? []) : [],
     };
   }
@@ -479,7 +548,12 @@ export class WorkerRuntime {
       active.controller.abort();
       this.active.delete(slot);
       this.latest.delete(slot);
-      this.record(active.assignment, "cancelled", { community: isCommunity(active.assignment) });
+      this.record(active.assignment, "cancelled", {
+        community: isCommunity(active.assignment),
+        ...(active.activity.scan
+          ? { scan: { ...active.activity.scan, outcome: "cancelled" } }
+          : {}),
+      });
     }
   }
 
@@ -628,9 +702,24 @@ export class WorkerRuntime {
       finishedAt: DateTime.formatIso(DateTime.makeUnsafe(this.options.now())),
       ...details,
     };
+    const scan = event.scan;
+    const last = this.state.lastScans?.[partition] ?? [];
+    const lastScan: typeof WorkerLastScan.Type | undefined =
+      scan && scan.outcome !== "cancelled"
+        ? { ...scan, slot: event.slot, finishedAt: event.finishedAt }
+        : undefined;
     this.state = {
       ...this.state,
-      daily: { ...this.state.daily, [partition]: this.daily(partition, this.day(), event) },
+      ...(lastScan
+        ? {
+            lastScans: {
+              ...this.state.lastScans,
+              [partition]: [lastScan, ...last.filter((item) => item.slot !== lastScan.slot)],
+            },
+          }
+        : {}),
+      daily: { ...this.state.daily, [partition]: this.buckets(partition, "daily", event) },
+      hourly: { ...this.state.hourly, [partition]: this.buckets(partition, "hourly", event) },
       history: {
         ...this.state.history,
         [partition]: [event, ...(this.state.history[partition] ?? [])].slice(0, HISTORY_LIMIT),
@@ -652,9 +741,14 @@ export class WorkerRuntime {
     };
     for (const pending of current) {
       this.releases.add(pending.assignment.assignment_id);
-      this.active.delete(pending.assignment.slot);
+      if (
+        this.active.get(pending.assignment.slot)?.assignment.assignment_id ===
+        pending.assignment.assignment_id
+      )
+        this.active.delete(pending.assignment.slot);
       this.record(pending.assignment, "cancelled", {
         ...pending.timing,
+        ...pendingScanHistory(pending, "cancelled"),
         community: pending.assignment.community,
       });
     }
@@ -748,7 +842,10 @@ export class WorkerRuntime {
         Date.parse(active.assignment.expires_at) <= now
       ) {
         active.controller.abort();
-        this.finish(active.assignment, "failed", { community: isCommunity(active.assignment) });
+        this.finish(active.assignment, "failed", {
+          community: isCommunity(active.assignment),
+          ...(active.activity.scan ? { scan: { ...active.activity.scan, outcome: "failed" } } : {}),
+        });
       }
     }
     const duration = now - this.lastRateAt;
@@ -899,6 +996,13 @@ export class WorkerRuntime {
         return;
       }
       const deviceId = this.state.deviceId;
+      const hourly =
+        response.hourly &&
+        new Map(
+          response.hourly
+            .filter((row) => row.device_id === deviceId)
+            .map((row) => [Date.parse(row.hour), row.earned]),
+        );
       const slots = response.slots
         .filter((slot) => slot.device_id === deviceId)
         .map((slot) => ({
@@ -910,9 +1014,13 @@ export class WorkerRuntime {
         slots.reduce((sum, slot) => sum + Math.round(slot[key] * 1_000_000), 0) / 1_000_000;
       this.state = {
         ...this.state,
+        hourly: {
+          ...this.state.hourly,
+          [partition]: this.buckets(partition, "hourly", undefined, hourly),
+        },
         daily: {
           ...this.state.daily,
-          [partition]: this.daily(partition, day, undefined, total("earnedToday")),
+          [partition]: this.buckets(partition, "daily", undefined, total("earnedToday")),
         },
         earnings: {
           ...this.state.earnings,
@@ -956,8 +1064,12 @@ export class WorkerRuntime {
         entry.workspace === partition &&
         Date.parse(entry.assignment.expires_at) + SUBMISSION_RECOVERY_MS <= now,
     );
-    for (const { assignment, timing } of expired) {
-      this.finish(assignment, "failed", { ...timing, community: assignment.community });
+    for (const entry of expired) {
+      this.finish(entry.assignment, "failed", {
+        ...entry.timing,
+        ...pendingScanHistory(entry, "submission_failed"),
+        community: entry.assignment.community,
+      });
     }
     const queued = this.state.pending.filter((entry) => entry.workspace === partition);
     const pending = queued.slice(0, WORKER_EXCHANGE_LIMIT);
@@ -1025,8 +1137,12 @@ export class WorkerRuntime {
       ) {
         const accepted = acknowledgement.status === "accepted";
         const adDiscovery = adHistory(entry, accepted);
-        this.finish(entry.assignment, accepted ? "completed" : "failed", {
+        const scanHistory = pendingScanHistory(entry, accepted ? undefined : "submission_failed");
+        const outcome = scanHistory.scan?.outcome;
+        const completed = accepted && outcome !== "failed" && outcome !== "incomplete";
+        this.finish(entry.assignment, completed ? "completed" : "failed", {
           ...entry.timing,
+          ...scanHistory,
           community: entry.assignment.community,
           ...(adDiscovery ? { adDiscovery } : {}),
         });
@@ -1107,6 +1223,10 @@ export class WorkerRuntime {
     const active = this.active.get(slot);
     if (active && active.assignment.assignment_id !== assignment.assignment_id) return;
     this.active.delete(slot);
+    if (assignment.kind === "website.discover_external_links") {
+      this.latest.delete(slot);
+      return;
+    }
     this.latest.set(slot, {
       slot,
       assignmentId: null,
@@ -1125,6 +1245,9 @@ export class WorkerRuntime {
       kind === "ads.discover" && !community ? assignment.input.discovery?.platform : undefined;
     const adSearchId = adPlatform ? assignment.input.search_id : undefined;
     const controller = new AbortController();
+    const isScan = kind === "website.discover_external_links";
+    const target = isScan ? partnerScanTarget(assignment.input.url) : undefined;
+    const startedAt = DateTime.formatIso(DateTime.makeUnsafe(this.options.now()));
     const active: Active = {
       assignment,
       controller,
@@ -1133,8 +1256,9 @@ export class WorkerRuntime {
         kind,
         assignmentId: assignment_id,
         step: "loading",
-        startedAt: DateTime.formatIso(DateTime.makeUnsafe(this.options.now())),
-        viewerAllowed: assignment.input.viewer_allowed === true,
+        startedAt,
+        viewerAllowed: !isScan && assignment.input.viewer_allowed === true,
+        ...(isScan ? { scan: { startedAt, ...(target ? { target } : {}) } } : {}),
         ...(adPlatform ? { adPlatform } : {}),
         ...(assignment.estimated_reward_credits && assignment.estimated_reward_credits > 0
           ? { estimatedRewardCredits: assignment.estimated_reward_credits }
@@ -1143,10 +1267,18 @@ export class WorkerRuntime {
     };
     this.active.set(slot, active);
     this.latest.delete(slot);
+    let downloadedBytes: number | undefined;
+    let lastDownloadReportAt = -Infinity;
     const report = (step: WorkerActivity["step"], view?: WorkerView) => {
       if (controller.signal.aborted || this.active.get(slot) !== active) return;
       active.activity = { ...active.activity, step };
-      if (view) active.view = view;
+      if (active.activity.scan && downloadedBytes !== undefined) {
+        active.activity = {
+          ...active.activity,
+          scan: { ...active.activity.scan, downloadedBytes },
+        };
+      }
+      if (!isScan && view) active.view = view;
       else delete active.view;
       this.publish();
     };
@@ -1190,13 +1322,33 @@ export class WorkerRuntime {
                 (direction === "upload" ? limits?.uploadMbps : limits?.downloadMbps) ?? null;
               return mbps === null ? null : mbps / (limits?.workers ?? 1);
             },
-            charge: (bytes, direction) =>
-              this.charge(bytes, direction, signal, profile, limits?.dailyMb ?? null),
+            charge: async (bytes, direction) => {
+              await this.charge(bytes, direction, signal, profile, limits?.dailyMb ?? null);
+              if (
+                !isScan ||
+                direction !== "download" ||
+                signal.aborted ||
+                this.active.get(slot) !== active
+              )
+                return;
+              downloadedBytes = Math.min((downloadedBytes ?? 0) + bytes, PARTNER_SCAN_MAX_BYTES);
+              const now = this.options.now();
+              if (now - lastDownloadReportAt < NETWORK_TICK_MS) return;
+              lastDownloadReportAt = now;
+              report("loading");
+            },
           },
           metaProfile,
         );
         if (controller.signal.aborted || this.active.get(slot) !== active) return;
         timing = elapsed();
+        if (active.activity.scan && isPartnerScanResult(result)) {
+          downloadedBytes = result.download_bytes;
+          active.activity = {
+            ...active.activity,
+            scan: { ...active.activity.scan, ...partnerScanCounts(result) },
+          };
+        }
         report("submitting");
         this.state = {
           ...this.state,
@@ -1218,6 +1370,7 @@ export class WorkerRuntime {
               },
               submission: { assignment_id, result },
               timing,
+              ...(active.activity.scan ? { scan: active.activity.scan } : {}),
             },
           ],
         };
@@ -1225,7 +1378,11 @@ export class WorkerRuntime {
         if (this.failures === 0) this.exchangeAt = 0;
       } catch {
         if (controller.signal.aborted || this.active.get(slot) !== active) return;
-        this.finish(assignment, "failed", { ...(timing ?? elapsed()), community });
+        this.finish(assignment, "failed", {
+          ...(timing ?? elapsed()),
+          community,
+          ...(active.activity.scan ? { scan: { ...active.activity.scan, outcome: "failed" } } : {}),
+        });
         this.releases.add(assignment_id);
       } finally {
         this.publish();

@@ -252,6 +252,9 @@ export const WorkerExchangeResponse = Schema.Struct({
 });
 
 export const CloudEarnings = Schema.Struct({
+  hourly: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ device_id: Id, hour: Schema.String, earned: Credits })),
+  ),
   earned_today: Credits,
   earned_all_time: Credits,
   available: Schema.optionalKey(Credits),

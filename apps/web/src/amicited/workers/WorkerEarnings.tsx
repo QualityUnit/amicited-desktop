@@ -8,6 +8,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { isElectron } from "~/env";
 
 import { displayEarnings, formatCredits, workerKinds, workerSlots } from "./workerPresentation";
+import { WorkerScanDetails } from "./WorkerScanDetails";
 import { useWorkers, type WorkersController } from "./workerRpc";
 
 const rewardStatuses = {
@@ -95,12 +96,16 @@ function RewardRow({
         <p className="font-medium">
           {task ? workerKinds[task.kind] : "Community task"} · Worker {task?.slot ?? reward?.slot}
         </p>
-        <p className="text-xs text-muted-foreground">
-          <time dateTime={at}>{formatDateTimeShort(at)}</time>
-          {task
-            ? ` · ${{ completed: "Completed", failed: "Failed", cancelled: "Cancelled" }[task.status]}`
-            : null}
-        </p>
+        {task?.scan ? (
+          <WorkerScanDetails scan={task.scan} finishedAt={at} />
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            <time dateTime={at}>{formatDateTimeShort(at)}</time>
+            {task
+              ? ` · ${{ completed: "Completed", failed: "Failed", cancelled: "Cancelled" }[task.status]}`
+              : null}
+          </p>
+        )}
         {reward?.reason ? <p className="text-xs text-muted-foreground">{reward.reason}</p> : null}
         {reward?.releaseAt && reward.status === "pending_reward" ? (
           <p className="text-xs text-muted-foreground">
@@ -198,7 +203,12 @@ export function WorkerEarningsPanel({ controller }: { controller: WorkersControl
           ))}
         </dl>
       </div>
-      <WorkerUsageTimeline daily={snapshot.daily ?? []} now={now} offline={offline} />
+      <WorkerUsageTimeline
+        hourly={snapshot.hourly ?? []}
+        daily={snapshot.daily ?? []}
+        now={now}
+        offline={offline}
+      />
       <WorkerCreditTotals slots={slots} hasToday={hasToday} hasEarnings={earnings !== null} />
     </section>
   );

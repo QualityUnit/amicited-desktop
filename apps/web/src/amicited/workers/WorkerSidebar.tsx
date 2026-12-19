@@ -35,6 +35,7 @@ import { formatElapsedDurationLabel } from "~/timestampFormat";
 
 import { WorkerRewardHistory } from "./WorkerEarnings";
 import { WorkerLive } from "./WorkerLive";
+import { WorkerScanDetails } from "./WorkerScanDetails";
 import {
   adSearchOutcome,
   communityTerms,
@@ -467,13 +468,7 @@ function WorkersDialog({
   const now = useNowMinute();
   const earnings = displayEarnings(snapshot, offline, now);
   const slots = snapshot ? workerSlots(snapshot) : [];
-  const recentAds = offline
-    ? []
-    : (snapshot?.history ?? [])
-        .flatMap(({ adDiscovery, assignmentId, finishedAt, slot }) =>
-          adDiscovery ? [{ adDiscovery, assignmentId, finishedAt, slot }] : [],
-        )
-        .slice(0, 8);
+  const lastScans = new Map(offline ? [] : snapshot?.lastScans?.map((scan) => [scan.slot, scan]));
   const executionStopped =
     snapshot?.status === "paused" ||
     snapshot?.status === "blocked" ||
@@ -513,12 +508,15 @@ function WorkersDialog({
             >
               {slots.map(({ slot, activity, earnedToday, earnedAllTime }) => {
                 const active = !offline && activity !== undefined && isExecuting(activity);
+                const lastScan = lastScans.get(slot);
                 const step = offline
                   ? "Offline"
                   : !active && slot > snapshot.maxWorkers
                     ? "Inactive"
                     : activity
-                      ? steps[activity.step]
+                      ? activity.scan && activity.step === "extracting"
+                        ? "Extracting external links"
+                        : steps[activity.step]
                       : "Waiting for a task";
                 return (
                   <li
@@ -541,10 +539,21 @@ function WorkersDialog({
                           ? ` · ${workerAdPlatforms[activity.adPlatform]}`
                           : null}
                         {active && activity.kind ? ` · ${workerKinds[activity.kind]}` : null}
-                        {active && activity.startedAt ? (
+                        {active && activity.startedAt && !activity.scan ? (
                           <WorkerElapsed startedAt={activity.startedAt} />
                         ) : null}
                       </p>
+                      {active && activity.scan ? (
+                        <div className="px-2">
+                          <WorkerScanDetails scan={activity.scan} />
+                        </div>
+                      ) : null}
+                      {lastScan ? (
+                        <div className="mt-1 px-2">
+                          <p className="text-xs font-medium">Last partner scan</p>
+                          <WorkerScanDetails scan={lastScan} finishedAt={lastScan.finishedAt} />
+                        </div>
+                      ) : null}
                       {active && activity.estimatedRewardCredits !== undefined ? (
                         <p className="px-2 text-xs text-muted-foreground">
                           Estimated reward {formatCredits(activity.estimatedRewardCredits)} credits
@@ -597,47 +606,6 @@ function WorkersDialog({
               />
             </section>
           ) : null}
-          {recentAds.length ? (
-            <details className="rounded-lg border">
-              <summary className="cursor-pointer p-2 text-sm font-medium">
-                Recent ad searches
-              </summary>
-              <section aria-label="Recent ad searches">
-                <ul className="max-h-56 divide-y overflow-y-auto border-t">
-                  {recentAds.map(({ adDiscovery, assignmentId, finishedAt, slot }) => (
-                    <li
-                      key={assignmentId}
-                      className="flex flex-wrap items-center justify-between gap-2 p-2 text-sm"
-                    >
-                      <div className="min-w-0">
-                        <p>{adSearchOutcome(adDiscovery)}</p>
-                        <p className="text-xs text-muted-foreground">
-                          Worker {slot} ·{" "}
-                          <time dateTime={finishedAt}>{formatDateTimeShort(finishedAt)}</time>
-                        </p>
-                      </div>
-                      {adDiscovery.outcome !== "failed" && adDiscovery.searchId ? (
-                        <InlineButton
-                          render={
-                            <Link
-                              to="/ad-library"
-                              search={{
-                                search: adDiscovery.searchId,
-                                ...(adDiscovery.domainId ? { domainId: adDiscovery.domainId } : {}),
-                              }}
-                              onClick={close}
-                            />
-                          }
-                        >
-                          View results
-                        </InlineButton>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            </details>
-          ) : null}
         </DialogPanel>
         <DialogFooter>
           {pause ? (
@@ -651,7 +619,10 @@ function WorkersDialog({
           >
             {snapshot?.browserReady === false ? "Set up browser" : "Worker settings"}
           </Button>
-          <Button variant="outline" render={<Link to="/usage" onClick={close} />}>
+          <Button
+            variant="outline"
+            render={<Link to="/usage" search={{ tab: "workers" }} onClick={close} />}
+          >
             Usage
           </Button>
         </DialogFooter>

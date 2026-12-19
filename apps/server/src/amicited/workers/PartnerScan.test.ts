@@ -54,6 +54,7 @@ it("scans only the assigned public page and returns complete, conditional, and b
           <main><a href="https://partner.example.org/path?x=1&y=two#remove" rel="SPONSORED  nofollow">A</a>
           <a href="https://partner.example.org/path?x=1&y=two#other" rel="nofollow sponsored">B</a>
           <nav><a href="https://partner.example.org/path?x=1&y=two" rel="sponsored nofollow">C</a></nav></main>
+          <a href="https://example.com/">Parent</a><a href="https://shop.example.com/">Sibling</a>
           <a href="/relative">Internal</a><a href="http://127.0.0.1/secret">Private</a>
           <a href="http://[::1]/secret">Private IPv6</a><a href="https://partner.example.org:8443/path">Port</a>
           <iframe src="http://127.0.0.1/secret"></iframe><img src="/tracking"><script src="/tracking"></script>

@@ -133,6 +133,41 @@ const WorkerAdHistory = Schema.Union([
   Schema.Struct({ ...WorkerAdActivity, outcome: Schema.Literal("failed") }),
 ]);
 
+const ScanCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+export const WorkerScanProgress = Schema.Struct({
+  target: Schema.optionalKey(
+    Schema.Struct({
+      domain: Schema.String.check(Schema.isMaxLength(253)),
+      path: Schema.String.check(Schema.isMaxLength(64)),
+    }),
+  ),
+  startedAt: Schema.optionalKey(Schema.String),
+  downloadedBytes: Schema.optionalKey(ScanCount),
+  linkCount: Schema.optionalKey(ScanCount),
+  targetDomainCount: Schema.optionalKey(ScanCount),
+});
+export type WorkerScanProgress = typeof WorkerScanProgress.Type;
+
+export const WorkerScanHistory = Schema.Struct({
+  ...WorkerScanProgress.fields,
+  outcome: Schema.Literals([
+    "complete",
+    "unchanged",
+    "incomplete",
+    "denied",
+    "failed",
+    "submission_failed",
+    "cancelled",
+  ]),
+});
+export type WorkerScanHistory = typeof WorkerScanHistory.Type;
+
+export const WorkerLastScan = Schema.Struct({
+  ...WorkerScanHistory.fields,
+  slot: Slot,
+  finishedAt: Schema.String,
+});
+
 export const WorkerActivity = Schema.Struct({
   slot: Slot,
   assignmentId: Schema.NullOr(Schema.String),
@@ -150,6 +185,7 @@ export const WorkerActivity = Schema.Struct({
   viewerAllowed: Schema.Boolean,
   estimatedRewardCredits: Schema.optionalKey(Schema.Number),
   adPlatform: Schema.optionalKey(WorkerAdPlatform),
+  scan: Schema.optionalKey(WorkerScanProgress),
 });
 export type WorkerActivity = typeof WorkerActivity.Type;
 
@@ -162,6 +198,7 @@ export const WorkerHistory = Schema.Struct({
   durationMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   community: Schema.optionalKey(Schema.Boolean),
   adDiscovery: Schema.optionalKey(WorkerAdHistory),
+  scan: Schema.optionalKey(WorkerScanHistory),
 });
 export type WorkerHistory = typeof WorkerHistory.Type;
 
@@ -215,7 +252,9 @@ export const WorkerSnapshot = Schema.Struct({
   earnings: Schema.NullOr(WorkerEarnings),
   earningsStatus: Schema.Literals(["loading", "fresh", "stale", "unavailable"]),
   history: Schema.Array(WorkerHistory),
+  lastScans: Schema.optionalKey(Schema.Array(WorkerLastScan).check(Schema.isMaxLength(64))),
   daily: Schema.optionalKey(Schema.Array(WorkerDay)),
+  hourly: Schema.optionalKey(Schema.Array(WorkerDay)),
 });
 export type WorkerSnapshot = typeof WorkerSnapshot.Type;
 

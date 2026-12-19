@@ -197,10 +197,6 @@ it("keeps matching sources visible after a later source finds nothing in the sam
   await screen.getByRole("button", { name: /Open worker list/ }).click();
   const dialog = page.getByRole("dialog", { name: "Background workers" });
   await expect.element(dialog.getByText(/LinkedIn.*Public ad discovery/)).toBeVisible();
-  await expect
-    .element(dialog.getByRole("region", { name: "Recent ad searches" }))
-    .not.toBeInTheDocument();
-
   await userEvent.keyboard("{Escape}");
   await expect.element(dialog).not.toBeInTheDocument();
 
@@ -253,22 +249,8 @@ it("keeps matching sources visible after a later source finds nothing in the sam
     .element(screen.getByRole("status").filter({ hasText: "LinkedIn · 2 ads found" }))
     .toBeVisible();
   await screen.getByRole("button", { name: /Open worker list/ }).click();
-  const recent = dialog.getByRole("region", { name: "Recent ad searches" });
-  await expect.element(recent).not.toBeInTheDocument();
-  await dialog.getByText("Recent ad searches", { exact: true }).click();
-  await expect.element(recent.getByText("Apple · No matches", { exact: true })).toBeVisible();
-  await expect
-    .element(recent.getByText("Microsoft · Search failed", { exact: true }))
-    .toBeVisible();
-  expect(recent.getByRole("listitem").elements()).toHaveLength(8);
-  const results = recent
-    .getByRole("listitem")
-    .filter({ hasText: "LinkedIn" })
-    .getByRole("link", { name: "View results" });
-  await expect
-    .element(results)
-    .toHaveAttribute("href", `/ad-library?search=${searchId}&domainId=${domainId}`);
-  expect(recent.getByRole("link", { name: "View results" }).elements()).toHaveLength(2);
+  await expect.element(dialog.getByText("Recent ad searches")).not.toBeInTheDocument();
+  await expect.element(dialog.getByRole("link", { name: "View results" })).not.toBeInTheDocument();
 
   await userEvent.keyboard("{Escape}");
   await expect.element(dialog).not.toBeInTheDocument();
@@ -308,7 +290,6 @@ it("keeps matching sources visible after a later source finds nothing in the sam
     <WorkerFooter controller={controller(snapshot({ running: true, status: "waiting" }))} />,
   );
   await screen.getByRole("button", { name: /Open worker list/ }).click();
-  await expect.element(recent).not.toBeInTheDocument();
   await expect
     .element(screen.getByRole("status").filter({ hasText: "Meta · No matches" }))
     .not.toBeInTheDocument();
@@ -524,4 +505,60 @@ it("keeps the Worker Browser hidden for old settings and saves only the shared v
 
   await screen.rerender(<WorkerSettingsPanel controller={{ ...updated, offline: true }} />);
   await expect.element(showBrowser).toBeDisabled();
+});
+
+it("shows partner scan progress, then keeps its outcome in the waiting slot and task history", async () => {
+  const startedAt = "2026-01-01T10:00:00Z";
+  const finishedAt = "2026-01-01T10:01:00Z";
+  const scan = {
+    target: { domain: "example.com", path: "/partners/…" },
+    startedAt,
+    downloadedBytes: 0,
+  };
+  const working = snapshot({
+    running: true,
+    status: "active",
+    workers: [
+      task(1, {
+        step: "extracting",
+        kind: "website.discover_external_links",
+        viewerAllowed: false,
+        scan,
+      }),
+    ],
+  });
+  await using screen = await render(<WorkerFooter controller={controller(working)} />);
+  await screen.getByRole("button", { name: /Open worker list/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Background workers" });
+  const slots = dialog.getByRole("list", { name: "Workers", exact: true });
+  const slot = slots.getByRole("listitem").filter({ hasText: "Worker 1" });
+  await expect.element(slot.getByText(/Extracting external links/)).toBeVisible();
+  await expect.element(slot.getByText("example.com/partners/…")).toBeVisible();
+  await expect.element(slot.getByText("0 bytes downloaded")).toBeVisible();
+  await expect.element(slot.getByText(/distinct target domains/)).not.toBeInTheDocument();
+
+  const denied = { ...scan, outcome: "denied" as const };
+  const waiting = snapshot({
+    running: true,
+    status: "waiting",
+    lastScans: [{ ...denied, slot: 1, finishedAt }],
+    history: [
+      {
+        assignmentId: "assignment-1",
+        slot: 1,
+        kind: "website.discover_external_links",
+        status: "completed",
+        finishedAt,
+        scan: denied,
+      },
+    ],
+  });
+  await screen.rerender(<WorkerFooter controller={controller(waiting)} />);
+  await expect.element(slot.getByText("Waiting for a task")).toBeVisible();
+  await expect.element(slot.getByText("Access denied")).toBeVisible();
+  await expect.element(slot.getByText(/Extracting external links/)).not.toBeInTheDocument();
+  await slot.getByRole("button", { name: "Worker 1 reward history" }).click();
+  const history = dialog.getByRole("list", { name: "Task and reward history" });
+  await expect.element(history.getByText("Access denied")).toBeVisible();
+  await expect.element(history.getByText(/Completed/)).not.toBeInTheDocument();
 });

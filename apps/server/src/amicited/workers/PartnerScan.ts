@@ -2,7 +2,7 @@
 import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
 import * as Effect from "effect/Effect";
-import { getDomain } from "tldts";
+import { getDomain, parse as parseDomain } from "tldts";
 
 import { checkedAddresses, isPublicIpAddress, pinnedLookup } from "@amicited/tools/public-address";
 import { defaultTreeAdapter, parse, type DefaultTreeAdapterTypes as Html } from "parse5";
@@ -19,7 +19,7 @@ const DOMAIN_INTERVAL_MS = 15_000;
 const nextRequest = new Map<string, number>();
 
 async function waitForDomain(url: URL, signal: AbortSignal) {
-  const domain = getDomain(url.hostname) ?? bareHost(url);
+  const domain = siteDomain(url);
   for (;;) {
     signal.throwIfAborted();
     const now = performance.now();
@@ -45,6 +45,7 @@ const PLACEMENTS = new Set(["main", "nav", "header", "footer", "aside"] as const
 type Link = PartnerScanResult["links"][number];
 
 const bareHost = (url: URL) => url.hostname.replace(/\.$/, "");
+const siteDomain = (url: URL) => getDomain(url.hostname) ?? bareHost(url);
 const nonPublicName = /(?:^|\.)(?:localhost|local|internal|home\.arpa)$/i;
 const isAbsoluteWeb = /^https?:\/\//i;
 
@@ -72,6 +73,56 @@ function webUrl(raw: string, base?: URL): URL | undefined {
     return undefined;
   url.hash = "";
   return url;
+}
+
+const publicPageSections = new Set([
+  "about",
+  "blog",
+  "contact",
+  "docs",
+  "home",
+  "news",
+  "partners",
+  "press",
+  "products",
+  "resources",
+  "services",
+  "sitemap",
+]);
+
+export function partnerScanTarget(rawUrl: string) {
+  const url = webUrl(rawUrl);
+  if (!url) return undefined;
+  const { domain, isIcann } = parseDomain(url.hostname);
+  if (!isIcann || !domain) return undefined;
+  const section = url.pathname.split("/")[1];
+  // Arbitrary first segments can contain account names or tokens, even without a query string.
+  const path =
+    url.pathname === "/"
+      ? "/"
+      : section && publicPageSections.has(section)
+        ? url.pathname === `/${section}` || url.pathname === `/${section}/`
+          ? url.pathname
+          : `/${section}/…`
+        : "/…";
+  return { domain, path };
+}
+
+export function partnerScanCounts(result: PartnerScanResult) {
+  return {
+    downloadedBytes: result.download_bytes,
+    ...(result.scan_status === "complete"
+      ? {
+          linkCount: result.links.reduce((count, link) => count + link.count, 0),
+          targetDomainCount: new Set(
+            result.links.flatMap(({ url }) => {
+              const target = webUrl(url);
+              return target ? [siteDomain(target)] : [];
+            }),
+          ).size,
+        }
+      : {}),
+  };
 }
 
 function readLinks(html: string, source: URL): PartnerScanResult["links"] {
@@ -104,6 +155,7 @@ function readLinks(html: string, source: URL): PartnerScanResult["links"] {
     );
   const base = (baseTag && webUrl(attr(baseTag, "href") ?? "", source)) || source;
 
+  const sourceDomain = siteDomain(source);
   const found = new Map<string, Link>();
   const pending: { node: Html.Node; placement: Link["placement"] }[] = [
     { node: document, placement: "body" },
@@ -118,7 +170,7 @@ function readLinks(html: string, source: URL): PartnerScanResult["links"] {
       if (PLACEMENTS.has(tag)) placement = tag;
       if (node.tagName === "a" || node.tagName === "area") {
         const url = webUrl(attr(node, "href") ?? "", base);
-        if (url && bareHost(url) !== bareHost(source)) {
+        if (url && siteDomain(url) !== sourceDomain) {
           const rel = [
             ...new Set((attr(node, "rel") ?? "").toLowerCase().split(/\s+/).filter(Boolean)),
           ]

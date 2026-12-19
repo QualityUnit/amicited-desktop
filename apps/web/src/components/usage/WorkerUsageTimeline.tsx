@@ -4,10 +4,12 @@ import {
   enumerateDays,
   formatCount,
   formatDayShort,
+  formatHourShort,
   makeWindow,
 } from "@t3tools/shared/usageFormat";
 import { useState } from "react";
 import { formatCredits } from "~/amicited/workers/workerPresentation";
+import { usageLinePath } from "./UsageProviderChart";
 import { Button } from "../ui/button";
 
 const outcomes = [
@@ -24,18 +26,28 @@ const duration = (ms: number) => (ms === 0 ? "0ms" : formatDuration(ms));
 
 export function WorkerUsageTimeline({
   daily,
+  hourly = [],
   now,
   offline,
 }: {
   daily: readonly WorkerDay[];
+  hourly?: readonly WorkerDay[];
   now: string;
   offline: boolean;
 }) {
   const [range, setRange] = useState(30);
+  const byHour = range === 1;
   const { sinceDay, untilDay } = makeWindow(range, new Date(now));
-  const days = enumerateDays(sinceDay, untilDay);
-  const byDay = new Map(daily.map((row) => [row.day, row]));
-  const rows = days.map((day) => byDay.get(day));
+  const hourMs = 3_600_000;
+  const currentHour = Math.floor(Date.parse(now) / hourMs) * hourMs;
+  const periods = byHour
+    ? Array.from({ length: 24 }, (_, i) => new Date(currentHour - (23 - i) * hourMs).toISOString())
+    : enumerateDays(sinceDay, untilDay);
+  const byPeriod = new Map((byHour ? hourly : daily).map((row) => [row.day, row]));
+  const rows = periods.map((period) => byPeriod.get(period));
+  const days = periods.map((period) =>
+    byHour ? formatHourShort(period, undefined, false) : formatDayShort(period),
+  );
   const activity = outcomes.map(([key, label, color]) => ({
     label,
     color,
@@ -54,11 +66,14 @@ export function WorkerUsageTimeline({
         <div>
           <h3 className="font-semibold">Worker trends</h3>
           <p className="text-xs text-muted-foreground">
-            {formatDayShort(sinceDay)} – {formatDayShort(untilDay)} · Local time
+            {byHour
+              ? "Last 24 hours · Current hour in progress"
+              : `${formatDayShort(sinceDay)} – ${formatDayShort(untilDay)}`}{" "}
+            · Local time
           </p>
         </div>
         <div role="group" aria-label="Timeline range" className="flex gap-1">
-          {[7, 14, 30].map((n) => (
+          {[1, 7, 14, 30].map((n) => (
             <Button
               key={n}
               size="compact"
@@ -66,7 +81,7 @@ export function WorkerUsageTimeline({
               aria-pressed={n === range}
               onClick={() => setRange(n)}
             >
-              {n} days
+              {n === 1 ? "24 hours" : `${n} days`}
             </Button>
           ))}
         </div>
@@ -80,6 +95,7 @@ export function WorkerUsageTimeline({
         title="Task activity"
         summary={formatCount(total) + " tasks"}
         series={activity}
+        byHour={byHour}
         days={days}
         format={formatCount}
         counts
@@ -87,6 +103,7 @@ export function WorkerUsageTimeline({
       <Trend
         title="Average processing time"
         summary={measured ? duration(elapsed / measured) : "–"}
+        byHour={byHour}
         days={days}
         series={[{ label: "Average per task", color: "text-info-foreground", values: averages }]}
         format={duration}
@@ -95,27 +112,39 @@ export function WorkerUsageTimeline({
       <Trend
         title="Credits earned"
         summary={synced ? formatCredits(sum(credits)) : "–"}
+        byHour={byHour}
         days={days}
         series={[{ label: "Earned", color: "text-success-foreground", values: credits }]}
         format={formatCredits}
-        description={`Last reported daily totals · ${synced} of ${range} days synced`}
+        description={
+          byHour
+            ? `Released credits · ${synced} of 24 hours synced`
+            : `Last reported daily totals · ${synced} of ${range} days synced`
+        }
       />
     </section>
   );
 }
 
 function paths(values: Value[], max: number) {
-  const segments: string[] = [];
+  const segments: { line: string; area: string }[] = [];
+  let points: { x: number; y: number }[] = [];
   for (const [i, value] of values.entries()) {
     if (value === undefined) continue;
     const y = 100 - (100 * value) / max;
-    segments.push(values[i - 1] === undefined ? `M${i},${y} H${i + 0.5}` : `L${i + 0.5},${y}`);
-    if (values[i + 1] === undefined) segments.push(`H${i + 1}`);
+    if (!points.length) points.push({ x: i, y });
+    points.push({ x: i + 0.5, y });
+    if (values[i + 1] !== undefined) continue;
+    points.push({ x: i + 1, y });
+    const line = usageLinePath(points);
+    segments.push({ line, area: `${line} V100 H${points[0]!.x} Z` });
+    points = [];
   }
-  return segments.join(" ");
+  return segments;
 }
 
 function Trend({
+  byHour,
   title,
   summary,
   description,
@@ -124,6 +153,7 @@ function Trend({
   format,
   counts = false,
 }: {
+  byHour: boolean;
   title: string;
   summary: string;
   description?: string;
@@ -197,18 +227,25 @@ function Trend({
               preserveAspectRatio="none"
               className="absolute size-full overflow-visible"
             >
-              {visible.map((item) => (
-                <path
-                  key={item.label}
-                  d={paths(item.values, max)}
-                  className={item.color}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.25"
-                  strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
+              {visible.map((item) => {
+                const segments = paths(item.values, max);
+                return (
+                  <g key={item.label} className={item.color}>
+                    <path
+                      d={segments.map((segment) => segment.area).join(" ")}
+                      fill="currentColor"
+                      fillOpacity={0.12}
+                    />
+                    <path
+                      d={segments.map((segment) => segment.line).join(" ")}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  </g>
+                );
+              })}
             </svg>
             {[0, 0.25, 0.5, 0.75, 1].map((f) => (
               <span
@@ -216,18 +253,16 @@ function Trend({
                 style={{ left: 100 * f + "%", transform: `translateX(-${100 * f}%)` }}
                 className={`absolute top-full mt-1 whitespace-nowrap text-caption text-muted-foreground ${f === 0.25 || f === 0.75 ? "hidden sm:block" : ""}`}
               >
-                {formatDayShort(days[Math.round(f * (days.length - 1))]!)}
+                {days[Math.round(f * (days.length - 1))]}
               </span>
             ))}
             <input
               type="range"
               min={0}
               max={days.length - 1}
-              aria-label={title + " by day"}
+              aria-label={title + (byHour ? " by hour" : " by day")}
               aria-valuetext={
-                formatDayShort(days[index ?? days.length - 1]!) +
-                " · " +
-                detail(index ?? days.length - 1)
+                days[index ?? days.length - 1] + " · " + detail(index ?? days.length - 1)
               }
               className="absolute inset-0 size-full cursor-crosshair opacity-0"
               value={index ?? days.length - 1}
@@ -258,7 +293,7 @@ function Trend({
                 <div
                   className={`absolute top-0 z-10 rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-sm ${index < days.length / 2 ? "left-1" : "right-1"}`}
                 >
-                  <p className="font-semibold">{formatDayShort(days[index]!)}</p>
+                  <p className="font-semibold">{days[index]}</p>
                   {series.map((item) => (
                     <p
                       key={item.label}

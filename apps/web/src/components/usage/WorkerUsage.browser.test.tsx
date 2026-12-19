@@ -1,3 +1,4 @@
+import { useLocation } from "@tanstack/react-router";
 import { defaultWorkerSettings, type WorkerHistory } from "@amicited/cloud-client/workers";
 import { makeWindow } from "@t3tools/shared/usageFormat";
 import { expect, it, vi } from "vite-plus/test";
@@ -7,6 +8,8 @@ import "../../index.css";
 import { render } from "../../../test/render";
 import { UsagePage } from "./UsagePage";
 import { WorkerUsageTimeline } from "./WorkerUsageTimeline";
+import { WorkerFooter } from "../../amicited/workers/WorkerSidebar";
+import { readUsagePagePreferences, saveUsagePagePreferences } from "./usagePagePreferences";
 import { WorkerSettingsPanel } from "../../amicited/workers/WorkerSettings";
 import type { WorkersController } from "../../amicited/workers/workerRpc";
 
@@ -131,6 +134,29 @@ it("links from worker settings directly to Workers usage", async () => {
     .toHaveAttribute("href", "/usage?tab=workers");
 });
 
+function WorkerUsageNavigation() {
+  const openingUsage = useLocation({ select: ({ pathname }) => pathname === "/usage" });
+  return openingUsage ? <UsagePage /> : <WorkerFooter controller={controller()} />;
+}
+
+it("opens Workers usage from the background workers dialog with Costs saved", async () => {
+  using restore = new DisposableStack();
+  const preferences = readUsagePagePreferences();
+  restore.defer(() => saveUsagePagePreferences(preferences));
+  saveUsagePagePreferences({ metric: "cost", windowDays: 7 });
+
+  await using screen = await render(<WorkerUsageNavigation />);
+  await screen.getByRole("button", { name: /Open worker list/ }).click();
+  await page
+    .getByRole("dialog", { name: "Background workers" })
+    .getByRole("link", { name: "Usage" })
+    .click();
+  const usage = page.getByRole("dialog", { name: "Usage" });
+  await expect.element(usage.getByRole("heading", { name: "Worker earnings" })).toBeVisible();
+  expect(screen.router?.state.location.searchStr).toBe("?tab=workers");
+  expect(readUsagePagePreferences().metric).toBe("cost");
+});
+
 const today = {
   day: "2026-03-24",
   completed: 1,
@@ -204,4 +230,32 @@ it("keeps a measured zero distinct from missing earnings", async () => {
   await expect
     .element(screen.getByRole("region", { name: "Credits earned" }).getByRole("slider"))
     .not.toBeInTheDocument();
+});
+
+it("shows 24 hourly buckets with smooth lines and preserves gaps in measurements", async () => {
+  await using screen = await render(
+    <WorkerUsageTimeline
+      now="2026-03-24T12:23:00Z"
+      offline={false}
+      daily={[]}
+      hourly={[
+        { ...today, day: "2026-03-23T12:00:00.000Z", completed: 99 },
+        { ...today, day: "2026-03-23T13:00:00.000Z", earned: 0.002 },
+        { ...today, day: "2026-03-24T11:00:00.000Z", earned: 0.001 },
+        { ...today, day: "2026-03-24T12:00:00.000Z", earned: 0.001 },
+      ]}
+    />,
+  );
+  await screen.getByRole("button", { name: "24 hours" }).click();
+  const activity = screen.getByRole("region", { name: "Task activity" });
+  await expect.element(activity.getByText("9 tasks")).toBeVisible();
+  const slider = screen.getByRole("slider", { name: "Credits earned by hour" });
+  await expect.element(slider).toHaveAttribute("max", "23");
+  const credits = screen.getByRole("region", { name: "Credits earned" });
+  await expect.element(credits.getByText("0.004")).toBeVisible();
+  const line = credits.element().querySelector('path[stroke="currentColor"]')?.getAttribute("d");
+  expect(line).toContain(" C");
+  expect(line?.match(/M/g)).toHaveLength(2);
+  await screen.getByRole("button", { name: "7 days" }).click();
+  await expect.element(activity.getByText("No tasks recorded in this period.")).toBeVisible();
 });
