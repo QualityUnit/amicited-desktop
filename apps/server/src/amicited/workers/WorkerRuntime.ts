@@ -4,6 +4,7 @@ import {
   WorkerAdDomainId,
   WorkerAdPlatform,
   WorkerAdSearchId,
+  WorkerDay,
   WorkerDiagnostic,
   WorkerEarnings,
   WorkerHistory,
@@ -87,6 +88,7 @@ export const WorkerState = Schema.Struct({
   running: Schema.Boolean,
   bytes: Ledger,
   pending: Schema.Array(Pending),
+  daily: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(WorkerDay))),
   history: Schema.Record(Schema.String, Schema.Array(WorkerHistory)),
   earnings: Schema.Record(Schema.String, WorkerEarnings),
   diagnostics: Schema.optionalKey(Schema.Record(Schema.String, WorkerDiagnostic)),
@@ -331,6 +333,51 @@ export class WorkerRuntime {
     return null;
   }
 
+  private daily(partition: string, today: string, event?: WorkerHistory, earned?: number) {
+    const saved = this.state.daily?.[partition];
+    const rows = new Map(saved?.map((row) => [row.day, row]));
+    const oldest = DateTime.formatIsoDateUtc(
+      DateTime.subtract(DateTime.makeUnsafe(today), { days: 29 }),
+    );
+    const get = (day: string): WorkerDay =>
+      rows.get(day) ?? {
+        day,
+        completed: 0,
+        failed: 0,
+        unavailable: 0,
+        cancelled: 0,
+        measured: 0,
+        durationMs: 0,
+      };
+    if (!saved) {
+      const previous = this.state.earnings[partition];
+      if (previous) rows.set(previous.day, { ...get(previous.day), earned: previous.earnedToday });
+    }
+    const tasks = saved ? [] : (this.state.history[partition] ?? []);
+    if (event || tasks.length) {
+      const local = new Intl.DateTimeFormat("sv-SE", { timeZone: this.options.timezone() });
+      for (const task of event ? [...tasks, event] : tasks) {
+        const time = Date.parse(task.finishedAt);
+        if (!Number.isFinite(time)) continue;
+        const day = local.format(time);
+        const row = get(day);
+        const outcome = task.adDiscovery?.outcome;
+        const key =
+          task.status === "completed" && (outcome === "access_denied" || outcome === "unavailable")
+            ? "unavailable"
+            : task.status;
+        rows.set(day, {
+          ...row,
+          [key]: row[key] + 1,
+          measured: row.measured + Number(task.durationMs !== undefined),
+          durationMs: row.durationMs + (task.durationMs ?? 0),
+        });
+      }
+    }
+    if (earned !== undefined) rows.set(today, { ...get(today), earned });
+    return [...rows.values()].filter((row) => row.day >= oldest && row.day <= today);
+  }
+
   snapshot(): WorkerSnapshot {
     const partition = this.partition;
     const earnings = partition ? (this.state.earnings[partition] ?? null) : null;
@@ -398,6 +445,7 @@ export class WorkerRuntime {
       memoryMb: this.host.memoryMb,
       earningsStatus:
         this.earningsStatus === "fresh" && earnings?.day !== day ? "stale" : this.earningsStatus,
+      daily: partition ? this.daily(partition, day) : [],
       history: partition ? (this.state.history[partition] ?? []) : [],
     };
   }
@@ -582,6 +630,7 @@ export class WorkerRuntime {
     };
     this.state = {
       ...this.state,
+      daily: { ...this.state.daily, [partition]: this.daily(partition, this.day(), event) },
       history: {
         ...this.state.history,
         [partition]: [event, ...(this.state.history[partition] ?? [])].slice(0, HISTORY_LIMIT),
@@ -861,6 +910,10 @@ export class WorkerRuntime {
         slots.reduce((sum, slot) => sum + Math.round(slot[key] * 1_000_000), 0) / 1_000_000;
       this.state = {
         ...this.state,
+        daily: {
+          ...this.state.daily,
+          [partition]: this.daily(partition, day, undefined, total("earnedToday")),
+        },
         earnings: {
           ...this.state.earnings,
           [partition]: {

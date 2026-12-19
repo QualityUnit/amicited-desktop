@@ -189,6 +189,18 @@ describe("desktop worker policy and queue", () => {
   it("keeps execution time and completion timestamp through a retried submission", async () => {
     const browser = Promise.withResolvers<{ links: string[] }>();
     const h = harness({
+      state: {
+        ...initialWorkerState(deviceId),
+        history: {
+          [`owner:${workspaceId}`]: Array.from({ length: 100 }, (_, i) => ({
+            assignmentId: id(i + 2),
+            slot: 1,
+            kind: "website.extract_links" as const,
+            status: "completed" as const,
+            finishedAt: "2026-12-17T14:00:00Z",
+          })),
+        },
+      },
       execute: () => browser.promise,
       exchange: async () => exchangeResponse(assignment(1)),
     });
@@ -212,7 +224,22 @@ describe("desktop worker policy and queue", () => {
     }));
     await h.runtime.tick();
 
-    expect(h.runtime.snapshot().history).toMatchObject([
+    expect(h.runtime.snapshot().history).toHaveLength(100);
+    expect(h.runtime.snapshot().daily).toMatchObject([
+      { completed: 101, measured: 1, durationMs: 230 },
+    ]);
+    const restarted = harness({ state: decodeWorkerState(h.state()).state });
+    await restarted.runtime.refreshAccount();
+    expect(restarted.runtime.snapshot().daily).toEqual(h.runtime.snapshot().daily);
+    restarted.setWorkspace(id(99));
+    await restarted.runtime.refreshAccount();
+    expect(restarted.runtime.snapshot().daily).toEqual([]);
+    restarted.setWorkspace(workspaceId);
+    restarted.advance(30 * 86_400_000);
+    await restarted.runtime.refreshAccount();
+    expect(restarted.runtime.snapshot().daily).toEqual([]);
+    await restarted.runtime.dispose();
+    expect(h.runtime.snapshot().history.slice(0, 1)).toMatchObject([
       {
         status: "completed",
         durationMs: 230,
@@ -507,6 +534,10 @@ describe("desktop worker policy and queue", () => {
     await runtime.tick();
     expect(runtime.snapshot()).toMatchObject({
       earningsStatus: "fresh",
+      daily: [
+        { day: "2026-12-17", earned: 0.003 },
+        { day: "2026-12-18", earned: 0 },
+      ],
       earnings: { day: "2026-12-18", earnedToday: 0, earnedAllTime: 0.03 },
     });
     await runtime.dispose();
@@ -916,6 +947,14 @@ describe("desktop worker policy and queue", () => {
       await h.runtime.tick();
       const [history] = h.runtime.snapshot().history;
       expect(history?.adDiscovery).toEqual({ platform: "linkedin", ...expected });
+      const blocked = expected.outcome === "access_denied";
+      expect(h.runtime.snapshot().daily).toMatchObject([
+        {
+          completed: Number(expected.outcome === "completed"),
+          unavailable: Number(blocked),
+          failed: Number(expected.outcome === "failed"),
+        },
+      ]);
       expect(JSON.stringify(h.state().history)).not.toContain(privateQuery);
       expect(JSON.stringify(h.state().history)).not.toContain("Private fixture creative");
       h.setWorkspace(id(91));

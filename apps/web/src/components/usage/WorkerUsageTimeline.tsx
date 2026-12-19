@@ -1,395 +1,279 @@
-import type { WorkerHistory, WorkerReward } from "@amicited/cloud-client/workers";
+import type { WorkerDay } from "@amicited/cloud-client/workers";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
-import { formatCount } from "@t3tools/shared/usageFormat";
-import { useState } from "react";
-
 import {
-  formatCredits,
-  workerAdPlatforms,
-  workerKinds,
-} from "~/amicited/workers/workerPresentation";
-import { cn } from "~/lib/utils";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+  enumerateDays,
+  formatCount,
+  formatDayShort,
+  makeWindow,
+} from "@t3tools/shared/usageFormat";
+import { useState } from "react";
+import { formatCredits } from "~/amicited/workers/workerPresentation";
+import { Button } from "../ui/button";
 
-const outcomes = {
-  completed: { label: "Completed", color: "bg-success-foreground" },
-  failed: { label: "Failed", color: "bg-destructive-foreground" },
-  unavailable: { label: "Source unavailable", color: "bg-warning-foreground" },
-  cancelled: { label: "Cancelled", color: "bg-muted-foreground" },
-} as const;
-
-const rewardStates = {
-  available: { label: "Released", color: "bg-success-foreground" },
-  pending_verification: { label: "Pending verification", color: "bg-info-foreground" },
-  pending_reward: { label: "Pending reward", color: "bg-info-foreground" },
-  under_review: { label: "Under review", color: "bg-warning-foreground" },
-  rejected: { label: "Rejected", color: "bg-destructive-foreground" },
-  reversed: { label: "Reversed", color: "bg-destructive-foreground" },
-  personal: { label: "Personal task", color: "bg-muted-foreground" },
-} as const;
-
-type Outcome = keyof typeof outcomes;
-type TimelineReward = Pick<WorkerReward, "credits"> & {
-  readonly status: keyof typeof rewardStates;
-};
-
-interface TimelineTask {
-  readonly task: WorkerHistory;
-  readonly time: number;
-  readonly outcome: Outcome;
-  readonly reward?: TimelineReward | undefined;
-}
-
-const outcomeOrder = ["completed", "failed", "unavailable", "cancelled"] as const;
-const rewardOrder = [
-  "available",
-  "pending_verification",
-  "pending_reward",
-  "under_review",
-  "rejected",
-  "reversed",
-  "personal",
+const outcomes = [
+  ["completed", "Completed", "text-success-foreground"],
+  ["failed", "Failed", "text-destructive-foreground"],
+  ["unavailable", "Source unavailable", "text-warning-foreground"],
+  ["cancelled", "Cancelled", "text-muted-foreground"],
 ] as const;
 
-const detailTime = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "medium",
-});
-const days = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const minutes = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const seconds = new Intl.DateTimeFormat(undefined, {
-  hour: "numeric",
-  minute: "2-digit",
-  second: "2-digit",
-});
-const formatProcessingTime = (ms: number) => (ms === 0 ? "0ms" : formatDuration(ms));
-const creditAmount = (value: number) => `${formatCredits(value)} credits`;
-
-function timelineTasks(history: readonly WorkerHistory[], rewards: readonly WorkerReward[]) {
-  const rewardByAssignment = new Map(rewards.map((reward) => [reward.assignmentId, reward]));
-  return history
-    .flatMap((task): TimelineTask[] => {
-      const time = Date.parse(task.finishedAt);
-      if (!Number.isFinite(time)) return [];
-      const ad = task.adDiscovery?.outcome;
-      const outcome =
-        task.status === "completed" && (ad === "access_denied" || ad === "unavailable")
-          ? "unavailable"
-          : task.status;
-      const personal =
-        task.community === false ||
-        task.kind === "ads.discover" ||
-        task.kind === "website.discover_external_links";
-      const reward: TimelineReward | undefined =
-        rewardByAssignment.get(task.assignmentId) ??
-        (personal ? { credits: 0, status: "personal" } : undefined);
-      return [{ task, time, outcome, reward }];
-    })
-    .sort((left, right) => left.time - right.time);
-}
-
-function amountAxis(values: readonly number[], format: (value: number) => string) {
-  const min = Math.min(0, ...values);
-  const max = Math.max(0, ...values);
-  const at = (value: number) => (max === min ? 88 : 12 + (76 * (max - value)) / (max - min));
-  const middle = (max + min) / 2;
-  const valuesToLabel =
-    max === min
-      ? [0]
-      : [
-          max,
-          ...(format(middle) !== format(max) && format(middle) !== format(min) ? [middle] : []),
-          min,
-        ];
-  const guides = valuesToLabel.map((value) => ({ position: at(value), label: format(value) }));
-  return { at, guides };
-}
-
-function detailFor(entry: TimelineTask) {
-  const { task, time, outcome, reward } = entry;
-  const outcomeLabel =
-    task.adDiscovery?.outcome === "access_denied" ? "Access denied" : outcomes[outcome].label;
-  const platform = task.adDiscovery ? workerAdPlatforms[task.adDiscovery.platform] : null;
-  return [
-    detailTime.format(time),
-    [`Worker ${task.slot}`, workerKinds[task.kind], platform, outcomeLabel]
-      .filter(Boolean)
-      .join(" · "),
-    task.durationMs === undefined
-      ? "Processing time not recorded"
-      : `${formatProcessingTime(task.durationMs)} processing time`,
-    reward
-      ? `${creditAmount(reward.credits)} · ${rewardStates[reward.status].label}`
-      : "No credit record",
-  ];
-}
-
-interface Point {
-  readonly id: string;
-  readonly x: number;
-  readonly y: number;
-  readonly color: string;
-  readonly details: readonly string[];
-}
-
-interface Guide {
-  readonly label: string;
-  readonly position: number;
-}
-
-function TimelinePlot({
-  name,
-  points,
-  guides,
-  axis,
-}: {
-  name: string;
-  points: readonly Point[];
-  guides: readonly Guide[];
-  axis: readonly { time: number; label: string; date?: string | undefined }[];
-}) {
-  const [active, setActive] = useState<string>();
-  const tabStop = points.find((point) => point.id === active)?.id ?? points[0]?.id;
-  return (
-    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2 gap-y-1 sm:grid-cols-[7rem_minmax(0,1fr)]">
-      <div className="relative my-2 text-end" aria-hidden>
-        {guides.map(({ label, position }) => (
-          <span
-            key={position}
-            className="absolute inset-x-0 -translate-y-1/2 text-xs leading-tight text-muted-foreground"
-            style={{ top: `${position}%` }}
-          >
-            {label}
-          </span>
-        ))}
-      </div>
-      <div
-        role="group"
-        aria-label={`${name} timeline. Use the arrow keys to explore task points.`}
-        className="relative mx-2 my-2 h-32"
-        onKeyDown={(event) => {
-          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-          const index = points.findIndex((point) => point.id === tabStop);
-          const next =
-            event.key === "Home"
-              ? 0
-              : event.key === "End"
-                ? points.length - 1
-                : index + (event.key === "ArrowRight" ? 1 : -1);
-          const button = event.currentTarget.querySelectorAll("button")[next];
-          if (!button) return;
-          event.preventDefault();
-          event.stopPropagation();
-          button.focus();
-        }}
-      >
-        {guides.map(({ position }) => (
-          <div
-            key={position}
-            aria-hidden
-            className="absolute inset-x-0 border-t border-border"
-            style={{ top: `${position}%` }}
-          />
-        ))}
-        {[0, 50, 100].map((position) => (
-          <div
-            key={position}
-            aria-hidden
-            className="absolute inset-y-0 border-s border-border/70"
-            style={{ insetInlineStart: `${position}%` }}
-          />
-        ))}
-        {points.map(({ id, x, y, color, details }) => (
-          <Tooltip key={id}>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  tabIndex={tabStop === id ? 0 : -1}
-                  onFocus={() => setActive(id)}
-                  aria-label={details.join(". ")}
-                  className="absolute grid size-6 -translate-x-1/2 -translate-y-1/2 cursor-help place-items-center rounded-full focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-ring rtl:translate-x-1/2"
-                  style={{ insetInlineStart: `${x}%`, top: `${y}%` }}
-                />
-              }
-            >
-              <span className={cn("size-2.5 rounded-full ring-1 ring-background", color)} />
-            </TooltipTrigger>
-            <TooltipPopup>
-              {details.map((line) => (
-                <p key={line}>{line}</p>
-              ))}
-            </TooltipPopup>
-          </Tooltip>
-        ))}
-      </div>
-      <div
-        aria-hidden
-        className="col-start-2 flex justify-between gap-1 px-2 text-3xs tabular-nums text-muted-foreground"
-      >
-        {axis.map(({ time, label, date }) => (
-          <span key={time} className="text-center">
-            {date && <span className="block">{date}</span>}
-            {label}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
+type Value = number | undefined;
+type Series = { label: string; color: string; values: Value[] };
+const sum = (values: Value[]) => values.reduce<number>((total, value) => total + (value ?? 0), 0);
+const duration = (ms: number) => (ms === 0 ? "0ms" : formatDuration(ms));
 
 export function WorkerUsageTimeline({
-  history,
-  rewards,
+  daily,
+  now,
   offline,
 }: {
-  history: readonly WorkerHistory[];
-  rewards: readonly WorkerReward[];
+  daily: readonly WorkerDay[];
+  now: string;
   offline: boolean;
 }) {
-  const tasks = timelineTasks(history, rewards);
-  const first = tasks[0]?.time;
-  const last = tasks.at(-1)?.time;
-  if (first === undefined || last === undefined) {
-    return (
-      <section aria-label="Task activity" className="space-y-2 rounded-xl border p-4 sm:p-5">
-        <h3 className="text-sm font-semibold">Task activity</h3>
-        <p className="text-sm text-muted-foreground">
-          No tasks recorded on this device for the selected workspace.
-        </p>
-      </section>
-    );
-  }
-  const span = Math.max(last - first, 20_000);
-  const start = (first + last - span) / 2;
-  const axisFormat = span < 120_000 ? seconds : span > 3 * 86_400_000 ? days : minutes;
-  const axis = [start, start + span / 2, start + span].map((time) => ({
-    time,
-    label: axisFormat.format(time),
-    date: span >= 86_400_000 && axisFormat !== days ? days.format(time) : undefined,
-  }));
-  const counts = { completed: 0, failed: 0, unavailable: 0, cancelled: 0 };
-  for (const { outcome } of tasks) counts[outcome] += 1;
-  const usedOutcomes = outcomeOrder.filter(
-    (outcome) => outcome === "completed" || outcome === "failed" || counts[outcome] > 0,
-  );
-  const outcomeY = new Map(
-    usedOutcomes.map((outcome, index) => [outcome, ((index + 0.5) / usedOutcomes.length) * 100]),
-  );
-  const durations = tasks.flatMap((entry) =>
-    entry.task.durationMs === undefined ? [] : [{ entry, amount: entry.task.durationMs }],
-  );
-  const credits = tasks.flatMap((entry) => (entry.reward ? [{ entry, reward: entry.reward }] : []));
-  const durationAxis = amountAxis(
-    durations.map(({ amount }) => amount),
-    formatProcessingTime,
-  );
-  const creditAxis = amountAxis(
-    credits.map(({ reward }) => reward.credits),
-    formatCredits,
-  );
-  const rewardLegend = rewardOrder.filter((status) =>
-    credits.some(({ reward }) => reward.status === status),
-  );
-  const point = (entry: TimelineTask, y: number, color: string): Point => ({
-    id: entry.task.assignmentId,
-    x: ((entry.time - start) / span) * 100,
-    y,
+  const [range, setRange] = useState(30);
+  const { sinceDay, untilDay } = makeWindow(range, new Date(now));
+  const days = enumerateDays(sinceDay, untilDay);
+  const byDay = new Map(daily.map((row) => [row.day, row]));
+  const rows = days.map((day) => byDay.get(day));
+  const activity = outcomes.map(([key, label, color]) => ({
+    label,
     color,
-    details: detailFor(entry),
-  });
+    values: rows.map((row) => row?.[key] ?? 0),
+  }));
+  const total = sum(activity.map((item) => sum(item.values)));
+  const measured = sum(rows.map((row) => row?.measured));
+  const elapsed = sum(rows.map((row) => row?.durationMs));
+  const averages = rows.map((row) => (row?.measured ? row.durationMs / row.measured : undefined));
+  const credits = rows.map((row) => row?.earned);
+  const synced = credits.filter((value) => value !== undefined).length;
 
   return (
-    <div className="space-y-4">
-      <section aria-label="Task activity" className="space-y-3 rounded-xl border p-4 sm:p-5">
-        <header className="space-y-1">
-          <h3 className="text-sm font-semibold">Task activity</h3>
+    <section aria-label="Worker trends" className="min-w-0 space-y-4 rounded-xl border p-4 sm:p-5">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="font-semibold">Worker trends</h3>
           <p className="text-xs text-muted-foreground">
-            Latest {formatCount(tasks.length)} recorded {tasks.length === 1 ? "task" : "tasks"} on
-            this device for the selected workspace.{" "}
-            {offline ? "Showing last reported activity." : null}
+            {formatDayShort(sinceDay)} – {formatDayShort(untilDay)} · Local time
           </p>
-          <p className="text-xs text-muted-foreground">
-            Hover over a point for details, or focus the chart and use the arrow keys to step
-            through tasks, including overlapping points.
-          </p>
-        </header>
-        <dl className="flex flex-wrap gap-x-5 gap-y-2">
-          {usedOutcomes.map((outcome) => (
-            <div key={outcome}>
-              <dt className="text-xs text-muted-foreground">{outcomes[outcome].label}</dt>
-              <dd className="font-semibold tabular-nums">{formatCount(counts[outcome])}</dd>
-            </div>
-          ))}
-        </dl>
-        <TimelinePlot
-          name="Task activity"
-          axis={axis}
-          guides={usedOutcomes.map((outcome) => ({
-            label: outcomes[outcome].label,
-            position: outcomeY.get(outcome)!,
-          }))}
-          points={tasks.map((entry) =>
-            point(entry, outcomeY.get(entry.outcome)!, outcomes[entry.outcome].color),
-          )}
-        />
-      </section>
-      <section aria-label="Processing time" className="space-y-3 rounded-xl border p-4 sm:p-5">
-        <header className="space-y-1">
-          <h3 className="text-sm font-semibold">Processing time</h3>
-          <p className="text-xs text-muted-foreground">
-            {durations.length
-              ? `${formatCount(durations.length)} of ${formatCount(tasks.length)} tasks measured. Queue and submission wait are excluded.`
-              : "No processing times recorded for these tasks yet."}
-          </p>
-        </header>
-        {durations.length ? (
-          <TimelinePlot
-            name="Processing time"
-            axis={axis}
-            guides={durationAxis.guides}
-            points={durations.map(({ entry, amount }) =>
-              point(entry, durationAxis.at(amount), outcomes[entry.outcome].color),
-            )}
-          />
-        ) : null}
-      </section>
-      <section aria-label="Credits per task" className="space-y-3 rounded-xl border p-4 sm:p-5">
-        <header className="space-y-1">
-          <h3 className="text-sm font-semibold">Credits per task</h3>
-          <p className="text-xs text-muted-foreground">
-            {credits.length
-              ? `${formatCount(credits.length)} of ${formatCount(tasks.length)} tasks have known credit amounts. Only released rewards count toward earnings.`
-              : "No credit amounts recorded for these tasks yet."}
-          </p>
-        </header>
-        {credits.length ? (
-          <>
-            <ul
-              aria-label="Credit status"
-              className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground"
+        </div>
+        <div role="group" aria-label="Timeline range" className="flex gap-1">
+          {[7, 14, 30].map((n) => (
+            <Button
+              key={n}
+              size="compact"
+              variant={n === range ? "default" : "ghost"}
+              aria-pressed={n === range}
+              onClick={() => setRange(n)}
             >
-              {rewardLegend.map((status) => (
-                <li key={status} className="flex items-center gap-1.5">
-                  <span
-                    className={cn("size-2 rounded-full", rewardStates[status].color)}
-                    aria-hidden
-                  />
-                  {rewardStates[status].label}
-                </li>
+              {n} days
+            </Button>
+          ))}
+        </div>
+      </header>
+      {offline && (
+        <p role="status" className="text-xs text-muted-foreground">
+          Showing last reported activity.
+        </p>
+      )}
+      <Trend
+        title="Task activity"
+        summary={formatCount(total) + " tasks"}
+        series={activity}
+        days={days}
+        format={formatCount}
+        counts
+      />
+      <Trend
+        title="Average processing time"
+        summary={measured ? duration(elapsed / measured) : "–"}
+        days={days}
+        series={[{ label: "Average per task", color: "text-info-foreground", values: averages }]}
+        format={duration}
+        description={formatCount(measured) + " of " + formatCount(total) + " tasks measured"}
+      />
+      <Trend
+        title="Credits earned"
+        summary={synced ? formatCredits(sum(credits)) : "–"}
+        days={days}
+        series={[{ label: "Earned", color: "text-success-foreground", values: credits }]}
+        format={formatCredits}
+        description={`Last reported daily totals · ${synced} of ${range} days synced`}
+      />
+    </section>
+  );
+}
+
+function paths(values: Value[], max: number) {
+  const segments: string[] = [];
+  for (const [i, value] of values.entries()) {
+    if (value === undefined) continue;
+    const y = 100 - (100 * value) / max;
+    segments.push(values[i - 1] === undefined ? `M${i},${y} H${i + 0.5}` : `L${i + 0.5},${y}`);
+    if (values[i + 1] === undefined) segments.push(`H${i + 1}`);
+  }
+  return segments.join(" ");
+}
+
+function Trend({
+  title,
+  summary,
+  description,
+  days,
+  series,
+  format,
+  counts = false,
+}: {
+  title: string;
+  summary: string;
+  description?: string;
+  days: readonly string[];
+  series: Series[];
+  format: (v: number) => string;
+  counts?: boolean;
+}) {
+  const [selected, setSelected] = useState<number | null>(null);
+  const index = selected === null ? null : Math.min(selected, days.length - 1);
+  const values = series.flatMap((item) => item.values).filter((v) => v !== undefined);
+  const peak = Math.max(0, ...values);
+  const max = peak || 1;
+  const ticks =
+    peak === 0
+      ? [0]
+      : counts && peak < 2
+        ? [peak, 0]
+        : [peak, counts ? Math.round(peak / 2) : peak / 2, 0];
+  const visible = series.filter((item) => !counts || sum(item.values) > 0);
+  const detail = (i: number) =>
+    series
+      .map((item) => {
+        const value = item.values[i];
+        return item.label + " " + (value === undefined ? "–" : format(value));
+      })
+      .join(" · ");
+  return (
+    <section aria-label={title} className="space-y-2 border-t pt-4">
+      <header className="flex items-baseline justify-between gap-2">
+        <h4 className="text-sm font-medium">{title}</h4>
+        <strong className="text-base tabular-nums">{summary}</strong>
+      </header>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        {description ??
+          series.map((item) => (
+            <span key={item.label} className="inline-flex items-center gap-1.5">
+              <span className={item.color}>
+                <span className="block h-0.5 w-3 bg-current" />
+              </span>
+              {item.label}{" "}
+              <span className="font-medium tabular-nums text-foreground">
+                {format(sum(item.values))}
+              </span>
+            </span>
+          ))}
+      </div>
+      {!values.length || !visible.length ? (
+        <p className="rounded-lg bg-muted/40 py-6 text-center text-xs text-muted-foreground">
+          {counts
+            ? "No tasks recorded in this period."
+            : "No measurements recorded in this period."}
+        </p>
+      ) : (
+        <div className="pb-5 pt-4 ps-16 pe-1">
+          <div className="relative h-32">
+            {ticks.map((tick) => (
+              <div
+                key={tick}
+                style={{ bottom: (100 * tick) / max + "%" }}
+                className="absolute inset-x-0 border-t border-dashed"
+              >
+                <span className="absolute end-full me-2 -translate-y-1/2 whitespace-nowrap text-caption tabular-nums text-muted-foreground">
+                  {format(tick)}
+                </span>
+              </div>
+            ))}
+            <svg
+              aria-hidden="true"
+              viewBox={`0 0 ${days.length} 100`}
+              preserveAspectRatio="none"
+              className="absolute size-full overflow-visible"
+            >
+              {visible.map((item) => (
+                <path
+                  key={item.label}
+                  d={paths(item.values, max)}
+                  className={item.color}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.25"
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
               ))}
-            </ul>
-            <TimelinePlot
-              name="Credits per task"
-              axis={axis}
-              guides={creditAxis.guides}
-              points={credits.map(({ entry, reward }) =>
-                point(entry, creditAxis.at(reward.credits), rewardStates[reward.status].color),
-              )}
+            </svg>
+            {[0, 0.25, 0.5, 0.75, 1].map((f) => (
+              <span
+                key={f}
+                style={{ left: 100 * f + "%", transform: `translateX(-${100 * f}%)` }}
+                className={`absolute top-full mt-1 whitespace-nowrap text-caption text-muted-foreground ${f === 0.25 || f === 0.75 ? "hidden sm:block" : ""}`}
+              >
+                {formatDayShort(days[Math.round(f * (days.length - 1))]!)}
+              </span>
+            ))}
+            <input
+              type="range"
+              min={0}
+              max={days.length - 1}
+              aria-label={title + " by day"}
+              aria-valuetext={
+                formatDayShort(days[index ?? days.length - 1]!) +
+                " · " +
+                detail(index ?? days.length - 1)
+              }
+              className="absolute inset-0 size-full cursor-crosshair opacity-0"
+              value={index ?? days.length - 1}
+              onChange={(event) => setSelected(event.currentTarget.valueAsNumber)}
+              onPointerMove={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                setSelected(
+                  Math.max(
+                    0,
+                    Math.min(
+                      days.length - 1,
+                      Math.floor(((event.clientX - rect.left) / rect.width) * days.length),
+                    ),
+                  ),
+                );
+              }}
+              onFocus={() => setSelected(selected ?? days.length - 1)}
+              onBlur={() => setSelected(null)}
+              onPointerLeave={(event) => {
+                if (!event.currentTarget.matches(":focus")) setSelected(null);
+              }}
             />
-          </>
-        ) : null}
-      </section>
-    </div>
+            {index !== null && (
+              <div
+                className="pointer-events-none absolute inset-y-0 border-s border-foreground/50"
+                style={{ left: (100 * (index + 0.5)) / days.length + "%" }}
+              >
+                <div
+                  className={`absolute top-0 z-10 rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-sm ${index < days.length / 2 ? "left-1" : "right-1"}`}
+                >
+                  <p className="font-semibold">{formatDayShort(days[index]!)}</p>
+                  {series.map((item) => (
+                    <p
+                      key={item.label}
+                      className="mt-1 flex justify-between gap-3 whitespace-nowrap tabular-nums"
+                    >
+                      <span className={item.color}>{item.label}</span>
+                      {item.values[index] === undefined ? "–" : format(item.values[index])}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

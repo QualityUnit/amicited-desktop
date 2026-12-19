@@ -70,6 +70,7 @@ function controller(): WorkersController {
       },
       earningsStatus: "fresh",
       history: [failed, unavailable, completed],
+      daily: [{ ...today, day: makeWindow(1).untilDay }],
     },
     offline: false,
     canRun: true,
@@ -89,9 +90,11 @@ it("opens the Workers tab by URL with no provider data and leaves it when choosi
   const modal = page.getByRole("dialog", { name: "Usage" });
   await expect.element(modal.getByRole("heading", { name: "Worker earnings" })).toBeVisible();
   await expect.element(modal.getByText("0.00 credits").first()).toBeVisible();
-  await expect.element(modal.getByText("Latest 3 recorded tasks", { exact: false })).toBeVisible();
-  await expect.element(modal.getByRole("region", { name: "Processing time" })).toBeVisible();
-  await expect.element(modal.getByRole("region", { name: "Credits per task" })).toBeVisible();
+  await expect.element(modal.getByText("3 tasks measured", { exact: false })).toBeVisible();
+  await expect
+    .element(modal.getByRole("region", { name: "Average processing time" }))
+    .toBeVisible();
+  await expect.element(modal.getByRole("region", { name: "Credits earned" })).toBeVisible();
   await expect.element(modal.getByText("Recent activity", { exact: true })).not.toBeInTheDocument();
   await expect
     .element(modal.getByRole("button", { name: "Refresh usage" }))
@@ -128,73 +131,77 @@ it("links from worker settings directly to Workers usage", async () => {
     .toHaveAttribute("href", "/usage?tab=workers");
 });
 
-it("plots chronological gaps and keeps incomplete task measurements and recorded credits distinct", async () => {
+const today = {
+  day: "2026-03-24",
+  completed: 1,
+  failed: 1,
+  unavailable: 1,
+  cancelled: 0,
+  measured: 2,
+  durationMs: 6500,
+  earned: 0.001,
+};
+
+it("sums daily outcomes and credits, weights processing by measured tasks and navigates gaps", async () => {
   await using screen = await render(
     <WorkerUsageTimeline
-      history={[failed, unavailable, completed]}
-      offline={false}
-      rewards={[
+      now="2026-03-24T12:00:00"
+      offline
+      daily={[
+        today,
         {
-          assignmentId: failed.assignmentId,
-          taskId: "community-failed-task",
-          slot: 2,
-          status: "under_review",
-          credits: 0.001,
-          createdAt: failed.finishedAt,
-          releaseAt: null,
-          reason: null,
+          ...today,
+          day: "2026-02-23",
+          completed: 1,
+          failed: 0,
+          unavailable: 0,
+          measured: 1,
+          durationMs: 1000,
+          earned: 0.002,
         },
+        { ...today, day: "2026-02-22", completed: 99 },
       ]}
     />,
   );
   const activity = screen.getByRole("region", { name: "Task activity" });
-  const early = activity.getByRole("button", { name: /Worker 1.*Completed/ });
-  const blocked = activity.getByRole("button", { name: /Worker 1.*Access denied/ });
-  const late = activity.getByRole("button", { name: /Worker 2.*Failed/ });
-  expect((early.element() as HTMLElement).style.insetInlineStart).toBe("0%");
-  expect((blocked.element() as HTMLElement).style.insetInlineStart).toBe("1%");
-  expect((late.element() as HTMLElement).style.insetInlineStart).toBe("100%");
-  await expect
-    .element(activity.getByText("Source unavailable", { exact: true }).first())
-    .toBeVisible();
-
-  early.element().focus();
-  await userEvent.keyboard("{ArrowRight}");
-  expect(document.activeElement).toBe(blocked.element());
-  await expect.element(page.getByText("4.7s processing time", { exact: true })).toBeVisible();
-  await expect
-    .element(
-      page.getByText("Worker 1 · Public ad discovery · Meta · Access denied", { exact: true }),
-    )
-    .toBeVisible();
-
-  const duration = screen.getByRole("region", { name: "Processing time" });
-  await expect.element(duration.getByText(/2 of 3 tasks measured/)).toBeVisible();
-  await expect.element(duration.getByRole("button", { name: /Worker 2/ })).not.toBeInTheDocument();
-
-  const rewards = screen.getByRole("region", { name: "Credits per task" });
-  await expect
-    .element(rewards.getByRole("button", { name: /Personal task/ }).first())
-    .toBeVisible();
-  await expect
-    .element(rewards.getByRole("button", { name: /0\.001 credits.*Under review/ }))
-    .toBeVisible();
+  const processing = screen.getByRole("region", { name: "Average processing time" });
+  const earnings = screen.getByRole("region", { name: "Credits earned" });
+  await expect.element(activity.getByText("4 tasks")).toBeVisible();
+  await expect.element(processing.getByText("2.5s")).toBeVisible();
+  await expect.element(earnings.getByText("0.003")).toBeVisible();
+  const slider = earnings.getByRole("slider");
+  slider.element().focus();
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(slider).toHaveAttribute("aria-valuetext", "Mar 23 · Earned –");
+  await screen.getByRole("button", { name: "7 days" }).click();
+  await expect.element(activity.getByText("3 tasks")).toBeVisible();
+  await expect.element(processing.getByText("2 of 3 tasks measured")).toBeVisible();
+  await expect.element(earnings.getByText("0.001").first()).toBeVisible();
+  await expect.element(slider).toHaveAttribute("max", "6");
 });
 
-it("leaves unmeasured duration and unrewarded unknown tasks off their timelines", async () => {
+it("keeps a measured zero distinct from missing earnings", async () => {
   await using screen = await render(
-    <WorkerUsageTimeline history={[failed]} rewards={[]} offline />,
+    <WorkerUsageTimeline
+      now="2026-03-24T12:00:00"
+      offline={false}
+      daily={[
+        {
+          day: today.day,
+          completed: 0,
+          failed: 1,
+          cancelled: 0,
+          unavailable: 0,
+          measured: 1,
+          durationMs: 0,
+        },
+      ]}
+    />,
   );
   await expect
-    .element(screen.getByText("Showing last reported activity.", { exact: false }))
-    .toBeVisible();
+    .element(screen.getByRole("region", { name: "Average processing time" }).getByRole("slider"))
+    .toHaveAttribute("aria-valuetext", "Mar 24 · Average per task 0ms");
   await expect
-    .element(screen.getByText("No processing times recorded for these tasks yet."))
-    .toBeVisible();
-  await expect
-    .element(screen.getByText("No credit amounts recorded for these tasks yet."))
-    .toBeVisible();
-  await expect
-    .element(screen.getByRole("region", { name: "Credits per task" }).getByRole("button"))
+    .element(screen.getByRole("region", { name: "Credits earned" }).getByRole("slider"))
     .not.toBeInTheDocument();
 });

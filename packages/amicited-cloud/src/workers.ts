@@ -182,6 +182,18 @@ export const WorkerDiagnostic = Schema.Union([
 ]);
 export type WorkerDiagnostic = typeof WorkerDiagnostic.Type;
 
+export const WorkerDay = Schema.Struct({
+  day: Schema.String,
+  completed: Schema.Number,
+  failed: Schema.Number,
+  unavailable: Schema.Number,
+  cancelled: Schema.Number,
+  measured: Schema.Number,
+  durationMs: Schema.Number,
+  earned: Schema.optionalKey(Schema.Number),
+});
+export type WorkerDay = typeof WorkerDay.Type;
+
 export const WorkerSnapshot = Schema.Struct({
   supported: Schema.Boolean,
   browserReady: Schema.Boolean,
@@ -203,6 +215,7 @@ export const WorkerSnapshot = Schema.Struct({
   earnings: Schema.NullOr(WorkerEarnings),
   earningsStatus: Schema.Literals(["loading", "fresh", "stale", "unavailable"]),
   history: Schema.Array(WorkerHistory),
+  daily: Schema.optionalKey(Schema.Array(WorkerDay)),
 });
 export type WorkerSnapshot = typeof WorkerSnapshot.Type;
 

@@ -198,11 +198,7 @@ export function WorkerEarningsPanel({ controller }: { controller: WorkersControl
           ))}
         </dl>
       </div>
-      <WorkerUsageTimeline
-        history={snapshot.history}
-        rewards={earnings?.history ?? []}
-        offline={offline}
-      />
+      <WorkerUsageTimeline daily={snapshot.daily ?? []} now={now} offline={offline} />
       <WorkerCreditTotals slots={slots} hasToday={hasToday} hasEarnings={earnings !== null} />
     </section>
   );
