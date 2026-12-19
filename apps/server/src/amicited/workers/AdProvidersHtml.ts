@@ -683,12 +683,13 @@ export async function metaPage(
   startDate?: string,
   endDate?: string,
   detailed = false,
+  activeRange = false,
 ): Promise<AdDiscoveryResult> {
   const raw = await request(
     target(origins.meta, paths.meta, {
       ...metaFilters,
       country,
-      ...metaHistoryFilters(startDate, endDate),
+      ...metaHistoryFilters(startDate, endDate, activeRange),
       search_type: "page",
       view_all_page_id: pageId,
     }),
@@ -733,6 +734,7 @@ export async function metaPage(
       !endDate ||
       (ad.first_seen &&
         ad.first_seen <= endDate &&
+        (!activeRange || (ad.is_active === true && ad.first_seen >= startDate)) &&
         (ad.is_active === true
           ? !ad.last_seen
           : ad.is_active === false &&

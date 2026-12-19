@@ -1,6 +1,8 @@
 import {
   metaReachBreakdown,
+  restoreMetaActiveBounds,
   isMetaDay,
+  isMetaActiveRange,
   isMetaMonthRange,
   metaHistoryFilters,
   shiftedMetaDay,
@@ -78,7 +80,7 @@ const UI_FILTERS: ReadonlyMap<string, readonly string[]> = new Map([
   ["sort_data[direction]", ["asc", "desc"]],
 ]);
 
-export function metaSearchQuery(rawUrl: unknown, fromBrowser = false) {
+export function metaSearchQuery(rawUrl: unknown, fromBrowser = false, activeRequest?: string) {
   if (
     typeof rawUrl !== "string" ||
     rawUrl.length > 4096 ||
@@ -94,12 +96,15 @@ export function metaSearchQuery(rawUrl: unknown, fromBrowser = false) {
   if (url.href !== rawUrl || url.hash || !isAdCountry(country)) return null;
   if (pageId ? !META_PAGE_ID.test(pageId) || query !== null : !query || !QUERY.test(query))
     return null;
+  if (fromBrowser && activeRequest)
+    restoreMetaActiveBounds(url.searchParams, new URL(activeRequest).searchParams);
   const startDate = url.searchParams.get("start_date[min]") ?? undefined;
   const max = url.searchParams.get("start_date[max]");
+  const activeRange = startDate !== undefined && url.searchParams.get("active_status") === "active";
   const endDate = isMetaDay(max) ? shiftedMetaDay(max, -1) : undefined;
   if (
     (startDate !== undefined || max !== null) &&
-    (!pageId || !isMetaMonthRange(startDate, endDate))
+    (!pageId || !(activeRange ? isMetaActiveRange : isMetaMonthRange)(startDate, endDate))
   )
     return null;
   const exact = url.searchParams.get("search_type") === "keyword_exact_phrase";
@@ -109,7 +114,7 @@ export function metaSearchQuery(rawUrl: unknown, fromBrowser = false) {
   const required = new Map(
     Object.entries({
       ...META_FILTERS,
-      ...metaHistoryFilters(startDate, endDate),
+      ...metaHistoryFilters(startDate, endDate, activeRange),
       ...mode,
       country,
     }),
@@ -126,13 +131,13 @@ export function metaSearchQuery(rawUrl: unknown, fromBrowser = false) {
     keys.add(key);
   }
   return [...required.keys()].every((key) => keys.has(key))
-    ? { query, country, pageId, startDate, endDate, exact }
+    ? { query, country, pageId, startDate, endDate, exact, activeRange }
     : null;
 }
 
 export function matchesMetaSearch(actual: string, admittedUrl: string | undefined) {
   const expected = metaSearchQuery(admittedUrl);
-  const observed = metaSearchQuery(actual, true);
+  const observed = metaSearchQuery(actual, true, expected?.activeRange ? admittedUrl : undefined);
   return (
     expected !== null &&
     observed !== null &&
@@ -140,6 +145,7 @@ export function matchesMetaSearch(actual: string, admittedUrl: string | undefine
     expected.exact === observed.exact &&
     expected.country === observed.country &&
     expected.pageId === observed.pageId &&
+    expected.activeRange === observed.activeRange &&
     expected.startDate === observed.startDate &&
     expected.endDate === observed.endDate
   );
@@ -201,11 +207,12 @@ async function readPublicCards(
     }
     return clean(text).slice(0, maximum);
   };
-  const markerId = (element: Element) => {
+  const readMarkerId = (element: Element, allowButtonRole = false) => {
     const text = element.textContent ?? "";
     const id = text.length <= 64 ? marker.exec(clean(text))?.[1] : undefined;
-    return id && isShown(element) ? id : undefined;
+    return id && isShown(element, allowButtonRole) ? id : undefined;
   };
+  const markerId = (element: Element) => readMarkerId(element);
   const pageSignals = () => {
     const headers = document.querySelectorAll(
       "main h1, main h2, main [role=heading], main [role=status], [role=main] h1, [role=main] h2, [role=main] [role=heading], [role=main] [role=status]",
@@ -345,7 +352,11 @@ async function readPublicCards(
         characterData: true,
         attributes: true,
       });
-      target.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
+      target.scrollIntoView({
+        behavior: "instant",
+        block: target.getBoundingClientRect().height > innerHeight ? "end" : "center",
+        inline: "nearest",
+      });
       checkGrowth();
     });
     if (!grew || location.href !== expectedUrl)
@@ -390,8 +401,20 @@ async function readPublicCards(
       });
       check();
     });
+  const closeControl = (item: HTMLElement) =>
+    control(item, "Close") ??
+    Array.from(
+      item.querySelectorAll<HTMLDivElement>('div[role="button"][aria-label="Close"]'),
+    ).find(
+      (el) =>
+        !el.closest(
+          `a,form,button,[href],${copySelector},[data-ad-preview=cta],[data-ad-comet-preview=cta]`,
+        ) &&
+        !el.querySelector('a,button,input,[role="button"]') &&
+        isShown(el, true),
+    );
   const closeSummary = async (item: HTMLElement) => {
-    control(item, "Close")?.click();
+    closeControl(item)?.click();
     await waitForDialog(() => !item.isConnected || !isShown(item));
   };
   const market = new URL(expectedUrl).searchParams.get("country");
@@ -471,7 +494,7 @@ async function readPublicCards(
       const ids = new Set(
         Array.from(markers)
           .filter((span) => !span.closest(copySelector))
-          .map(markerId)
+          .map((span) => readMarkerId(span, true))
           .filter(Boolean),
       );
       if (ids.size !== 1 || !ids.has(detailId)) return false;
@@ -527,7 +550,7 @@ async function readPublicCards(
       const tableAt = region.indexOf(table);
       const end = region.indexOf("About the advertiser", tableAt);
       if (tableAt < 0 || end < 0 || !marketName) return false;
-      const content = clean(region.slice(tableAt, end));
+      const content = clean(region.slice(tableAt, end)).replace(/[–‑−]/gu, "-");
       const columns = "Location Age Range Gender Reach ";
       const header = content.indexOf(columns);
       if (header < 0) return false;
@@ -559,18 +582,7 @@ async function readPublicCards(
     });
     const closeDetail = async (item: HTMLElement) => {
       if (!item.isConnected || location.href !== expectedUrl || !isShown(item)) return;
-      const close =
-        control(item, "Close") ??
-        Array.from(
-          item.querySelectorAll<HTMLDivElement>('div[role="button"][aria-label="Close"]'),
-        ).find(
-          (el) =>
-            !el.closest(
-              `a,form,button,[href],${copySelector},[data-ad-preview=cta],[data-ad-comet-preview=cta]`,
-            ) &&
-            !el.querySelector('a,button,input,[role="button"]') &&
-            isShown(el, true),
-        );
+      const close = closeControl(item);
       if (!close) return;
       close.click();
       await waitForDialog(() => !item.isConnected || !isShown(item), 400);
@@ -597,7 +609,7 @@ async function readPublicCards(
       if (!item) return false;
       const count = Number(/\b(\d+) ad versions\b/.exec(clean(item.innerText))?.[1]);
       const ids = new Set(Array.from(item.querySelectorAll("span"), markerId).filter(Boolean));
-      if (group.count === count && ids.size === count && control(item, "Close")) {
+      if (group.count === count && ids.size === count && closeControl(item)) {
         ready = true;
         return true;
       }
@@ -782,6 +794,7 @@ async function readPublicCards(
     last = card;
     cards.push({
       id,
+      detailAvailable: pageMode && !dialog && Boolean(control(card, "See ad details")),
       versions:
         pageMode && !dialog && (active === true || historical)
           ? summaryGroup(card)?.count
@@ -1057,6 +1070,7 @@ function appendCards(
     articles: Map<string, string>;
     bytes: number;
     verified: Set<string>;
+    beforeRange: number;
     missingEvidence: boolean;
     scopedSponsorUsed: boolean;
     scopeConflict: boolean;
@@ -1067,6 +1081,7 @@ function appendCards(
   listedSponsor: [string, string] | undefined,
   startDate?: string,
   endDate?: string,
+  activeRange = false,
 ) {
   const queryWords = words(query);
   const expectedWords = ` ${queryWords} `;
@@ -1167,9 +1182,15 @@ function appendCards(
     if (startDate && endDate) {
       const first = deliveryDay(started);
       const last = deliveryDay(ended);
+      if (activeRange && active === true && !ended && first && first < startDate) {
+        output.scopedSponsorUsed ||= scopedSponsor;
+        output.beforeRange++;
+        continue;
+      }
       if (
         !first ||
         first > endDate ||
+        (activeRange && active !== true) ||
         typeof active !== "boolean" ||
         (active ? !!ended : !last || last < startDate || last < first)
       ) {
@@ -1282,7 +1303,7 @@ export async function readWorkerMetaAds(
     return EMPTY;
   const url = contents.getURL();
   if (!matchesMetaSearch(url, admittedUrl)) return EMPTY;
-  const { query, country, pageId, startDate, endDate } = search;
+  const { query, country, pageId, startDate, endDate, activeRange } = search;
   const excluded = new Set<string>(Array.isArray(excludedIds) ? excludedIds : []);
   const isCurrent = () =>
     workerIsCurrent() &&
@@ -1294,6 +1315,7 @@ export async function readWorkerMetaAds(
     articles: new Map<string, string>(),
     bytes: 0,
     verified: new Set<string>(),
+    beforeRange: 0,
     missingEvidence: false,
     scopedSponsorUsed: false,
     scopeConflict: false,
@@ -1304,6 +1326,7 @@ export async function readWorkerMetaAds(
   let listedSponsor: [string, string] | undefined;
   let empty = false;
   let ended = false;
+  let crossedBoundary = false;
   let reportedTotal: number | undefined;
   let exactTotal = false;
   let stop: "timeout" | "repeated" = "timeout";
@@ -1312,12 +1335,15 @@ export async function readWorkerMetaAds(
       return EMPTY;
     const cards = [...output.articles.values()].join("");
     if (!pageId && !cards && !empty) return EMPTY;
-    const hasPage = pageId ? headerVerified || output.verified.size > 0 : Boolean(cards || empty);
+    const hasPage = pageId
+      ? headerVerified || crossedBoundary || output.verified.size > 0
+      : Boolean(cards || empty);
     const verified = pageId ? output.verified : output.articles;
     const capped = output.capped || output.articles.size >= MAX_AD_DISCOVERY_RESULTS;
     const knownIds = new Set([...excluded, ...output.articles.keys()]);
     const exhausted =
       !capped &&
+      !output.beforeRange &&
       !output.missingEvidence &&
       exactTotal &&
       reportedTotal === knownIds.size &&
@@ -1332,9 +1358,19 @@ export async function readWorkerMetaAds(
         : hasPage
           ? "partial"
           : "unverified";
-    const reason = capped ? "limit" : exhausted ? "exhausted" : hasPage ? stop : "unverified";
+    const reason = capped
+      ? "limit"
+      : exhausted || crossedBoundary
+        ? "exhausted"
+        : hasPage
+          ? stop
+          : "unverified";
     const hasMore =
-      capped || (!exhausted && reportedTotal !== undefined && reportedTotal > verified.size);
+      capped ||
+      (!crossedBoundary &&
+        !exhausted &&
+        reportedTotal !== undefined &&
+        reportedTotal > verified.size);
     const total =
       hasPage && reportedTotal !== undefined ? ` data-ad-reported-total="${reportedTotal}"` : "";
     return {
@@ -1368,6 +1404,59 @@ export async function readWorkerMetaAds(
       (async () => {
         const seen = new Set<string>();
         const groups: { id: string; versions: number }[] = [];
+        const attemptedGroups = new Set<string>();
+        const collectGroups = async (count: number) => {
+          if (!pageId || output.scopeConflict || !groups.length || attemptedGroups.size >= 40)
+            return;
+          let priorVariants = Array.from(excluded).filter((id) => !seen.has(id)).length;
+          let cursor = 0;
+          while (cursor < groups.length && priorVariants >= groups[cursor]!.versions - 1) {
+            priorVariants -= groups[cursor]!.versions - 1;
+            cursor++;
+          }
+          const ordered = groups.slice(cursor);
+          if (count === 40) ordered.push(...groups.slice(0, cursor));
+          const pending = ordered.filter((group) => !attemptedGroups.has(group.id));
+          for (const { id } of pending.slice(0, Math.min(count, 40 - attemptedGroups.size))) {
+            if (
+              abort.signal.aborted ||
+              !isCurrent() ||
+              output.capped ||
+              output.articles.size >= MAX_AD_DISCOVERY_RESULTS
+            )
+              break;
+            attemptedGroups.add(id);
+            const args = JSON.stringify([
+              url,
+              MAX_CARDS_PER_SNAPSHOT,
+              [...excluded].filter((other) => other !== id),
+              null,
+              SCROLL_WAIT_MS,
+              true,
+              id,
+            ]);
+            const raw: unknown = await contents.executeJavaScriptInIsolatedWorld(WORLD_ID, [
+              { code: `(${script})(...${args})` },
+            ]);
+            if (abort.signal.aborted || !isCurrent()) return;
+            const summary = object(raw);
+            if (summary.url !== url || !Array.isArray(summary.cards)) {
+              output.missingEvidence = true;
+              continue;
+            }
+            appendCards(
+              summary.cards,
+              "",
+              output,
+              pageId,
+              excluded,
+              listedSponsor,
+              startDate,
+              endDate,
+              activeRange,
+            );
+          }
+        };
         let lastId: string | undefined;
         let attemptedDetails = false;
         for (let index = 0; index < maxSnapshots; index++) {
@@ -1451,6 +1540,7 @@ export async function readWorkerMetaAds(
             stop = "repeated";
             break;
           }
+          const before = output.beforeRange;
           appendCards(
             cards,
             query ?? "",
@@ -1460,7 +1550,16 @@ export async function readWorkerMetaAds(
             listedSponsor,
             startDate,
             endDate,
+            activeRange,
           );
+          if (
+            activeRange &&
+            output.beforeRange - before === cards.length &&
+            !output.scopeConflict
+          ) {
+            crossedBoundary = true;
+            break;
+          }
           if (pageId) {
             for (const card of cards) {
               const { id, versions } = object(card);
@@ -1482,12 +1581,16 @@ export async function readWorkerMetaAds(
             !scrollBudget.aborted &&
             isCurrent()
           ) {
-            const candidates = [...output.articles]
-              .filter(
-                ([, html]) =>
-                  !html.includes("data-ad-eu-reach=") && !html.includes("data-ad-market-reach="),
-              )
-              .map(([id]) => id);
+            const candidates = cards.flatMap((card) => {
+              const { id, detailAvailable } = object(card);
+              if (detailAvailable !== true || typeof id !== "string") return [];
+              const html = output.articles.get(id);
+              return html &&
+                !html.includes("data-ad-eu-reach=") &&
+                !html.includes("data-ad-market-reach=")
+                ? [id]
+                : [];
+            });
             if (candidates.length) {
               attemptedDetails = true;
               const args = JSON.stringify([url, 1, [], null, 3000, true, null, candidates]);
@@ -1519,6 +1622,8 @@ export async function readWorkerMetaAds(
               }
             }
           }
+          await collectGroups(2);
+          if (abort.signal.aborted || !isCurrent()) return finish();
           if (snapshot.more !== true) stop = "repeated";
           if (
             snapshot.more !== true ||
@@ -1527,52 +1632,7 @@ export async function readWorkerMetaAds(
           )
             break;
         }
-        if (pageId && !output.scopeConflict) {
-          let priorVariants = Array.from(excluded).filter((id) => !seen.has(id)).length;
-          let cursor = 0;
-          while (cursor < groups.length && priorVariants >= groups[cursor]!.versions - 1) {
-            priorVariants -= groups[cursor]!.versions - 1;
-            cursor++;
-          }
-          const ordered = groups.slice(cursor).concat(groups.slice(0, cursor));
-          for (const { id } of ordered.slice(0, 40)) {
-            if (
-              abort.signal.aborted ||
-              !isCurrent() ||
-              output.capped ||
-              output.articles.size >= MAX_AD_DISCOVERY_RESULTS
-            )
-              break;
-            const args = JSON.stringify([
-              url,
-              MAX_CARDS_PER_SNAPSHOT,
-              [],
-              null,
-              SCROLL_WAIT_MS,
-              true,
-              id,
-            ]);
-            const raw: unknown = await contents.executeJavaScriptInIsolatedWorld(WORLD_ID, [
-              { code: `(${script})(...${args})` },
-            ]);
-            if (abort.signal.aborted || !isCurrent()) return finish();
-            const summary = object(raw);
-            if (summary.url !== url || !Array.isArray(summary.cards)) {
-              output.missingEvidence = true;
-              continue;
-            }
-            appendCards(
-              summary.cards,
-              "",
-              output,
-              pageId,
-              excluded,
-              listedSponsor,
-              startDate,
-              endDate,
-            );
-          }
-        }
+        await collectGroups(40);
         return finish();
       })(),
     ]);

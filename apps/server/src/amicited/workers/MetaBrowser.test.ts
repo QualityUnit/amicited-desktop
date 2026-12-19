@@ -84,11 +84,17 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
     } else if (path === "/slow") {
       navigating.resolve();
     } else {
-      const next = new URLSearchParams({
-        "sort_data[mode]": "total_impressions",
-        is_targeted_country: "false",
-        q: target.searchParams.get("q") === "Switch" ? "Other" : "Airbnb",
-      }).toString();
+      if (target.searchParams.has("view_all_page_id")) {
+        target.searchParams.set("start_date[min]", "");
+        target.searchParams.set("start_date[max]", "");
+      }
+      const next = target.searchParams.has("view_all_page_id")
+        ? target.searchParams.toString()
+        : new URLSearchParams({
+            "sort_data[mode]": "total_impressions",
+            is_targeted_country: "false",
+            q: target.searchParams.get("q") === "Switch" ? "Other" : "Airbnb",
+          }).toString();
       const render =
         'document.body.insertAdjacentHTML("beforeend", "<article><p>Library ID: 123456789</p></article>");';
       const script =
@@ -190,6 +196,36 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
       expect(localAttempts).toBeGreaterThan(192);
       expect(blockedAttempts).toBeGreaterThan(192);
       await success.close();
+
+      const active = await openNative();
+      const today = "2026-12-19";
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(today) });
+      const tomorrow = "2026-12-20";
+      const activeUrl = `${origin}/ads/library/?country=SK&active_status=active&view_all_page_id=104007422384508&sort_data%5Bmode%5D=relevancy_monthly_grouped&start_date%5Bmin%5D=2000-01-01&start_date%5Bmax%5D=${tomorrow}`;
+      const activeRead = vi.fn(async () => ({
+        html: await active.page.locator("article").innerHTML(),
+      }));
+      const activeWorker = await metaBrowser(
+        active.page,
+        signal,
+        budget,
+        active.close,
+        () => undefined,
+        activeRead,
+        "SK",
+        "104007422384508",
+        undefined,
+        "2000-01-01",
+        today,
+        false,
+        false,
+        true,
+      );
+      await expect(activeWorker.request(activeUrl)).resolves.toContain("123456789");
+      expect(activeRead).toHaveBeenCalledExactlyOnceWith(activeUrl, signal, undefined);
+      expect(activeWorker.isPublicPage()).toBe(true);
+      vi.useRealTimers();
+      await active.close();
 
       const organic = await openNative();
       const organicRead = vi.fn(async () => ({
@@ -333,6 +369,7 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
       expect(paths).toEqual([
         "/ads/library/",
         "/navigation-upload",
+        "/ads/library/",
         "/continue",
         "/continue",
         "/continue-twice",
@@ -350,6 +387,7 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
       await browser.close();
     }
   } finally {
+    vi.useRealTimers();
     site.closeAllConnections();
     await new Promise<void>((resolve) => site.close(() => resolve()));
   }

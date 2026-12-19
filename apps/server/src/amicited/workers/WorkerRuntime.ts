@@ -1138,7 +1138,7 @@ export class WorkerRuntime {
         capabilities: [...new Set(revision.categories)]
           .filter((kind) => kind !== "ads.discover" || revision.personal)
           .flatMap((kind) =>
-            (kind === "ads.discover" ? [1, 2, 3, 4, 5, 6] : [1]).map((version) => ({
+            (kind === "ads.discover" ? [1, 2, 3, 4, 5, 6, 7] : [1]).map((version) => ({
               kind,
               version,
             })),

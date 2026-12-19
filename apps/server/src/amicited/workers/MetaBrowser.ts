@@ -1,3 +1,4 @@
+import { restoreMetaActiveBounds } from "@amicited/cloud-client/adMetaPage";
 import {
   META_AD_DOM_READ_TIMEOUT_MS,
   META_PAGE_DOM_READ_TIMEOUT_MS,
@@ -22,6 +23,7 @@ export type OpenMetaWorkerPage = (
   pageId?: string,
   startDate?: string,
   endDate?: string,
+  activeRange?: boolean,
 ) => Promise<MetaWorkerPage>;
 
 const MAX_NETWORK_BYTES = 12_000_000;
@@ -74,9 +76,10 @@ const normalizedFields = new Map([
   ["sort_data[mode]", "total_impressions"],
 ]);
 
-function isSameSearchPage(actual: string, requested: string) {
+function isSameSearchPage(actual: string, requested: string, activeRange: boolean) {
   const page = URL.parse(actual);
   const target = new URL(requested);
+  if (page && activeRange) restoreMetaActiveBounds(page.searchParams, target.searchParams);
   return (
     page !== null &&
     page.origin === target.origin &&
@@ -217,6 +220,7 @@ export async function metaBrowser(
   endDate?: string,
   exact = false,
   details = false,
+  activeRange = false,
 ) {
   const options = { signal, timeout: CDP_TIMEOUT };
   const session = await page.context().newCDPSession(page);
@@ -254,13 +258,25 @@ export async function metaBrowser(
   let accessDenied = false;
   let timedOut = false;
   const isPublicPage = () =>
-    approvedUrl !== undefined && !page.isClosed() && isSameSearchPage(page.url(), approvedUrl);
+    approvedUrl !== undefined &&
+    !page.isClosed() &&
+    isSameSearchPage(page.url(), approvedUrl, activeRange);
   const request: AdRequest = async (url, body) => {
     signal.throwIfAborted();
     if (
       attempted ||
       body !== undefined ||
-      !isAdRequestAllowed("meta", url, undefined, country, pageId, startDate, endDate, exact)
+      !isAdRequestAllowed(
+        "meta",
+        url,
+        undefined,
+        country,
+        pageId,
+        startDate,
+        endDate,
+        exact,
+        activeRange,
+      )
     )
       throw new Error("The ad library request is outside the permitted limits.");
     attempted = true;
@@ -325,7 +341,7 @@ export async function metaBrowser(
       signal.throwIfAborted();
       if (
         unexpectedNavigation ||
-        !isSameSearchPage(page.url(), url) ||
+        !isSameSearchPage(page.url(), url, activeRange) ||
         responses.at(-1) !== response
       )
         throw new Error("The Meta Ad Library response is unavailable.");

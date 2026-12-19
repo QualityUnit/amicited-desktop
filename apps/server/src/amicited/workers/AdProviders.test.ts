@@ -1160,3 +1160,86 @@ it("checks per-market demographic sums independently of the estimated EU total",
     );
   }
 });
+
+it("restricts active partitions to private v7 Page assignments and verifies inclusive launch dates", async () => {
+  const page_id = "103519821297613";
+  const discovery = {
+    platform: "meta",
+    query: "Puella",
+    country: "SK",
+    page_id,
+    active_from: "2023-12-30",
+    active_until: "2024-02-29",
+  };
+  const valid = Schema.is(WorkerAssignment);
+  const input = { url: "https://www.facebook.com/ads/library/", html: "", discovery };
+  const assignment = {
+    assignment_id: snapAd.id,
+    task_id: snapAd.id,
+    slot: 1,
+    kind: "ads.discover",
+    version: 7,
+    estimated_reward_credits: 0,
+    expires_at: "2027-01-03",
+    input,
+  };
+  expect(valid(assignment)).toBe(true);
+  expect(valid({ ...assignment, version: 4 })).toBe(false);
+  expect(valid({ ...assignment, estimated_reward_credits: 1 })).toBe(false);
+  for (const patch of [
+    { active_from: "1999-12-31" },
+    { active_until: "9999-12-31" },
+    { active_until: "2024-02-30" },
+    { active_until: undefined },
+    { active_until: "2023-12-01" },
+    { start_date: "2024-01-01", end_date: "2024-01-15" },
+    { search_mode: "advertiser" },
+    { page_id: undefined },
+    { country: undefined },
+    { platform: "apple" },
+  ])
+    expect(
+      valid({ ...assignment, input: { ...input, discovery: { ...discovery, ...patch } } }),
+    ).toBe(false);
+  const cards = ["2023-12-29", "2023-12-30", "2024-02-29", "2024-03-01", "2024-02-28"]
+    .map(
+      (date, index) =>
+        `<article data-ad-page-id="${page_id}" data-ad-active="${index !== 4}" data-ad-first="${date}"><p>Library ID: 1234570${index}</p><a href="/profile.php?id=${page_id}">Puella</a></article>`,
+    )
+    .join("");
+  const request = vi.fn(
+    async (_url: string) =>
+      `<main data-ad-scope-page="${page_id}" data-ad-scope-country="SK" data-ad-coverage="partial" data-ad-stop="repeated" data-ad-has-more="false">${cards}</main>`,
+  );
+  const result = await discoverAds(discovery, request, { verifiedNativeMeta: true });
+  const url = request.mock.calls[0]![0];
+  expect(url).toContain("active_status=active");
+  expect(new URL(url).searchParams.get("sort_data[mode]")).toBe("relevancy_monthly_grouped");
+  expect(new URL(url).searchParams.get("sort_data[direction]")).toBe("desc");
+  expect(url).toContain("start_date%5Bmin%5D=2023-12-30&start_date%5Bmax%5D=2024-03-01");
+  expect(
+    isAdRequestAllowed(
+      "meta",
+      url,
+      undefined,
+      "SK",
+      page_id,
+      discovery.active_from,
+      discovery.active_until,
+      false,
+      true,
+    ),
+  ).toBe(true);
+  expect(
+    isAdRequestAllowed(
+      "meta",
+      url,
+      undefined,
+      "SK",
+      page_id,
+      discovery.active_from,
+      discovery.active_until,
+    ),
+  ).toBe(false);
+  expect(result.ads.map((ad) => ad.first_seen)).toEqual(["2023-12-30", "2024-02-29"]);
+});

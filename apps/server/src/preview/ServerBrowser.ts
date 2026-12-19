@@ -267,6 +267,7 @@ export class ServerBrowser extends Context.Service<
       pageId?: string,
       startDate?: string,
       endDate?: string,
+      activeRange?: boolean,
     ) => Promise<{ page: Page; close: () => Promise<void> }>;
     readonly connectionContext: Effect.Effect<
       import("playwright-core").BrowserContext,
@@ -2905,6 +2906,7 @@ const make = Effect.gen(function* () {
     pageId?: string,
     startDate?: string,
     endDate?: string,
+    activeRange?: boolean,
   ) => {
     if (!desktopChannel.available) throw new Error("The desktop app is unavailable.");
     if (!Number.isInteger(slot) || slot < 1 || slot > 64 || metaWorkerPages.has(slot))
@@ -2932,6 +2934,7 @@ const make = Effect.gen(function* () {
               pageId,
               startDate,
               endDate,
+              activeRange,
             ),
             profileId: INCOGNITO_BROWSER_PROFILE_ID,
           })

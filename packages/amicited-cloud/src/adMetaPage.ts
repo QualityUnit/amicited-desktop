@@ -14,15 +14,50 @@ export function isMetaMonthRange(start: unknown, end: unknown) {
   );
 }
 
+export function isMetaActiveRange(start: unknown, end: unknown) {
+  return (
+    isMetaDay(start) &&
+    isMetaDay(end) &&
+    start >= "2000-01-01" &&
+    start <= end &&
+    end <= new Date().toISOString().slice(0, 10)
+  );
+}
+
 export function shiftedMetaDay(day: string, by: 1 | -1) {
   return new Date(Date.parse(day) + by * 86400000).toISOString().slice(0, 10);
 }
-export function metaHistoryFilters(start?: string, end?: string): Record<string, string> {
-  if (end === undefined && start === undefined) return {};
-  if (!start || !end || !isMetaMonthRange(start, end))
+
+export function restoreMetaActiveBounds(observed: URLSearchParams, requested: URLSearchParams) {
+  const restore = (name: string, value: string) => {
+    if (
+      requested.get(name) === value &&
+      observed.get(name) === "" &&
+      observed.getAll(name).length === 1
+    )
+      observed.set(name, value);
+  };
+  restore("start_date[min]", "2000-01-01");
+  restore("start_date[max]", shiftedMetaDay(new Date().toISOString().slice(0, 10), 1));
+}
+
+export function metaHistoryFilters(
+  start?: string,
+  end?: string,
+  activeRange = false,
+): Record<string, string> {
+  if (!activeRange && end === undefined && start === undefined) return {};
+  if (!start || !end || !(activeRange ? isMetaActiveRange : isMetaMonthRange)(start, end))
     throw new Error("Invalid Meta history date.");
   return {
-    active_status: "all",
+    active_status: activeRange ? "active" : "all",
+    ...(activeRange
+      ? {
+          is_targeted_country: "false",
+          "sort_data[mode]": "relevancy_monthly_grouped",
+          "sort_data[direction]": "desc",
+        }
+      : {}),
     "start_date[min]": start,
     "start_date[max]": shiftedMetaDay(end, 1),
   };

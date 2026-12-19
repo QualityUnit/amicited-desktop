@@ -36,6 +36,7 @@ it.effect.each([
     country: "US",
     pageId: undefined,
     history: false,
+    activeRange: false,
     continuations: [],
     workerScope: undefined,
   },
@@ -55,6 +56,13 @@ it.effect.each([
       country: "FR",
       pageId: "20531316728",
       history: true,
+      continuations: [500],
+    },
+    {
+      name: "active Meta Page partition",
+      country: "FR",
+      pageId: "20531316728",
+      activeRange: true,
       continuations: [500],
     },
     { name: "Meta worker after another HTTP error", continuations: [500] },
@@ -77,7 +85,11 @@ it.effect.each([
         : "env-1:amicited-meta:1") +
       (scenario.country ? `:market:${scenario.country}` : "") +
       (scenario.pageId ? `:page:${scenario.pageId}` : "") +
-      (scenario.history ? ":history:2026-11-01:2026-11-30" : ""),
+      (scenario.history
+        ? ":history:2026-11-01:2026-11-30"
+        : scenario.activeRange
+          ? ":active:2024-01-01:2024-02-29"
+          : ""),
     country: scenario.country ?? "US",
     profileId: INCOGNITO_BROWSER_PROFILE_ID,
     isMeta: true,
@@ -92,6 +104,7 @@ it.effect.each([
     country,
     pageId,
     history,
+    activeRange,
     continuations,
     workerScope,
   }) => {
@@ -104,7 +117,10 @@ it.effect.each([
     const requestUrl = history
       ? currentUrl.replace("active_status=active", "active_status=all") +
         "&start_date%5Bmin%5D=2026-11-01&start_date%5Bmax%5D=2026-12-01"
-      : currentUrl;
+      : activeRange
+        ? currentUrl +
+          "&is_targeted_country=false&sort_data%5Bmode%5D=relevancy_monthly_grouped&sort_data%5Bdirection%5D=desc&start_date%5Bmin%5D=2024-01-01&start_date%5Bmax%5D=2024-03-01"
+        : currentUrl;
     type RequestListener = (
       request: Partial<Pick<Electron.OnBeforeRequestListenerDetails, "uploadData">> &
         Pick<
@@ -235,6 +251,13 @@ it.effect.each([
         };
         for (const blocked of [
           { ...request, url: `${url}&q=Another` },
+          ...(activeRange
+            ? [
+                { ...request, url: currentUrl },
+                { ...request, url: url.replace("active_status=active", "active_status=all") },
+                { ...request, url: url.replace("2024-03-01", "2024-02-28") },
+              ]
+            : []),
           ...(history
             ? [
                 { ...request, url: currentUrl },

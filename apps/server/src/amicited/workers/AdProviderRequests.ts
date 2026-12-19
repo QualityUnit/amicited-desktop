@@ -1,6 +1,7 @@
 import {
   META_PAGE_ID,
   metaHistoryFilters,
+  isMetaActiveRange,
   isMetaMonthRange,
 } from "@amicited/cloud-client/adMetaPage";
 import { supportsAdCountry } from "@amicited/cloud-client/adCountry";
@@ -52,10 +53,11 @@ export function isAdRequestAllowed(
   startDate?: string,
   endDate?: string,
   exact = false,
+  activeRange = false,
 ): boolean {
   if (
-    (endDate !== undefined || startDate !== undefined) &&
-    (!pageId || !isMetaMonthRange(startDate, endDate))
+    (activeRange || endDate !== undefined || startDate !== undefined) &&
+    (!pageId || !(activeRange ? isMetaActiveRange : isMetaMonthRange)(startDate, endDate))
   )
     return false;
   if (country !== undefined && !supportsAdCountry(platform, country)) return false;
@@ -175,7 +177,7 @@ export function isAdRequestAllowed(
             ? termParams(params, "q", filters)
             : matchesParams(params, {
                 ...filters,
-                ...metaHistoryFilters(startDate, endDate),
+                ...metaHistoryFilters(startDate, endDate, activeRange),
                 search_type: "page",
                 view_all_page_id: pageId,
               }))

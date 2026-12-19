@@ -2,6 +2,7 @@ import { isAdCountry, supportsAdCountry } from "@amicited/cloud-client/adCountry
 import { MAX_AD_DISCOVERY_RESULTS } from "@amicited/cloud-client/adLibrary";
 import {
   META_AGES,
+  isMetaActiveRange,
   isMetaMonthRange,
   isMetaDay,
   MAX_META_EXCLUDED_IDS,
@@ -29,6 +30,7 @@ export function workerMetaEnvironmentId(
   pageId?: string,
   startDate?: string,
   endDate?: string,
+  activeRange = false,
 ) {
   if (country !== undefined && !isAdCountry(country))
     throw new Error("Invalid Meta worker market.");
@@ -41,12 +43,12 @@ export function workerMetaEnvironmentId(
       : name;
   const market = country ? `${scoped}:market:${country}` : scoped;
   if (
-    (endDate !== undefined || startDate !== undefined) &&
-    (!pageId || !isMetaMonthRange(startDate, endDate))
+    (activeRange || endDate !== undefined || startDate !== undefined) &&
+    (!pageId || !(activeRange ? isMetaActiveRange : isMetaMonthRange)(startDate, endDate))
   )
     throw new Error("Invalid Meta history date.");
   return pageId
-    ? `${market}:page:${pageId}${endDate ? ":history:" + startDate + ":" + endDate : ""}`
+    ? `${market}:page:${pageId}${endDate ? (activeRange ? ":active:" : ":history:") + startDate + ":" + endDate : ""}`
     : market;
 }
 
@@ -75,6 +77,8 @@ const AdDiscoveryInput = Schema.Struct({
   platform: WorkerAdPlatform,
   country: Schema.optionalKey(Schema.String.check(Schema.makeFilter(isAdCountry))),
   page_id: Schema.optionalKey(Schema.String.check(Schema.isPattern(META_PAGE_ID))),
+  active_from: Schema.optionalKey(Schema.String.check(Schema.makeFilter(isMetaDay))),
+  active_until: Schema.optionalKey(Schema.String.check(Schema.makeFilter(isMetaDay))),
   start_date: Schema.optionalKey(Schema.String.check(Schema.makeFilter(isMetaDay))),
   end_date: Schema.optionalKey(Schema.String.check(Schema.makeFilter(isMetaDay))),
   exclude_ids: Schema.optionalKey(
@@ -204,7 +208,7 @@ export const WorkerAssignment = Schema.Struct({
   task_id: Id,
   slot: Slot,
   kind: WorkerKind,
-  version: Schema.Literals([1, 2, 3, 4, 5, 6]),
+  version: Schema.Literals([1, 2, 3, 4, 5, 6, 7]),
   estimated_reward_credits: Schema.optionalKey(Credits),
   expires_at: Schema.String,
   input: Schema.Struct({
@@ -222,6 +226,12 @@ export const WorkerAssignment = Schema.Struct({
       version === 5
         ? !isMetaMonthRange(discovery?.start_date, discovery?.end_date)
         : discovery?.start_date !== undefined || discovery?.end_date !== undefined
+    )
+      return false;
+    if (
+      version === 7
+        ? !isMetaActiveRange(discovery?.active_from, discovery?.active_until)
+        : discovery?.active_from !== undefined || discovery?.active_until !== undefined
     )
       return false;
     if (version === 6 || discovery?.search_mode !== undefined)

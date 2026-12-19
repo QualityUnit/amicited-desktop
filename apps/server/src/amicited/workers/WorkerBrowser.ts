@@ -1,4 +1,5 @@
 import {
+  isMetaActiveRange,
   isMetaMonthRange,
   META_PAGE_ID,
   MAX_META_EXCLUDED_IDS,
@@ -114,6 +115,9 @@ export const workerBrowser = (
         html !== "" ||
         (assignment.estimated_reward_credits ?? 0) > 0 ||
         assignment.version >= 3 !== (discovery.country !== undefined) ||
+        (assignment.version === 7
+          ? !isMetaActiveRange(discovery.active_from, discovery.active_until)
+          : discovery.active_from !== undefined || discovery.active_until !== undefined) ||
         (assignment.version === 5
           ? !isMetaMonthRange(discovery.start_date, discovery.end_date)
           : discovery.start_date !== undefined || discovery.end_date !== undefined) ||
@@ -352,7 +356,9 @@ async function executeMetaWorker(
         metaProfile,
         discovery.country,
         pageId,
-        ...(discovery.end_date ? ([discovery.start_date, discovery.end_date] as const) : []),
+        discovery.active_from ?? discovery.start_date,
+        discovery.active_until ?? discovery.end_date,
+        Boolean(discovery.active_from),
       );
       operation.throwIfAborted();
       if (native) {
@@ -371,10 +377,11 @@ async function executeMetaWorker(
           discovery.country,
           pageId,
           discovery.exclude_ids,
-          discovery.start_date,
-          discovery.end_date,
+          discovery.active_from ?? discovery.start_date,
+          discovery.active_until ?? discovery.end_date,
           discovery.search_mode === "exact",
           Boolean(pageId && discovery.include_details && !discovery.search_mode),
+          Boolean(discovery.active_from),
         );
         meta = activeMeta;
         const discovered = await discoverAds(

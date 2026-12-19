@@ -1,5 +1,9 @@
 import { META_PAGE_DOM_READ_TIMEOUT_MS } from "@amicited/cloud-client/adLimits";
-import { META_PAGE_ID, isMetaMonthRange } from "@amicited/cloud-client/adMetaPage";
+import {
+  META_PAGE_ID,
+  isMetaActiveRange,
+  isMetaMonthRange,
+} from "@amicited/cloud-client/adMetaPage";
 import { isAdCountry } from "@amicited/cloud-client/adCountry";
 /** Pages the server drives with no window showing them, such as AmICited's tracking checks. */
 import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts";
@@ -72,6 +76,7 @@ const isMetaOriginUrl = (rawUrl: string) => {
 interface MetaLease {
   readonly country: string;
   readonly pageId: string | null;
+  readonly activeRange: boolean;
   readonly startDate: string | undefined;
   readonly endDate: string | undefined;
   contentsId?: number;
@@ -98,7 +103,7 @@ interface MetaSlot {
 
 const metaPartition = (environmentId: string) => {
   const match =
-    /^.+:amicited-meta:([1-9]\d?)(?::([a-f0-9]{64}):(show|hide))?(?::market:([A-Z]{2})(?::page:([1-9]\d{4,23})(?::history:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2}))?)?)?$/.exec(
+    /^.+:amicited-meta:([1-9]\d?)(?::([a-f0-9]{64}):(show|hide))?(?::market:([A-Z]{2})(?::page:([1-9]\d{4,23})(?::(history|active):(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2}))?)?)?$/.exec(
       environmentId,
     );
   if (!match || match[0] !== environmentId) return null;
@@ -107,14 +112,17 @@ const metaPartition = (environmentId: string) => {
   const pageId = match[5] ?? null;
   if (slot > MAX_META_SLOTS || !isAdCountry(country) || (pageId && !META_PAGE_ID.test(pageId)))
     return null;
-  if (match[6] && !isMetaMonthRange(match[6], match[7])) return null;
+  const activeRange = match[6] === "active";
+  if (match[6] && !(activeRange ? isMetaActiveRange : isMetaMonthRange)(match[7], match[8]))
+    return null;
   const digest = match[2];
   return {
     slot,
     country,
     pageId,
-    startDate: match[6],
-    endDate: match[7],
+    activeRange,
+    startDate: match[7],
+    endDate: match[8],
     partition: digest
       ? `persist:amicited-meta-worker:${digest}:${slot}`
       : `amicited-meta-worker:${slot}`,
@@ -190,6 +198,7 @@ const createMetaSlot = (
       request.resourceType === "mainFrame" &&
       search?.country === lease.country &&
       search.pageId === lease.pageId &&
+      search.activeRange === lease.activeRange &&
       search.startDate === lease.startDate &&
       search.endDate === lease.endDate;
     const continuation =
@@ -323,6 +332,7 @@ export const layer = Layer.effectDiscard(
         const lease: MetaLease = {
           country: scope.country,
           pageId: scope.pageId,
+          activeRange: scope.activeRange,
           startDate: scope.startDate,
           endDate: scope.endDate,
           documentPending: false,

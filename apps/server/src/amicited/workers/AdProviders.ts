@@ -8,7 +8,7 @@ import {
   validTerm,
   type ProviderRequest,
 } from "./AdProviderData.ts";
-import { isMetaMonthRange } from "@amicited/cloud-client/adMetaPage";
+import { isMetaActiveRange, isMetaMonthRange } from "@amicited/cloud-client/adMetaPage";
 import { google, meta, metaPage } from "./AdProvidersHtml.ts";
 import { apple, booking, microsoft, pinterest, snapchat } from "./AdProvidersJson.ts";
 import { linkedin } from "./AdProvidersMarket.ts";
@@ -34,11 +34,19 @@ export async function discoverAds(
     exclude_ids,
     start_date,
     end_date,
+    active_from,
+    active_until,
   }: Omit<AdDiscoveryInput, "platform"> & { platform: string },
   request: ProviderRequest,
   { verifiedNativeMeta = false }: { verifiedNativeMeta?: boolean } = {},
 ): Promise<AdDiscoveryResult> {
   if (
+    ((active_from !== undefined || active_until !== undefined) &&
+      (!page_id ||
+        search_mode ||
+        start_date ||
+        end_date ||
+        !isMetaActiveRange(active_from, active_until))) ||
     ((start_date !== undefined || end_date !== undefined) &&
       (!page_id || !isMetaMonthRange(start_date, end_date))) ||
     query.length > 200 ||
@@ -79,9 +87,10 @@ export async function discoverAds(
           body,
           country,
           page_id,
-          start_date,
-          end_date,
+          active_from ?? start_date,
+          active_until ?? end_date,
           search_mode === "exact",
+          Boolean(active_from),
         )
       )
         return incomplete();
@@ -103,9 +112,10 @@ export async function discoverAds(
         country,
         page_id,
         new Set(exclude_ids),
-        start_date,
-        end_date,
+        active_from ?? start_date,
+        active_until ?? end_date,
         detailed,
+        Boolean(active_from),
       );
     const domain = domainCandidate?.host ?? null;
     if (platform === "meta")

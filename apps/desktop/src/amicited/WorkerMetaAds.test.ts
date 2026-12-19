@@ -1,9 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off - Models Electron's guest navigation events.
 import * as NodeEvents from "node:events";
 import { chromium } from "playwright-core";
-import { expect, it, vi } from "vite-plus/test";
+import { afterAll, expect, it, vi } from "vite-plus/test";
 
-import { readWorkerMetaAds } from "./WorkerMetaAds.ts";
+import { matchesMetaSearch, readWorkerMetaAds } from "./WorkerMetaAds.ts";
 
 const queryUrl =
   "https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&search_type=keyword_unordered&media_type=all&q=Airbnb";
@@ -177,6 +177,11 @@ it("exports validated ad fields as escaped inert HTML", async () => {
   );
 });
 
+let fixtureBrowser: ReturnType<typeof chromium.launch> | undefined;
+afterAll(async () => {
+  await (await fixtureBrowser)?.close();
+});
+
 async function readFixture(
   url: string,
   fixture: string,
@@ -189,11 +194,13 @@ async function readFixture(
 ) {
   const { reader, contents } = setup({ url });
   const executablePath = process.env.AMICITED_WORKER_TEST_CHROME;
-  const browser = await chromium.launch(
+  fixtureBrowser ??= chromium.launch(
     executablePath ? { executablePath, chromiumSandbox: true } : {},
   );
+  const context = await (
+    await fixtureBrowser
+  ).newContext({ serviceWorkers: "block", acceptDownloads: false });
   try {
-    const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: false });
     await context.route("**/*", (route) =>
       route.request().isNavigationRequest() && route.request().url() === url
         ? route.fulfill({
@@ -225,7 +232,7 @@ async function readFixture(
         ).html
       : (await reader(url, url)).html;
   } finally {
-    await browser.close();
+    await context.close();
   }
 }
 
@@ -890,4 +897,129 @@ it("reads details once before the next page, closes the verified dialog and keep
   expect(html).not.toContain("private-reset-link");
   expect(html).not.toContain("abc-12345-dzf-data");
   expect(html).not.toContain("trace=");
+});
+
+it("saves the single detail lookup for a later batch with a usable ad button", async () => {
+  const fixture = scrollingFixture([[12345701], [12345702]], [], (id) => {
+    const card = confirmedCard(id).replace("<article>", '<article style="min-height:1100px">');
+    if (id === 12345701) return `<style>body{margin:0}</style>${card}`;
+    return card.replace(
+      "</article>",
+      `
+      <div role="button" onclick="document.getElementById('details').hidden=false">See ad details</div>
+      </article>
+      <div role="dialog" id="details" style="position:fixed;top:0;left:0" hidden>
+      <div role="button"><span>Library ID: 12345702</span><span>Library ID: 12345702</span></div>
+      <div role="link" tabindex="0" onclick="document.getElementById('region').hidden=false"><div role="heading">Transparency by location</div></div>
+      <div id="region" hidden>EU ad delivery Reach 397,298 The number of Meta Accounts in the EU
+      Reach by location, age and gender Location Age Range Gender Reach
+      Slovakia 18–24 Male 100,000 Slovakia 18–24 Female 299,530 Slovakia 18–24 Unknown 3
+      About the advertiser</div></div>`,
+    );
+  });
+  const html = await readFixture(pageUrl.replace("country=FR", "country=SK"), fixture, {
+    details: true,
+  });
+  expect(idsIn(html)).toEqual(["12345701", "12345702"]);
+  expect(html).toContain('data-ad-eu-reach="397298" data-ad-market-reach="399533"');
+  expect(html).toContain('data-ad-market="SK" data-ad-ages="18-24:100000:299530:3"');
+});
+
+it("accepts only Meta's empty edge dates for active Page windows", ({ onTestFinished }) => {
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const today = "2026-12-19";
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(today) });
+  const tomorrow = "2026-12-20";
+  const requested =
+    pageUrl +
+    `&is_targeted_country=false&sort_data[mode]=relevancy_monthly_grouped&sort_data[direction]=desc&start_date[min]=2000-01-01&start_date[max]=${tomorrow}`;
+  const empty = requested.replace("2000-01-01", "").replace(tomorrow, "");
+  expect(matchesMetaSearch(empty, requested)).toBe(true);
+  expect(matchesMetaSearch(empty, empty)).toBe(false);
+  expect(matchesMetaSearch(empty, requested.replace("2000-01-01", "2000-01-02"))).toBe(false);
+  expect(matchesMetaSearch(empty, requested.replace(tomorrow, today))).toBe(false);
+  expect(matchesMetaSearch(empty + "&start_date[min]=", requested)).toBe(false);
+  expect(matchesMetaSearch(empty.replace("country=FR", "country=SK"), requested)).toBe(false);
+  expect(matchesMetaSearch(empty.replace(pageId, "103519821297613"), requested)).toBe(false);
+  expect(matchesMetaSearch(empty.replace("desc", "asc"), requested)).toBe(false);
+  expect(matchesMetaSearch(empty.replace("&start_date[min]=", ""), requested)).toBe(false);
+  expect(matchesMetaSearch(requested.replace(tomorrow, ""), requested)).toBe(true);
+  expect(matchesMetaSearch(requested.replace("2000-01-01", ""), requested)).toBe(true);
+});
+
+it("admits only active ads launched inside a cross-month interval and includes both boundaries", async () => {
+  const url =
+    pageUrl +
+    "&is_targeted_country=false&sort_data%5Bmode%5D=relevancy_monthly_grouped&sort_data%5Bdirection%5D=desc&start_date%5Bmin%5D=2023-12-30&start_date%5Bmax%5D=2024-03-01";
+  const fixture = ["Dec 29, 2023", "Dec 30, 2023", "Feb 29, 2024", "Mar 1, 2024", "Jan 15, 2024"]
+    .map((day, index) =>
+      confirmedCard(12345701 + index, pageId, index === 4 ? "Inactive" : "Active").replace(
+        "Feb 28, 2024",
+        day,
+      ),
+    )
+    .join("");
+  const html = await readFixture(url, fixture);
+  expect(idsIn(html)).toEqual(["12345702", "12345703"]);
+  expect(html).toContain('data-ad-active="true" data-ad-first="2024-02-29"');
+  expect(
+    (
+      await setup({ url: url.replace("active_status=active", "active_status=all") }).reader(
+        url,
+        url,
+      )
+    ).html,
+  ).toBe("");
+});
+
+it("collects grouped variants before a later listing can exhaust the page budget", async () => {
+  const { reader, contents } = setup({ url: pageUrl });
+  const item = (id: string) => ({
+    id,
+    links: [{ href: "/profile.php?id=" + pageId, label: "Example Page", evidence: true }],
+    active: true,
+    started: "Started running on Feb 28, 2024",
+  });
+  contents.executeJavaScriptInIsolatedWorld
+    .mockResolvedValueOnce({
+      url: pageUrl,
+      cards: [{ ...item("12345701"), versions: 2 }],
+      more: true,
+    })
+    .mockResolvedValueOnce({ url: pageUrl, cards: [item("12345702")] })
+    .mockResolvedValueOnce({ url: pageUrl, cards: [item("12345703")], more: false });
+  const { html } = await reader(pageUrl, pageUrl);
+  expect(idsIn(html)).toEqual(["12345701", "12345702", "12345703"]);
+  expect(contents.executeJavaScriptInIsolatedWorld.mock.calls[1]?.[1][0]?.code).toContain(
+    'true,"12345701"]',
+  );
+});
+
+it("stops a Most recent partition at a fully verified older batch and reports partial exhaustion", async () => {
+  const url =
+    pageUrl +
+    "&is_targeted_country=false&sort_data%5Bmode%5D=relevancy_monthly_grouped&sort_data%5Bdirection%5D=desc&start_date%5Bmin%5D=2024-02-01&start_date%5Bmax%5D=2024-03-01";
+  const { reader, contents } = setup({ url });
+  const card = (id: string, day: string) => ({
+    id,
+    links: [{ href: "/profile.php?id=" + pageId, label: "Example Page", evidence: true }],
+    active: true,
+    started: "Started running on " + day,
+  });
+  contents.executeJavaScriptInIsolatedWorld
+    .mockResolvedValueOnce({
+      url,
+      reportedTotal: 1300,
+      cards: [card("12345701", "Feb 15, 2024"), card("12345702", "Jan 15, 2024")],
+      more: true,
+    })
+    .mockResolvedValueOnce({ url, cards: [card("12345703", "Jan 1, 2024")], more: true });
+  const { html } = await reader(url, url);
+  expect(idsIn(html)).toEqual(["12345701"]);
+  expect(html).toContain(
+    'data-ad-coverage="partial" data-ad-stop="exhausted" data-ad-has-more="false"',
+  );
+  expect(contents.executeJavaScriptInIsolatedWorld).toHaveBeenCalledTimes(2);
 });
