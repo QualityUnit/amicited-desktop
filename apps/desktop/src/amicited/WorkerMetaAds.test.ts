@@ -172,15 +172,20 @@ it("exports validated ad fields as escaped inert HTML", async () => {
   });
   const value = await reader(queryUrl, queryUrl);
   expect(value.html).toBe(
-    '<article><p>Library ID: 123456789</p><p>Started running on Oct 7, 2026</p><a href="https://www.facebook.com/airbnb/">Airbnb &amp; More</a><p data-ad-preview="message">Public &lt;escape&gt; &amp; text</p><video></video><img><a href="https://www.airbnb.com/">Visit website</a></article>' +
-      '<article><p>Library ID: 111111111</p><a href="https://www.facebook.com/airbnb/">Airbnb</a><p data-ad-preview="message"></p><img></article>',
+    '<main data-ad-scope-keyword="true" data-ad-scope-country="US" data-ad-coverage="partial" data-ad-stop="repeated" data-ad-has-more="false"><article data-ad-cta-link="https://www.airbnb.com/"><p>Library ID: 123456789</p><p>Started running on Oct 7, 2026</p><a href="https://www.facebook.com/airbnb/">Airbnb &amp; More</a><p data-ad-preview="message">Public &lt;escape&gt; &amp; text</p><video></video><img><a href="https://www.airbnb.com/">Visit website</a></article>' +
+      '<article><p>Library ID: 111111111</p><a href="https://www.facebook.com/airbnb/">Airbnb</a><p data-ad-preview="message"></p><img></article></main>',
   );
 });
 
 async function readFixture(
   url: string,
   fixture: string,
-  options: { lease?: () => boolean; onRead?: () => void; excludeIds?: readonly string[] } = {},
+  options: {
+    lease?: () => boolean;
+    onRead?: () => void;
+    details?: boolean;
+    excludeIds?: readonly string[];
+  } = {},
 ) {
   const { reader, contents } = setup({ url });
   const executablePath = process.env.AMICITED_WORKER_TEST_CHROME;
@@ -205,11 +210,15 @@ async function readFixture(
       return result;
     });
 
-    return options.lease || options.excludeIds
+    return options.lease || options.excludeIds || options.details
       ? (
           await readWorkerMetaAds(
             contents as unknown as Electron.WebContents,
-            { url, ...(options.excludeIds ? { exclude_ids: options.excludeIds } : {}) },
+            {
+              url,
+              ...(options.details ? { include_details: true } : {}),
+              ...(options.excludeIds ? { exclude_ids: options.excludeIds } : {}),
+            },
             url,
             options.lease ?? (() => true),
           )
@@ -570,7 +579,7 @@ it("requires both an exact reported total and matching observed exclusions for c
   );
 });
 
-it("verifies an exact advertiser heading on an admitted Page only when every visible sponsor agrees", async () => {
+it("retains verified cards on an admitted Page when another card has a different sponsor", async () => {
   const nikeHeading =
     '<a href="https://facebook.com/nike"><div role="heading" aria-level="1">Nike</div></a>';
   const nike = (id: number) =>
@@ -587,9 +596,12 @@ it("verifies an exact advertiser heading on an admitted Page only when every vis
     "12345702",
   ]);
   expect(idsIn(await readFixture(pageUrl, first + second))).toEqual([]);
-  expect(
-    idsIn(await readFixture(pageUrl, nikeHeading + first + second.replace("/nike/", "/other/"))),
-  ).toEqual([]);
+  const mixed = await readFixture(
+    pageUrl,
+    nikeHeading + first + second.replace("/nike/", "/other/"),
+  );
+  expect(idsIn(mixed)).toEqual(["12345701"]);
+  expect(mixed).toContain('data-ad-coverage="partial"');
   expect(
     idsIn(await readFixture(pageUrl, nikeHeading + first + "<h2>Suggested ads</h2>" + second)),
   ).toEqual([]);
@@ -620,8 +632,10 @@ it("attributes an explicit partnership to either listed sponsor without trusting
         fixture + partnerCard(12345704, partner + ' with <a href="/other/">Other</a>'),
       ),
     ),
-  ).toEqual([]);
-  expect(idsIn(await readFixture(pageUrl, fixture + card(12345705, nike + partner)))).toEqual([]);
+  ).toEqual(idsIn(result));
+  expect(idsIn(await readFixture(pageUrl, fixture + card(12345705, nike + partner)))).toEqual(
+    idsIn(result),
+  );
 });
 
 it("accepts Meta's explicit empty Page heading only with an uncontested page and no ad evidence", async () => {
@@ -742,4 +756,138 @@ it("reads overlapping inactive and active dates from the monthly Page without ac
   const moved = setup({ url: url.replace("2026-11-01", "2026-11-02") });
   expect((await moved.reader(url, url)).html).toBe("");
   expect(moved.contents.executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled();
+});
+
+it("pins exact phrase navigation and reads only explicit public reach and CDN media", async () => {
+  const exact = queryUrl
+    .replace("keyword_unordered", "keyword_exact_phrase")
+    .replace("country=US", "country=FR");
+  const changed = setup({ url: exact.replace("keyword_exact_phrase", "keyword_unordered") });
+  await expect(changed.reader(exact, exact)).resolves.toEqual({ html: "" });
+  const video = "https://video.xx.fbcdn.net/v/t42/123.mp4?oh=signed&oe=ABCDEF12";
+  const article = confirmedCard(12345701)
+    .replace("/campaign?", "/products/summer?")
+    .replace(
+      "</article>",
+      `
+    <div data-ad-preview="message">Airbnb holidays for everyone <dl><dt>EU reach</dt><dd>999</dd></dl></div>
+    <dl><dt>EU reach</dt><dd>1,234</dd><dt>France reach</dt><dd>20</dd><dt>Germany reach</dt><dd>100</dd></dl>
+    <video src="${video}" poster="${creativeImage}"></video></article>`,
+    );
+  for (const url of [exact, pageUrl]) {
+    const html = await readFixture(url, "<h2>1 result</h2>" + article + "<h2>No more results</h2>");
+    expect(html).toContain('data-ad-coverage="complete"');
+    expect(html).toContain('data-ad-eu-reach="1234" data-ad-market-reach="20"');
+    expect(html).toContain(`data-ad-video="${video.replace("&", "&amp;")}"`);
+    expect(html).toContain('data-ad-cta-link="https://brand.example/products/summer"');
+    expect(html).not.toContain("trace=");
+  }
+});
+
+it("reads at most one matching public monitor detail and extracts nested localized actions", async () => {
+  const page = (id: string) =>
+    confirmedCard(12345701)
+      .replace('role="button" href=', "href=")
+      .replace("Shop now", "<span>Letné vône</span><div>Nakúpiť teraz</div>")
+      .replace(
+        "</article>",
+        `<div role="button" onclick="document.getElementById('details').hidden=false">See ad details</div></article>
+ <div role="dialog" id="details" hidden><span>Library ID: ${id}</span>
+ <dl><dt>EU reach</dt><dd>5,236</dd><dt>FR reach</dt><dd>345</dd></dl></div>`,
+      );
+  const detail = await readFixture(pageUrl, page("12345701"), { details: true });
+  expect(detail).toContain('data-ad-eu-reach="5236" data-ad-market-reach="345"');
+  expect(detail).toContain('data-ad-cta-text="Nakúpiť teraz"');
+  expect(await readFixture(pageUrl, page("12345701"))).not.toContain("data-ad-eu-reach=");
+  expect(await readFixture(pageUrl, page("12345702"), { details: true })).not.toContain(
+    "data-ad-eu-reach=",
+  );
+});
+
+it("opens public location transparency for a verified ad and sums only the selected market", async () => {
+  const rows = [
+    "Slovakia Unknown Unknown 45",
+    "Slovakia Unknown Male 2",
+    "Slovakia Unknown Female 8",
+    "Slovakia 65+ Unknown 155",
+    "Slovakia 65+ Male 99,323",
+    "Slovakia 65+ Female 300,000",
+    "France 65+ Male 100",
+  ];
+  const fixture = (data: string[]) =>
+    confirmedCard(12345701).replace(
+      "</article>",
+      `<div role="button" onclick="document.getElementById('details').hidden=false">See ad details</div></article>
+ <div role="dialog" style="position:fixed;left:100vw;width:305px">Navigation</div>
+ <div role="dialog" id="details" hidden><span>Library ID: 12345701</span>
+ <div role="button" onclick="document.getElementById('location').hidden=false"><span>Transparency by location</span></div>
+ <div id="location" hidden><div>EU ad delivery</div><div>Reach</div><div>397,298</div><div>The number of Meta Accounts in the EU reached.</div>
+ <div>Reach by location, age and gender</div><div>The demographic breakdown</div><div role="row">Location Age Range Gender Reach</div>
+ ${data.map((row) => `<div role="row">${row}</div>`).join("")}<div>About the advertiser</div></div></div>`,
+    );
+  const url = pageUrl.replace("country=FR", "country=SK");
+  const html = await readFixture(url, fixture(rows), { details: true });
+  expect(html).toContain('data-ad-eu-reach="397298" data-ad-market-reach="399533"');
+  expect(html).toContain('data-ad-market="SK" data-ad-ages="unknown:2:8:45;65+:99323:300000:155"');
+  const heading = fixture(rows)
+    .replace(
+      '<span>Library ID: 12345701</span>\n <div role="button"',
+      '<span>Library ID: 12345701</span><span>Library ID: 12345701</span>\n <div role="link" tabindex="0"',
+    )
+    .replace(
+      "<span>Transparency by location</span>",
+      '<div role="heading">Transparency by location</div>',
+    );
+  const earlier = confirmedCard(12345700).replace(
+    "</article>",
+    '<div role="button" onclick="this.remove()">See ad details</div></article>',
+  );
+  const latest = await readFixture(url, earlier + heading + confirmedCard(12345702), {
+    details: true,
+  });
+  expect(latest).toContain('data-ad-eu-reach="397298" data-ad-market-reach="399533"');
+  const unsafe = heading.replace(
+    '<div role="heading">Transparency by location</div>',
+    '<a href="https://example.com"><div role="heading">Transparency by location</div></a>',
+  );
+  const refused = await readFixture(url, unsafe, { details: true });
+  expect(idsIn(refused)).toEqual(["12345701"]);
+  expect(refused).not.toContain("data-ad-eu-reach=");
+  const dup = await readFixture(url, fixture([...rows, rows[0]!]), { details: true });
+  expect(dup).not.toContain("data-ad-market-reach=");
+  expect(dup).toContain('data-ad-eu-reach="397298"');
+});
+
+it("reads details once before the next page, closes the verified dialog and keeps descriptive product slugs", async () => {
+  const slug = "/darcekove-balenie-puella-parfumov-na-pranie/";
+  const first = confirmedCard(12345701)
+    .replace("<article>", '<article style="min-height:960px">')
+    .replace("/campaign?", slug + "?")
+    .replace(
+      "</article>",
+      `<div role="button" onclick="document.getElementById('details').hidden=false">See ad details</div></article>`,
+    );
+  const next =
+    confirmedCard(12345702).replace("/campaign?", "/private-reset-link/?") +
+    confirmedCard(12345703).replace("/campaign?", "/abc-12345-dzf-data/?");
+  const html = await readFixture(
+    pageUrl,
+    first +
+      `
+ <div id="details" role="dialog" style="position:fixed;top:0;left:0" hidden>
+ <span>Library ID: 12345701</span>
+ <div role="button" aria-label="Close" onclick="this.parentElement.hidden=true; document.getElementById('next').hidden=false"></div>
+ <div role="link" tabindex="0" onclick="document.getElementById('region').hidden=false"><div role="heading">Transparency by location</div></div>
+ <div id="region" hidden>EU ad\u200b delivery Reach \u200e100 The number of Meta Accounts in the EU
+ Reach by location, age and gender Location Age Range Gender Reach France Unknown Male 20 France Unknown Female 30 France Unknown Unknown 50 About the advertiser</div>
+ </div>
+ <div hidden id="next">${next}</div>`,
+    { details: true },
+  );
+  expect(idsIn(html)).toEqual(["12345701", "12345702", "12345703"]);
+  expect(html).toContain('data-ad-eu-reach="100" data-ad-market-reach="100"');
+  expect(html).toContain('data-ad-cta-link="https://brand.example' + slug + '"');
+  expect(html).not.toContain("private-reset-link");
+  expect(html).not.toContain("abc-12345-dzf-data");
+  expect(html).not.toContain("trace=");
 });

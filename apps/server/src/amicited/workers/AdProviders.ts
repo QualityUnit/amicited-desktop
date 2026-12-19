@@ -21,7 +21,7 @@ import {
 
 export { isAdRequestAllowed };
 
-const providers = { apple, booking, google, linkedin, meta, microsoft, pinterest, snapchat };
+const providers = { apple, booking, google, linkedin, microsoft, pinterest, snapchat };
 
 export async function discoverAds(
   {
@@ -29,6 +29,8 @@ export async function discoverAds(
     platform,
     country,
     page_id,
+    search_mode,
+    include_details,
     exclude_ids,
     start_date,
     end_date,
@@ -40,23 +42,29 @@ export async function discoverAds(
     ((start_date !== undefined || end_date !== undefined) &&
       (!page_id || !isMetaMonthRange(start_date, end_date))) ||
     query.length > 200 ||
-    !Object.hasOwn(providers, platform) ||
+    (platform !== "meta" && !Object.hasOwn(providers, platform)) ||
     (country !== undefined && !supportsAdCountry(platform, country))
   )
     return { ads: [], unavailable: true };
-  const scopedUnavailable = page_id
-    ? ({
-        ads: [],
-        unavailable: true,
-        coverage: "unverified",
-        stop_reason: "unverified",
-        has_more: false,
-      } as const)
-    : ({ ads: [], unavailable: true } as const);
+  const detailed =
+    platform === "meta" && verifiedNativeMeta && Boolean(include_details || search_mode);
+  const scopedUnavailable =
+    page_id || detailed
+      ? ({
+          ads: [],
+          unavailable: true,
+          coverage: "unverified",
+          stop_reason: "unverified",
+          has_more: false,
+        } as const)
+      : ({ ads: [], unavailable: true } as const);
   if (page_id && (platform !== "meta" || !country || !verifiedNativeMeta)) return scopedUnavailable;
+  if (search_mode && (!detailed || !country || (search_mode === "advertiser") !== Boolean(page_id)))
+    return scopedUnavailable;
   const term = field(query.normalize("NFKC"), 201);
   if (!validTerm(term)) return scopedUnavailable;
-  const domainCandidate = page_id ? null : domainInfo(term);
+  const domainCandidate = page_id || search_mode === "exact" ? null : domainInfo(term);
+  if (search_mode === "domain" && !domainCandidate?.domain) return scopedUnavailable;
   if (domainCandidate && !domainCandidate.domain) return { ads: [], unavailable: true };
   let count = 0;
   let length = 0;
@@ -65,7 +73,16 @@ export async function discoverAds(
     const call = pending.then(async () => {
       if (
         ++count > 5 ||
-        !isAdRequestAllowed(platform, url, body, country, page_id, start_date, end_date)
+        !isAdRequestAllowed(
+          platform,
+          url,
+          body,
+          country,
+          page_id,
+          start_date,
+          end_date,
+          search_mode === "exact",
+        )
       )
         return incomplete();
       const raw = await request(url, body);
@@ -81,18 +98,36 @@ export async function discoverAds(
   };
   try {
     if (page_id && country)
-      return await metaPage(guarded, country, page_id, new Set(exclude_ids), start_date, end_date);
+      return await metaPage(
+        guarded,
+        country,
+        page_id,
+        new Set(exclude_ids),
+        start_date,
+        end_date,
+        detailed,
+      );
     const domain = domainCandidate?.host ?? null;
-    const response = await (platform === "meta"
-      ? meta(guarded, term, domain, verifiedNativeMeta, country)
-      : platform === "google" || platform === "apple" || platform === "pinterest"
-        ? providers[platform](guarded, term, domain, country)
-        : providers[platform as keyof typeof providers](guarded, term, domain));
+    if (platform === "meta")
+      return await meta(
+        guarded,
+        term,
+        domain,
+        verifiedNativeMeta,
+        country,
+        detailed,
+        search_mode === "exact",
+      );
+    const response = await (platform === "google" ||
+    platform === "apple" ||
+    platform === "pinterest"
+      ? providers[platform](guarded, term, domain, country)
+      : providers[platform as keyof typeof providers](guarded, term, domain));
     const distinct = new Map(response.map((item) => [item.ad_id, item]));
     return { ads: [...distinct.values()].slice(0, MAX_AD_DISCOVERY_RESULTS), unavailable: false };
   } catch (error) {
     if (isAdAccessDenied(error))
-      return page_id
+      return page_id || detailed
         ? {
             ads: [],
             unavailable: true,

@@ -1,4 +1,5 @@
 import {
+  metaReachBreakdown,
   isMetaDay,
   isMetaMonthRange,
   metaHistoryFilters,
@@ -13,7 +14,11 @@ import {
   META_AD_DOM_READ_TIMEOUT_MS,
   META_PAGE_DOM_READ_TIMEOUT_MS,
 } from "@amicited/cloud-client/adLimits";
-import { publicAdCreativeImage } from "@amicited/cloud-client/adImage";
+import {
+  publicAdCreativeImage,
+  publicMetaVideo,
+  publicMetaProductPath,
+} from "@amicited/cloud-client/adImage";
 import type { WebContents } from "electron";
 import { parse as parseDomain } from "tldts";
 
@@ -97,9 +102,10 @@ export function metaSearchQuery(rawUrl: unknown, fromBrowser = false) {
     (!pageId || !isMetaMonthRange(startDate, endDate))
   )
     return null;
+  const exact = url.searchParams.get("search_type") === "keyword_exact_phrase";
   const mode = pageId
     ? { search_type: "page", view_all_page_id: pageId }
-    : { search_type: "keyword_unordered", q: query! };
+    : { search_type: exact ? "keyword_exact_phrase" : "keyword_unordered", q: query! };
   const required = new Map(
     Object.entries({
       ...META_FILTERS,
@@ -120,7 +126,7 @@ export function metaSearchQuery(rawUrl: unknown, fromBrowser = false) {
     keys.add(key);
   }
   return [...required.keys()].every((key) => keys.has(key))
-    ? { query, country, pageId, startDate, endDate }
+    ? { query, country, pageId, startDate, endDate, exact }
     : null;
 }
 
@@ -131,6 +137,7 @@ export function matchesMetaSearch(actual: string, admittedUrl: string | undefine
     expected !== null &&
     observed !== null &&
     expected.query === observed.query &&
+    expected.exact === observed.exact &&
     expected.country === observed.country &&
     expected.pageId === observed.pageId &&
     expected.startDate === observed.startDate &&
@@ -146,6 +153,7 @@ async function readPublicCards(
   waitMs: number,
   pageMode: boolean,
   summaryId?: string,
+  detailIds?: string[],
 ) {
   if (location.href !== expectedUrl) return null;
   const marker = /^Library\s+ID\s*:\s*(\d{5,24})$/i;
@@ -170,6 +178,8 @@ async function readPublicCards(
       .trim();
   const copySelector =
     '[data-ad-preview=message],[data-ad-comet-preview=message],[data-testid=ad-library-ad-card-body],[style*="white-space: pre-wrap"]';
+  const standard =
+    /^(?:Shop now|Learn more|Order now|Buy now|Get offer|Book now|Sign up|Contact us|Send message|Nakúpiť|Nakúpiť teraz|Kúpiť|Kúpiť teraz|Viac informácií|Zistiť viac|Objednať|Objednať teraz|Zobraziť ponuku|Koupit|Koupit teď|Další informace|Zjistit víc|Objednat|Jetzt kaufen|Mehr dazu|Acheter|En savoir plus|Acquista ora|Scopri di più|Comprar|Más información)$/iu;
   const nonCopy = "a,button,[role=button],[data-ad-preview=cta],[data-ad-comet-preview=cta]";
   const carouselSelector = '[aria-roledescription=carousel],[aria-label*="carousel" i]';
   const shownText = (
@@ -197,7 +207,6 @@ async function readPublicCards(
     return id && isShown(element) ? id : undefined;
   };
   const pageSignals = () => {
-    if (!pageMode) return {};
     const headers = document.querySelectorAll(
       "main h1, main h2, main [role=heading], main [role=status], [role=main] h1, [role=main] h2, [role=main] [role=heading], [role=main] [role=status]",
     );
@@ -361,7 +370,7 @@ async function readPublicCards(
     const button = control(card, "See summary details");
     if (button) return { count, button };
   };
-  const waitForDialog = (ready: () => boolean) =>
+  const waitForDialog = (ready: () => boolean, timeout = waitMs) =>
     new Promise<void>((resolve) => {
       const finish = () => {
         observer.disconnect();
@@ -372,7 +381,7 @@ async function readPublicCards(
         if (location.href !== expectedUrl || ready()) finish();
       };
       const observer = new MutationObserver(check);
-      const timer = window.setTimeout(finish, waitMs);
+      const timer = window.setTimeout(finish, timeout);
       observer.observe(document.body, {
         subtree: true,
         childList: true,
@@ -385,6 +394,190 @@ async function readPublicCards(
     control(item, "Close")?.click();
     await waitForDialog(() => !item.isConnected || !isShown(item));
   };
+  const market = new URL(expectedUrl).searchParams.get("country");
+  const marketName = market && new Intl.DisplayNames(["en"], { type: "region" }).of(market);
+  const readReach = (root: Element) => {
+    const reach = new Map<string, number | null>();
+
+    const metrics = root.querySelectorAll("dt,th,[role=rowheader]");
+    for (const label of Array.from(metrics).slice(0, 40)) {
+      const field = label.nextElementSibling;
+      if (
+        !field?.matches("dd,td,[role=cell]") ||
+        label.closest(copySelector + "," + nonCopy) ||
+        !isShown(label) ||
+        !isShown(field)
+      )
+        continue;
+      const name = shownText(label, 80);
+      const key = /^(?:Total EU reach|EU total reach|EU reach)$/i.test(name)
+        ? "eu"
+        : name === market + " reach" || name === marketName + " reach"
+          ? "country"
+          : undefined;
+      if (!key) continue;
+      const amount = shownText(field, 40);
+      if (!/^(?:0|[1-9]\d{0,9}|[1-9]\d{0,2}(?:,\d{3}){1,3})$/.test(amount)) continue;
+      const count = Number(amount.replaceAll(",", ""));
+      reach.set(key, reach.has(key) && reach.get(key) !== count ? null : count);
+    }
+
+    return reach;
+  };
+  if (detailIds) {
+    const admitted = new Set(detailIds);
+    const buttons = new Map<string, HTMLDivElement>();
+    for (let index = 0; index < Math.min(spans.length, spanLimit); index++) {
+      const marker = spans[index]!;
+      const id = markerId(marker);
+      if (!id || !admitted.has(id) || buttons.has(id)) continue;
+      const parent = cardElement(marker);
+      const button = parent && control(parent, "See ad details");
+      if (button) buttons.set(id, button);
+    }
+    const detailId = detailIds.findLast((id) => buttons.has(id));
+    const findDialog = () =>
+      Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).filter((item) => {
+        const rect = item.getBoundingClientRect();
+        return (
+          isShown(item) &&
+          rect.left < innerWidth &&
+          rect.right > 0 &&
+          rect.top < innerHeight &&
+          rect.bottom > 0
+        );
+      });
+    if (!detailId || !pageMode || location.href !== expectedUrl || findDialog().length) return null;
+    const button = buttons.get(detailId);
+    if (!button) return null;
+    button.click();
+    let verifiedDialog: HTMLElement | undefined;
+    let expanded = false;
+    let result:
+      | {
+          url: string;
+          id: string;
+          euReach?: number | null | undefined;
+          marketReach?: number | null | undefined;
+          ages?: string | undefined;
+        }
+      | undefined;
+    await waitForDialog(() => {
+      const dialogs = findDialog();
+      const item = dialogs[0];
+      if (!item || dialogs.length !== 1) return false;
+      const markers = item.querySelectorAll("span");
+      if (markers.length > 5000) return false;
+      const ids = new Set(
+        Array.from(markers)
+          .filter((span) => !span.closest(copySelector))
+          .map(markerId)
+          .filter(Boolean),
+      );
+      if (ids.size !== 1 || !ids.has(detailId)) return false;
+      verifiedDialog = item;
+      const reach = readReach(item);
+      if (reach.size) {
+        result = {
+          url: location.href,
+          id: detailId,
+          euReach: reach.get("eu"),
+          marketReach: reach.get("country"),
+        };
+        return true;
+      }
+      if (!expanded) {
+        const triggers = Array.from(
+          item.querySelectorAll<HTMLElement>(
+            'span, div[role="link"][tabindex="0"]:not([href]) div[role="heading"]',
+          ),
+        ).filter(
+          (span) =>
+            !span.children.length &&
+            clean(span.textContent ?? "") === "Transparency by location" &&
+            !span.closest(
+              `a,form,[href],${copySelector},[data-ad-preview=cta],[data-ad-comet-preview=cta]`,
+            ) &&
+            isShown(span, true),
+        );
+        const trigger = triggers[0];
+        if (!trigger || triggers.length !== 1) return false;
+        expanded = true;
+        trigger.click();
+        return false;
+      }
+      if (item.innerText.length > 150000) return false;
+      const text = clean(item.innerText.replace(/\p{Cf}/gu, ""));
+      const heading = "EU ad delivery";
+      const table = "Reach by location, age and gender";
+      const from = text.indexOf(heading);
+      if (from < 0 || from !== text.lastIndexOf(heading)) return false;
+      const region = text.slice(from);
+      const eu =
+        /^EU ad delivery\s+Reach\s+([0-9,]+)\s+The number of Meta Accounts in the EU/iu.exec(
+          region,
+        )?.[1];
+      const number = (value: string) =>
+        /^(?:0|[1-9]\d{0,9}|[1-9]\d{0,2}(?:,\d{3}){1,3})$/.test(value)
+          ? Number(value.replaceAll(",", ""))
+          : undefined;
+      const euReach = eu ? number(eu) : undefined;
+      if (euReach === undefined) return false;
+      result = { url: location.href, id: detailId, euReach };
+      const tableAt = region.indexOf(table);
+      const end = region.indexOf("About the advertiser", tableAt);
+      if (tableAt < 0 || end < 0 || !marketName) return false;
+      const content = clean(region.slice(tableAt, end));
+      const columns = "Location Age Range Gender Reach ";
+      const header = content.indexOf(columns);
+      if (header < 0) return false;
+      const rows = content.slice(header + columns.length);
+      const pattern =
+        /([\p{L} .’'-]{2,60}?) (Unknown|13-17|18-24|25-34|35-44|45-54|55-64|65\+) (Unknown|Male|Female) ([0-9,]+)(?: |$)/uy;
+      const ages = new Map<string, Map<string, number>>();
+      let cursor = 0;
+      while (cursor < rows.length) {
+        const row = pattern.exec(rows);
+        if (!row) return false;
+        cursor = pattern.lastIndex;
+        if (row[1] !== marketName) continue;
+        const age = row[2]!.toLowerCase();
+        const gender = row[3]!;
+        const amount = number(row[4]!);
+        const counts = ages.get(age) ?? new Map<string, number>();
+        if (amount === undefined || counts.has(gender)) return false;
+        counts.set(gender, amount);
+        ages.set(age, counts);
+      }
+      if (!ages.size || [...ages.values()].some((counts) => counts.size !== 3)) return false;
+      result.ages = [...ages]
+        .map(([age, counts]) =>
+          [age, counts.get("Male"), counts.get("Female"), counts.get("Unknown")].join(":"),
+        )
+        .join(";");
+      return true;
+    });
+    const closeDetail = async (item: HTMLElement) => {
+      if (!item.isConnected || location.href !== expectedUrl || !isShown(item)) return;
+      const close =
+        control(item, "Close") ??
+        Array.from(
+          item.querySelectorAll<HTMLDivElement>('div[role="button"][aria-label="Close"]'),
+        ).find(
+          (el) =>
+            !el.closest(
+              `a,form,button,[href],${copySelector},[data-ad-preview=cta],[data-ad-comet-preview=cta]`,
+            ) &&
+            !el.querySelector('a,button,input,[role="button"]') &&
+            isShown(el, true),
+        );
+      if (!close) return;
+      close.click();
+      await waitForDialog(() => !item.isConnected || !isShown(item), 400);
+    };
+    if (verifiedDialog) await closeDetail(verifiedDialog);
+    return location.href === expectedUrl ? result : null;
+  }
   let dialog: HTMLElement | undefined;
   if (summaryId) {
     const marker = markerMatching((id) => id === summaryId);
@@ -457,11 +650,26 @@ async function readPublicCards(
     for (const anchor of anchors) {
       const href = anchor.getAttribute("href") ?? "";
       if (href && href.length <= 4096 && isShown(anchor, true)) {
+        const selector = "[role=button],[data-ad-preview=cta],[data-ad-comet-preview=cta]";
+        const action = anchor.matches(selector) ? anchor : anchor.querySelector(selector);
+        const label = action && isShown(action, true) ? shownText(action, 160, true) : "";
+        const localized =
+          label ||
+          Array.from(anchor.querySelectorAll("span,div"))
+            .slice(0, 40)
+            .find(
+              (node) =>
+                !node.children.length &&
+                standard.test(clean((node.textContent ?? "").slice(0, 60))) &&
+                isShown(node, true),
+            )
+            ?.textContent?.trim();
+        const anchorLabel = shownText(anchor, 160, true);
         links.set(anchor, {
           href,
-          label: shownText(anchor, 160, true),
+          label: localized || anchorLabel,
           evidence: !anchor.closest(copySelector),
-          cta: anchor.matches("[role=button],[data-ad-preview=cta],[data-ad-comet-preview=cta]"),
+          cta: Boolean(localized) || standard.test(anchorLabel),
           bodies: [],
           headlines: [],
         });
@@ -543,6 +751,7 @@ async function readPublicCards(
       }
       if (started && (!pageMode || active === false)) break;
     }
+    const reach = readReach(card);
     const videos = Array.from(card.querySelectorAll("video"))
       .slice(0, 12)
       .filter((element) => isShown(element, true));
@@ -558,12 +767,14 @@ async function readPublicCards(
           /^(?:https:\/\/(?:www[.])?facebook[.]com)?\/[a-z0-9._-]+\/?(?:[?#].*)?$/i.test(owner)
         )
           return [];
-        return [{ source: element.getAttribute("src"), area: width * height }];
+        return [
+          { sources: [element.currentSrc, element.getAttribute("src")], area: width * height },
+        ];
       })
       .sort((left, right) => right.area - left.area);
     const previews = [
       ...videos.map((element) => element.getAttribute("poster")),
-      ...images.map(({ source }) => source),
+      ...images.flatMap(({ sources }) => sources),
     ]
       .filter((source) => source?.startsWith("https://scontent") && source.length <= 2048)
       .slice(0, 3);
@@ -583,6 +794,16 @@ async function readPublicCards(
       ended,
       active,
       video: videos.length > 0,
+      videoSources: videos
+        .flatMap((element) => [
+          element.currentSrc,
+          element.getAttribute("src"),
+          element.querySelector("source[src]")?.getAttribute("src"),
+        ])
+        .filter((source) => source?.startsWith("https://") && source.length <= 2048)
+        .slice(0, 4),
+      euReach: reach.get("eu"),
+      marketReach: reach.get("country"),
       image: images.length > 0,
       previews,
     });
@@ -638,11 +859,13 @@ function destinationUrl(link: URL) {
     )
   )
     return null;
-  return `https://${target.hostname}/`;
+  return `https://${target.hostname}${publicMetaProductPath(target.pathname)}`;
 }
 
 function linkedPageId(url: URL) {
   if (url.origin !== META_ORIGIN && url.origin !== "https://facebook.com") return null;
+  const numeric = /^\/([1-9]\d{4,23})\/?$/u.exec(url.pathname);
+  if (numeric) return numeric[1]!;
   const name =
     url.pathname === "/profile.php"
       ? "id"
@@ -815,6 +1038,18 @@ function cardAdvertiser(advertisers: Map<string, string>, jointSponsors: unknown
   return name.length <= 160 ? ([first, name] as const) : undefined;
 }
 
+function reachAttributes(euReach: unknown, marketReach: unknown) {
+  const validReach = (value: unknown): value is number =>
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= 1_000_000_000;
+  return (
+    (validReach(euReach) ? ` data-ad-eu-reach="${euReach}"` : "") +
+    (validReach(marketReach) ? ` data-ad-market-reach="${marketReach}"` : "")
+  );
+}
+
 function appendCards(
   rows: readonly unknown[],
   query: string,
@@ -863,6 +1098,9 @@ function appendCards(
       ended,
       active,
       video,
+      videoSources,
+      euReach,
+      marketReach,
       image,
       previews,
     } = object(value);
@@ -915,7 +1153,10 @@ function appendCards(
       (advertiserIds.size === 0 || numericPage === pageId) &&
       (startDate !== undefined || active !== false),
     );
-    if (pageId && listedSponsor && !matchesListing) output.scopeConflict = true;
+    if (pageId && listedSponsor && !matchesListing) {
+      output.missingEvidence = true;
+      continue;
+    }
     const scopedSponsor = Boolean(pageId && !numericPage && matchesListing);
     const verifiedPage = scopedSponsor ? (pageId ?? undefined) : numericPage;
     if (!sponsor || (pageId && (verifiedPage !== pageId || (!startDate && active === false)))) {
@@ -991,13 +1232,21 @@ function appendCards(
     const pageAttributes = verifiedPage ? ` data-ad-page-id="${verifiedPage}"` : "";
     const status =
       pageId && (active === true || startDate) ? ` data-ad-active="${active}"${dates}` : "";
+    const videoUrl =
+      video === true && Array.isArray(videoSources)
+        ? videoSources.slice(0, 4).map(publicMetaVideo).find(Boolean)
+        : null;
+    const details =
+      (videoUrl ? ` data-ad-video="${escape(videoUrl)}"` : "") +
+      reachAttributes(euReach, marketReach);
+    const actionLink =
+      action?.url ?? (destinations.size === 1 ? destinations.values().next().value : undefined);
     const cta =
-      pageId && action
-        ? ` data-ad-cta-text="${escape(action.label)}" data-ad-cta-link="${escape(action.url)}"`
-        : "";
-    const article = `<article${pageAttributes}${status}${cta}><p>Library ID: ${id}</p>${dateMarkup}<a href="${escape(href)}">${escape(advertiser)}</a><p data-ad-preview="message">${copy}</p>${media}${landing}</article>`;
+      (action ? ` data-ad-cta-text="${escape(action.label)}"` : "") +
+      (actionLink ? ` data-ad-cta-link="${escape(actionLink)}"` : "");
+    const article = `<article${pageAttributes}${status}${cta}${details}><p>Library ID: ${id}</p>${dateMarkup}<a href="${escape(href)}">${escape(advertiser)}</a><p data-ad-preview="message">${copy}</p>${media}${landing}</article>`;
     const bytes = Buffer.byteLength(article);
-    if (output.bytes + bytes > MAX_HTML_BYTES - (pageId ? 512 : 0)) {
+    if (output.bytes + bytes > MAX_HTML_BYTES - 512) {
       output.capped = true;
       continue;
     }
@@ -1016,7 +1265,10 @@ export async function readWorkerMetaAds(
   const excludedIds = params.exclude_ids;
   if (
     !search ||
-    Object.keys(params).some((key) => key !== "url" && key !== "exclude_ids") ||
+    Object.keys(params).some(
+      (key) => key !== "url" && key !== "exclude_ids" && key !== "include_details",
+    ) ||
+    (params.include_details !== undefined && (!search.pageId || params.include_details !== true)) ||
     (excludedIds !== undefined &&
       (!search.pageId ||
         !Array.isArray(excludedIds) ||
@@ -1059,8 +1311,9 @@ export async function readWorkerMetaAds(
     if (invalidated || !isCurrent() || (output.scopedSponsorUsed && output.scopeConflict))
       return EMPTY;
     const cards = [...output.articles.values()].join("");
-    if (!pageId) return { html: cards };
-    const hasPage = headerVerified || output.verified.size > 0;
+    if (!pageId && !cards && !empty) return EMPTY;
+    const hasPage = pageId ? headerVerified || output.verified.size > 0 : Boolean(cards || empty);
+    const verified = pageId ? output.verified : output.articles;
     const capped = output.capped || output.articles.size >= MAX_AD_DISCOVERY_RESULTS;
     const knownIds = new Set([...excluded, ...output.articles.keys()]);
     const exhausted =
@@ -1068,9 +1321,10 @@ export async function readWorkerMetaAds(
       !output.missingEvidence &&
       exactTotal &&
       reportedTotal === knownIds.size &&
-      reportedTotal === output.verified.size &&
-      [...knownIds].every((id) => output.verified.has(id)) &&
-      ((empty && headerVerified && reportedTotal === 0) || (ended && reportedTotal > 0));
+      reportedTotal === verified.size &&
+      [...knownIds].every((id) => verified.has(id)) &&
+      ((empty && (!pageId || headerVerified) && reportedTotal === 0) ||
+        (ended && reportedTotal > 0));
     const coverage = capped
       ? "truncated"
       : exhausted
@@ -1080,11 +1334,11 @@ export async function readWorkerMetaAds(
           : "unverified";
     const reason = capped ? "limit" : exhausted ? "exhausted" : hasPage ? stop : "unverified";
     const hasMore =
-      capped || (!exhausted && reportedTotal !== undefined && reportedTotal > output.verified.size);
+      capped || (!exhausted && reportedTotal !== undefined && reportedTotal > verified.size);
     const total =
       hasPage && reportedTotal !== undefined ? ` data-ad-reported-total="${reportedTotal}"` : "";
     return {
-      html: `<main data-ad-scope-page="${pageId}" data-ad-scope-country="${country}" data-ad-coverage="${coverage}" data-ad-stop="${reason}" data-ad-has-more="${hasMore}"${total}>${cards}</main>`,
+      html: `<main ${pageId ? `data-ad-scope-page="${pageId}"` : 'data-ad-scope-keyword="true"'} data-ad-scope-country="${country}" data-ad-coverage="${coverage}" data-ad-stop="${reason}" data-ad-has-more="${hasMore}"${total}>${cards}</main>`,
     };
   };
   const detached = () => {
@@ -1115,6 +1369,7 @@ export async function readWorkerMetaAds(
         const seen = new Set<string>();
         const groups: { id: string; versions: number }[] = [];
         let lastId: string | undefined;
+        let attemptedDetails = false;
         for (let index = 0; index < maxSnapshots; index++) {
           if (abort.signal.aborted || !isCurrent()) return finish();
           if (index && scrollBudget.aborted) break;
@@ -1160,20 +1415,28 @@ export async function readWorkerMetaAds(
               exactTotal = true;
               empty = true;
             }
-            empty ||= snapshot.empty === true;
-            ended ||= snapshot.ended === true;
-            const total = snapshot.reportedTotal;
-            if (
-              typeof total === "number" &&
-              Number.isSafeInteger(total) &&
-              total >= 0 &&
-              total <= 1_000_000_000
-            ) {
-              exactTotal =
-                snapshot.exactTotal === true &&
-                (reportedTotal === undefined || reportedTotal === total);
-              reportedTotal = total;
-            }
+          } else if (
+            (snapshot.empty === true || snapshot.explicitEmpty === true) &&
+            !seen.size &&
+            !snapshot.reportedTotal
+          ) {
+            empty = true;
+            reportedTotal = 0;
+            exactTotal = true;
+          }
+          empty ||= snapshot.empty === true;
+          ended ||= snapshot.ended === true;
+          const total = snapshot.reportedTotal;
+          if (
+            typeof total === "number" &&
+            Number.isSafeInteger(total) &&
+            total >= 0 &&
+            total <= 1_000_000_000
+          ) {
+            exactTotal =
+              snapshot.exactTotal === true &&
+              (reportedTotal === undefined || reportedTotal === total);
+            reportedTotal = total;
           }
 
           if (!Array.isArray(snapshot.cards)) break;
@@ -1209,6 +1472,51 @@ export async function readWorkerMetaAds(
                 output.verified.has(id)
               )
                 groups.push({ id, versions });
+            }
+          }
+          if (
+            pageId &&
+            params.include_details &&
+            !attemptedDetails &&
+            !output.scopeConflict &&
+            !scrollBudget.aborted &&
+            isCurrent()
+          ) {
+            const candidates = [...output.articles]
+              .filter(
+                ([, html]) =>
+                  !html.includes("data-ad-eu-reach=") && !html.includes("data-ad-market-reach="),
+              )
+              .map(([id]) => id);
+            if (candidates.length) {
+              attemptedDetails = true;
+              const args = JSON.stringify([url, 1, [], null, 3000, true, null, candidates]);
+              const raw: unknown = await contents.executeJavaScriptInIsolatedWorld(WORLD_ID, [
+                { code: `(${script})(...${args})` },
+              ]);
+              if (abort.signal.aborted || !isCurrent()) return finish();
+              const detail = object(raw);
+              const breakdown = metaReachBreakdown(detail.ages);
+              const attributes =
+                reachAttributes(detail.euReach, breakdown?.total ?? detail.marketReach) +
+                (breakdown && typeof detail.ages === "string"
+                  ? ` data-ad-market="${country}" data-ad-ages="${escape(detail.ages)}"`
+                  : "");
+              const id =
+                typeof detail.id === "string" && candidates.includes(detail.id)
+                  ? detail.id
+                  : undefined;
+              const article = id && output.articles.get(id);
+              if (
+                id &&
+                article &&
+                detail.url === url &&
+                attributes &&
+                output.bytes + Buffer.byteLength(attributes) <= MAX_HTML_BYTES - 512
+              ) {
+                output.articles.set(id, article.replace("<article", "<article" + attributes));
+                output.bytes += Buffer.byteLength(attributes);
+              }
             }
           }
           if (snapshot.more !== true) stop = "repeated";

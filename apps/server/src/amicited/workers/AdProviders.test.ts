@@ -1020,3 +1020,143 @@ it("admits a monthly private v5 scope only and verifies overlapping inactive pro
   });
   expect(isAdDiscoveryResult(result)).toBe(true);
 });
+
+it("accepts private v6 Meta assignments and binds advertiser IDs to their search mode", () => {
+  const valid = Schema.is(WorkerAssignment);
+  const assignment = (search_mode: string, page_id?: string) => ({
+    assignment_id: snapAd.id,
+    task_id: snapAd.id,
+    slot: 1,
+    kind: "ads.discover",
+    version: 6,
+    estimated_reward_credits: 0,
+    expires_at: "2027-01-03",
+    input: {
+      url: "https://www.facebook.com/ads/library/",
+      html: "",
+      discovery: {
+        platform: "meta",
+        query: "Airbnb",
+        country: "FR",
+        search_mode,
+        ...(page_id ? { page_id } : {}),
+      },
+    },
+  });
+  for (const value of [
+    assignment("exact"),
+    assignment("advertiser", "20531316728"),
+    assignment("domain"),
+  ]) {
+    expect(valid(value)).toBe(true);
+    expect(valid({ ...value, version: 3 })).toBe(false);
+    expect(valid({ ...value, estimated_reward_credits: 1 })).toBe(false);
+  }
+  expect(valid(assignment("advertiser"))).toBe(false);
+  expect(valid(assignment("exact", "20531316728"))).toBe(false);
+});
+
+it("returns visible details and trustworthy coverage for scoped searches only", async () => {
+  const video = "https://video.xx.fbcdn.net/v/t42/123.mp4?oh=signed&oe=ABCDEF12";
+  const page_id = "20531316728";
+  const card = `<article data-ad-page-id="${page_id}" data-ad-cta-text="Visit" data-ad-cta-link="https://www.airbnb.com/products/summer" data-ad-video="${video.replace("&", "&amp;")}" data-ad-eu-reach="150" data-ad-market-reach="0"><p>Library ID: 12345701</p><a href="/profile.php?id=${page_id}">Airbnb</a><a href="https://www.airbnb.com/">Visit</a><video></video></article>`;
+  const envelope = (contents: string) =>
+    `<main data-ad-scope-keyword="true" data-ad-scope-country="FR" data-ad-coverage="partial" data-ad-stop="repeated" data-ad-reported-total="2" data-ad-has-more="true">${contents}</main>`;
+  const verified = { verifiedNativeMeta: true };
+  const base = { platform: "meta", country: "FR", query: "Airbnb" };
+  const request = vi.fn(async (_url: string) => envelope(card));
+  const exact = await discoverAds({ ...base, search_mode: "exact" }, request, verified);
+  expect(request.mock.calls[0]?.[0]).toContain("search_type=keyword_exact_phrase");
+  expect(isAdDiscoveryResult(exact)).toBe(true);
+  expect(exact).toMatchObject({
+    ads: [
+      {
+        page_id,
+        video_url: video,
+        eu_total_reach: 150,
+        country_reach: 0,
+        cta_text: "Visit",
+        link_url: "https://www.airbnb.com/products/summer",
+      },
+    ],
+    coverage: "partial",
+    stop_reason: "repeated",
+    has_more: true,
+    reported_total: 2,
+  });
+  const legacy = await discoverAds(base, request, verified);
+  expect(legacy).not.toHaveProperty("coverage");
+  expect(legacy.ads[0]).not.toHaveProperty("video_url");
+  const market = await discoverAds(
+    { ...base, query: "airbnb.com", search_mode: "domain" },
+    request,
+    verified,
+  );
+  expect(market.ads).toHaveLength(1);
+  const advertiser = await discoverAds(
+    { ...base, page_id, search_mode: "advertiser" },
+    async () =>
+      envelope(card).replace('data-ad-scope-keyword="true"', `data-ad-scope-page="${page_id}"`),
+    verified,
+  );
+  expect(advertiser.ads[0]).toMatchObject({
+    domain: "airbnb.com",
+    page_id,
+    video_url: video,
+    country_reach: 0,
+  });
+  for (const unsafe of [
+    "video.xx.fbcdn.net.attacker.com",
+    "user@video.xx.fbcdn.net",
+    "video.xx.fbcdn.net:8443",
+  ]) {
+    const bad = await discoverAds(
+      { ...base, include_details: true },
+      async () =>
+        envelope(
+          card
+            .replace("video.xx.fbcdn.net", unsafe)
+            .replace('market-reach="0"', 'market-reach="-1"'),
+        ),
+      verified,
+    );
+    expect(bad.ads[0]).not.toHaveProperty("video_url");
+    expect(bad.ads[0]).not.toHaveProperty("country_reach");
+  }
+});
+
+it("checks per-market demographic sums independently of the estimated EU total", async () => {
+  const page_id = "103519821297613";
+  const read = async (market: string, ages: string) =>
+    discoverAds(
+      { query: "Puella", platform: "meta", country: "SK", page_id, include_details: true },
+      async () =>
+        `<main data-ad-scope-page="${page_id}" data-ad-scope-country="SK" data-ad-coverage="partial" data-ad-stop="repeated" data-ad-has-more="false"><article data-ad-page-id="${page_id}" data-ad-eu-reach="397298" data-ad-market-reach="399533" data-ad-market="${market}" data-ad-ages="${ages}"><p>Library ID: 12345701</p><a href="/profile.php?id=${page_id}">Puella</a></article></main>`,
+      { verifiedNativeMeta: true },
+    );
+  const ages = "unknown:2:8:45;65+:99323:300000:155";
+  const result = await read("SK", ages);
+  expect(isAdDiscoveryResult(result)).toBe(true);
+  expect(result.ads[0]).toMatchObject({
+    eu_total_reach: 397298,
+    country_reach: 399533,
+    age_country_gender_reach_breakdown: [
+      {
+        country: "SK",
+        age_gender_breakdowns: [
+          { age_range: "unknown", male: 2, female: 8, unknown: 45 },
+          { age_range: "65+", male: 99323, female: 300000, unknown: 155 },
+        ],
+      },
+    ],
+  });
+  for (const [market, values] of [
+    ["FR", ages],
+    ["SK", ages + ";65+:0:0:0"],
+    ["SK", "65+:1:1:2"],
+  ] as const) {
+    expect((await read(market, values)).ads[0]).not.toHaveProperty(
+      "age_country_gender_reach_breakdown",
+    );
+  }
+});

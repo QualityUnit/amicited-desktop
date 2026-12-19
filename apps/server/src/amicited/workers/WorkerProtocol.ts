@@ -1,6 +1,7 @@
 import { isAdCountry, supportsAdCountry } from "@amicited/cloud-client/adCountry";
 import { MAX_AD_DISCOVERY_RESULTS } from "@amicited/cloud-client/adLibrary";
 import {
+  META_AGES,
   isMetaMonthRange,
   isMetaDay,
   MAX_META_EXCLUDED_IDS,
@@ -59,7 +60,17 @@ export const WORKER_EXCHANGE_LIMIT = 8;
 const bounded = (max: number) => Schema.String.check(Schema.isMaxLength(max));
 const text = (max: number) => Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(max));
 const optionalText = (max: number) => Schema.optionalKey(Schema.NullOr(bounded(max)));
+const ReachCount = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000_000 }));
+const Reach = Schema.optionalKey(ReachCount);
+const AgeReach = Schema.Struct({
+  age_range: Schema.Literals(META_AGES),
+  male: ReachCount,
+  female: ReachCount,
+  unknown: ReachCount,
+});
 const AdDiscoveryInput = Schema.Struct({
+  search_mode: Schema.optionalKey(Schema.Literals(["exact", "advertiser", "domain"])),
+  include_details: Schema.optionalKey(Schema.Literal(true)),
   query: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(200)),
   platform: WorkerAdPlatform,
   country: Schema.optionalKey(Schema.String.check(Schema.makeFilter(isAdCountry))),
@@ -87,6 +98,20 @@ export const AdRecord = Schema.Struct({
   source_url: text(2048),
   provenance: Schema.Literal("live"),
   image_url: optionalText(2048),
+  video_url: Schema.optionalKey(text(2048)),
+  eu_total_reach: Reach,
+  country_reach: Reach,
+  age_country_gender_reach_breakdown: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        country: Schema.String.check(Schema.makeFilter(isAdCountry)),
+        age_gender_breakdowns: Schema.Array(AgeReach).check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(META_AGES.length),
+        ),
+      }),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(1)),
+  ),
   page_id: Schema.optionalKey(Schema.String.check(Schema.isPattern(META_PAGE_ID))),
   is_active: Schema.optionalKey(Schema.Boolean),
   cta_text: Schema.optionalKey(text(256)),
@@ -179,7 +204,7 @@ export const WorkerAssignment = Schema.Struct({
   task_id: Id,
   slot: Slot,
   kind: WorkerKind,
-  version: Schema.Literals([1, 2, 3, 4, 5]),
+  version: Schema.Literals([1, 2, 3, 4, 5, 6]),
   estimated_reward_credits: Schema.optionalKey(Credits),
   expires_at: Schema.String,
   input: Schema.Struct({
@@ -199,6 +224,17 @@ export const WorkerAssignment = Schema.Struct({
         : discovery?.start_date !== undefined || discovery?.end_date !== undefined
     )
       return false;
+    if (version === 6 || discovery?.search_mode !== undefined)
+      return (
+        version === 6 &&
+        kind === "ads.discover" &&
+        discovery?.platform === "meta" &&
+        discovery.search_mode !== undefined &&
+        discovery.country !== undefined &&
+        (discovery.search_mode === "advertiser") === (discovery.page_id !== undefined) &&
+        discovery.exclude_ids === undefined &&
+        estimated_reward_credits === 0
+      );
     if (version >= 4 || discovery?.page_id !== undefined || discovery?.exclude_ids !== undefined)
       return (
         version >= 4 &&

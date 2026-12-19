@@ -74,3 +74,65 @@ export function publicAdCreativeImage(platform: string, value: unknown): string 
     ? value
     : null;
 }
+
+const metaVideoKeys = new Set([
+  ...metaImageQueryKeys,
+  "efg",
+  "bytestart",
+  "byteend",
+  "dl",
+  "mime",
+  "_nc_rid",
+  "_nc_eui2",
+  "_nc_aj",
+  "_nc_ad",
+  "_nc_vers",
+  "_nc_vts",
+  "_nc_ak",
+  "_nc_q",
+  "_nc_tpa",
+  "vs",
+  "edm",
+]);
+
+export function publicMetaVideo(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 2048) return null;
+  const url = URL.parse(value);
+  if (
+    !url ||
+    url.pathname.includes("..") ||
+    !/^(?:[a-z0-9-]{1,63}[.])+fbcdn[.]net$/u.test(url.hostname) ||
+    !/^\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*[.]mp4$/u.test(
+      url.pathname,
+    ) ||
+    !value.startsWith(`https://${url.hostname}${url.pathname}?`) ||
+    !/^[a-zA-Z0-9._%=&~-]+$/u.test(value.slice(value.indexOf("?") + 1)) ||
+    !/^[A-Za-z0-9_-]{1,512}$/u.test(url.searchParams.get("oh") ?? "") ||
+    !/^[a-fA-F0-9]{8}$/u.test(url.searchParams.get("oe") ?? "")
+  )
+    return null;
+  for (const [key, data] of url.searchParams) {
+    if (
+      !metaVideoKeys.has(key) ||
+      url.searchParams.getAll(key).length !== 1 ||
+      !/^[A-Za-z0-9._~+/:=-]{1,1024}$/u.test(data)
+    )
+      return null;
+  }
+  return value;
+}
+
+export function publicMetaProductPath(path: string) {
+  if (
+    /(?:token|secret|password|session|auth|reset|invite|account|private|checkout|login|unsubscribe|verify|signature|[a-z0-9]{24})/iu.test(
+      path,
+    )
+  )
+    return "/";
+  if (/^\/[a-z]{2,20}(?:-[a-z]{1,20}){2,11}\/?$/u.test(path) && path.length <= 120) return path;
+  return /^\/(?:products?|shop|collections?|category|store|p)(?:\/[a-z0-9][a-z0-9_-]{0,62}){1,4}\/?$/iu.test(
+    path,
+  )
+    ? path
+    : "/";
+}

@@ -51,6 +51,7 @@ export function isAdRequestAllowed(
   pageId?: string,
   startDate?: string,
   endDate?: string,
+  exact = false,
 ): boolean {
   if (
     (endDate !== undefined || startDate !== undefined) &&
@@ -163,7 +164,11 @@ export function isAdRequestAllowed(
         );
       }
       case "meta": {
-        const filters = { ...metaFilters, country: country ?? metaFilters.country };
+        const filters = {
+          ...metaFilters,
+          search_type: exact ? "keyword_exact_phrase" : metaFilters.search_type,
+          country: country ?? metaFilters.country,
+        };
         return (
           url.pathname === paths.meta &&
           (pageId === undefined

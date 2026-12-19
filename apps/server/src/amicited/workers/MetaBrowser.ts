@@ -44,16 +44,20 @@ type ReadWorkerMetaAds = (
 ) => Promise<unknown>;
 type SendWorkerMetaAds = (
   method: "Amicited.readWorkerMetaAds",
-  params: { url: string; exclude_ids?: readonly string[] },
+  params: { url: string; exclude_ids?: readonly string[]; include_details?: true },
   options: { signal: AbortSignal; timeout: number },
 ) => Promise<unknown>;
 
-const workerAdsReader = (session: CDPSession): ReadWorkerMetaAds => {
+const workerAdsReader = (session: CDPSession, details: boolean): ReadWorkerMetaAds => {
   const send = session.send.bind(session) as unknown as SendWorkerMetaAds;
   return (url, signal, excludeIds) =>
     send(
       "Amicited.readWorkerMetaAds",
-      { url, ...(excludeIds ? { exclude_ids: excludeIds } : {}) },
+      {
+        url,
+        ...(excludeIds ? { exclude_ids: excludeIds } : {}),
+        ...(details ? { include_details: true as const } : {}),
+      },
       {
         signal,
         timeout:
@@ -211,6 +215,8 @@ export async function metaBrowser(
   excludeIds?: readonly string[],
   startDate?: string,
   endDate?: string,
+  exact = false,
+  details = false,
 ) {
   const options = { signal, timeout: CDP_TIMEOUT };
   const session = await page.context().newCDPSession(page);
@@ -220,7 +226,7 @@ export async function metaBrowser(
     close,
     pageId && excludeIds?.length ? MAX_CONTINUATION_ATTEMPTS : MAX_REQUEST_ATTEMPTS,
   );
-  const readAds = readWorkerAds ?? workerAdsReader(session);
+  const readAds = readWorkerAds ?? workerAdsReader(session, details);
   await session.send("Network.enable", {}, options);
   await session.send("Network.setBypassServiceWorker", { bypass: true }, options);
   const download = budget.speed("download");
@@ -254,7 +260,7 @@ export async function metaBrowser(
     if (
       attempted ||
       body !== undefined ||
-      !isAdRequestAllowed("meta", url, undefined, country, pageId, startDate, endDate)
+      !isAdRequestAllowed("meta", url, undefined, country, pageId, startDate, endDate, exact)
     )
       throw new Error("The ad library request is outside the permitted limits.");
     attempted = true;

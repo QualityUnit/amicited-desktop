@@ -27,3 +27,40 @@ export function metaHistoryFilters(start?: string, end?: string): Record<string,
     "start_date[max]": shiftedMetaDay(end, 1),
   };
 }
+
+export const META_AGES = [
+  "unknown",
+  "13-17",
+  "18-24",
+  "25-34",
+  "35-44",
+  "45-54",
+  "55-64",
+  "65+",
+] as const;
+
+export function metaReachBreakdown(value: unknown) {
+  if (typeof value !== "string" || !value || value.length > 512) return null;
+  const seen = new Set<string>();
+  const ages = [];
+  let total = 0;
+  for (const row of value.split(";")) {
+    const [range, ...counts] = row.split(":");
+    const age_range = META_AGES.find((age) => age === range);
+    if (
+      !age_range ||
+      seen.has(age_range) ||
+      counts.length !== 3 ||
+      !counts.every((value) => /^(?:0|[1-9]\d{0,8}|1000000000)$/u.test(value))
+    )
+      return null;
+    seen.add(age_range);
+    const male = Number(counts[0]);
+    const female = Number(counts[1]);
+    const unknown = Number(counts[2]);
+    total += male + female + unknown;
+    if (total > 1_000_000_000) return null;
+    ages.push({ age_range, male, female, unknown });
+  }
+  return { total, ages };
+}

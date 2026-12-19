@@ -117,7 +117,15 @@ export const workerBrowser = (
         (assignment.version === 5
           ? !isMetaMonthRange(discovery.start_date, discovery.end_date)
           : discovery.start_date !== undefined || discovery.end_date !== undefined) ||
-        assignment.version >= 4 !== (discovery.page_id !== undefined) ||
+        (assignment.version === 6
+          ? discovery.search_mode === "advertiser"
+          : assignment.version >= 4) !==
+          (discovery.page_id !== undefined) ||
+        (assignment.version === 6) !== (discovery.search_mode !== undefined) ||
+        (assignment.version === 6 &&
+          (discovery.platform !== "meta" ||
+            discovery.exclude_ids !== undefined ||
+            assignment.estimated_reward_credits !== 0)) ||
         (discovery.page_id !== undefined &&
           (discovery.platform !== "meta" ||
             assignment.estimated_reward_credits !== 0 ||
@@ -325,7 +333,7 @@ async function executeMetaWorker(
       ads: [],
       unavailable: true,
       ...reason,
-      ...(pageId
+      ...(pageId || discovery.include_details || discovery.search_mode
         ? {
             coverage: stop === "unverified" ? ("unverified" as const) : ("failed" as const),
             stop_reason: stop,
@@ -365,6 +373,8 @@ async function executeMetaWorker(
           discovery.exclude_ids,
           discovery.start_date,
           discovery.end_date,
+          discovery.search_mode === "exact",
+          Boolean(pageId && discovery.include_details && !discovery.search_mode),
         );
         meta = activeMeta;
         const discovered = await discoverAds(

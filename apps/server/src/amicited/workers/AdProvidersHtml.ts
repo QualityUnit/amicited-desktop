@@ -1,5 +1,13 @@
-import { META_PAGE_ID, metaHistoryFilters } from "@amicited/cloud-client/adMetaPage";
-import { publicAdCreativeImage } from "@amicited/cloud-client/adLibrary";
+import {
+  META_PAGE_ID,
+  metaHistoryFilters,
+  metaReachBreakdown,
+} from "@amicited/cloud-client/adMetaPage";
+import {
+  publicAdCreativeImage,
+  publicMetaVideo,
+  publicMetaProductPath,
+} from "@amicited/cloud-client/adImage";
 import {
   MAX_AD_DISCOVERY_RESULTS,
   MetaCoverage,
@@ -412,17 +420,76 @@ export async function meta(
   domain: string | null,
   verifiedNative = false,
   country?: string,
-) {
+  detailed = false,
+  exact = false,
+): Promise<AdDiscoveryResult> {
   const selectedMarket = country ?? metaFilters.country;
   const raw = await request(
-    target(origins.meta, paths.meta, { ...metaFilters, country: selectedMarket, q: term }),
+    target(origins.meta, paths.meta, {
+      ...metaFilters,
+      search_type: exact ? "keyword_exact_phrase" : metaFilters.search_type,
+      country: selectedMarket,
+      q: term,
+    }),
   );
   if (raw.length > 1_500_000) return incomplete();
   const document = parse(raw);
   const connections = publicMetaConnections(document);
   const preloaded = preloadedMetaAds(connections, term, domain, country);
-  if (preloaded.length) return preloaded;
-  return visibleMetaAds(document, term, domain, verifiedNative, selectedMarket, connections);
+  if (preloaded.length)
+    return {
+      ads: [...new Map(preloaded.map((item) => [item.ad_id, item])).values()].slice(
+        0,
+        MAX_AD_DISCOVERY_RESULTS,
+      ),
+      unavailable: false,
+    };
+  const scope = [...visible(document)].find(
+    (node): node is Html.Element =>
+      "tagName" in node &&
+      node.tagName === "main" &&
+      attr(node, "data-ad-scope-keyword") === "true",
+  );
+  if (scope && attr(scope, "data-ad-scope-country") !== selectedMarket) return incomplete();
+  const coverage = scope && verifiedNative ? readCoverage(scope) : null;
+  if (
+    coverage?.coverage === "complete" &&
+    coverage.reported_total === 0 &&
+    !scope?.childNodes.length
+  )
+    return { ads: [], unavailable: false, ...(detailed ? coverage : {}) };
+  const ads = visibleMetaAds(
+    scope ?? document,
+    term,
+    domain,
+    verifiedNative,
+    selectedMarket,
+    connections,
+    undefined,
+    detailed,
+  );
+  if (!detailed) return { ads, unavailable: false };
+  if (
+    !coverage ||
+    coverage.coverage === "failed" ||
+    coverage.coverage === "unverified" ||
+    (coverage.coverage === "complete" &&
+      (coverage.reported_total !== ads.length ||
+        coverage.has_more ||
+        coverage.stop_reason !== "exhausted"))
+  )
+    return {
+      ads,
+      unavailable: false,
+      coverage: "partial",
+      stop_reason: "unverified",
+      has_more: coverage?.has_more ?? false,
+    };
+  return { ads, unavailable: false, ...coverage };
+}
+
+function observedReach(value: string | undefined) {
+  return value && /^(?:0|[1-9]\d{0,8}|1000000000)$/u.test(value) ? Number(value) : undefined;
 }
 
 function visibleMetaAds(
@@ -433,6 +500,7 @@ function visibleMetaAds(
   selectedMarket: string,
   connections: ReturnType<typeof publicMetaConnections>,
   monitoring?: { pageId: string; excluded: ReadonlySet<string>; historical?: boolean },
+  detailed = false,
 ) {
   const page = cardData(document);
   if (denied.test(page.text)) return incomplete();
@@ -515,16 +583,28 @@ function visibleMetaAds(
     const format = data.video ? "video" : data.image ? "image" : "ad";
     const formatLabel = { video: "Video ad", image: "Image ad", ad: "Ad" }[format];
     const suffix = ` · ${formatLabel} ${id}`;
-    const cta = monitoring ? field(attr(card, "data-ad-cta-text"), 160) : "";
-    const landing = monitoring ? attr(card, "data-ad-cta-link") : undefined;
+    const cta = monitoring || detailed ? field(attr(card, "data-ad-cta-text"), 160) : "";
+    const landing = monitoring || detailed ? attr(card, "data-ad-cta-link") : undefined;
     const host = landing ? metaLanding(landing) : null;
+    const parsed = parseHttps(landing);
+    const link =
+      parsed && host && parsed.hostname.replace(/^www[.]/u, "") === host
+        ? parsed.origin + (detailed ? publicMetaProductPath(parsed.pathname) : "/")
+        : undefined;
+    const video = detailed && data.video ? publicMetaVideo(attr(card, "data-ad-video")) : null;
+    const eu = detailed ? observedReach(attr(card, "data-ad-eu-reach")) : undefined;
+    const market = detailed ? observedReach(attr(card, "data-ad-market-reach")) : undefined;
+    const breakdown =
+      detailed && monitoring && attr(card, "data-ad-market") === selectedMarket
+        ? metaReachBreakdown(attr(card, "data-ad-ages"))
+        : null;
     ads.set(
       id,
       ad({
         platform: "meta",
         ad_id: id,
         advertiser,
-        domain: match.host,
+        domain: match.host ?? (detailed && link ? host : null),
         title: text
           ? shortenedMetaTitle(text, 96)
           : `${shortenedMetaTitle(advertiser, 96 - suffix.length)}${suffix}`,
@@ -538,8 +618,16 @@ function visibleMetaAds(
           : monitoring?.historical && attr(card, "data-ad-active") === "false"
             ? { is_active: false }
             : {}),
-        ...(cta && host && landing === `https://${host}/`
-          ? { cta_text: cta, link_url: landing }
+        ...(link && (detailed || cta) ? { link_url: link, ...(cta ? { cta_text: cta } : {}) } : {}),
+        ...(video ? { video_url: video } : {}),
+        ...(eu !== undefined ? { eu_total_reach: eu } : {}),
+        ...(market !== undefined ? { country_reach: market } : {}),
+        ...(breakdown && breakdown.total === market
+          ? {
+              age_country_gender_reach_breakdown: [
+                { country: selectedMarket, age_gender_breakdowns: breakdown.ages },
+              ],
+            }
           : {}),
         first_seen: firstSeen,
         last_seen: monitoring?.historical
@@ -573,6 +661,20 @@ const unverifiedPage = {
   has_more: false,
 } as const;
 
+function readCoverage(scope: Html.Element) {
+  const total = attr(scope, "data-ad-reported-total");
+  const more = attr(scope, "data-ad-has-more");
+  if (more !== "true" && more !== "false") return null;
+  return Option.getOrNull(
+    decodeMetaCoverage({
+      coverage: attr(scope, "data-ad-coverage"),
+      stop_reason: attr(scope, "data-ad-stop"),
+      has_more: more === "true",
+      ...(total && /^(?:0|[1-9][0-9]{0,9})$/u.test(total) ? { reported_total: Number(total) } : {}),
+    }),
+  );
+}
+
 export async function metaPage(
   request: ProviderRequest,
   country: string,
@@ -580,6 +682,7 @@ export async function metaPage(
   excluded: ReadonlySet<string>,
   startDate?: string,
   endDate?: string,
+  detailed = false,
 ): Promise<AdDiscoveryResult> {
   const raw = await request(
     target(origins.meta, paths.meta, {
@@ -605,27 +708,26 @@ export async function metaPage(
     attr(scope, "data-ad-scope-country") !== country
   )
     return unverifiedPage;
-  const total = attr(scope, "data-ad-reported-total");
-  const more = attr(scope, "data-ad-has-more");
-  if (more !== "true" && more !== "false") return unverifiedPage;
-  const decoded = Option.getOrNull(
-    decodeMetaCoverage({
-      coverage: attr(scope, "data-ad-coverage"),
-      stop_reason: attr(scope, "data-ad-stop"),
-      has_more: more === "true",
-      ...(total && /^(?:0|[1-9][0-9]{0,9})$/u.test(total) ? { reported_total: Number(total) } : {}),
-    }),
-  );
+  const decoded = readCoverage(scope);
   if (!decoded || decoded.coverage === "unverified" || decoded.coverage === "failed")
     return unverifiedPage;
   const projected = scope.childNodes.filter(
     (node) => "tagName" in node && node.tagName === "article",
   ).length;
-  const ads = visibleMetaAds(scope, "", null, true, country, [], {
-    pageId,
-    excluded,
-    historical: !!startDate,
-  }).filter(
+  const ads = visibleMetaAds(
+    scope,
+    "",
+    null,
+    true,
+    country,
+    [],
+    {
+      pageId,
+      excluded,
+      historical: !!startDate,
+    },
+    detailed,
+  ).filter(
     (ad) =>
       !startDate ||
       !endDate ||
