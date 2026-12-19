@@ -609,3 +609,82 @@ it("combines slots, merges rewards and displays external text without creating p
   await screen.getByRole("button", { name: "Previous history page" }).click();
   await expect.element(table.getByText("/page-1", { exact: true })).toBeVisible();
 });
+
+it("summarizes recorded partner transfers and verified rewards once per local assignment", async () => {
+  const base = snapshot();
+  const task = {
+    assignmentId: "a",
+    slot: 1,
+    kind: "website.discover_external_links",
+    status: "completed",
+    community: true,
+    finishedAt: "2026-01-01T10:00:00Z",
+    scan: {
+      outcome: "complete",
+      downloadedBytes: 512,
+      target: { domain: "example.com", path: "/" },
+    },
+  } as const;
+  const other = { ...task, assignmentId: "other", kind: "website.extract_links" } as const;
+  const reward = {
+    assignmentId: "a",
+    taskId: "task",
+    slot: 1,
+    createdAt: task.finishedAt,
+    credits: 0.001,
+    releaseAt: null,
+    reason: null,
+    status: "available",
+  } as const;
+  const view = (state: WorkerSnapshot) => <WorkersPanel controller={controller(state)} />;
+  await using screen = await render(view(base));
+  const summary = screen.getByRole("region", { name: "Recent partner scans" });
+  await expect.element(summary).not.toBeInTheDocument();
+  await screen.rerender(view(snapshot({ history: [other] })));
+  await expect.element(summary).not.toBeInTheDocument();
+  const failed = {
+    ...task,
+    assignmentId: "error",
+    status: "failed",
+    scan: { ...task.scan, outcome: "failed" },
+  } as const;
+  await screen.rerender(view(snapshot({ history: [failed] })));
+  await expect.element(summary.getByText("512 B")).toBeVisible();
+  await expect.element(summary.getByText("–")).toBeVisible();
+  await screen.rerender(
+    view(
+      snapshot({
+        history: [
+          task,
+          task,
+          failed,
+          other,
+          { ...task, assignmentId: "b" },
+          { ...task, assignmentId: "c" },
+          {
+            ...task,
+            assignmentId: "d",
+            community: false,
+            scan: { ...task.scan, outcome: "unchanged", downloadedBytes: 0 },
+          },
+        ],
+        earnings: {
+          ...base.earnings!,
+          history: [
+            reward,
+            reward,
+            { ...reward, assignmentId: "b", status: "pending_reward" },
+            { ...reward, assignmentId: "c", status: "pending_verification" },
+            { ...reward, assignmentId: "other" },
+          ],
+        },
+      }),
+    ),
+  );
+  await expect.element(summary.getByText("4", { exact: true })).toBeVisible();
+  await expect.element(summary.getByText("1 (25%)")).toBeVisible();
+  await expect.element(summary.getByText("2 KB")).toBeVisible();
+  await expect
+    .element(summary.getByText(/1 awaiting verification · 1 verified, awaiting release · 1 paid/))
+    .toBeVisible();
+});
