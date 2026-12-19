@@ -358,7 +358,7 @@ export function WorkerSettingsPanel({
             : kind === "website.discover_external_links"
               ? {
                   description:
-                    "Fetch public partner pages and report external links. Personal scans are unpaid. With Community tasks enabled, each verified page for another workspace earns 0.005 credits.",
+                    "Fetch public partner pages and report external links. Personal scans are unpaid. With Community tasks enabled, each verified page for another workspace earns 0.001 credits.",
                 }
               : {})}
           control={

@@ -30,7 +30,19 @@ vi.mock(import("~/hooks/useNowMinute"), async (importOriginal) => {
 
 import { WorkerEarningsPanel } from "./WorkerEarnings";
 import { WorkerSettingsPanel } from "./WorkerSettings";
-import { WorkerFooter } from "./WorkerSidebar";
+import { useLocation } from "@tanstack/react-router";
+import { WorkerFooter as SidebarFooter } from "./WorkerSidebar";
+import { WorkersPanel } from "./WorkersPage";
+
+function WorkerFooter(props: Parameters<typeof SidebarFooter>[0]) {
+  const open = useLocation({ select: ({ pathname }) => pathname === "/workers" });
+  return (
+    <>
+      <SidebarFooter {...props} />
+      {open && <WorkersPanel controller={props.controller} />}
+    </>
+  );
+}
 import type { WorkersController } from "./workerRpc";
 
 const decodeWorkerSettings = Schema.decodeSync(WorkerSettings);
@@ -82,7 +94,6 @@ function controller(
     installBrowser: vi.fn(async () => true),
     update: vi.fn(async () => true),
     run: vi.fn(async () => true),
-    frame: vi.fn(async () => null),
     review: vi.fn(async () => true),
     ...patch,
   };
@@ -138,7 +149,7 @@ it("asks for personal and community consent independently before starting and pa
   await screen.rerender(<WorkerFooter controller={failed} collapsed />);
   await expect.element(screen.getByRole("button", { name: "Retry workers" })).toBeVisible();
   await screen.getByRole("button", { name: /Open worker list/ }).click();
-  const dialog = page.getByRole("dialog", { name: "Background workers" });
+  const dialog = page.getByRole("region", { name: "Background workers" });
   await dialog.getByRole("button", { name: "Pause workers" }).click();
   await vi.waitFor(() => expect(failed.run).toHaveBeenCalledWith(false));
 });
@@ -157,7 +168,7 @@ it("opens HTTP failure details and keeps the last failure visible after recovery
   await using screen = await render(<WorkerFooter controller={controller(failed)} />);
   await expect.element(screen.getByRole("button", { name: /Failed 0\/2/ })).toBeVisible();
   await screen.getByText("Failure details", { exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Background workers" });
+  const dialog = page.getByRole("region", { name: "Background workers" });
   const details = dialog.getByRole("region", { name: "Worker failure details" });
   await expect.element(details.getByText("Worker queue failed", { exact: true })).toBeVisible();
   await expect.element(details.getByText(/HTTP 500/)).toBeVisible();
@@ -195,9 +206,9 @@ it("keeps matching sources visible after a later source finds nothing in the sam
   await using screen = await render(<WorkerFooter controller={controller(active)} />);
   await expect.element(screen.getByText("Searching LinkedIn ads", { exact: true })).toBeVisible();
   await screen.getByRole("button", { name: /Open worker list/ }).click();
-  const dialog = page.getByRole("dialog", { name: "Background workers" });
-  await expect.element(dialog.getByText(/LinkedIn.*Public ad discovery/)).toBeVisible();
-  await userEvent.keyboard("{Escape}");
+  const dialog = page.getByRole("region", { name: "Background workers" });
+  await expect.element(dialog.getByText("LinkedIn ads")).toBeVisible();
+  await screen.router?.navigate({ to: "/" });
   await expect.element(dialog).not.toBeInTheDocument();
 
   const domainId = "f8132501-1db2-4595-87fa-196811a93538";
@@ -252,7 +263,7 @@ it("keeps matching sources visible after a later source finds nothing in the sam
   await expect.element(dialog.getByText("Recent ad searches")).not.toBeInTheDocument();
   await expect.element(dialog.getByRole("link", { name: "View results" })).not.toBeInTheDocument();
 
-  await userEvent.keyboard("{Escape}");
+  await screen.router?.navigate({ to: "/" });
   await expect.element(dialog).not.toBeInTheDocument();
 
   const secondSearchId = "c600767c-af70-4692-9f20-0192e411ed50";
@@ -310,72 +321,6 @@ it("shows zero earnings only when community tasks are enabled in both sidebar la
       expect(screen.getByText(/credits today/).elements()).toHaveLength(community ? 1 : 0);
     }
   }
-});
-
-it("follows the selected slot through consecutive tasks and keeps restricted pages private", async () => {
-  const png =
-    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR42mNgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==";
-  const active = snapshot({
-    running: true,
-    status: "active",
-    workers: [task(1), task(2, { viewerAllowed: false }), task(3, { step: "extracting" })],
-  });
-  let showReplacement: (image: string) => void = () => undefined;
-  const nextFrame = new Promise<string>((resolve) => {
-    showReplacement = resolve;
-  });
-  const frame = vi.fn(async (_slot: number, assignmentId: string) =>
-    assignmentId === "replacement" ? nextFrame : png,
-  );
-  const api = controller(active, { frame });
-  await using screen = await render(<WorkerFooter controller={api} />);
-  await expect.element(screen.getByText(/0\.00 credits today/)).not.toBeInTheDocument();
-  const list = screen.getByRole("button", { name: /Workers 3\/4/ });
-  await list.click();
-  const dialog = page.getByRole("dialog", { name: "Background workers" });
-  await dialog.getByRole("button", { name: "View worker 3 live" }).click();
-  await expect
-    .element(dialog.getByRole("img", { name: "Read-only browser view for worker 3" }))
-    .toBeVisible();
-  await expect
-    .element(dialog.getByText("Extracting results · Website links", { exact: true }))
-    .toBeVisible();
-  await dialog.getByRole("button", { name: "View worker 2 live" }).click();
-  await expect.element(dialog.getByText(/This page is restricted/)).toBeVisible();
-  expect(frame).not.toHaveBeenCalledWith(2, expect.anything());
-  await dialog.getByRole("button", { name: "View worker 1 live" }).click();
-  await expect
-    .element(dialog.getByRole("img", { name: "Read-only browser view for worker 1" }))
-    .toBeVisible();
-
-  await screen.rerender(
-    <WorkerFooter controller={{ ...api, snapshot: { ...active, workers: [task(2), task(3)] } }} />,
-  );
-  const live = dialog.getByRole("region", { name: "Worker 1 live view" });
-  await expect.element(live.getByText("Waiting for a task")).toBeVisible();
-  await expect.element(live.getByRole("img")).not.toBeInTheDocument();
-
-  await screen.rerender(
-    <WorkerFooter
-      controller={{
-        ...api,
-        snapshot: {
-          ...active,
-          workers: [task(1, { assignmentId: "replacement" }), task(2), task(3)],
-        },
-      }}
-    />,
-  );
-  await expect.element(live.getByText("Waiting for the browser page…")).toBeVisible();
-  await expect.element(live.getByRole("img")).not.toBeInTheDocument();
-  await vi.waitFor(() => expect(frame).toHaveBeenCalledWith(1, "replacement"));
-  showReplacement(png);
-  await expect
-    .element(live.getByRole("img", { name: "Read-only browser view for worker 1" }))
-    .toBeVisible();
-  await dialog.getByRole("button", { name: "Close", exact: true }).click();
-  await expect.element(list).toBeVisible();
-  expect(api.run).not.toHaveBeenCalled();
 });
 
 it("keeps sub-cent releases, pending rewards and the local rollover distinct across footer and Usage", async () => {
@@ -540,20 +485,22 @@ it("shows partner scan progress, then keeps its outcome in the waiting slot and 
         step: "extracting",
         kind: "website.discover_external_links",
         viewerAllowed: false,
-        estimatedRewardCredits: 0.005,
+        estimatedRewardCredits: 0.001,
         scan,
       }),
     ],
   });
   await using screen = await render(<WorkerFooter controller={controller(working)} />);
   await screen.getByRole("button", { name: /Open worker list/ }).click();
-  const dialog = page.getByRole("dialog", { name: "Background workers" });
+  const dialog = page.getByRole("region", { name: "Background workers" });
   const slots = dialog.getByRole("list", { name: "Workers", exact: true });
   const slot = slots.getByRole("listitem").filter({ hasText: "Worker 1" });
-  await expect.element(slot.getByText(/Extracting external links/)).toBeVisible();
+  await expect.element(slot.getByText("Analyzing")).toBeVisible();
+  expect(screen.router?.state.location.pathname).toBe("/workers");
+  expect(slot.element().getBoundingClientRect().height).toBeLessThanOrEqual(64);
   await expect.element(slot.getByText("example.com/partners/…")).toBeVisible();
-  await expect.element(slot.getByText("0 bytes downloaded")).toBeVisible();
-  await expect.element(slot.getByText(/Estimated reward 0[.,]005 credits/)).toBeVisible();
+  await expect.element(slot.getByText("0 B")).toBeVisible();
+  await expect.element(slot.getByText(/~0[.,]001/)).toBeVisible();
   await expect.element(slot.getByText(/distinct target domains/)).not.toBeInTheDocument();
 
   const denied = { ...scan, outcome: "denied" as const };
@@ -573,11 +520,11 @@ it("shows partner scan progress, then keeps its outcome in the waiting slot and 
     ],
   });
   await screen.rerender(<WorkerFooter controller={controller(waiting)} />);
-  await expect.element(slot.getByText("Waiting for a task")).toBeVisible();
-  await expect.element(slot.getByText("Access denied")).toBeVisible();
-  await expect.element(slot.getByText(/Extracting external links/)).not.toBeInTheDocument();
-  await slot.getByRole("button", { name: "Worker 1 reward history" }).click();
-  const history = dialog.getByRole("list", { name: "Task and reward history" });
+  await expect.element(slot.getByText("Waiting")).toBeVisible();
+  await expect.element(slot.getByText(/Last · Access denied/)).toBeVisible();
+  await expect.element(slot.getByText("Analyzing")).not.toBeInTheDocument();
+  const history = dialog.getByRole("table", { name: "Task and reward history" });
+  await expect.element(slot.getByRole("button")).not.toBeInTheDocument();
   await expect.element(history.getByText("Access denied")).toBeVisible();
   await expect.element(history.getByText(/Completed/)).not.toBeInTheDocument();
   await expect.element(history.getByText("Pending verification")).not.toBeInTheDocument();
@@ -587,4 +534,78 @@ it("shows partner scan progress, then keeps its outcome in the waiting slot and 
   });
   await screen.rerender(<WorkerFooter controller={controller(submitted)} />);
   await expect.element(history.getByText("Pending verification")).toBeVisible();
+  await expect.element(slot).toBeVisible();
+  const narrow = slots.element() as HTMLElement;
+  narrow.style.width = "320px";
+  await screen.rerender(
+    <WorkerFooter
+      controller={controller({
+        ...working,
+        workers: [
+          task(1, {
+            step: "loading",
+            kind: "website.discover_external_links",
+            scan: {
+              ...scan,
+              target: { domain: "example.com", path: "/" + "a".repeat(90) },
+              downloadedBytes: 2048,
+            },
+          }),
+        ],
+      })}
+    />,
+  );
+  await expect.element(slot.getByText("2 KB")).toBeVisible();
+  expect(slot.element().getBoundingClientRect().height).toBeLessThanOrEqual(64);
+  expect(slot.element().scrollWidth).toBeLessThanOrEqual(slot.element().clientWidth);
+});
+
+it("combines slots, merges rewards and displays external text without creating page elements", async () => {
+  const marker = "<strong>external text</strong>";
+  const history = Array.from({ length: 51 }, (_, i) => ({
+    assignmentId: `assignment-${i}`,
+    slot: (i % 2) + 1,
+    kind: "website.discover_external_links" as const,
+    finishedAt: new Date(Date.UTC(2026, 0, 1, 1, 0, 50 - i)).toISOString(),
+    status: "completed" as const,
+    scan: {
+      outcome: "complete" as const,
+      target: { domain: "example.org", path: i === 0 ? marker : `/page-${i}` },
+    },
+  }));
+  const state = snapshot({ history });
+  const data = controller({
+    ...state,
+    earnings: {
+      ...state.earnings!,
+      history: [
+        {
+          assignmentId: history[0]!.assignmentId,
+          taskId: "a",
+          slot: 1,
+          status: "rejected",
+          credits: 0.001,
+          createdAt: history[0]!.finishedAt,
+          releaseAt: null,
+          reason: marker,
+        },
+      ],
+    },
+  });
+  await using screen = await render(<WorkersPanel controller={data} />);
+  const table = screen.getByRole("table", { name: "Task and reward history" });
+  await expect.element(table.getByText("0.001 credits")).toBeVisible();
+  expect(table.element().querySelectorAll("tbody tr")).toHaveLength(50);
+  expect(table.getByText(marker).elements()).toHaveLength(2);
+  expect(
+    table.element().querySelector("strong, a, img, iframe, svg foreignObject, script"),
+  ).toBeNull();
+  await expect.element(table.getByText("Worker 2").first()).toBeVisible();
+  await table.getByRole("button", { name: "Request review" }).click();
+  expect(data.review).toHaveBeenCalledWith("assignment-0");
+  await screen.getByRole("button", { name: "Next history page" }).click();
+  await expect.element(table.getByText("/page-50", { exact: true })).toBeVisible();
+  expect(table.element().querySelectorAll("tbody tr")).toHaveLength(1);
+  await screen.getByRole("button", { name: "Previous history page" }).click();
+  await expect.element(table.getByText("/page-1", { exact: true })).toBeVisible();
 });

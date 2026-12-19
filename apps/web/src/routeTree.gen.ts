@@ -26,6 +26,7 @@ import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatTasksRouteImport } from './routes/_chat.tasks'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
 import { Route as ChatVisibilityRouteImport } from './routes/_chat.visibility'
+import { Route as ChatWorkersRouteImport } from './routes/_chat.workers'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 import { Route as ChatAgentsAgentIdRouteImport } from './routes/_chat.agents_.$agentId'
@@ -141,6 +142,11 @@ const ChatUsageRoute = ChatUsageRouteImport.update({
 const ChatVisibilityRoute = ChatVisibilityRouteImport.update({
   id: '/visibility',
   path: '/visibility',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatWorkersRoute = ChatWorkersRouteImport.update({
+  id: '/workers',
+  path: '/workers',
   getParentRoute: () => ChatRoute,
 } as any)
 const ProjectsProjectKeyRoute = ProjectsProjectKeyRouteImport.update({
@@ -327,6 +333,7 @@ export interface FileRoutesByFullPath {
   '/tasks': typeof ChatTasksRoute
   '/usage': typeof ChatUsageRoute
   '/visibility': typeof ChatVisibilityRoute
+  '/workers': typeof ChatWorkersRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/agents/$agentId': typeof ChatAgentsAgentIdRoute
@@ -376,6 +383,7 @@ export interface FileRoutesByTo {
   '/tasks': typeof ChatTasksRoute
   '/usage': typeof ChatUsageRoute
   '/visibility': typeof ChatVisibilityRoute
+  '/workers': typeof ChatWorkersRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
@@ -428,6 +436,7 @@ export interface FileRoutesById {
   '/_chat/tasks': typeof ChatTasksRoute
   '/_chat/usage': typeof ChatUsageRoute
   '/_chat/visibility': typeof ChatVisibilityRoute
+  '/_chat/workers': typeof ChatWorkersRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
@@ -481,6 +490,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/usage'
     | '/visibility'
+    | '/workers'
     | '/projects/$projectKey'
     | '/$environmentId/$threadId'
     | '/agents/$agentId'
@@ -530,6 +540,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/usage'
     | '/visibility'
+    | '/workers'
     | '/projects/$projectKey'
     | '/'
     | '/$environmentId/$threadId'
@@ -581,6 +592,7 @@ export interface FileRouteTypes {
     | '/_chat/tasks'
     | '/_chat/usage'
     | '/_chat/visibility'
+    | '/_chat/workers'
     | '/projects/$projectKey'
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
@@ -744,6 +756,13 @@ declare module '@tanstack/react-router' {
       path: '/visibility'
       fullPath: '/visibility'
       preLoaderRoute: typeof ChatVisibilityRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/workers': {
+      id: '/_chat/workers'
+      path: '/workers'
+      fullPath: '/workers'
+      preLoaderRoute: typeof ChatWorkersRouteImport
       parentRoute: typeof ChatRoute
     }
     '/projects/$projectKey': {
@@ -1050,6 +1069,7 @@ interface ChatRouteChildren {
   ChatTasksRoute: typeof ChatTasksRoute
   ChatUsageRoute: typeof ChatUsageRoute
   ChatVisibilityRoute: typeof ChatVisibilityRoute
+  ChatWorkersRoute: typeof ChatWorkersRoute
   ChatIndexRoute: typeof ChatIndexRoute
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
   ChatAgentsAgentIdRoute: typeof ChatAgentsAgentIdRoute
@@ -1069,6 +1089,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatTasksRoute: ChatTasksRoute,
   ChatUsageRoute: ChatUsageRoute,
   ChatVisibilityRoute: ChatVisibilityRoute,
+  ChatWorkersRoute: ChatWorkersRoute,
   ChatIndexRoute: ChatIndexRoute,
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,
   ChatAgentsAgentIdRoute: ChatAgentsAgentIdRoute,

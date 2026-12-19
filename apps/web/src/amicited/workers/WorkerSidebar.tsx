@@ -1,17 +1,15 @@
-import type { WorkerDiagnostic, WorkerSettings } from "@amicited/cloud-client/workers";
+import type { WorkerSettings } from "@amicited/cloud-client/workers";
 import {
   ActivityIcon,
   ChevronRightIcon,
   CircleAlertIcon,
   CoinsIcon,
-  HistoryIcon,
   PauseIcon,
   PlayIcon,
   RotateCwIcon,
 } from "lucide-react";
 import { useRef, useState, type RefObject } from "react";
-import { Link } from "@tanstack/react-router";
-import { formatDateTimeShort } from "@t3tools/shared/usageFormat";
+import { Link, useNavigate } from "@tanstack/react-router";
 
 import { Button, InlineButton } from "~/components/ui/button";
 import {
@@ -28,14 +26,9 @@ import { Switch } from "~/components/ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useSidebar, useSidebarVisibility } from "~/components/ui/sidebar";
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { useNowSecond } from "~/hooks/useNowSecond";
 import { cn } from "~/lib/utils";
 import { isElectron } from "~/env";
-import { formatElapsedDurationLabel } from "~/timestampFormat";
 
-import { WorkerRewardHistory } from "./WorkerEarnings";
-import { WorkerLive } from "./WorkerLive";
-import { WorkerScanDetails } from "./WorkerScanDetails";
 import {
   adSearchOutcome,
   communityTerms,
@@ -43,11 +36,7 @@ import {
   formatCredits,
   isExecuting,
   latestAdSearch,
-  profileNames,
-  steps,
   workerAdPlatforms,
-  workerKinds,
-  workerSlots,
 } from "./workerPresentation";
 import { useWorkers, type WorkersController } from "./workerRpc";
 
@@ -85,8 +74,8 @@ export function WorkerFooter({
 }) {
   const now = useNowMinute();
   const playButton = useRef<HTMLButtonElement>(null);
-  const listButton = useRef<HTMLButtonElement>(null);
-  const [dialog, setDialog] = useState<"workers" | "consent" | null>(null);
+  const navigate = useNavigate();
+  const [dialog, setDialog] = useState<"consent" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { snapshot, offline, canRun, canUpdate } = controller;
@@ -207,13 +196,11 @@ export function WorkerFooter({
             <TooltipTrigger
               render={
                 <Button
-                  ref={listButton}
                   variant="ghost-muted"
                   size={collapsed ? "icon-sm" : "micro"}
                   className={collapsed ? "w-full" : "max-w-full"}
                   aria-label={`Open worker list · ${status} ${count}${creditsLabel}${retry ? " · Failure details" : ""}`}
-                  aria-haspopup="dialog"
-                  onClick={() => setDialog("workers")}
+                  onClick={() => void navigate({ to: "/workers" })}
                 />
               }
             >
@@ -297,7 +284,9 @@ export function WorkerFooter({
             {retry ? (
               <>
                 {" "}
-                <InlineButton onClick={() => setDialog("workers")}>Failure details</InlineButton>
+                <InlineButton onClick={() => void navigate({ to: "/workers" })}>
+                  Failure details
+                </InlineButton>
               </>
             ) : null}
             {snapshot?.browserReady === false ? (
@@ -319,15 +308,6 @@ export function WorkerFooter({
           returnFocus={playButton}
           error={error}
           onConsent={consent}
-        />
-      ) : dialog === "workers" ? (
-        <WorkersDialog
-          controller={controller}
-          detail={detail}
-          close={() => setDialog(null)}
-          returnFocus={listButton}
-          pause={retry && snapshot?.running && canRun ? () => void changeRunning(false) : undefined}
-          busy={busy}
         />
       ) : null}
     </>
@@ -413,233 +393,4 @@ function WorkerConsent({
       </DialogPopup>
     </Dialog>
   );
-}
-
-function WorkerFailureDetails({
-  diagnostic,
-  retryAt,
-  failed,
-}: {
-  diagnostic: WorkerDiagnostic;
-  retryAt: string | undefined;
-  failed: boolean;
-}) {
-  const title = diagnostic.category === "queue" ? "Worker queue failed" : "Worker task failed";
-  return (
-    <section
-      aria-label="Worker failure details"
-      className="space-y-1 rounded-lg border p-3 text-sm"
-    >
-      <h3 className="flex items-center gap-2 font-semibold">
-        <CircleAlertIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        {failed ? title : `Last failure · ${title}`}
-      </h3>
-      <p className="text-muted-foreground">
-        {diagnostic.category === "queue" && diagnostic.httpStatus
-          ? `HTTP ${diagnostic.httpStatus} · `
-          : null}
-        {diagnostic.category === "task" && diagnostic.slot ? `Worker ${diagnostic.slot} · ` : null}
-        {diagnostic.category === "task" && diagnostic.taskKind
-          ? `${workerKinds[diagnostic.taskKind]} · `
-          : null}
-        <time dateTime={diagnostic.failedAt}>{formatDateTimeShort(diagnostic.failedAt)}</time>
-      </p>
-      {retryAt ? (
-        <p>
-          Queue retries automatically at{" "}
-          <time dateTime={retryAt}>{formatDateTimeShort(retryAt)}</time>.
-        </p>
-      ) : null}
-    </section>
-  );
-}
-
-function WorkersDialog({
-  controller,
-  detail,
-  close,
-  returnFocus,
-  pause,
-  busy,
-}: {
-  controller: WorkersController;
-  detail: string | null | undefined;
-  close: () => void;
-  returnFocus: RefObject<HTMLButtonElement | null>;
-  pause: (() => void) | undefined;
-  busy: boolean;
-}) {
-  const [selection, setSelection] = useState<{ tab: "live" | "history"; slot: number } | null>(
-    null,
-  );
-  const { snapshot, offline } = controller;
-  const now = useNowMinute();
-  const earnings = displayEarnings(snapshot, offline, now);
-  const slots = snapshot ? workerSlots(snapshot) : [];
-  const lastScans = new Map(offline ? [] : snapshot?.lastScans?.map((scan) => [scan.slot, scan]));
-  const executionStopped =
-    snapshot?.status === "paused" ||
-    snapshot?.status === "blocked" ||
-    snapshot?.status === "failed";
-  const selectedWorker = executionStopped
-    ? undefined
-    : snapshot?.workers.find((worker) => worker.slot === selection?.slot && isExecuting(worker));
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <DialogPopup className="max-w-3xl" finalFocus={returnFocus}>
-        <DialogHeader>
-          <DialogTitle>Background workers</DialogTitle>
-          <DialogDescription>
-            {detail ?? (snapshot ? profileNames[snapshot.profile] : "Connecting to this device…")}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
-          {!offline && snapshot?.lastFailure ? (
-            <WorkerFailureDetails
-              diagnostic={snapshot.lastFailure}
-              retryAt={snapshot.retryAt}
-              failed={snapshot.status === "failed" || Boolean(snapshot.retryAt)}
-            />
-          ) : null}
-          {earnings.notice ? (
-            <p className="text-xs text-muted-foreground">{earnings.notice}</p>
-          ) : null}
-          {snapshot && slots.length ? (
-            <ul
-              className="max-h-72 divide-y overflow-y-auto rounded-lg border"
-              aria-label="Workers"
-            >
-              {slots.map(({ slot, activity, earnedToday, earnedAllTime }) => {
-                const active = !offline && activity !== undefined && isExecuting(activity);
-                const lastScan = lastScans.get(slot);
-                const step = offline
-                  ? "Offline"
-                  : !active && slot > snapshot.maxWorkers
-                    ? "Inactive"
-                    : activity
-                      ? activity.scan && activity.step === "extracting"
-                        ? "Extracting external links"
-                        : steps[activity.step]
-                      : "Waiting for a task";
-                return (
-                  <li
-                    key={slot}
-                    className="flex flex-wrap items-center justify-between gap-2 p-2 text-sm sm:gap-4"
-                  >
-                    <div className="min-w-28 flex-1">
-                      <Button
-                        size="compact"
-                        variant="ghost"
-                        aria-label={`View worker ${slot} live`}
-                        aria-pressed={selection?.tab === "live" && selection.slot === slot}
-                        onClick={() => setSelection({ tab: "live", slot })}
-                      >
-                        Worker {slot} <ChevronRightIcon />
-                      </Button>
-                      <p className="px-2 text-xs text-muted-foreground">
-                        {step}
-                        {active && activity.adPlatform
-                          ? ` · ${workerAdPlatforms[activity.adPlatform]}`
-                          : null}
-                        {active && activity.kind ? ` · ${workerKinds[activity.kind]}` : null}
-                        {active && activity.startedAt && !activity.scan ? (
-                          <WorkerElapsed startedAt={activity.startedAt} />
-                        ) : null}
-                      </p>
-                      {active && activity.scan ? (
-                        <div className="px-2">
-                          <WorkerScanDetails scan={activity.scan} />
-                        </div>
-                      ) : null}
-                      {lastScan ? (
-                        <div className="mt-1 px-2">
-                          <p className="text-xs font-medium">Last partner scan</p>
-                          <WorkerScanDetails scan={lastScan} finishedAt={lastScan.finishedAt} />
-                        </div>
-                      ) : null}
-                      {active && activity.estimatedRewardCredits !== undefined ? (
-                        <p className="px-2 text-xs text-muted-foreground">
-                          Estimated reward {formatCredits(activity.estimatedRewardCredits)} credits
-                        </p>
-                      ) : null}
-                    </div>
-                    <div className="space-y-0.5 text-end text-caption tabular-nums">
-                      <p>
-                        {earnings.hasToday ? `${formatCredits(earnedToday)} credits` : "–"} today
-                      </p>
-                      <p className="text-muted-foreground">
-                        {snapshot.earnings ? `${formatCredits(earnedAllTime)} credits` : "–"} all
-                        time
-                      </p>
-                    </div>
-                    <Button
-                      variant="ghost-muted"
-                      size="icon-sm"
-                      aria-label={`Worker ${slot} reward history`}
-                      aria-pressed={selection?.tab === "history" && selection.slot === slot}
-                      onClick={() => setSelection({ tab: "history", slot })}
-                    >
-                      <HistoryIcon />
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {snapshot
-                ? "No workers configured on this connection."
-                : "Worker status is unavailable."}
-            </p>
-          )}
-          {selection?.tab === "live" ? (
-            <WorkerLive
-              slot={selection.slot}
-              worker={selectedWorker}
-              online={!offline}
-              frame={controller.frame}
-            />
-          ) : selection?.tab === "history" && snapshot ? (
-            <section className="space-y-2" aria-label={`Worker ${selection.slot} reward history`}>
-              <h3 className="text-sm font-semibold">Worker {selection.slot} reward history</h3>
-              <WorkerRewardHistory
-                controller={controller}
-                snapshot={snapshot}
-                slot={selection.slot}
-              />
-            </section>
-          ) : null}
-        </DialogPanel>
-        <DialogFooter>
-          {pause ? (
-            <Button variant="outline" disabled={busy} onClick={pause}>
-              <PauseIcon /> Pause workers
-            </Button>
-          ) : null}
-          <Button
-            variant="outline"
-            render={<Link to="/settings/general" hash="background-workers" onClick={close} />}
-          >
-            {snapshot?.browserReady === false ? "Set up browser" : "Worker settings"}
-          </Button>
-          <Button
-            variant="outline"
-            render={<Link to="/usage" search={{ tab: "workers" }} onClick={close} />}
-          >
-            Usage
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-  );
-}
-
-function WorkerElapsed({ startedAt }: { startedAt: string }) {
-  const now = useNowSecond();
-  return <> · {formatElapsedDurationLabel(startedAt, now)}</>;
 }

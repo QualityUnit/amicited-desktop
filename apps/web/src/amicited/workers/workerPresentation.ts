@@ -3,6 +3,7 @@ import type {
   WorkerAdPlatform,
   WorkerHistory,
   WorkerKind,
+  WorkerScanHistory,
   WorkerSnapshot,
 } from "@amicited/cloud-client/workers";
 import { makeWindow } from "@t3tools/shared/usageFormat";
@@ -71,15 +72,21 @@ export const profileNames = {
   unknown: "Unknown connection",
 } satisfies Record<WorkerSnapshot["profile"], string>;
 
-export const steps = {
-  waiting: "Waiting for a task",
-  loading: "Loading page",
-  rendering: "Rendering page",
-  extracting: "Extracting results",
-  submitting: "Submitting results",
-  finished: "Finished",
-  failed: "Failed",
-} satisfies Record<WorkerActivity["step"], string>;
+export const outcomes = {
+  complete: "Scan completed",
+  unchanged: "Page unchanged",
+  incomplete: "Scan incomplete",
+  denied: "Access denied",
+  failed: "Scan failed",
+  submission_failed: "Scan submission failed",
+  cancelled: "Scan cancelled",
+} satisfies Record<WorkerScanHistory["outcome"], string>;
+
+export function formatScanBytes(value: number) {
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 ** 2) return `${Math.round(value / 1024)} KB`;
+  return `${(value / 1024 ** 2).toFixed(1)} MB`;
+}
 
 export const isExecuting = (worker: WorkerActivity) =>
   worker.assignmentId !== null &&
@@ -136,4 +143,4 @@ export function displayEarnings(snapshot: WorkerSnapshot | null, offline: boolea
 }
 
 export const communityTerms =
-  "Earn 50% of the credits charged for eligible tasks from other workspaces. If Partner link scans are enabled, each verified public partner page earns 0.005 credits. Rewards are verified, may be held for review, and become available after a variable hold. Earned credits can only be used for AmICited services.";
+  "Each verified partner page for another workspace earns 0.001 credits. Other eligible community tasks earn 50% of the credits charged. Rewards are verified, may be held for review, and become available after a variable hold. Earned credits can only be used for AmICited services.";

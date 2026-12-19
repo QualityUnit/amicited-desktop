@@ -114,6 +114,7 @@ import { Spotlight } from "./amicited/Spotlight";
 import { AgentsSidebarRow } from "./amicited/AgentsPage";
 import { MarketerSettingsDialog } from "./amicited/MarketerSettings";
 import { UsagePage } from "./components/usage/UsagePage";
+import { WorkersPage } from "./amicited/workers/WorkersPage";
 import { WorkerSidebar } from "./amicited/workers/WorkerSidebar";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
 import { AdLibraryPage, AdLibrarySidebarRow, useAdLibraryWorkspace } from "./amicited/AdLibrary";
@@ -315,7 +316,10 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
   const settingsOpen = path === "/settings" || path.startsWith("/settings/");
   const usageOpen = path === "/usage";
   const [mainPath, setMainPath] = useState(path);
-  if (!settingsOpen && !usageOpen && mainPath !== path) setMainPath(path);
+  if (!settingsOpen && !usageOpen && mainPath !== path) {
+    setMainPath(path);
+    if (path === "/workers") setArchived(false);
+  }
   const page = settingsOpen || usageOpen ? mainPath : path;
   if (mode === "marketer" && page === "/ad-library" && !adLibraryWorkspace) {
     return path === page ? null : <Navigate to="/ad-library" replace />;
@@ -417,11 +421,13 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   ? "Connections"
                   : page.startsWith("/visibility") || page.startsWith("/prompts")
                     ? "AI Visibility"
-                    : page === "/ad-library"
-                      ? "Ad Library"
-                      : path === "/agents" || path.startsWith("/agents/")
-                        ? "Agents"
-                        : undefined
+                    : page === "/workers"
+                      ? "Background workers"
+                      : page === "/ad-library"
+                        ? "Ad Library"
+                        : path === "/agents" || path.startsWith("/agents/")
+                          ? "Agents"
+                          : undefined
             }
             mode={mode}
             taskView={taskTarget !== null}
@@ -436,6 +442,8 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
               <MarketingArchive />
             ) : page === "/visibility" ? (
               <AiVisibilityPage />
+            ) : page === "/workers" ? (
+              <WorkersPage />
             ) : page === "/ad-library" ? (
               <AdLibraryPage />
             ) : page === "/marketing-settings" ? (

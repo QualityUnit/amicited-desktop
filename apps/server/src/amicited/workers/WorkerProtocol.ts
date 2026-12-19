@@ -234,7 +234,12 @@ export function validPartnerScan(assignment: WorkerAssignment) {
   )
     return false;
   if (reward === 0) return true;
-  if (reward !== 0.005 || input.scan.etag != null || input.scan.last_modified != null) return false;
+  if (
+    (reward !== 0.001 && reward !== 0.005) ||
+    input.scan.etag != null ||
+    input.scan.last_modified != null
+  )
+    return false;
   const url = URL.parse(input.url);
   return (
     url?.protocol === "https:" &&

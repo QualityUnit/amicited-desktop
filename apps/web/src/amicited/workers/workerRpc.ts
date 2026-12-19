@@ -25,10 +25,6 @@ const runWorkers = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.workers.run",
   label: "workers:run",
 });
-const getWorkerFrame = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  tag: "amicited.workers.frame",
-  label: "workers:frame",
-});
 const reviewWorkerReward = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.workers.review",
   label: "workers:review",
@@ -63,7 +59,6 @@ export function useWorkers() {
   const installBrowser = useAtomCommand(installWorkerBrowser, { reportFailure: false });
   const update = useAtomCommand(updateWorkers, { reportFailure: false });
   const run = useAtomCommand(runWorkers, { reportFailure: false });
-  const frame = useAtomCommand(getWorkerFrame, { reportFailure: false });
   const review = useAtomCommand(reviewWorkerReward, { reportFailure: false });
 
   const offline = !connected || result._tag === "Failure";
@@ -81,16 +76,6 @@ export function useWorkers() {
       environmentId && (await update({ environmentId, input: { settings } }))._tag === "Success",
     run: async (running: boolean) =>
       environmentId && (await run({ environmentId, input: { running } }))._tag === "Success",
-    frame: async (slot: number, assignmentId: string) => {
-      if (!environmentId || offline) return null;
-      const frameResult = await frame({ environmentId, input: { slot, assignmentId } });
-      if (frameResult._tag !== "Success" || frameResult.value.assignmentId !== assignmentId)
-        return null;
-      const { dataUrl } = frameResult.value;
-      return dataUrl && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(dataUrl)
-        ? dataUrl
-        : null;
-    },
     review: async (assignmentId: string) =>
       environmentId &&
       (await review({ environmentId, input: { assignmentId } }))._tag === "Success",

@@ -8,6 +8,7 @@ import "../../index.css";
 import { render } from "../../../test/render";
 import { UsagePage } from "./UsagePage";
 import { WorkerUsageTimeline } from "./WorkerUsageTimeline";
+import { WorkersPanel } from "../../amicited/workers/WorkersPage";
 import { WorkerFooter } from "../../amicited/workers/WorkerSidebar";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "./usagePagePreferences";
 import { WorkerSettingsPanel } from "../../amicited/workers/WorkerSettings";
@@ -84,7 +85,6 @@ function controller(): WorkersController {
     update: async () => true,
     review: async () => true,
     installBrowser: async () => true,
-    frame: async () => null,
   };
 }
 
@@ -139,11 +139,17 @@ it("links from worker settings directly to Workers usage", async () => {
 });
 
 function WorkerUsageNavigation() {
-  const openingUsage = useLocation({ select: ({ pathname }) => pathname === "/usage" });
-  return openingUsage ? <UsagePage /> : <WorkerFooter controller={controller()} />;
+  const path = useLocation({ select: ({ pathname }) => pathname });
+  return path === "/usage" ? (
+    <UsagePage />
+  ) : path === "/workers" ? (
+    <WorkersPanel controller={controller()} />
+  ) : (
+    <WorkerFooter controller={controller()} />
+  );
 }
 
-it("opens Workers usage from the background workers dialog with Costs saved", async () => {
+it("opens Workers usage from the background workers page with Costs saved", async () => {
   using restore = new DisposableStack();
   const preferences = readUsagePagePreferences();
   restore.defer(() => saveUsagePagePreferences(preferences));
@@ -152,7 +158,7 @@ it("opens Workers usage from the background workers dialog with Costs saved", as
   await using screen = await render(<WorkerUsageNavigation />);
   await screen.getByRole("button", { name: /Open worker list/ }).click();
   await page
-    .getByRole("dialog", { name: "Background workers" })
+    .getByRole("region", { name: "Background workers" })
     .getByRole("link", { name: "Usage" })
     .click();
   const usage = page.getByRole("dialog", { name: "Usage" });
