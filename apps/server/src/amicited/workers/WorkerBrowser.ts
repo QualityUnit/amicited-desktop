@@ -1,3 +1,4 @@
+import { AdSearchPacing, type RetryAfter } from "./AdSearchPacing.ts";
 import {
   isMetaActiveRange,
   isMetaMonthRange,
@@ -99,6 +100,30 @@ export interface WorkerBrowser {
 export const workerBrowser = (
   openContext: (render?: "google") => Promise<BrowserContext>,
   openMetaPage?: OpenMetaWorkerPage,
+  pacing = new AdSearchPacing(),
+): WorkerBrowser => {
+  return {
+    execute(assignment, signal, report, budget, profile) {
+      const run = (retry?: RetryAfter) =>
+        browserAttempt(openContext, openMetaPage, retry).execute(
+          assignment,
+          signal,
+          report,
+          budget,
+          profile,
+        );
+      const platform = assignment.input.discovery?.platform;
+      return assignment.kind === "ads.discover" && platform
+        ? pacing.run(platform, signal, run)
+        : run();
+    },
+  };
+};
+
+const browserAttempt = (
+  openContext: (render?: "google") => Promise<BrowserContext>,
+  openMetaPage?: OpenMetaWorkerPage,
+  retry?: RetryAfter,
 ): WorkerBrowser => ({
   async execute(assignment, signal, report, budget, metaProfile) {
     const { kind } = assignment;
@@ -157,6 +182,7 @@ export const workerBrowser = (
         budget,
         openContext,
         openMetaPage,
+        retry,
         viewerAllowed === true && assignment.estimated_reward_credits === 0
           ? metaProfile
           : undefined,
@@ -198,7 +224,14 @@ export const workerBrowser = (
         let result: AdDiscoveryResult = { ads: [], unavailable: true };
         try {
           const request = renderGoogle
-            ? await googleBrowserRequest(page, discoverySignal, budget, close, discovery.country)
+            ? await googleBrowserRequest(
+                page,
+                discoverySignal,
+                budget,
+                close,
+                discovery.country,
+                retry,
+              )
             : await adBrowserRequest(
                 page,
                 discoverySignal,
@@ -216,6 +249,7 @@ export const workerBrowser = (
                   );
                 },
                 discovery.platform === "linkedin" ? "text/html" : "application/json",
+                retry,
               );
           const discovered = await discoverAds(discovery, async (url, body) => {
             const response = await request(url, body);
@@ -286,6 +320,7 @@ async function executeMetaWorker(
   budget: TransferBudget,
   openContext: () => Promise<BrowserContext>,
   openMetaPage?: OpenMetaWorkerPage,
+  retry?: RetryAfter,
   metaProfile?: MetaWorkerProfile,
 ): Promise<AdDiscoveryResult> {
   const pageId = discovery.page_id;
@@ -382,6 +417,7 @@ async function executeMetaWorker(
           discovery.search_mode === "exact",
           Boolean(pageId && discovery.include_details && !discovery.search_mode),
           Boolean(discovery.active_from),
+          retry,
         );
         meta = activeMeta;
         const discovered = await discoverAds(
@@ -394,7 +430,9 @@ async function executeMetaWorker(
           { verifiedNativeMeta: true },
         );
         const decoded = decodeAdDiscoveryResult(discovered);
-        if (
+        if (activeMeta.rateLimited() && !decoded.ads.length) {
+          result = { ...failure("blocked"), unavailable: true, reason: "rate_limited" };
+        } else if (
           !decoded.unavailable &&
           (!pageId || decoded.coverage !== undefined) &&
           decoded.ads.every(
@@ -419,9 +457,11 @@ async function executeMetaWorker(
     }
     if (result.unavailable) {
       status =
-        result.reason === "access_denied"
-          ? "Facebook denied access (HTTP 403)."
-          : "The public ad library is unavailable.";
+        result.reason === "rate_limited"
+          ? "Facebook temporarily limited searches. Try again later."
+          : result.reason === "access_denied"
+            ? "Facebook denied access (HTTP 403)."
+            : "The public ad library is unavailable.";
       await close();
       update("extracting");
     }

@@ -1,3 +1,4 @@
+import type { RetryAfter } from "./AdSearchPacing.ts";
 import * as NodeBuffer from "node:buffer";
 import * as Schema from "effect/Schema";
 import type { Page } from "playwright-core";
@@ -61,6 +62,7 @@ export async function adBrowserRequest(
   budget: TransferBudget,
   allowed: (url: string, body?: object) => boolean,
   accept = "application/json",
+  retry?: RetryAfter,
 ): Promise<AdRequest> {
   const session = await page.context().newCDPSession(page);
   const cdpOptions = { signal, timeout: 12_000 };
@@ -83,6 +85,7 @@ export async function adBrowserRequest(
       headers.reduce((size, { name, value }) => size + byteLength(name) + byteLength(value) + 4, 4),
       "download",
     );
+    if (status === 429) retry?.(header("retry-after"));
     if (status === 403) throw new AdAccessDeniedError();
     if (
       status !== 200 ||

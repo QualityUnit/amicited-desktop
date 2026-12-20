@@ -4,6 +4,7 @@ import type * as NodeNet from "node:net";
 import { chromium } from "playwright-core";
 import { expect, it, vi } from "vite-plus/test";
 
+import { AdSearchPacing } from "./AdSearchPacing.ts";
 import { metaBrowser } from "./MetaBrowser.ts";
 import { workerBrowser } from "./WorkerBrowser.ts";
 import type { WorkerAssignment } from "./WorkerProtocol.ts";
@@ -18,6 +19,8 @@ vi.mock("./AdProviders.ts", () => ({
       [
         "/ads/library/",
         "/denied",
+        "/retry",
+        "/limited",
         "/slow",
         "/continue",
         "/continue-twice",
@@ -63,6 +66,20 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
     if (path === "/navigation-upload" && request.method === "POST") {
       request.resume();
       request.once("end", () => response.writeHead(204).end());
+    } else if (path === "/retry") {
+      response
+        .writeHead(429, { "content-type": "text/html", "retry-after": "25" })
+        .end("Too many requests");
+    } else if (path === "/limited") {
+      response
+        .writeHead(200, { "content-type": "text/html" })
+        .end(
+          `<script>fetch('/api/graphql/',{method:"POST"}).then(r=>r.json()).then(()=>document.body.textContent="No ads match your search criteria")</script><body></body>`,
+        );
+    } else if (path === "/api/graphql/") {
+      response
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ errors: [{ code: 1675004 }] }));
     } else if (path === "/denied") {
       response.writeHead(403, { "content-type": "text/html" }).end("<h1>Access denied</h1>");
     } else if (
@@ -138,7 +155,8 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
           const allowed =
             target.origin === origin &&
             (request.isNavigationRequest() ||
-              (target.pathname === "/navigation-upload" && request.method() === "POST"));
+              (["/navigation-upload", "/api/graphql/"].includes(target.pathname) &&
+                request.method() === "POST"));
           return allowed ? route.continue() : route.abort("blockedbyclient");
         });
         return { page: await context.newPage(), close: () => context.close() };
@@ -302,6 +320,30 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
       expect(await denialFrame.promise).toMatch(/^data:image\/jpeg;base64,/);
       expect(denied.page.isClosed()).toBe(true);
 
+      let elapsed = 0;
+      const delays: number[] = [];
+      const pacing = new AdSearchPacing(
+        () => elapsed,
+        async (ms) => {
+          delays.push(ms);
+          elapsed += ms;
+        },
+      );
+      const retryWorker = workerBrowser(openContext, openNative, pacing);
+      expect(
+        await retryWorker.execute(assignment(`${origin}/retry`, false), signal, () => {}, budget),
+      ).toEqual({ ads: [], unavailable: true, reason: "rate_limited" });
+      expect(delays).toEqual([30000]);
+      const limitedWorker = workerBrowser(openContext, openNative);
+      expect(
+        await limitedWorker.execute(
+          assignment(`${origin}/limited`, false),
+          signal,
+          () => {},
+          budget,
+        ),
+      ).toEqual({ ads: [], unavailable: true, reason: "rate_limited" });
+
       const unrelated = await openNative();
       const unrelatedWorker = await metaBrowser(
         unrelated.page,
@@ -377,6 +419,10 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
         "/continue-twice",
         "/ads/library/",
         "/denied",
+        "/retry",
+        "/retry",
+        "/limited",
+        "/api/graphql/",
         "/unrelated",
         "/ads/library/",
         "/abort-grace",

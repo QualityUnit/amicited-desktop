@@ -1,3 +1,4 @@
+import type { RetryAfter } from "./AdSearchPacing.ts";
 import { MAX_AD_DISCOVERY_RESULTS } from "./WorkerProtocol.ts";
 import type { Page, Request } from "playwright-core";
 
@@ -56,6 +57,7 @@ export async function googleBrowserRequest(
   budget: TransferBudget,
   close: () => Promise<void>,
   country?: string,
+  retry?: RetryAfter,
 ): Promise<AdRequest> {
   const context = page.context();
   const session = await context.newCDPSession(page);
@@ -155,6 +157,8 @@ export async function googleBrowserRequest(
 
       const header = (name: string) =>
         responseHeaders?.find((entry) => entry.name.toLowerCase() === name)?.value;
+      if (status === 429 && (document || new URL(event.request.url).pathname === searchPath))
+        retry?.(header("retry-after"));
       if (
         stopped ||
         signal.aborted ||

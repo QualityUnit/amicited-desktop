@@ -158,7 +158,7 @@ export const AdDiscoveryResult = Schema.Union([
   Schema.Struct({
     ads: Schema.Array(AdRecord).check(Schema.isMaxLength(0)),
     unavailable: Schema.Literal(true),
-    reason: Schema.optionalKey(Schema.Literal("access_denied")),
+    reason: Schema.optionalKey(Schema.Literals(["access_denied", "rate_limited"])),
     ...optionalCoverage,
   }),
 ]).check(

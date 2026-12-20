@@ -1,3 +1,4 @@
+import type { RetryAfter } from "./AdSearchPacing.ts";
 import { restoreMetaActiveBounds } from "@amicited/cloud-client/adMetaPage";
 import {
   META_AD_DOM_READ_TIMEOUT_MS,
@@ -221,6 +222,7 @@ export async function metaBrowser(
   exact = false,
   details = false,
   activeRange = false,
+  retry?: RetryAfter,
 ) {
   const options = { signal, timeout: CDP_TIMEOUT };
   const session = await page.context().newCDPSession(page);
@@ -255,6 +257,7 @@ export async function metaBrowser(
 
   let attempted = false;
   let approvedUrl: string | undefined;
+  let rateLimited = false;
   let accessDenied = false;
   let timedOut = false;
   const isPublicPage = () =>
@@ -283,7 +286,35 @@ export async function metaBrowser(
     const responses: Response[] = [];
     const followed = [Promise.withResolvers<Response>(), Promise.withResolvers<Response>()];
     let unexpectedNavigation = false;
+    const inspections: Promise<void>[] = [];
     const observe = (response: Response) => {
+      const graphql = response.url() === new URL("/api/graphql/", url).href;
+      if ((graphql || response.url() === url) && response.status() === 429) {
+        retry?.(response.headers()["retry-after"]);
+        rateLimited = true;
+      }
+      if (graphql && response.status() === 200 && inspections.length < 24) {
+        inspections.push(
+          response
+            .body()
+            .then((body) => {
+              if (body.length > 64_000) return;
+              const json: unknown = JSON.parse(body.toString("utf8").split("\n", 1)[0] ?? "");
+              if (
+                json &&
+                typeof json === "object" &&
+                "errors" in json &&
+                Array.isArray(json.errors) &&
+                json.errors.some(
+                  (error: unknown) =>
+                    error && typeof error === "object" && "code" in error && error.code === 1675004,
+                )
+              )
+                rateLimited = true;
+            })
+            .catch(() => undefined),
+        );
+      }
       const httpRequest = response.request();
       if (!httpRequest.isNavigationRequest() || httpRequest.frame() !== page.mainFrame()) return;
       approvedUrl = undefined;
@@ -355,6 +386,11 @@ export async function metaBrowser(
         .waitFor({ state: "visible", timeout: CARDS_TIMEOUT });
       signal.throwIfAborted();
       if (!isPublicPage()) throw new Error("The Meta Ad Library page moved.");
+      await beforeAbort(
+        Promise.all(inspections),
+        AbortSignal.any([signal, AbortSignal.timeout(1500)]),
+      );
+      if (rateLimited) throw new Error("Facebook search temporarily limited.");
       const html = safeCardHtml(await readAds(url, signal, excludeIds));
       await freeze();
       await traffic.check();
@@ -370,5 +406,11 @@ export async function metaBrowser(
     }
   };
 
-  return { request, isPublicPage, accessDenied: () => accessDenied, timedOut: () => timedOut };
+  return {
+    request,
+    isPublicPage,
+    rateLimited: () => rateLimited,
+    accessDenied: () => accessDenied,
+    timedOut: () => timedOut,
+  };
 }
