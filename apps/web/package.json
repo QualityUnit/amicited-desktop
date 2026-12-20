@@ -68,7 +68,7 @@
     "jsonc-parser": "3.3.1",
     "jszip": "3.10.2",
     "katex": "^0.19.1",
-    "lucide": "^0.564.0",
+    "lucide": "^1.91.0",
     "lucide-react": "^0.564.0",
     "mdast-util-from-markdown": "^2.1.0",
     "micromark-util-combine-extensions": "^2.0.1",
