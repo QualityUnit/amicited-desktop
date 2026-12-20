@@ -38,6 +38,7 @@ import {
   latestAdSearch,
   workerAdPlatforms,
 } from "./workerPresentation";
+import { useWorkerActivation } from "./useWorkerActivation";
 import { useWorkers, type WorkersController } from "./workerRpc";
 
 export function CollapsedWorkerSidebar() {
@@ -75,9 +76,8 @@ export function WorkerFooter({
   const now = useNowMinute();
   const playButton = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
-  const [dialog, setDialog] = useState<"consent" | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, installing, error, confirming, close, consent, toggle } =
+    useWorkerActivation(controller);
   const { snapshot, offline, canRun, canUpdate } = controller;
 
   const runningCount = snapshot?.workers.filter(isExecuting).length ?? 0;
@@ -94,17 +94,19 @@ export function WorkerFooter({
       : null;
   const enabled = snapshot?.running === true && snapshot.status !== "failed";
   const retry = error !== null || snapshot?.status === "failed";
-  const status = offline
-    ? "Offline"
-    : retry
-      ? "Failed"
-      : snapshot?.status === "blocked"
-        ? "Blocked"
-        : running
-          ? "Workers"
-          : snapshot?.status === "waiting"
-            ? "Waiting"
-            : "Paused";
+  const status = installing
+    ? "Installing browser…"
+    : offline
+      ? "Offline"
+      : retry
+        ? "Failed"
+        : snapshot?.status === "blocked"
+          ? "Waiting"
+          : running
+            ? "Workers"
+            : snapshot?.status === "waiting"
+              ? "Waiting"
+              : "Paused";
   const count = `${offline ? "–" : runningCount}/${snapshot?.maxWorkers ?? "–"}`;
   const { notice, hasToday } = displayEarnings(snapshot, offline, now);
   const amount =
@@ -115,40 +117,6 @@ export function WorkerFooter({
   const action = enabled ? "Pause workers" : retry ? "Retry workers" : "Start workers";
   const detail = error ?? (offline ? "Worker connection unavailable" : snapshot?.reason);
   const ActionIcon = enabled ? PauseIcon : retry ? RotateCwIcon : PlayIcon;
-
-  async function changeRunning(next: boolean) {
-    setBusy(true);
-    setError(null);
-    const ok = await controller.run(next);
-    if (!ok)
-      setError(
-        next ? "Could not start workers. Try again." : "Could not pause workers. Try again.",
-      );
-    setBusy(false);
-  }
-
-  async function consent(settings: WorkerSettings) {
-    setBusy(true);
-    setError(null);
-    const saved = await controller.update(settings);
-    if (!saved) {
-      setError("Could not save your participation settings. Try again.");
-      setBusy(false);
-      return;
-    }
-    setDialog(null);
-    await changeRunning(true);
-  }
-
-  function toggle() {
-    if (!snapshot) return;
-    if (!snapshot.settings.personal && !snapshot.settings.community) {
-      setError(null);
-      setDialog("consent");
-    } else {
-      void changeRunning(!enabled);
-    }
-  }
 
   if (snapshot?.supported === false) return null;
   return (
@@ -182,7 +150,7 @@ export function WorkerFooter({
                       !snapshot.settings.personal &&
                       !snapshot.settings.community)
                   }
-                  onClick={toggle}
+                  onClick={() => toggle(!enabled)}
                 />
               }
             >
@@ -273,7 +241,10 @@ export function WorkerFooter({
       ) : null}
       {!collapsed &&
       detail &&
-      (error || snapshot?.status === "blocked" || snapshot?.status === "failed") ? (
+      (error ||
+        snapshot?.status === "blocked" ||
+        snapshot?.status === "waiting" ||
+        snapshot?.status === "failed") ? (
         <p
           role={error ? "alert" : "status"}
           className="flex items-start gap-1.5 px-1 text-caption leading-4 text-muted-foreground"
@@ -300,10 +271,10 @@ export function WorkerFooter({
           </span>
         </p>
       ) : null}
-      {dialog === "consent" && snapshot ? (
+      {confirming && snapshot ? (
         <WorkerConsent
           settings={snapshot.settings}
-          close={() => setDialog(null)}
+          close={close}
           busy={busy}
           returnFocus={playButton}
           error={error}
@@ -314,7 +285,7 @@ export function WorkerFooter({
   );
 }
 
-function WorkerConsent({
+export function WorkerConsent({
   settings,
   close,
   busy,
@@ -329,8 +300,8 @@ function WorkerConsent({
   onConsent: (settings: WorkerSettings) => Promise<void>;
   returnFocus: RefObject<HTMLButtonElement | null>;
 }) {
-  const [personal, setPersonal] = useState(false);
-  const [community, setCommunity] = useState(false);
+  const [personal, setPersonal] = useState(settings.personal);
+  const [community, setCommunity] = useState(settings.community);
   return (
     <Dialog
       open
@@ -385,7 +356,14 @@ function WorkerConsent({
           <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
           <Button
             disabled={busy || (!personal && !community)}
-            onClick={() => void onConsent({ ...settings, personal, community })}
+            onClick={() =>
+              void onConsent({
+                ...settings,
+                personal,
+                community,
+                ...(settings.needsConsent ? { needsConsent: false } : {}),
+              })
+            }
           >
             {busy ? "Starting…" : "Save consent and start"}
           </Button>

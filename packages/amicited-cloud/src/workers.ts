@@ -33,6 +33,7 @@ const Profile = Schema.Struct({
 export const WorkerSettings = Schema.Struct({
   personal: Schema.Boolean,
   community: Schema.Boolean,
+  needsConsent: Schema.optionalKey(Schema.Boolean),
   showWorkerBrowser: Schema.optionalKey(Schema.Boolean),
   profiles: Schema.Struct({ mobile: Profile, wifi: Profile }),
   profile: Schema.Union([Schema.Literal("auto"), WorkerProfileName]),
@@ -59,6 +60,14 @@ export const defaultWorkerSettings: WorkerSettings = {
   maxCpuPercent: null,
   maxMemoryMb: null,
   categories: websiteKinds,
+};
+
+export const firstSetupWorkerSettings: WorkerSettings = {
+  ...defaultWorkerSettings,
+  personal: true,
+  community: true,
+  needsConsent: true,
+  categories: WorkerKind.literals,
 };
 
 const RewardStatus = Schema.Literals([

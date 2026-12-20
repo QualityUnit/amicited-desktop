@@ -36,7 +36,6 @@ const states = {
   submitting: [UploadIcon, "Submitting", "bg-info/10 text-info-foreground"],
   finished: [CircleCheckIcon, "Finished", "bg-success/10 text-success-foreground"],
   failed: [CircleAlertIcon, "Failed", "bg-destructive/10 text-destructive"],
-  blocked: [CircleAlertIcon, "Blocked", "bg-warning/10 text-warning-foreground"],
   waiting: [Clock3Icon, "Waiting", "bg-muted text-muted-foreground"],
   paused: [CirclePauseIcon, "Paused", "bg-muted text-muted-foreground"],
   inactive: [CirclePauseIcon, "Inactive", "bg-muted text-muted-foreground"],
@@ -72,11 +71,11 @@ export function WorkerRow({
     ? "offline"
     : !active && slot > snapshot.maxWorkers
       ? "inactive"
-      : snapshot.status === "paused" ||
-          snapshot.status === "blocked" ||
-          snapshot.status === "failed"
-        ? snapshot.status
-        : (activity?.step ?? "waiting");
+      : snapshot.status === "blocked" || (snapshot.status === "waiting" && snapshot.reason)
+        ? "waiting"
+        : snapshot.status === "paused" || snapshot.status === "failed"
+          ? snapshot.status
+          : (activity?.step ?? "waiting");
   const [Icon, label, tone] = states[state];
   const previous = active || offline ? undefined : lastScan;
   const scan = active?.scan ?? previous;

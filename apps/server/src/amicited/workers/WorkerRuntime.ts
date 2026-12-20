@@ -1,5 +1,6 @@
 import {
   defaultWorkerSettings,
+  firstSetupWorkerSettings,
   WorkerActivity,
   WorkerAdDomainId,
   WorkerAdPlatform,
@@ -230,10 +231,10 @@ const decodeAssignment = Schema.decodeUnknownOption(WorkerAssignment);
 const decodeAssignmentRef = Schema.decodeUnknownOption(WorkerAssignmentRef);
 const decodeEarnings = Schema.decodeUnknownSync(CloudEarnings);
 
-export const initialWorkerState = (deviceId: string): WorkerState => ({
+export const initialWorkerState = (deviceId: string, firstSetup = false): WorkerState => ({
   deviceId,
   owner: null,
-  settings: defaultWorkerSettings,
+  settings: firstSetup ? firstSetupWorkerSettings : defaultWorkerSettings,
   running: false,
   bytes: {},
   pending: [],
@@ -316,7 +317,8 @@ export class WorkerRuntime {
   }
 
   private get optedIn() {
-    return this.state.settings.personal || this.state.settings.community;
+    const { needsConsent, personal, community } = this.state.settings;
+    return !needsConsent && (personal || community);
   }
 
   private transportBlock() {
@@ -328,7 +330,7 @@ export class WorkerRuntime {
         : "Background work is off for this connection profile.";
     }
     if (this.remaining !== null && this.remaining < 1_024)
-      return "The remaining daily allowance is too small for worker requests.";
+      return "Daily data limit reached. Workers resume at local midnight or when you raise the limit.";
     return null;
   }
 
@@ -471,7 +473,7 @@ export class WorkerRuntime {
       status: !running
         ? "paused"
         : blocked
-          ? "blocked"
+          ? "waiting"
           : this.active.size
             ? "active"
             : this.error || this.taskFailed
@@ -589,7 +591,10 @@ export class WorkerRuntime {
     };
     const limitsChanged =
       previousProfile !== this.profile() ||
-      JSON.stringify(previousLimits) !== JSON.stringify(this.limits);
+      previousLimits?.enabled !== this.limits?.enabled ||
+      previousLimits?.dailyMb !== this.limits?.dailyMb ||
+      previousLimits?.downloadMbps !== this.limits?.downloadMbps ||
+      previousLimits?.uploadMbps !== this.limits?.uploadMbps;
     const consentChanged =
       previous.personal !== settings.personal ||
       previous.community !== settings.community ||
@@ -1372,7 +1377,9 @@ export class WorkerRuntime {
             speed: (direction) => {
               const mbps =
                 (direction === "upload" ? limits?.uploadMbps : limits?.downloadMbps) ?? null;
-              return mbps === null ? null : mbps / (limits?.workers ?? 1);
+              return mbps === null
+                ? null
+                : mbps / Math.max(this.limits?.workers ?? 1, this.active.size);
             },
             charge: async (bytes, direction) => {
               await this.charge(bytes, direction, signal, profile, limits?.dailyMb ?? null);

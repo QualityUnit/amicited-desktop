@@ -90,8 +90,8 @@ export const layer = Layer.effect(
       fs
         .writeFileString(`${path}.tmp`, JSON.stringify(state), { mode: 0o600 })
         .pipe(Effect.andThen(fs.rename(`${path}.tmp`, path)));
-    const freshState = () => ({
-      state: initialWorkerState(NodeCrypto.randomUUID()),
+    const freshState = (firstSetup = false) => ({
+      state: initialWorkerState(NodeCrypto.randomUUID(), firstSetup),
       migrated: false,
     });
     const { state, migrated } = yield* fs.readFileString(path).pipe(
@@ -102,7 +102,7 @@ export const layer = Layer.effect(
           return freshState();
         }
       }),
-      Effect.orElseSucceed(freshState),
+      Effect.catch((error) => Effect.succeed(freshState(error.reason._tag === "NotFound"))),
     );
     if (migrated) yield* writeState(state).pipe(Effect.ignore);
     const ref = yield* SubscriptionRef.make(unavailableRuntime.snapshot());

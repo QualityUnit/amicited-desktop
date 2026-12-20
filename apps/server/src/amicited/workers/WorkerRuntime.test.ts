@@ -128,6 +128,35 @@ async function startPersonal(runtime: WorkerRuntime) {
 }
 
 describe("desktop worker policy and queue", () => {
+  it("preselects all tasks on first setup and preserves the confirmed choices", async () => {
+    const h = harness({ state: initialWorkerState(deviceId, true) });
+    await h.runtime.sampleHost();
+    await h.runtime.refreshAccount();
+    const settings = h.runtime.snapshot().settings;
+    expect(settings).toMatchObject({
+      personal: true,
+      community: true,
+      showWorkerBrowser: false,
+      categories: [
+        ...defaultWorkerSettings.categories,
+        "ads.discover",
+        "website.discover_external_links",
+      ],
+    });
+    await expect(h.runtime.run(true)).rejects.toThrow("Choose how");
+    await h.runtime.tick();
+    expect(h.requests).toHaveLength(0);
+    await h.runtime.update({ ...settings, needsConsent: false, community: false });
+    await h.runtime.run(true);
+    await h.runtime.tick();
+    expect(h.requests.find(({ path }) => path === "exchange")?.data).toMatchObject({
+      community_enabled: false,
+      personal_enabled: true,
+    });
+    expect(decodeWorkerState(h.state()).state.settings.community).toBe(false);
+    await h.runtime.dispose();
+  });
+
   it.each([false, true])(
     "sustains two busy slots in one exchange per batch with community=%s",
     async (community) => {
@@ -549,6 +578,14 @@ describe("desktop worker policy and queue", () => {
     await h.runtime.tick();
     expect(execution).toHaveBeenCalledTimes(2);
     expect(h.runtime.snapshot().bytesToday).toBe(1000);
+    for (const workers of [3, 1]) {
+      await h.runtime.update({
+        ...settings,
+        profiles: { ...settings.profiles, wifi: { ...settings.profiles.wifi, workers } },
+      });
+      expect(h.runtime.snapshot().maxWorkers).toBe(workers);
+      expect(started.some((signal) => signal.aborted)).toBe(false);
+    }
     await h.runtime.update({ ...settings, personal: false });
     expect(started).toHaveLength(2);
     expect(started.every((signal) => signal.aborted)).toBe(true);
@@ -934,7 +971,7 @@ describe("desktop worker policy and queue", () => {
     const h = harness({ browserReady: async () => installed });
     await startPersonal(h.runtime);
     await h.runtime.tick();
-    expect(h.runtime.snapshot()).toMatchObject({ browserReady: false, status: "blocked" });
+    expect(h.runtime.snapshot()).toMatchObject({ browserReady: false, status: "waiting" });
     expect(h.requests.some(({ path }) => path === "exchange")).toBe(false);
     installed = true;
     await h.runtime.refreshBrowser();
@@ -1254,7 +1291,7 @@ describe("desktop worker policy and queue", () => {
     await h.runtime.tick();
     expect(h.runtime.snapshot()).toMatchObject({
       running: true,
-      status: "blocked",
+      status: "waiting",
       bytesToday: 4000,
       remainingBytes: 0,
       earnings,
@@ -1297,7 +1334,7 @@ describe("desktop worker policy and queue", () => {
     expect(runtime.snapshot()).toMatchObject({
       profile: "mobile",
       bytesToday: 0,
-      status: "blocked",
+      status: "waiting",
     });
     expect(h.state().bytes).toEqual({ "2026-12-17:wifi": 9111 });
     const restarted = harness({ state: h.state() });
@@ -1307,7 +1344,7 @@ describe("desktop worker policy and queue", () => {
       profile: "wifi",
       bytesToday: 9111,
       remainingBytes: 0,
-      status: "blocked",
+      status: "waiting",
     });
     expect(restarted.requests).toEqual([]);
     restarted.advance(24 * 60 * 60 * 1000);

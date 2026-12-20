@@ -5,17 +5,20 @@ import {
   ChartNoAxesColumnIcon,
   ActivityIcon,
   CircleAlertIcon,
+  MinusIcon,
+  PlusIcon,
   PauseIcon,
   PlayIcon,
   Settings2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef } from "react";
 
 import { Button } from "~/components/ui/button";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 
 import { WorkerRewardHistory } from "./WorkerRewardHistory";
+import { WorkerConsent } from "./WorkerSidebar";
 import { WorkerRow } from "./WorkerRow";
 import {
   displayEarnings,
@@ -24,6 +27,7 @@ import {
   workerKinds,
   workerSlots,
 } from "./workerPresentation";
+import { useWorkerActivation } from "./useWorkerActivation";
 import { useWorkers, type WorkersController } from "./workerRpc";
 
 export function WorkersPage() {
@@ -32,24 +36,43 @@ export function WorkersPage() {
 
 export function WorkersPanel({ controller }: { controller: WorkersController }) {
   const { snapshot, offline } = controller;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const playButton = useRef<HTMLButtonElement>(null);
+  const { busy, installing, error, confirming, close, consent, toggle, setError, setBusy } =
+    useWorkerActivation(controller);
   const earnings = displayEarnings(snapshot, offline, useNowMinute());
-  const slots = snapshot ? workerSlots(snapshot) : [];
-  const lastScans = new Map(offline ? [] : snapshot?.lastScans?.map((scan) => [scan.slot, scan]));
   const running = snapshot?.running === true;
+  const slots = snapshot
+    ? workerSlots(snapshot).filter(
+        ({ slot, activity }) =>
+          slot <= snapshot.maxWorkers || (running && activity && isExecuting(activity)),
+      )
+    : [];
+  const lastScans = new Map(offline ? [] : snapshot?.lastScans?.map((scan) => [scan.slot, scan]));
+
   const active =
     !offline && running && snapshot.status !== "blocked" && snapshot.status !== "failed"
       ? snapshot.workers.filter(isExecuting)
       : [];
   const detail = error ?? (offline ? "Worker connection unavailable" : snapshot?.reason);
-  async function toggle() {
+  const limits =
+    snapshot && snapshot.profile !== "unknown"
+      ? snapshot.settings.profiles[snapshot.profile]
+      : undefined;
+  const canAdjust = !offline && controller.canUpdate && !busy;
+  async function adjust(delta: number) {
+    if (!snapshot || !limits || !canAdjust) return;
+    const workers = limits.workers + delta;
+    if (workers < 1 || workers > 64) return;
     setBusy(true);
     setError(null);
-    if (!(await controller.run(!running)))
-      setError(
-        running ? "Could not pause workers. Try again." : "Could not start workers. Try again.",
-      );
+    const { settings, profile } = snapshot;
+    if (
+      !(await controller.update({
+        ...settings,
+        profiles: { ...settings.profiles, [profile]: { ...limits, workers } },
+      }))
+    )
+      setError("Could not save the worker count. Try again.");
     setBusy(false);
   }
   return (
@@ -69,11 +92,7 @@ export function WorkersPanel({ controller }: { controller: WorkersController }) 
                   <span
                     className={cn(
                       "inline-flex items-center gap-1.5 font-medium",
-                      running &&
-                        !offline &&
-                        snapshot.status !== "failed" &&
-                        snapshot.status !== "blocked" &&
-                        "text-success-foreground",
+                      active.length > 0 && "text-success-foreground",
                     )}
                   >
                     <ActivityIcon aria-hidden="true" className="size-3.5" />
@@ -81,8 +100,8 @@ export function WorkersPanel({ controller }: { controller: WorkersController }) 
                       ? "Offline"
                       : snapshot.status === "failed"
                         ? "Failed"
-                        : snapshot.status === "blocked"
-                          ? "Blocked"
+                        : snapshot.status === "blocked" || snapshot.status === "waiting"
+                          ? "Waiting"
                           : running
                             ? `${active.length} of ${snapshot.maxWorkers} active`
                             : "Paused"}
@@ -96,6 +115,38 @@ export function WorkersPanel({ controller }: { controller: WorkersController }) 
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {limits && (
+              <div
+                role="group"
+                aria-label="Parallel workers"
+                className="flex items-center rounded-lg border bg-background p-0.5"
+              >
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Remove worker"
+                  disabled={!canAdjust || limits.workers <= 1}
+                  onClick={() => void adjust(-1)}
+                >
+                  <MinusIcon />
+                </Button>
+                <span
+                  aria-live="polite"
+                  className="min-w-6 text-center text-sm font-medium tabular-nums"
+                >
+                  {limits.workers}
+                </span>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Add worker"
+                  disabled={!canAdjust || limits.workers >= 64}
+                  onClick={() => void adjust(1)}
+                >
+                  <PlusIcon />
+                </Button>
+              </div>
+            )}
             <Button variant="outline" render={<Link to="/usage" search={{ tab: "workers" }} />}>
               <ChartNoAxesColumnIcon />
               Usage
@@ -108,13 +159,27 @@ export function WorkersPanel({ controller }: { controller: WorkersController }) 
               {snapshot?.browserReady === false ? "Set up browser" : "Worker settings"}
             </Button>
             {snapshot && (running || snapshot.settings.personal || snapshot.settings.community) ? (
-              <Button disabled={!controller.canRun || busy} onClick={() => void toggle()}>
+              <Button
+                ref={playButton}
+                disabled={!controller.canRun || busy}
+                onClick={() => toggle(!running)}
+              >
                 {running ? <PauseIcon /> : <PlayIcon />}
-                {running ? "Pause workers" : "Start workers"}
+                {installing ? "Installing browser…" : running ? "Pause workers" : "Start workers"}
               </Button>
             ) : null}
           </div>
         </header>
+        {confirming && snapshot ? (
+          <WorkerConsent
+            settings={snapshot.settings}
+            close={close}
+            busy={busy}
+            returnFocus={playButton}
+            error={error}
+            onConsent={consent}
+          />
+        ) : null}
         {detail ? (
           <p role="status" className="text-sm text-muted-foreground">
             {detail}

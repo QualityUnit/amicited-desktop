@@ -385,7 +385,7 @@ const statusNames = {
   paused: "Paused",
   waiting: "Waiting for tasks",
   active: "Processing tasks",
-  blocked: "Blocked",
+  blocked: "Waiting",
   failed: "Failed",
 } as const;
 

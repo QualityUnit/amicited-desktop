@@ -1,5 +1,6 @@
 import {
   defaultWorkerSettings,
+  firstSetupWorkerSettings,
   type WorkerActivity,
   WorkerSettings,
   type WorkerSnapshot,
@@ -111,6 +112,100 @@ function task(slot: number, patch: Partial<WorkerActivity> = {}): WorkerActivity
   };
 }
 
+it.each(["footer", "page"])("reviews first setup before starting from the %s", async (entry) => {
+  const idle = controller(snapshot({ settings: firstSetupWorkerSettings }));
+  await using screen = await render(
+    entry === "footer" ? <WorkerFooter controller={idle} /> : <WorkersPanel controller={idle} />,
+  );
+  await screen.getByRole("button", { name: "Start workers" }).click();
+  const consent = page.getByRole("dialog", { name: "Enable background workers" });
+  await expect.element(consent.getByRole("switch", { name: "Allow personal tasks" })).toBeChecked();
+  const community = consent.getByRole("switch", { name: "Allow community tasks" });
+  await expect.element(community).toBeChecked();
+  expect(idle.run).not.toHaveBeenCalled();
+  await community.click();
+  await consent.getByRole("button", { name: "Save consent and start" }).click();
+  await vi.waitFor(() => expect(idle.run).toHaveBeenCalledWith(true));
+  expect(idle.update).toHaveBeenCalledWith({
+    ...firstSetupWorkerSettings,
+    community: false,
+    needsConsent: false,
+  });
+});
+
+it("adjusts only the active network's worker count within its limits", async () => {
+  const idle = controller(snapshot());
+  await using screen = await render(<WorkersPanel controller={idle} />);
+  const add = screen.getByRole("button", { name: "Add worker" });
+  const remove = screen.getByRole("button", { name: "Remove worker" });
+  for (const [button, workers] of [
+    [add, 3],
+    [remove, 1],
+  ] as const) {
+    await button.click();
+    expect(idle.update).toHaveBeenLastCalledWith({
+      ...defaultWorkerSettings,
+      profiles: {
+        ...defaultWorkerSettings.profiles,
+        wifi: { ...defaultWorkerSettings.profiles.wifi, workers },
+      },
+    });
+  }
+  await screen.rerender(<WorkersPanel controller={controller(snapshot({ profile: "mobile" }))} />);
+  await expect.element(remove).toBeDisabled();
+  const profiles = defaultWorkerSettings.profiles;
+  await screen.rerender(
+    <WorkersPanel
+      controller={controller(
+        snapshot({
+          settings: {
+            ...defaultWorkerSettings,
+            profiles: { ...profiles, wifi: { ...profiles.wifi, workers: 64 } },
+          },
+        }),
+      )}
+    />,
+  );
+  await expect.element(add).toBeDisabled();
+  expect(idle.run).not.toHaveBeenCalled();
+});
+
+it.each(["footer", "page"])(
+  "installs a missing browser before starting from the %s and allows retry",
+  async (entry) => {
+    const installBrowser = vi.fn(async () => true).mockResolvedValueOnce(false);
+    const idle = controller(
+      snapshot({ browserReady: false, settings: { ...defaultWorkerSettings, personal: true } }),
+      { installBrowser },
+    );
+    await using screen = await render(
+      entry === "footer" ? <WorkerFooter controller={idle} /> : <WorkersPanel controller={idle} />,
+    );
+    expect(installBrowser).not.toHaveBeenCalled();
+    await screen.getByRole("button", { name: "Start workers" }).click();
+    await expect.element(screen.getByText(/Could not install the internal browser/)).toBeVisible();
+    expect(idle.run).not.toHaveBeenCalled();
+    await screen
+      .getByRole("button", { name: entry === "footer" ? "Retry workers" : "Start workers" })
+      .click();
+    await vi.waitFor(() => expect(idle.run).toHaveBeenCalledWith(true));
+    expect(installBrowser).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("shows why workers are waiting for browser setup", async () => {
+  const reason = "Set up the internal browser in Settings to run background workers.";
+  const api = controller(
+    snapshot({ running: true, status: "waiting", reason, browserReady: false, maxWorkers: 1 }),
+  );
+  await using screen = await render(<WorkersPanel controller={api} />);
+  await expect.element(screen.getByText(reason)).toBeVisible();
+  await expect
+    .element(screen.getByRole("list", { name: "Workers" }).getByText("Waiting"))
+    .toBeVisible();
+  await expect.element(screen.getByRole("link", { name: "Set up browser" })).toBeVisible();
+});
+
 it("asks for personal and community consent independently before starting and pauses with one click", async () => {
   const idle = controller(snapshot());
   await using screen = await render(<WorkerFooter controller={idle} />);
@@ -125,6 +220,7 @@ it("asks for personal and community consent independently before starting and pa
     .not.toBeChecked();
   await consent.getByRole("button", { name: "Save consent and start" }).click();
   await vi.waitFor(() => {
+    expect(idle.installBrowser).not.toHaveBeenCalled();
     expect(idle.update).toHaveBeenCalledWith({ ...defaultWorkerSettings, personal: true });
     expect(idle.run).toHaveBeenCalledWith(true);
   });

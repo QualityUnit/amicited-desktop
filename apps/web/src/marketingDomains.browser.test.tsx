@@ -688,7 +688,10 @@ it.each(["new", "existing"])(
       if (website === "new") {
         await screen.getByRole("textbox", { name: "Website", exact: true }).fill("flowhunt.io");
         await expect.element(screen.getByText("Platform not detected")).toBeVisible();
-        expect(screen.getByText(/Site files/).query()).toBeNull();
+        await screen.getByRole("button", { name: /^Choose folder/ }).click();
+        await expect.element(screen.getByLabelText("Folder path")).toHaveValue("/fixture/site");
+        await screen.getByRole("button", { name: "Remove site files" }).click();
+        await expect.element(next).toBeEnabled();
         await screen.getByRole("textbox", { name: "Brand name", exact: true }).fill("");
         await next.click();
         await expect.element(screen.getByRole("region", { name: "AI apps" })).toBeVisible();
@@ -1195,47 +1198,57 @@ it("selects a domain row once by keyboard and leaves disabled rows inactive", as
     .not.toBeInTheDocument();
 });
 
-it("imports a website into its own workspace without switching and loads its prompts", async () => {
-  using _fixture = setupWebsitePicker();
-  const { cache } = await import("./marketingDomainStore");
-  const { MarketingSetupHost } = await import("./marketingSetup");
-  cache.clear();
-  state.loadWebsites = async (id) => ({
-    _tag: "Success",
-    value: id === "side" ? [otherWebsite] : [],
-  });
-  state.cloudPrompts = ["Which products should I compare?"];
-  state.detectedCms = "webflow";
-  await using screen = await render(<MarketingSetupHost />);
-  const websiteRow = screen.getByRole("button", { name: otherWebsite.hostname, exact: true });
-  await websiteRow.getByText(otherWebsite.hostname, { exact: true }).click();
-  await expect.element(screen.getByText("Side project", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("Webflow", { exact: true })).toBeVisible();
-  state.detectedCms = "unknown";
-  await screen.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect.element(screen.getByRole("heading", { name: "Connect your AI apps" })).toBeVisible();
-  expect(
-    state.requests.filter(({ label }) =>
-      ["domains:configure", "setup:cloud-prompts"].includes(label),
-    ),
-  ).toEqual([
-    {
-      label: "domains:configure",
-      website: "northwind.example",
-      workspaceId: "side",
-      mode: "cloud",
-      domainId: "side-domain",
-      brand: "Northwind",
-      cms: "webflow",
-      siteFiles: null,
-    },
-    { label: "setup:cloud-prompts", workspaceId: "side", domainId: "side-domain" },
-  ]);
-  await screen.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect
-    .element(screen.getByRole("list", { name: "Initial prompts" }))
-    .toHaveTextContent("Which products should I compare?");
-});
+it.each([false, true])(
+  "imports a website and loads its prompts (connect folder: %s)",
+  async (connectFolder) => {
+    using _fixture = setupWebsitePicker();
+    const { cache } = await import("./marketingDomainStore");
+    const { MarketingSetupHost } = await import("./marketingSetup");
+    cache.clear();
+    state.loadWebsites = async (id) => ({
+      _tag: "Success",
+      value: id === "side" ? [otherWebsite] : [],
+    });
+    state.cloudPrompts = ["Which products should I compare?"];
+    state.detectedCms = "webflow";
+    await using screen = await render(<MarketingSetupHost />);
+    const websiteRow = screen.getByRole("button", { name: otherWebsite.hostname, exact: true });
+    await websiteRow.getByText(otherWebsite.hostname, { exact: true }).click();
+    await expect.element(screen.getByText("Side project", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Webflow", { exact: true })).toBeVisible();
+    if (connectFolder) {
+      await screen.getByRole("button", { name: /^Choose folder/ }).click();
+      await expect.element(screen.getByText("/fixture/site", { exact: true })).toBeVisible();
+      await expect.element(screen.getByText("Webflow", { exact: true })).toBeVisible();
+    }
+    state.detectedCms = "unknown";
+    await screen.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect
+      .element(screen.getByRole("heading", { name: "Connect your AI apps" }))
+      .toBeVisible();
+    expect(
+      state.requests.filter(({ label }) =>
+        ["domains:configure", "setup:cloud-prompts"].includes(label),
+      ),
+    ).toEqual([
+      {
+        label: "domains:configure",
+        website: "northwind.example",
+        workspaceId: "side",
+        mode: "cloud",
+        domainId: "side-domain",
+        brand: "Northwind",
+        cms: "webflow",
+        siteFiles: connectFolder ? "/fixture/site" : null,
+      },
+      { label: "setup:cloud-prompts", workspaceId: "side", domainId: "side-domain" },
+    ]);
+    await screen.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect
+      .element(screen.getByRole("list", { name: "Initial prompts" }))
+      .toHaveTextContent("Which products should I compare?");
+  },
+);
 
 it("offers to use an existing website in another workspace and keeps the add form when dismissed", async () => {
   using _fixture = setupWebsitePicker();
