@@ -5,6 +5,7 @@ import type * as NodeNet from "node:net";
 import { expect, it, vi } from "vite-plus/test";
 
 import { scanPartnerPage } from "./PartnerScan.ts";
+import { workerBrowser } from "./WorkerBrowser.ts";
 import { PARTNER_SCAN_MAX_BYTES } from "./WorkerProtocol.ts";
 import type { TransferBudget } from "./WorkerTransport.ts";
 
@@ -156,15 +157,31 @@ it("scans only the assigned public page and returns complete, conditional, and b
     });
     const duplicate = new AbortController();
     const reachedGate = Promise.withResolvers<void>();
-    const sibling = scanPartnerPage(
-      "http://other.example.com/early",
-      {},
+    const sibling = workerBrowser(async () => {
+      throw new Error("Unexpected browser context");
+    }).execute(
+      {
+        assignment_id: "97a94a78-d313-4713-880a-d645afd20dad",
+        task_id: "c600767c-af70-4692-9f20-0192e411ed50",
+        slot: 2,
+        version: 1,
+        kind: "website.discover_external_links",
+        estimated_reward_credits: 0,
+        peer_check: true,
+        expires_at: "2030-01-01T00:00:00Z",
+        input: {
+          url: "https://other.example.com/early",
+          html: "",
+          viewer_allowed: false,
+          scan: {},
+        },
+      },
       duplicate.signal,
+      () => undefined,
       {
         speed: () => null,
         charge: async () => reachedGate.resolve(),
       },
-      () => undefined,
     );
     await reachedGate.promise;
     const parallel = await scanPartnerPage(

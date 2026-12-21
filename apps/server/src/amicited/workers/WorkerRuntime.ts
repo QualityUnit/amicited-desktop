@@ -32,8 +32,10 @@ import {
   WORKER_INPUT_LIMIT,
   WorkerAssignment,
   WorkerAssignmentRef,
+  resultMatchesKind,
   validPartnerScan,
   WorkerExchangeResponse,
+  WorkerResult,
   WorkerSubmission,
 } from "./WorkerProtocol.ts";
 import {
@@ -82,9 +84,9 @@ type HistoryDetails = Partial<
 const Pending = Schema.Struct({
   workspace: Schema.String,
   assignment: Schema.Struct({
-    assignment_id: Schema.String,
+    assignment_id: WorkerAssignment.fields.assignment_id,
     task_id: Schema.optionalKey(WorkerAssignment.fields.task_id),
-    slot: Schema.Int,
+    slot: WorkerAssignment.fields.slot,
     expires_at: Schema.String,
     kind: WorkerAssignment.fields.kind,
     community: Schema.Boolean,
@@ -97,6 +99,12 @@ const Pending = Schema.Struct({
   scan: Schema.optionalKey(WorkerScanProgress),
 });
 type Pending = typeof Pending.Type;
+const decodePending = Schema.decodeUnknownOption(Pending, { onExcessProperty: "error" });
+const decodeResult = Schema.decodeUnknownSync(WorkerResult, { onExcessProperty: "error" });
+const matchesAssignment = ({ assignment, submission }: Pending) =>
+  assignment.assignment_id === submission.assignment_id &&
+  Number.isFinite(Date.parse(assignment.expires_at)) &&
+  resultMatchesKind(assignment.kind, submission.result);
 const isPartnerScanResult = Schema.is(PartnerScanResult);
 const isAdDiscoveryResult = Schema.is(AdDiscoveryResult);
 
@@ -158,7 +166,11 @@ const StoredWorkerSettings = Schema.Struct({
   }),
 });
 const decodeStoredState = Schema.decodeUnknownSync(
-  Schema.Struct({ ...WorkerState.fields, settings: StoredWorkerSettings }),
+  Schema.Struct({
+    ...WorkerState.fields,
+    settings: StoredWorkerSettings,
+    pending: Schema.Array(Schema.Unknown),
+  }),
 );
 
 const lowerLimit = (first: number | null, second: number | null) =>
@@ -177,14 +189,30 @@ export function decodeWorkerState(value: unknown): { state: WorkerState; migrate
     bytes.delete(key);
     migrated = true;
   }
-  const pending = stored.pending.map((entry) => {
+  const seen = new Set<string>();
+  const pending: Pending[] = [];
+  for (const raw of stored.pending) {
+    const parsed = decodePending(raw);
+    if (Option.isNone(parsed) || !matchesAssignment(parsed.value)) {
+      migrated = true;
+      continue;
+    }
+    const entry = parsed.value;
+    const key = `${entry.workspace}:${entry.assignment.assignment_id}`;
+    if (seen.has(key)) {
+      migrated = true;
+      continue;
+    }
+    seen.add(key);
     const { result } = entry.submission;
-    if (!isPartnerScanResult(result) || !result.links.some(({ url }) => /[?#]/.test(url)))
-      return entry;
+    if (!isPartnerScanResult(result) || !result.links.some(({ url }) => /[?#]/.test(url))) {
+      pending.push(entry);
+      continue;
+    }
     migrated = true;
     const links = result.links.map((link) => ({ ...link, url: link.url.replace(/[?#].*$/, "") }));
-    return { ...entry, submission: { ...entry.submission, result: { ...result, links } } };
-  });
+    pending.push({ ...entry, submission: { ...entry.submission, result: { ...result, links } } });
+  }
   return {
     migrated,
     state: {
@@ -779,6 +807,7 @@ export class WorkerRuntime {
       pending.workspace === partition &&
       !isEligible(settings, pending.assignment.kind, pending.assignment.community);
     const current = this.state.pending.filter(revoked);
+    if (!current.length) return;
     this.state = {
       ...this.state,
       pending: this.state.pending.filter((pending) => !revoked(pending)),
@@ -1122,6 +1151,7 @@ export class WorkerRuntime {
     const now = this.options.now();
     const limit = this.limits?.workers ?? 0;
     const registered = Array.from({ length: limit }, (_, index) => index + 1);
+    this.clearRevokedPending(this.state.settings);
     const pending: Pending[] = [];
     let bytes = 0;
     let removed = false;
@@ -1129,8 +1159,9 @@ export class WorkerRuntime {
       if (entry.workspace !== partition) continue;
       const expired = Date.parse(entry.assignment.expires_at) + SUBMISSION_RECOVERY_MS <= now;
       const size = resultBytes(entry.submission.result);
-      if (expired || size > resultLimit(entry.assignment.kind)) {
-        this.failSubmission(entry, !expired);
+      const bound = matchesAssignment(entry);
+      if (expired || !bound || size > resultLimit(entry.assignment.kind)) {
+        this.failSubmission(entry, !expired && bound);
         removed = true;
         continue;
       }
@@ -1179,7 +1210,7 @@ export class WorkerRuntime {
       personal_enabled: revision.personal,
       community_enabled: revision.community,
       ...(revision.personal && revision.categories.includes("website.discover_external_links")
-        ? { partner_scans_enabled: true }
+        ? { partner_scans_enabled: true, partner_peer_checks_enabled: true }
         : {}),
       ...(revision.community && revision.categories.includes("website.discover_external_links")
         ? { community_partner_scans_enabled: true }
@@ -1243,12 +1274,7 @@ export class WorkerRuntime {
       const entry = pending.find(
         (item) => item.assignment.assignment_id === acknowledgement.assignment_id,
       );
-      if (
-        entry &&
-        this.state.pending.some(
-          (item) => item.assignment.assignment_id === acknowledgement.assignment_id,
-        )
-      ) {
+      if (entry && this.state.pending.includes(entry)) {
         const accepted = acknowledgement.status === "accepted";
         const adDiscovery = adHistory(entry, accepted);
         const scanHistory = pendingScanHistory(entry, accepted ? undefined : "submission_failed");
@@ -1365,7 +1391,7 @@ export class WorkerRuntime {
     this.state = {
       ...this.state,
       pending: this.state.pending.filter(
-        (pending) => pending.assignment.assignment_id !== assignment.assignment_id,
+        (pending) => pending.workspace !== this.partition || pending.assignment !== assignment,
       ),
     };
     this.record(assignment, status, details);
@@ -1462,7 +1488,7 @@ export class WorkerRuntime {
       };
       let timing: ExecutionTiming | undefined;
       try {
-        const result = await this.options.browser.execute(
+        const raw = await this.options.browser.execute(
           assignment,
           signal,
           report,
@@ -1494,6 +1520,8 @@ export class WorkerRuntime {
         );
         if (controller.signal.aborted || this.active.get(slot) !== active) return;
         timing = elapsed();
+        const result = decodeResult(raw);
+        if (!resultMatchesKind(kind, result)) throw new Error("Unexpected worker result.");
         if (resultBytes(result) > resultLimit(kind))
           throw new Error("Worker result exceeded the size limit.");
         if (active.activity.scan && isPartnerScanResult(result)) {

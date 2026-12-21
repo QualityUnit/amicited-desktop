@@ -210,6 +210,7 @@ export const WorkerAssignment = Schema.Struct({
   kind: WorkerKind,
   version: Schema.Literals([1, 2, 3, 4, 5, 6, 7, 8]),
   estimated_reward_credits: Schema.optionalKey(Credits),
+  peer_check: Schema.optionalKey(Schema.Boolean),
   expires_at: Schema.String,
   input: Schema.Struct({
     url: bounded(4096),
@@ -221,6 +222,13 @@ export const WorkerAssignment = Schema.Struct({
     scan: Schema.optionalKey(Schema.NullOr(ScanInput)),
   }),
 }).check(
+  Schema.makeFilter(
+    ({ peer_check, kind, version, estimated_reward_credits }) =>
+      !peer_check ||
+      (kind === "website.discover_external_links" &&
+        version === 1 &&
+        estimated_reward_credits === 0),
+  ),
   Schema.makeFilter(({ version, kind, estimated_reward_credits, input: { discovery } }) => {
     if (
       version === 5
@@ -289,9 +297,9 @@ export function validPartnerScan(assignment: WorkerAssignment) {
     input.search_id
   )
     return false;
-  if (reward === 0) return true;
+  if (!assignment.peer_check && reward === 0) return true;
   if (
-    (reward !== 0.001 && reward !== 0.005) ||
+    (assignment.peer_check ? reward !== 0 : reward !== 0.001 && reward !== 0.005) ||
     input.scan.etag != null ||
     input.scan.last_modified != null
   )
@@ -307,7 +315,7 @@ export function validPartnerScan(assignment: WorkerAssignment) {
   );
 }
 
-const WorkerResult = Schema.Union([
+export const WorkerResult = Schema.Union([
   PartnerScanResult,
   AdDiscoveryResult,
   Schema.Struct({ content: bounded(32_768) }),
@@ -319,6 +327,25 @@ const WorkerResult = Schema.Union([
   Schema.Struct({ title: bounded(1024), description: bounded(1024), canonical: bounded(2048) }),
 ]);
 export type WorkerResult = typeof WorkerResult.Type;
+export function resultMatchesKind(kind: WorkerKind, result: WorkerResult) {
+  switch (kind) {
+    case "website.discover_external_links":
+      return "scan_status" in result && result.scan_status !== undefined;
+    case "ads.discover":
+      return "ads" in result;
+    case "website.extract_content":
+      return "content" in result;
+    case "website.extract_metadata":
+      return "canonical" in result;
+    case "website.extract_structured_data":
+      return "structured_data" in result;
+    case "website.check_broken_links":
+    case "website.extract_links":
+    case "website.extract_sitemap":
+      return "links" in result && !("scan_status" in result);
+  }
+}
+
 export const WorkerSubmission = Schema.Struct({ assignment_id: Id, result: WorkerResult });
 export type WorkerSubmission = typeof WorkerSubmission.Type;
 export const WorkerExchangeResponse = Schema.Struct({

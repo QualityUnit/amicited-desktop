@@ -349,6 +349,103 @@ describe("desktop worker policy and queue", () => {
     await h.runtime.dispose();
   });
 
+  it("recovers only matching submissions and keeps another workspace intact on acknowledgements", async () => {
+    const row = (slot: number) => ({
+      workspace: `owner:${workspaceId}`,
+      assignment: {
+        assignment_id: id(slot),
+        kind: "website.extract_links" as const,
+        slot,
+        community: false,
+        expires_at: end,
+      },
+      submission: { assignment_id: id(slot), result: { links: [] } },
+    });
+    const foreign = { ...row(1), workspace: `owner:${id(50)}` };
+    const stored = decodeWorkerState({
+      ...initialWorkerState(deviceId),
+      pending: [
+        row(1),
+        row(1),
+        { ...row(2), submission: row(1).submission },
+        { ...row(3), submission: { assignment_id: id(3), result: { content: "foreign" } } },
+        {
+          ...row(4),
+          submission: { assignment_id: id(4), result: { links: [], content: "foreign" } },
+        },
+        {
+          ...row(5),
+          submission: {
+            assignment_id: id(5),
+            result: { links: [], scan_status: "complete", download_bytes: 1 },
+          },
+        },
+        { ...row(6), submission: { assignment_id: "malformed" } },
+        { ...row(7), assignment: { ...row(7).assignment, expires_at: "invalid" } },
+        foreign,
+      ],
+    });
+    expect(stored.migrated).toBe(true);
+    expect(stored.state.pending).toEqual([row(1), foreign]);
+    const h = harness({
+      state: stored.state,
+      exchange: async () => ({
+        ...exchangeResponse(),
+        acknowledgements: [id(23), id(1), id(1)].map((assignment_id) => ({
+          assignment_id,
+          status: "accepted",
+        })),
+      }),
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.tick();
+    expect(h.requests[0]?.data).toMatchObject({ submissions: [row(1).submission] });
+    expect(h.state().pending).toEqual([foreign]);
+    expect(h.runtime.snapshot().history).toHaveLength(1);
+    await h.runtime.dispose();
+  });
+
+  it("rechecks binding before upload without releasing an unrelated assignment", async () => {
+    const h = harness({
+      state: {
+        ...initialWorkerState(deviceId),
+        pending: [
+          {
+            workspace: `owner:${workspaceId}`,
+            assignment: {
+              assignment_id: id(1),
+              kind: "website.extract_links",
+              slot: 1,
+              community: false,
+              expires_at: end,
+            },
+            submission: { assignment_id: id(2), result: { links: [] } },
+          },
+        ],
+      },
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.tick();
+    expect(h.requests[0]?.data).toMatchObject({ submissions: [], releases: [] });
+    expect(h.state().pending).toHaveLength(0);
+    await h.runtime.dispose();
+  });
+
+  it("refuses a browser result for the wrong assignment kind", async () => {
+    const h = harness({
+      exchange: async () => exchangeResponse(assignment(1)),
+      execute: async () => ({ content: "private" }),
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.tick();
+    await h.waitFor((snapshot) => snapshot.history.length > 0);
+    h.setExchange(async () => exchangeResponse());
+    await h.runtime.tick();
+    expect(h.requests.at(-1)?.data).toMatchObject({ submissions: [], releases: [id(1)] });
+    expect(JSON.stringify(h.requests)).not.toContain("private");
+    await h.runtime.dispose();
+  });
+
   it("keeps an unacknowledged recovered slot reserved and promptly releases its replacement", async () => {
     const execute = vi.fn(async () => ({ links: [] }));
     const h = harness({
@@ -1012,6 +1109,7 @@ describe("desktop worker policy and queue", () => {
         capabilities: [{ kind: job.kind, version: 1 }],
       });
       expect(request).not.toHaveProperty("partner_scans_enabled");
+      expect(request).not.toHaveProperty("partner_peer_checks_enabled");
       expect(execute).toHaveBeenCalledOnce();
       expect(execute.mock.calls[0]?.[0].assignment_id).toBe(id(23));
       expect(h.runtime.snapshot().workers[0]).toMatchObject({
@@ -1027,6 +1125,69 @@ describe("desktop worker policy and queue", () => {
       await h.runtime.dispose();
     },
   );
+
+  it("opts into peer checks only with personal scans and submits fresh public pages in the next exchange", async () => {
+    const peer: WorkerAssignment = {
+      ...assignment(1),
+      kind: "website.discover_external_links",
+      peer_check: true,
+      estimated_reward_credits: 0,
+      input: { url: "https://example.com/public", html: "", viewer_allowed: false, scan: {} },
+    };
+    const result = { scan_status: "complete", links: [], download_bytes: 12 } as const;
+    const execute = vi.fn<WorkerBrowser["execute"]>(async () => result);
+    const h = harness({ execute, exchange: async () => exchangeResponse(peer) });
+    await startPersonal(h.runtime);
+    await h.runtime.tick();
+    expect(h.requests[0]?.data).not.toHaveProperty("partner_peer_checks_enabled");
+    expect(execute).not.toHaveBeenCalled();
+    await h.runtime.update({
+      ...defaultWorkerSettings,
+      personal: true,
+      community: true,
+      categories: [...defaultWorkerSettings.categories, peer.kind],
+    });
+    h.setExchange(async () =>
+      exchangeResponse(
+        { ...assignment(2), peer_check: true },
+        { ...peer, assignment_id: id(3), estimated_reward_credits: 0.001 },
+        { ...peer, assignment_id: id(4), version: 2 },
+        ...[
+          { scan: { etag: "cached" } },
+          { scan: { last_modified: "yesterday" } },
+          { url: "http://example.org/" },
+          { url: "https://example.org/?token=secret" },
+        ].map((patch, index) => ({
+          ...peer,
+          assignment_id: id(5 + index),
+          input: { ...peer.input, ...patch },
+        })),
+        { ...peer, assignment_id: id(9) },
+      ),
+    );
+    await h.runtime.tick();
+    await h.waitFor((snapshot) => snapshot.workers[0]?.step === "submitting");
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]?.[0]).toMatchObject({ peer_check: true, assignment_id: id(9) });
+    h.setExchange(async () => ({
+      ...exchangeResponse(),
+      acknowledgements: [{ assignment_id: id(9), status: "accepted" }],
+    }));
+    await h.runtime.tick();
+    const exchanges = h.requests.filter(({ path }) => path === "exchange");
+    expect(exchanges).toHaveLength(3);
+    expect(exchanges[1]?.data).toMatchObject({
+      partner_scans_enabled: true,
+      partner_peer_checks_enabled: true,
+    });
+    expect(exchanges[2]?.data).toMatchObject({ submissions: [{ assignment_id: id(9), result }] });
+    expect(h.runtime.snapshot().history[0]).toMatchObject({
+      assignmentId: id(9),
+      community: false,
+      status: "completed",
+    });
+    await h.runtime.dispose();
+  });
 
   it("claims only explicitly opted-in personal link scans and restores empty scan submissions intact", async () => {
     const scan = (slot: number, sequence = slot): WorkerAssignment => ({
