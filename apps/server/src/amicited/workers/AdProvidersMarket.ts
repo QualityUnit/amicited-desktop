@@ -31,12 +31,12 @@ export function isMarketAdRequestAllowed(platform: string, url: string, body?: o
   });
 }
 
-const attribute = (element: Html.Element, name: string) =>
+export const attribute = (element: Html.Element, name: string) =>
   element.attrs.find((attribute) => attribute.name === name)?.value;
-const hasClass = (element: Html.Element, name: string) =>
+export const hasClass = (element: Html.Element, name: string) =>
   (attribute(element, "class") ?? "").split(/\s+/).includes(name);
 
-function* visibleNodes(root: Html.Node, includeAriaHidden = false): Generator<Html.Node> {
+export function* visibleNodes(root: Html.Node, includeAriaHidden = false): Generator<Html.Node> {
   const pending = [root];
   while (pending.length) {
     const node = pending.pop()!;
@@ -56,7 +56,7 @@ function* visibleNodes(root: Html.Node, includeAriaHidden = false): Generator<Ht
   }
 }
 
-function nodeText(root: Html.Node, limit: number) {
+export function nodeText(root: Html.Node, limit: number) {
   const text: string[] = [];
   let length = 0;
   for (const node of visibleNodes(root)) {

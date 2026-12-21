@@ -244,7 +244,7 @@ describe("desktop public ad discovery", () => {
           : {
               ad_details: {
                 advertiser_names: ["Airbnb"],
-                countries: parsed.pathname.endsWith("/1") ? ["FR", "BE"] : ["SK"],
+                countries: parsed.pathname.endsWith("/1") ? ["France", "Belgium"] : ["Slovakia"],
                 pin_data: { title: "Public ad" },
               },
             },
@@ -503,6 +503,20 @@ describe("desktop public ad discovery", () => {
         Promise.resolve(JSON.stringify({ status: "success", data: { pin_ids: ["../data"] } })),
       ),
     ).toEqual({ ads: [], unavailable: true });
+  });
+
+  it("requires a valid Pinterest pin list before reporting zero results", async () => {
+    for (const [data, unavailable] of [
+      [{}, true],
+      [{ pin_ids_with_metadata: [null] }, true],
+      [{ pin_ids_with_metadata: [] }, false],
+    ] as const) {
+      expect(
+        await discoverAds({ platform: "pinterest", query: "Airbnb" }, () =>
+          Promise.resolve(JSON.stringify({ status: "success", data })),
+        ),
+      ).toEqual({ ads: [], unavailable });
+    }
   });
 
   it("sends fixed read-only Booking operations and returns traceable official results", async () => {

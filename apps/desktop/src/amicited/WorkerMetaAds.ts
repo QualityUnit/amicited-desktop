@@ -227,6 +227,12 @@ async function readPublicCards(
         (element) => !element.closest("article,[role=article],[role=dialog]") && isShown(element),
       )
       .map((element) => shownText(element, 100));
+    const blockedSearch = Array.from(document.querySelectorAll('[role="dialog"] [role="heading"]'))
+      .slice(0, 40)
+      .some(
+        (heading) =>
+          isShown(heading) && /^Turn off (?:your )?ad blocker$/i.test(shownText(heading, 80)),
+      );
     const approximate = headings.filter((label) =>
       /^(?:~|About )[0-9][0-9,]{0,12} results?$/i.test(label),
     );
@@ -274,15 +280,18 @@ async function readPublicCards(
       );
     return {
       explicitEmpty:
+        !blockedSearch &&
         headings.includes("No ads match your search criteria") &&
         !headings.some((label) => /[0-9] results?$/i.test(label)) &&
         spans.length <= spanLimit &&
         !markerMatching(() => true),
       headingSponsors,
       suggestions,
-      empty: labels.some((label) =>
-        /^(?:No ads found|No ads match your search|No results found)[.!]?$/i.test(label),
-      ),
+      empty:
+        !blockedSearch &&
+        labels.some((label) =>
+          /^(?:No ads found|No ads match your search|No results found)[.!]?$/i.test(label),
+        ),
       ended: labels.some((label) =>
         /^(?:No more results|You’ve reached the end of the results|You've reached the end of the results)[.!]?$/i.test(
           label,

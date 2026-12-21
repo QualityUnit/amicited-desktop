@@ -334,7 +334,7 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
         await retryWorker.execute(assignment(`${origin}/retry`, false), signal, () => {}, budget),
       ).toEqual({ ads: [], unavailable: true, reason: "rate_limited" });
       expect(delays).toEqual([30000]);
-      const limitedWorker = workerBrowser(openContext, openNative);
+      const limitedWorker = workerBrowser(openContext, openNative, pacing);
       expect(
         await limitedWorker.execute(
           assignment(`${origin}/limited`, false),
@@ -343,6 +343,8 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
           budget,
         ),
       ).toEqual({ ads: [], unavailable: true, reason: "rate_limited" });
+
+      expect(delays).toEqual([30000, 30000, 30000]);
 
       const unrelated = await openNative();
       const unrelatedWorker = await metaBrowser(
@@ -421,6 +423,8 @@ it("navigates the dedicated worker, streams only the matching page, and handles 
         "/denied",
         "/retry",
         "/retry",
+        "/limited",
+        "/api/graphql/",
         "/limited",
         "/api/graphql/",
         "/unrelated",

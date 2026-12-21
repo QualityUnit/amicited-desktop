@@ -311,14 +311,23 @@ export async function pinterest(
   country?: string,
 ) {
   if (domain) return incomplete();
+  const market = country ?? "FR";
+  const marketNames = new Set([
+    market,
+    new Intl.DisplayNames("en", { type: "region" }).of(market),
+    ...(market === "CZ" ? ["Czech Republic"] : []),
+  ]);
   const listing = await pinterestData(request, paths.pinterest, {
-    country: country ?? "FR",
+    country: market,
     start_date: day(-29),
     end_date: day(),
     advertiser_name: term,
     page_size: "4",
   });
-  const ids = listing.pin_ids ?? rows(listing.pin_ids_with_metadata).map((row) => row.pin_id);
+  const metadata = listing.pin_ids_with_metadata;
+  const ids =
+    listing.pin_ids ??
+    (Array.isArray(metadata) ? metadata.map((row) => record(row)?.pin_id) : null);
   if (
     !Array.isArray(ids) ||
     !ids.every((id): id is string => typeof id === "string" && pinId.test(id))
@@ -335,16 +344,18 @@ export async function pinterest(
         .find((name) => matchesName(name, term));
       if (!advertiser) return null;
       const text = field(creative.details, 1024);
-      const markets = Array.isArray(details.countries) ? details.countries : [];
-      if (country !== undefined && !markets.includes(country)) return null;
-      const verifiedCountry = country ?? (markets.length === 1 ? field(markets[0], 64) : "");
+      if (
+        !Array.isArray(details.countries) ||
+        !details.countries.some((value) => typeof value === "string" && marketNames.has(value))
+      )
+        return null;
       return ad({
         platform: "pinterest",
         ad_id: id,
         advertiser,
         title: field(creative.title) || text.slice(0, 256) || advertiser,
         text: text || null,
-        country: verifiedCountry || null,
+        country: market,
         image_url: publicAdCreativeImage("pinterest", creative.image_link),
         format: creative.video_link ? "Video" : creative.image_link ? "Image" : "Pinterest ad",
         first_seen: dateField(details.start_date),

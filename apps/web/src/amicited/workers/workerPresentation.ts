@@ -28,6 +28,7 @@ export const workerAdPlatforms = {
   microsoft: "Microsoft",
   pinterest: "Pinterest",
   snapchat: "Snapchat",
+  x: "X",
 } satisfies Record<WorkerAdPlatform, string>;
 
 export function adSearchOutcome(ad: NonNullable<WorkerHistory["adDiscovery"]>) {

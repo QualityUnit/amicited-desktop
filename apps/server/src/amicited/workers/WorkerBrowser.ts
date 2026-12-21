@@ -16,6 +16,7 @@ import { adBrowserRequest, escapeAdPreview } from "./AdBrowser.ts";
 import { discoverAds, isAdRequestAllowed } from "./AdProviders.ts";
 import { googleBrowserRequest } from "./GoogleBrowser.ts";
 import { metaBrowser, type OpenMetaWorkerPage } from "./MetaBrowser.ts";
+import { microsoftBrowserSearch } from "./MicrosoftBrowser.ts";
 import { scanPartnerPage } from "./PartnerScan.ts";
 import {
   AdDiscoveryResult,
@@ -139,7 +140,8 @@ const browserAttempt = (
         !discovery ||
         html !== "" ||
         (assignment.estimated_reward_credits ?? 0) > 0 ||
-        assignment.version >= 3 !== (discovery.country !== undefined) ||
+        (assignment.version >= 3 && assignment.version <= 7) !==
+          (discovery.country !== undefined) ||
         (assignment.version === 7
           ? !isMetaActiveRange(discovery.active_from, discovery.active_until)
           : discovery.active_from !== undefined || discovery.active_until !== undefined) ||
@@ -148,7 +150,7 @@ const browserAttempt = (
           : discovery.start_date !== undefined || discovery.end_date !== undefined) ||
         (assignment.version === 6
           ? discovery.search_mode === "advertiser"
-          : assignment.version >= 4) !==
+          : assignment.version >= 4 && assignment.version <= 7) !==
           (discovery.page_id !== undefined) ||
         (assignment.version === 6) !== (discovery.search_mode !== undefined) ||
         (assignment.version === 6 &&
@@ -190,7 +192,8 @@ const browserAttempt = (
     }
     report("loading");
     const renderGoogle = kind === "ads.discover" && discovery?.platform === "google";
-    const context = await openContext(renderGoogle ? "google" : undefined);
+    const renderMicrosoft = kind === "ads.discover" && discovery?.platform === "microsoft";
+    const context = await openContext(renderGoogle || renderMicrosoft ? "google" : undefined);
     const close = () => context.close().catch(() => undefined);
     const cancel = () => void close();
     signal.addEventListener("abort", cancel, { once: true });
@@ -223,6 +226,18 @@ const browserAttempt = (
         report("rendering");
         let result: AdDiscoveryResult = { ads: [], unavailable: true };
         try {
+          if (renderMicrosoft) {
+            const result = await microsoftBrowserSearch(
+              page,
+              discovery.query,
+              discoverySignal,
+              budget,
+              close,
+              retry,
+            );
+            report("extracting");
+            return decodeAdDiscoveryResult(result);
+          }
           const request = renderGoogle
             ? await googleBrowserRequest(
                 page,
@@ -248,7 +263,9 @@ const browserAttempt = (
                     isAdRequestAllowed(discovery.platform, url, body, discovery.country)
                   );
                 },
-                discovery.platform === "linkedin" ? "text/html" : "application/json",
+                discovery.platform === "linkedin" || discovery.platform === "x"
+                  ? "text/html"
+                  : "application/json",
                 retry,
               );
           const discovered = await discoverAds(discovery, async (url, body) => {

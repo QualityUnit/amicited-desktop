@@ -133,6 +133,9 @@ describe("desktop worker policy and queue", () => {
     await h.runtime.sampleHost();
     await h.runtime.refreshAccount();
     const settings = h.runtime.snapshot().settings;
+    expect(h.runtime.snapshot().remainingBytes).toBeNull();
+    expect(settings.profiles.wifi.dailyMb).toBeNull();
+    expect(settings.profiles.mobile.dailyMb).toBe(100);
     expect(settings).toMatchObject({
       personal: true,
       community: true,
@@ -1121,6 +1124,7 @@ describe("desktop worker policy and queue", () => {
         { kind: "ads.discover", version: 5 },
         { kind: "ads.discover", version: 6 },
         { kind: "ads.discover", version: 7 },
+        { kind: "ads.discover", version: 8 },
       ],
     });
     expect(execute.mock.calls.map(([job]) => job.assignment_id)).toEqual([

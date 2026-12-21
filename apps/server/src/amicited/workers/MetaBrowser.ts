@@ -309,8 +309,10 @@ export async function metaBrowser(
                   (error: unknown) =>
                     error && typeof error === "object" && "code" in error && error.code === 1675004,
                 )
-              )
+              ) {
+                if (!rateLimited && !signal.aborted) retry?.();
                 rateLimited = true;
+              }
             })
             .catch(() => undefined),
         );

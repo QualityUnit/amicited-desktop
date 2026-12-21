@@ -11,6 +11,7 @@ import {
 import { isMetaActiveRange, isMetaMonthRange } from "@amicited/cloud-client/adMetaPage";
 import { google, meta, metaPage } from "./AdProvidersHtml.ts";
 import { apple, booking, microsoft, pinterest, snapchat } from "./AdProvidersJson.ts";
+import { validXTerm, xAds } from "./AdProvidersX.ts";
 import { linkedin } from "./AdProvidersMarket.ts";
 import { isAdRequestAllowed } from "./AdProviderRequests.ts";
 import {
@@ -21,7 +22,7 @@ import {
 
 export { isAdRequestAllowed };
 
-const providers = { apple, booking, google, linkedin, microsoft, pinterest, snapchat };
+const providers = { apple, booking, google, linkedin, microsoft, pinterest, snapchat, x: xAds };
 
 export async function discoverAds(
   {
@@ -70,7 +71,7 @@ export async function discoverAds(
   if (search_mode && (!detailed || !country || (search_mode === "advertiser") !== Boolean(page_id)))
     return scopedUnavailable;
   const term = field(query.normalize("NFKC"), 201);
-  if (!validTerm(term)) return scopedUnavailable;
+  if (!(platform === "x" ? validXTerm(term) : validTerm(term))) return scopedUnavailable;
   const domainCandidate = page_id || search_mode === "exact" ? null : domainInfo(term);
   if (search_mode === "domain" && !domainCandidate?.domain) return scopedUnavailable;
   if (domainCandidate && !domainCandidate.domain) return { ads: [], unavailable: true };

@@ -44,6 +44,8 @@ export const metaFilters = {
   media_type: "all",
 };
 
+import { isXAdRequestAllowed } from "./AdProvidersX.ts";
+
 export function isAdRequestAllowed(
   platform: string,
   rawUrl: string,
@@ -63,6 +65,7 @@ export function isAdRequestAllowed(
   if (country !== undefined && !supportsAdCountry(platform, country)) return false;
   if (pageId !== undefined && (platform !== "meta" || !country || !META_PAGE_ID.test(pageId)))
     return false;
+  if (platform === "x") return rawUrl.length <= 4096 && isXAdRequestAllowed(rawUrl, body);
   if (platform === "linkedin")
     return rawUrl.length <= 4096 && isMarketAdRequestAllowed(platform, rawUrl, body);
   if (!Object.hasOwn(origins, platform) || rawUrl.length > 4096) return false;

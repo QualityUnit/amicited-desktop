@@ -1,4 +1,14 @@
-import { WorkerKind, WorkerProfileName, type WorkerSettings } from "@amicited/cloud-client/workers";
+import { WorkerProfileName, type WorkerSettings } from "@amicited/cloud-client/workers";
+import {
+  FileTextIcon,
+  Link2Icon,
+  NetworkIcon,
+  SearchIcon,
+  TagsIcon,
+  CodeIcon,
+  UnlinkIcon,
+  GlobeIcon,
+} from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { useId, useState, type ReactNode } from "react";
 
@@ -26,6 +36,21 @@ import {
   workerKinds,
 } from "./workerPresentation";
 import { useWorkers, type WorkersController } from "./workerRpc";
+
+const taskTypes = [
+  ["ads.discover", SearchIcon, "Search public ad libraries for your workspace."],
+  [
+    "website.discover_external_links",
+    GlobeIcon,
+    "Find external links on partner pages. Earn 0.001 credits per verified community page.",
+  ],
+  ["website.extract_content", FileTextIcon, "Read the main text of a page."],
+  ["website.extract_links", Link2Icon, "Collect links from a page."],
+  ["website.extract_metadata", TagsIcon, "Read page titles and descriptions."],
+  ["website.extract_sitemap", NetworkIcon, "List URLs from a sitemap."],
+  ["website.extract_structured_data", CodeIcon, "Read structured data from a page."],
+  ["website.check_broken_links", UnlinkIcon, "Check whether linked pages are reachable."],
+] as const;
 
 const profiles = WorkerProfileName.literals;
 
@@ -236,6 +261,50 @@ export function WorkerSettingsPanel({
           />
         }
       />
+      <fieldset className="min-w-0 px-3 py-4 sm:px-4">
+        <legend className="sr-only">Task types</legend>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">Task types</h3>
+          <span className="rounded-full bg-muted px-2 py-1 text-xs tabular-nums text-muted-foreground">
+            {taskTypes.filter(([kind]) => settings.categories.includes(kind)).length} of{" "}
+            {taskTypes.length} enabled
+          </span>
+        </div>
+        <div className="grid gap-2 lg:grid-cols-2">
+          {taskTypes.map(([kind, Icon, description]) => {
+            const enabled = settings.categories.includes(kind);
+            return (
+              <div
+                key={kind}
+                className={`flex items-start gap-3 rounded-lg border p-3 ${enabled ? "border-primary/20 bg-primary/5" : "border-border"}`}
+              >
+                <Icon
+                  aria-hidden
+                  className={`mt-0.5 size-4 shrink-0 ${enabled ? "text-primary" : "text-muted-foreground"}`}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-medium">{workerKinds[kind]}</div>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {description}
+                  </p>
+                </div>
+                <Switch
+                  aria-label={`Allow ${workerKinds[kind]} tasks`}
+                  disabled={disabled}
+                  checked={enabled}
+                  onCheckedChange={(allowed) =>
+                    void save({
+                      categories: allowed
+                        ? [...settings.categories, kind]
+                        : settings.categories.filter((category) => category !== kind),
+                    })
+                  }
+                />
+              </div>
+            );
+          })}
+        </div>
+      </fieldset>
       <SettingsRow
         title="Connection profile"
         description="Choose a profile manually for a hotspot or an incorrectly detected connection."
@@ -346,37 +415,6 @@ export function WorkerSettingsPanel({
           />
         }
       />
-      {WorkerKind.literals.map((kind) => (
-        <SettingsRow
-          key={kind}
-          title={workerKinds[kind]}
-          {...(kind === "ads.discover"
-            ? {
-                description:
-                  "Personal workers search public ad libraries from this device. Facebook searches open automatically in a dedicated worker tab, separate from your browsing profile.",
-              }
-            : kind === "website.discover_external_links"
-              ? {
-                  description:
-                    "Fetch public partner pages and report external links. Personal scans are unpaid. With Community tasks enabled, each verified page for another workspace earns 0.001 credits.",
-                }
-              : {})}
-          control={
-            <Switch
-              aria-label={`Allow ${workerKinds[kind]} tasks`}
-              disabled={disabled}
-              checked={settings.categories.includes(kind)}
-              onCheckedChange={(allowed) =>
-                void save({
-                  categories: allowed
-                    ? [...settings.categories, kind]
-                    : settings.categories.filter((category) => category !== kind),
-                })
-              }
-            />
-          }
-        />
-      ))}
     </SettingsSection>
   );
 }

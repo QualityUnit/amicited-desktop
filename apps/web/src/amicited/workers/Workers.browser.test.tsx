@@ -1,6 +1,7 @@
 import {
   defaultWorkerSettings,
   firstSetupWorkerSettings,
+  WorkerKind,
   type WorkerActivity,
   WorkerSettings,
   type WorkerSnapshot,
@@ -783,4 +784,33 @@ it("summarizes recorded partner transfers and verified rewards once per local as
   await expect
     .element(summary.getByText(/1 awaiting verification · 1 verified, awaiting release · 1 paid/))
     .toBeVisible();
+});
+
+it("shows every task type enabled on first setup and saves individual changes", async () => {
+  const api = controller(snapshot({ settings: firstSetupWorkerSettings }));
+  await using screen = await render(<WorkerSettingsPanel controller={api} />);
+  await expect
+    .element(
+      screen.getByRole("button", { name: "Unlimited Wi-Fi & Ethernet daily allowance (MB)" }),
+    )
+    .toHaveAttribute("aria-pressed", "true");
+  await expect
+    .element(screen.getByRole("button", { name: "Unlimited Mobile data daily allowance (MB)" }))
+    .toHaveAttribute("aria-pressed", "false");
+  const group = screen.getByRole("group", { name: "Task types" });
+  const toggles = group.getByRole("switch");
+  expect(toggles.elements()).toHaveLength(WorkerKind.literals.length);
+  for (const toggle of toggles.all()) await expect.element(toggle).toBeChecked();
+  const ads = group.getByRole("switch", { name: "Allow Public ad discovery tasks" });
+  await ads.click();
+  const saved = {
+    ...firstSetupWorkerSettings,
+    categories: firstSetupWorkerSettings.categories.filter((kind) => kind !== "ads.discover"),
+  };
+  await vi.waitFor(() => expect(api.update).toHaveBeenLastCalledWith(saved));
+  await screen.rerender(
+    <WorkerSettingsPanel controller={{ ...api, snapshot: snapshot({ settings: saved }) }} />,
+  );
+  await expect.element(ads).not.toBeChecked();
+  await expect.element(group.getByText("7 of 8 enabled")).toBeVisible();
 });

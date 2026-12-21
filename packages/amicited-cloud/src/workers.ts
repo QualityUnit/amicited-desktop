@@ -51,7 +51,7 @@ export const defaultWorkerSettings: WorkerSettings = {
   showWorkerBrowser: false,
   profiles: {
     mobile: { enabled: false, downloadMbps: 1, uploadMbps: 1, dailyMb: 100, workers: 1 },
-    wifi: { enabled: true, downloadMbps: 5, uploadMbps: 2, dailyMb: 1_000, workers: 2 },
+    wifi: { enabled: true, downloadMbps: 5, uploadMbps: 2, dailyMb: null, workers: 2 },
   },
   profile: "auto",
   metered: false,
@@ -116,6 +116,7 @@ export const WorkerAdPlatform = Schema.Literals([
   "pinterest",
   "booking",
   "linkedin",
+  "x",
 ]);
 export type WorkerAdPlatform = typeof WorkerAdPlatform.Type;
 export const WorkerAdDomainId = AdLibraryPoll.fields.domainId;

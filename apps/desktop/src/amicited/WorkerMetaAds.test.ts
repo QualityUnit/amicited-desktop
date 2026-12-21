@@ -664,6 +664,20 @@ it("accepts Meta's explicit empty Page heading only with an uncontested page and
   }
 });
 
+it("does not confirm a false zero while Meta displays its ad blocker warning", async () => {
+  const title = '<a href="/nike/"><div role="heading" aria-level="1">Nike</div></a>';
+  const none = '<div role="heading">No ads match your search criteria</div>';
+  const warning = '<div role="dialog"><div role="heading">Turn off ad blocker</div></div>';
+  for (const url of [queryUrl, pageUrl]) {
+    expect(await readFixture(url, title + none + warning)).not.toContain(
+      'data-ad-coverage="complete"',
+    );
+    expect(
+      await readFixture(url, title + none + '<div aria-hidden="true">' + warning + "</div>"),
+    ).toContain('data-ad-coverage="complete"');
+  }
+});
+
 it("reads only active verified versions in the parent Page's public summary dialog", async () => {
   const parent = confirmedCard(12345701);
   const group = parent.replace(

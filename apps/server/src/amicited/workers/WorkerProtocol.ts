@@ -208,7 +208,7 @@ export const WorkerAssignment = Schema.Struct({
   task_id: Id,
   slot: Slot,
   kind: WorkerKind,
-  version: Schema.Literals([1, 2, 3, 4, 5, 6, 7]),
+  version: Schema.Literals([1, 2, 3, 4, 5, 6, 7, 8]),
   estimated_reward_credits: Schema.optionalKey(Credits),
   expires_at: Schema.String,
   input: Schema.Struct({
@@ -244,6 +244,16 @@ export const WorkerAssignment = Schema.Struct({
         (discovery.search_mode === "advertiser") === (discovery.page_id !== undefined) &&
         discovery.exclude_ids === undefined &&
         estimated_reward_credits === 0
+      );
+    if (version === 8 || discovery?.platform === "x")
+      return (
+        version === 8 &&
+        kind === "ads.discover" &&
+        discovery?.platform === "x" &&
+        discovery.country === undefined &&
+        discovery.page_id === undefined &&
+        discovery.exclude_ids === undefined &&
+        (estimated_reward_credits ?? 0) === 0
       );
     if (version >= 4 || discovery?.page_id !== undefined || discovery?.exclude_ids !== undefined)
       return (
