@@ -77,3 +77,21 @@ it("preserves the queue status when its error response cannot be read", async ()
     }),
   ).rejects.toMatchObject({ status: 500, retryAfterSeconds: 3 });
 });
+
+it("rejects oversized UTF-8 before fetching or charging the transfer", async () => {
+  const fetcher = vi.fn<typeof fetch>();
+  const charge = vi.fn(async () => {});
+  const transport = workerTransport("https://example.com/v2/amicited/desktop-workers", fetcher);
+  await expect(
+    transport(
+      "exchange",
+      {},
+      "token",
+      new AbortController().signal,
+      { speed: () => null, charge },
+      { text: "ü".repeat(4 * 1024 * 1024) },
+    ),
+  ).rejects.toMatchObject({ status: 413 });
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(charge).not.toHaveBeenCalled();
+});

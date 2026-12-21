@@ -52,7 +52,7 @@ it("scans only the assigned public page and returns complete, conditional, and b
           .end(
             page(`
           <main><a href="https://partner.example.org/path?x=1&y=two#remove" rel="SPONSORED  nofollow">A</a>
-          <a href="https://partner.example.org/path?x=1&y=two#other" rel="nofollow sponsored">B</a>
+          <a href="https://partner.example.org/path?token=redacted#other" rel="nofollow sponsored">B</a>
           <nav><a href="https://partner.example.org/path?x=1&y=two" rel="sponsored nofollow">C</a></nav></main>
           <a href="https://example.com/">Parent</a><a href="https://shop.example.com/">Sibling</a>
           <a href="/relative">Internal</a><a href="http://127.0.0.1/secret">Private</a>
@@ -182,13 +182,13 @@ it("scans only the assigned public page and returns complete, conditional, and b
     expect(first.links).toHaveLength(72);
     expect(first.links.slice(0, 2)).toEqual([
       {
-        url: "https://partner.example.org/path?x=1&y=two",
+        url: "https://partner.example.org/path",
         count: 2,
         rel: "nofollow sponsored",
         placement: "main",
       },
       {
-        url: "https://partner.example.org/path?x=1&y=two",
+        url: "https://partner.example.org/path",
         count: 1,
         rel: "nofollow sponsored",
         placement: "nav",
@@ -202,9 +202,7 @@ it("scans only the assigned public page and returns complete, conditional, and b
     expect(requests[0]?.headers.authorization).toBeUndefined();
     await expect(scanner("/with-base")).resolves.toMatchObject({
       scan_status: "complete",
-      links: [
-        { url: "https://partner.example.org/meet?p=2", count: 1, rel: "", placement: "footer" },
-      ],
+      links: [{ url: "https://partner.example.org/meet", count: 1, rel: "", placement: "footer" }],
     });
     const unchanged = await scanPartnerPage(
       origin + "/unchanged",

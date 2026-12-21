@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 
 const CHUNK_BYTES = 16_384;
+export const MAX_WORKER_EXCHANGE_BYTES = 8 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
 
 export type Direction = "upload" | "download";
@@ -50,6 +51,8 @@ export function workerTransport(endpoint: string, fetcher: typeof fetch = fetch)
     };
     if (data !== undefined) {
       const body = new TextEncoder().encode(JSON.stringify(data));
+      if (body.byteLength > MAX_WORKER_EXCHANGE_BYTES)
+        throw new WorkerNetworkError({ status: 413, retryAfterSeconds: 0 });
       let offset = 0;
       options.method = "POST";
       options.duplex = "half";

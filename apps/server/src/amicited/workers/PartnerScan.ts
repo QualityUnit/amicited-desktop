@@ -171,6 +171,7 @@ function readLinks(html: string, source: URL): PartnerScanResult["links"] {
       if (node.tagName === "a" || node.tagName === "area") {
         const url = webUrl(attr(node, "href") ?? "", base);
         if (url && siteDomain(url) !== sourceDomain) {
+          url.search = "";
           const rel = [
             ...new Set((attr(node, "rel") ?? "").toLowerCase().split(/\s+/).filter(Boolean)),
           ]

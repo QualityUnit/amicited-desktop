@@ -36,7 +36,29 @@ import {
   WorkerExchangeResponse,
   WorkerSubmission,
 } from "./WorkerProtocol.ts";
-import { type Direction, WorkerNetworkError, workerTransport } from "./WorkerTransport.ts";
+import {
+  type Direction,
+  MAX_WORKER_EXCHANGE_BYTES,
+  WorkerNetworkError,
+  workerTransport,
+} from "./WorkerTransport.ts";
+
+const EXCHANGE_METADATA_RESERVE = 16_384;
+const MAX_RESULT_BYTES = MAX_WORKER_EXCHANGE_BYTES - EXCHANGE_METADATA_RESERVE;
+const resultLimit = (kind: WorkerAssignment["kind"]) =>
+  kind === "website.discover_external_links"
+    ? 3 * 1024 * 1024
+    : kind === "ads.discover"
+      ? 2 * 1024 * 1024
+      : 512 * 1024;
+const sizes = new WeakMap<WorkerSubmission["result"], number>();
+function resultBytes(result: WorkerSubmission["result"]) {
+  const size = sizes.get(result);
+  if (size !== undefined) return size;
+  const bytes = Buffer.byteLength(JSON.stringify(result), "utf8");
+  sizes.set(result, bytes);
+  return bytes;
+}
 
 const HISTORY_LIMIT = 100;
 const NETWORK_TICK_MS = 1_000;
@@ -155,10 +177,19 @@ export function decodeWorkerState(value: unknown): { state: WorkerState; migrate
     bytes.delete(key);
     migrated = true;
   }
+  const pending = stored.pending.map((entry) => {
+    const { result } = entry.submission;
+    if (!isPartnerScanResult(result) || !result.links.some(({ url }) => /[?#]/.test(url)))
+      return entry;
+    migrated = true;
+    const links = result.links.map((link) => ({ ...link, url: link.url.replace(/[?#].*$/, "") }));
+    return { ...entry, submission: { ...entry.submission, result: { ...result, links } } };
+  });
   return {
     migrated,
     state: {
       ...stored,
+      pending,
       settings: {
         ...stored.settings,
         profile: previousProfile === "ethernet" ? "wifi" : previousProfile,
@@ -251,6 +282,8 @@ export class WorkerRuntime {
   private account: WorkerAccount | undefined;
   private readonly options: Options;
   private exchangeAt = 0;
+  private rateLimitedUntil = 0;
+  private batchLimit = WORKER_EXCHANGE_LIMIT;
   private idleQueueMs = 0;
   private lastEarningsAt = Number.NEGATIVE_INFINITY;
   private earningsStatus: WorkerSnapshot["earningsStatus"] = "unavailable";
@@ -882,6 +915,7 @@ export class WorkerRuntime {
       const partition = this.partition;
       if (!workspace || !partition || this.transfer || this.transportBlock()) return;
       const now = this.options.now();
+      if (now < this.rateLimitedUntil) return;
       if (this.state.running && this.optedIn && !this.executionBlock() && now >= this.exchangeAt) {
         const profile = this.profile();
         const settings = this.state.settings;
@@ -909,12 +943,14 @@ export class WorkerRuntime {
             ...(httpStatus ? { httpStatus } : {}),
             failedAt: DateTime.formatIso(DateTime.makeUnsafe(failedAt)),
           });
-          this.exchangeAt =
+          this.exchangeAt = Math.max(
+            this.rateLimitedUntil,
             failedAt +
-            Math.max(
-              (networkError?.retryAfterSeconds ?? 0) * 1000,
-              Math.min(60_000, 1_000 * 2 ** this.failures) * (1 + this.options.jitter()),
-            );
+              Math.max(
+                (networkError?.retryAfterSeconds ?? 0) * 1000,
+                Math.min(60_000, 1_000 * 2 ** this.failures) * (1 + this.options.jitter()),
+              ),
+          );
         }
       }
       if (partition !== this.partition || this.transfer || this.transportBlock() || this.closed)
@@ -929,7 +965,7 @@ export class WorkerRuntime {
         )
           ? EARNINGS_INTERVAL_MS
           : PERSONAL_EARNINGS_INTERVAL_MS;
-      if (now - this.lastEarningsAt >= interval && this.optedIn) {
+      if (now >= this.rateLimitedUntil && now - this.lastEarningsAt >= interval && this.optedIn) {
         await this.refreshEarnings(workspace, partition);
       }
     } catch {
@@ -970,6 +1006,10 @@ export class WorkerRuntime {
         },
         data,
       );
+    } catch (error) {
+      if (isWorkerNetworkError(error) && error.status === 429)
+        this.rateLimitedUntil = this.options.now() + (error.retryAfterSeconds || 30) * 1000;
+      throw error;
     } finally {
       if (this.transfer === controller) this.transfer = undefined;
     }
@@ -1082,20 +1122,23 @@ export class WorkerRuntime {
     const now = this.options.now();
     const limit = this.limits?.workers ?? 0;
     const registered = Array.from({ length: limit }, (_, index) => index + 1);
-    const expired = this.state.pending.filter(
-      (entry) =>
-        entry.workspace === partition &&
-        Date.parse(entry.assignment.expires_at) + SUBMISSION_RECOVERY_MS <= now,
-    );
-    for (const entry of expired) {
-      this.finish(entry.assignment, "failed", {
-        ...entry.timing,
-        ...pendingScanHistory(entry, "submission_failed"),
-        community: entry.assignment.community,
-      });
+    const pending: Pending[] = [];
+    let bytes = 0;
+    let removed = false;
+    for (const entry of this.state.pending) {
+      if (entry.workspace !== partition) continue;
+      const expired = Date.parse(entry.assignment.expires_at) + SUBMISSION_RECOVERY_MS <= now;
+      const size = resultBytes(entry.submission.result);
+      if (expired || size > resultLimit(entry.assignment.kind)) {
+        this.failSubmission(entry, !expired);
+        removed = true;
+        continue;
+      }
+      if (pending.length >= this.batchLimit || bytes + size > MAX_RESULT_BYTES) break;
+      pending.push(entry);
+      bytes += size;
     }
     const queued = this.state.pending.filter((entry) => entry.workspace === partition);
-    const pending = queued.slice(0, WORKER_EXCHANGE_LIMIT);
     const submitting = new Set(pending.map((entry) => entry.assignment.assignment_id));
     const occupied = new Set([
       ...[...this.active.values()]
@@ -1126,41 +1169,61 @@ export class WorkerRuntime {
           Date.parse(left.assignment.expires_at) - Date.parse(right.assignment.expires_at),
       );
     if (!slots.length && !pending.length && !releases.length && !renewals.length) {
-      if (expired.length) await this.persistOrPause();
+      if (removed) await this.persistOrPause();
       return;
     }
     const revision = this.state.settings;
-    const response = decodeExchange(
-      await this.request(workspace, "exchange", {
-        device_id: this.state.deviceId,
-        enabled: true,
-        personal_enabled: revision.personal,
-        community_enabled: revision.community,
-        ...(revision.personal && revision.categories.includes("website.discover_external_links")
-          ? { partner_scans_enabled: true }
-          : {}),
-        ...(revision.community && revision.categories.includes("website.discover_external_links")
-          ? { community_partner_scans_enabled: true }
-          : {}),
-        slots,
-        registered_slots: registered,
-        capabilities: [...new Set(revision.categories)]
-          .filter((kind) => kind !== "ads.discover" || revision.personal)
-          .flatMap((kind) =>
-            (kind === "ads.discover" ? [1, 2, 3, 4, 5, 6, 7, 8] : [1]).map((version) => ({
-              kind,
-              version,
-            })),
-          ),
-        max_input_bytes: maxInputBytes,
-        submissions: pending.map((entry) => entry.submission),
-        releases,
-        renewals: renewals
-          .slice(0, WORKER_EXCHANGE_LIMIT)
-          .map((entry) => entry.assignment.assignment_id),
-      }),
-    );
+    const request = {
+      device_id: this.state.deviceId,
+      enabled: true,
+      personal_enabled: revision.personal,
+      community_enabled: revision.community,
+      ...(revision.personal && revision.categories.includes("website.discover_external_links")
+        ? { partner_scans_enabled: true }
+        : {}),
+      ...(revision.community && revision.categories.includes("website.discover_external_links")
+        ? { community_partner_scans_enabled: true }
+        : {}),
+      slots,
+      registered_slots: registered,
+      capabilities: [...new Set(revision.categories)]
+        .filter((kind) => kind !== "ads.discover" || revision.personal)
+        .flatMap((kind) =>
+          (kind === "ads.discover" ? [1, 2, 3, 4, 5, 6, 7, 8] : [1]).map((version) => ({
+            kind,
+            version,
+          })),
+        ),
+      max_input_bytes: maxInputBytes,
+      submissions: pending.map((entry) => entry.submission),
+      releases,
+      renewals: renewals
+        .slice(0, WORKER_EXCHANGE_LIMIT)
+        .map((entry) => entry.assignment.assignment_id),
+    };
+    let response: typeof WorkerExchangeResponse.Type;
+    try {
+      response = decodeExchange(await this.request(workspace, "exchange", request));
+    } catch (error) {
+      if (
+        partition === this.partition &&
+        !this.closed &&
+        revision === this.state.settings &&
+        isWorkerNetworkError(error) &&
+        (error.status === 413 || error.status === 422) &&
+        pending.length
+      ) {
+        const first = pending[0];
+        if (pending.length > 1) this.batchLimit = Math.floor(pending.length / 2);
+        else if (first && this.state.pending.includes(first)) {
+          this.failSubmission(first, true);
+          await this.persistOrPause();
+        }
+      }
+      throw error;
+    }
     if (partition !== this.partition || this.closed) return;
+    this.batchLimit = WORKER_EXCHANGE_LIMIT;
     const previousIdleMs = this.idleQueueMs;
     this.resetExchange();
     const minimumMs = Math.max(NETWORK_TICK_MS, response.retry_after_seconds * 1000);
@@ -1267,12 +1330,22 @@ export class WorkerRuntime {
       this.releases.size ||
       (renewals.length > WORKER_EXCHANGE_LIMIT &&
         response.renewals?.some((entry) => Date.parse(entry.expires_at) > now + RENEW_BEFORE_MS)) ||
-      remainingSubmissions
-        .slice(0, WORKER_EXCHANGE_LIMIT)
-        .some((entry) => !submitting.has(entry.assignment.assignment_id))
+      (remainingSubmissions.length > 0 &&
+        (remainingSubmissions.some((entry) => !queued.includes(entry)) ||
+          (pending.length < queued.length &&
+            pending.some((entry) => !remainingSubmissions.includes(entry)))))
     )
       this.exchangeAt = 0;
     await this.persistOrPause();
+  }
+
+  private failSubmission(entry: Pending, release: boolean) {
+    if (release) this.releases.add(entry.assignment.assignment_id);
+    this.finish(entry.assignment, "failed", {
+      ...entry.timing,
+      ...pendingScanHistory(entry, "submission_failed"),
+      community: entry.assignment.community,
+    });
   }
 
   private finish(
@@ -1421,6 +1494,8 @@ export class WorkerRuntime {
         );
         if (controller.signal.aborted || this.active.get(slot) !== active) return;
         timing = elapsed();
+        if (resultBytes(result) > resultLimit(kind))
+          throw new Error("Worker result exceeded the size limit.");
         if (active.activity.scan && isPartnerScanResult(result)) {
           downloadedBytes = result.download_bytes;
           active.activity = {

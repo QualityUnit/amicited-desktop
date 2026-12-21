@@ -399,6 +399,188 @@ describe("desktop worker policy and queue", () => {
     await h.runtime.dispose();
   });
 
+  it("splits multibyte partner submissions, drops oversized recovered results and reserves queued slots", async () => {
+    const pending = [1, 2, 3, 4].map((slot) => ({
+      workspace: `owner:${workspaceId}`,
+      assignment: {
+        assignment_id: id(slot),
+        kind: "website.discover_external_links" as const,
+        slot,
+        community: false,
+        expires_at: end,
+      },
+      submission: {
+        assignment_id: id(slot),
+        result: {
+          scan_status: "complete" as const,
+          download_bytes: 123,
+          links: Array.from({ length: slot === 1 ? 600 : 500 }, (_, i) => ({
+            url: `https://example.org/${i}/${"文".repeat(1900)}`,
+            count: 1,
+            rel: "",
+            placement: "body" as const,
+          })),
+        },
+      },
+    }));
+    const h = harness({ state: { ...initialWorkerState(deviceId), pending } });
+    await startPersonal(h.runtime);
+    await h.runtime.update({
+      ...defaultWorkerSettings,
+      personal: true,
+      categories: ["website.discover_external_links"],
+      profiles: {
+        ...defaultWorkerSettings.profiles,
+        wifi: { ...defaultWorkerSettings.profiles.wifi, workers: 4 },
+      },
+    });
+    const requests = () => h.requests.filter(({ path }) => path === "exchange");
+    await h.runtime.tick();
+    await h.runtime.tick();
+    expect(requests()).toHaveLength(1);
+    expect(requests()[0]?.data).toMatchObject({
+      slots: [1, 2, 3],
+      submissions: [{ assignment_id: id(2) }, { assignment_id: id(3) }],
+      releases: [id(1)],
+    });
+    expect(Buffer.byteLength(JSON.stringify(requests()[0]?.data))).toBeLessThan(8 * 1024 * 1024);
+    expect(h.state().pending).toHaveLength(3);
+    expect(h.runtime.snapshot().history[0]).toMatchObject({
+      assignmentId: id(1),
+      status: "failed",
+    });
+    h.advance(30_000);
+    h.setExchange(async () => ({
+      ...exchangeResponse(),
+      acknowledgements: [2, 3, 4].map((slot) => ({ assignment_id: id(slot), status: "accepted" })),
+    }));
+    await h.runtime.tick();
+    expect(h.state().pending).toHaveLength(1);
+    await h.runtime.tick();
+    expect(requests()[2]?.data).toMatchObject({ submissions: [{ assignment_id: id(4) }] });
+    expect(h.state().pending).toHaveLength(0);
+    await h.runtime.dispose();
+  });
+
+  it.each([413, 422])(
+    "isolates HTTP %i submissions without losing subsequent results",
+    async (status) => {
+      const h = harness({ exchange: async () => exchangeResponse(assignment(1), assignment(2)) });
+      await startPersonal(h.runtime);
+      await h.runtime.tick();
+      await h.waitFor((snapshot) =>
+        snapshot.workers.every((worker) => worker.step === "submitting"),
+      );
+      h.setExchange(async () => {
+        throw new WorkerNetworkError({ status, retryAfterSeconds: 0 });
+      });
+      await h.runtime.tick();
+      expect(h.state().pending).toHaveLength(2);
+      h.advance(2000);
+      await h.runtime.tick();
+      expect(h.state().pending).toHaveLength(1);
+      h.advance(4000);
+      h.setExchange(async () => ({
+        ...exchangeResponse(),
+        acknowledgements: [{ assignment_id: id(2), status: "accepted" }],
+      }));
+      await h.runtime.tick();
+      expect(h.requests.filter(({ path }) => path === "exchange").at(-1)?.data).toMatchObject({
+        releases: [id(1)],
+        submissions: [{ assignment_id: id(2) }],
+      });
+      expect(h.state().pending).toHaveLength(0);
+      await h.runtime.dispose();
+    },
+  );
+
+  it("respects device cooldowns for earnings and exchanges across settings changes", async () => {
+    const h = harness({
+      exchange: async () => {
+        throw new WorkerNetworkError({ status: 429, retryAfterSeconds: 900 });
+      },
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.tick();
+    await h.runtime.update({ ...defaultWorkerSettings, personal: true, community: true });
+    h.advance(899999);
+    await h.runtime.tick();
+    expect(h.requests).toHaveLength(1);
+    h.advance(1);
+    h.setExchange(async () => exchangeResponse());
+    await h.runtime.tick();
+    expect(h.requests.map(({ path }) => path)).toEqual(["exchange", "exchange", "earnings"]);
+    await h.runtime.dispose();
+  });
+
+  it("rejects oversized recovered ads without sending their content", async () => {
+    const url = `https://example.org/${"文".repeat(1900)}`;
+    const h = harness({
+      state: {
+        ...initialWorkerState(deviceId),
+        pending: [
+          {
+            workspace: `owner:${workspaceId}`,
+            assignment: {
+              assignment_id: id(1),
+              kind: "ads.discover",
+              slot: 1,
+              community: false,
+              expires_at: end,
+            },
+            submission: {
+              assignment_id: id(1),
+              result: {
+                unavailable: false,
+                ads: Array.from({ length: 100 }, (_, i) => ({
+                  platform: "meta" as const,
+                  ad_id: id(i + 1),
+                  advertiser: "Example",
+                  title: "Example",
+                  format: "video",
+                  provenance: "live" as const,
+                  source_url: url,
+                  link_url: url,
+                  image_url: url,
+                  video_url: url,
+                })),
+              },
+            },
+          },
+        ],
+      },
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.update({
+      ...defaultWorkerSettings,
+      personal: true,
+      categories: ["ads.discover"],
+    });
+    await h.runtime.tick();
+    expect(h.requests[0]?.data).toMatchObject({ submissions: [], releases: [id(1)] });
+    expect(h.state().pending).toHaveLength(0);
+    await h.runtime.dispose();
+  });
+
+  it("never persists an oversized snapshot returned by a browser", async () => {
+    const h = harness({
+      exchange: async () => exchangeResponse(assignment(1)),
+      execute: async () => ({ links: ["文".repeat(180000)] }),
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.tick();
+    await h.waitFor((snapshot) => snapshot.history.length > 0);
+    expect(h.state().pending).toHaveLength(0);
+    expect(h.runtime.snapshot().history[0]).toMatchObject({ status: "failed" });
+    h.setExchange(async () => exchangeResponse());
+    await h.runtime.tick();
+    expect(h.requests.filter(({ path }) => path === "exchange").at(-1)?.data).toMatchObject({
+      releases: [id(1)],
+      submissions: [],
+    });
+    await h.runtime.dispose();
+  });
+
   it("drains recovered batches within the upload cap without spinning on missing acknowledgements", async () => {
     const pending = Array.from({ length: 9 }, (_, index) => ({
       workspace: `owner:${workspaceId}`,
@@ -908,6 +1090,18 @@ describe("desktop worker policy and queue", () => {
     await h.runtime.dispose();
 
     const persisted = JSON.parse(JSON.stringify(h.state()));
+    const old = structuredClone(persisted);
+    old.pending[0].submission.result.links.push({
+      url: "https://example.org/contact?token=redacted#private",
+      count: 1,
+      rel: "",
+      placement: "body",
+    });
+    const recoveredState = decodeWorkerState(old);
+    expect(recoveredState.migrated).toBe(true);
+    expect(recoveredState.state.pending[0]?.submission.result).toMatchObject({
+      links: [{ url: "https://example.org/contact" }],
+    });
     const restored = decodeWorkerState(persisted).state;
     expect(restored.pending.map(({ submission }) => submission)).toEqual([
       { assignment_id: id(3), result },
