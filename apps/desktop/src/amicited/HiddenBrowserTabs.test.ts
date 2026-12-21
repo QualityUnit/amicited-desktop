@@ -233,6 +233,13 @@ it.effect.each([
           method: "GET",
           url,
         };
+        const checkImage = {
+          ...request,
+          id: 3,
+          url: "https://scontent.xx.fbcdn.net/hads-ak-prn2/1487645_6012475414660_1439393861_n.png",
+          initiatorOrigin: "https://www.facebook.com",
+          resourceType: "image" as const,
+        };
         const staticScript = {
           ...request,
           id: 2,
@@ -278,6 +285,7 @@ it.effect.each([
           { ...request, resourceType: "script" as const },
           { ...request, webContentsId: -1 },
           staticScript,
+          checkImage,
           post,
         ]) {
           listener?.(blocked, respond);
@@ -318,6 +326,7 @@ it.effect.each([
           respond.mock.lastCall?.[0]?.responseHeaders?.["Content-Security-Policy"]?.[1];
         expect(policy).not.toContain("unsafe-eval");
         if (statusCode === 200) {
+          expect(policy).toContain(`img-src data: ${checkImage.url}`);
           expect(policy).toContain(
             "script-src 'unsafe-inline' data: https://static.xx.fbcdn.net/rsrc.php/",
           );
@@ -360,11 +369,17 @@ it.effect.each([
             expect(respond).toHaveBeenLastCalledWith({ cancel: true });
           }
         }
+        listener?.(checkImage, respond);
+        expect(respond).toHaveBeenLastCalledWith({ cancel: statusCode !== 200 });
         listener?.(staticScript, respond);
         expect(respond).toHaveBeenLastCalledWith({ cancel: statusCode !== 200 });
         listener?.({ ...staticScript, resourceType: "stylesheet" }, respond);
         expect(respond).toHaveBeenLastCalledWith({ cancel: statusCode !== 200 });
         for (const blocked of [
+          { ...checkImage, url: checkImage.url + "?other=1" },
+          { ...checkImage, url: checkImage.url.replace(".png", "2.png") },
+          { ...checkImage, initiatorOrigin: "https://example.com" },
+          { ...checkImage, resourceType: "xhr" as const },
           { ...staticScript, url: staticScript.url.replace("fbcdn.net", "fbcdn.net.example") },
           { ...staticScript, url: staticScript.url.replace("/rsrc.php/", "/other/") },
           { ...staticScript, method: "POST" },

@@ -581,7 +581,16 @@ async function readPublicCards(
         counts.set(gender, amount);
         ages.set(age, counts);
       }
-      if (!ages.size || [...ages.values()].some((counts) => counts.size !== 3)) return false;
+      if (!ages.size) return false;
+      if ([...ages.values()].some((counts) => counts.size !== 3)) {
+        let total = 0;
+        for (const counts of ages.values()) {
+          for (const amount of counts.values()) total += amount;
+        }
+        if (total <= 0 || total > 1_000_000_000) return false;
+        result.marketReach = total;
+        return true;
+      }
       result.ages = [...ages]
         .map(([age, counts]) =>
           [age, counts.get("Male"), counts.get("Female"), counts.get("Unknown")].join(":"),

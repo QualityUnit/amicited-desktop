@@ -874,6 +874,15 @@ it("opens public location transparency for a verified ad and sums only the selec
   const refused = await readFixture(url, unsafe, { details: true });
   expect(idsIn(refused)).toEqual(["12345701"]);
   expect(refused).not.toContain("data-ad-eu-reach=");
+  const sparse = await readFixture(
+    url,
+    fixture(["Slovakia Unknown Unknown 2", "Slovakia 65+ Female 500", "France 65+ Male 100"]),
+    { details: true },
+  );
+  expect(sparse).toContain('data-ad-market-reach="502"');
+  expect(sparse).not.toContain("data-ad-ages=");
+  const missing = await readFixture(url, fixture(["France 65+ Male 100"]), { details: true });
+  expect(missing).not.toContain("data-ad-market-reach=");
   const dup = await readFixture(url, fixture([...rows, rows[0]!]), { details: true });
   expect(dup).not.toContain("data-ad-market-reach=");
   expect(dup).toContain('data-ad-eu-reach="397298"');

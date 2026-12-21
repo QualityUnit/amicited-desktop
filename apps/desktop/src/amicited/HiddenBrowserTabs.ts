@@ -32,12 +32,14 @@ const MAX_META_PAGE_POSTS = 32;
 const MAX_META_PUBLIC_UPLOAD_BYTES = 16_384;
 const META_ORIGIN = "https://www.facebook.com";
 const META_STATIC_ORIGIN = "https://static.xx.fbcdn.net";
+const META_LIBRARY_CHECK_IMAGE =
+  "https://scontent.xx.fbcdn.net/hads-ak-prn2/1487645_6012475414660_1439393861_n.png";
 const META_CSP = [
   "default-src 'none'",
   "connect-src 'self'",
   `script-src 'unsafe-inline' data: ${META_STATIC_ORIGIN}/rsrc.php/`,
   `style-src 'unsafe-inline' data: ${META_STATIC_ORIGIN}/rsrc.php/`,
-  "img-src data:",
+  `img-src data: ${META_LIBRARY_CHECK_IMAGE}`,
   "worker-src 'none'",
   "child-src 'none'",
   "frame-src 'none'",
@@ -222,8 +224,9 @@ const createMetaSlot = (
     const staticAsset =
       lease.readableResponseUrl !== undefined &&
       request.initiatorOrigin === META_ORIGIN &&
-      (request.resourceType === "script" || request.resourceType === "stylesheet") &&
-      isMetaStaticAsset(request.url);
+      ((request.resourceType === "image" && request.url === META_LIBRARY_CHECK_IMAGE) ||
+        ((request.resourceType === "script" || request.resourceType === "stylesheet") &&
+          isMetaStaticAsset(request.url)));
     respond({ cancel: !(document || continuation || staticAsset) });
   });
   browserSession.webRequest.onHeadersReceived((request, respond) => {
