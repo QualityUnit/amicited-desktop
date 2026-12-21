@@ -40,6 +40,7 @@ import { type Direction, WorkerNetworkError, workerTransport } from "./WorkerTra
 
 const HISTORY_LIMIT = 100;
 const NETWORK_TICK_MS = 1_000;
+const MAX_IDLE_QUEUE_MS = 60_000;
 const RENEW_BEFORE_MS = 60_000;
 const MIN_CLAIM_BYTES = 4_096;
 const MAX_INPUT_BYTES = WORKER_EXCHANGE_LIMIT * WORKER_INPUT_LIMIT;
@@ -249,6 +250,7 @@ export class WorkerRuntime {
   private account: WorkerAccount | undefined;
   private readonly options: Options;
   private exchangeAt = 0;
+  private idleQueueMs = 0;
   private lastEarningsAt = Number.NEGATIVE_INFINITY;
   private earningsStatus: WorkerSnapshot["earningsStatus"] = "unavailable";
   private transfer: AbortController | undefined;
@@ -567,6 +569,7 @@ export class WorkerRuntime {
   }
 
   private resetExchange() {
+    this.idleQueueMs = 0;
     this.exchangeAt = 0;
     this.error = null;
     this.failures = 0;
@@ -917,7 +920,7 @@ export class WorkerRuntime {
         return;
       const earnings = this.state.earnings[partition];
       const interval =
-        this.state.settings.community ||
+        (this.state.settings.community && !this.idleQueueMs) ||
         earnings?.pending ||
         earnings?.held ||
         earnings?.history.some(
@@ -1157,10 +1160,20 @@ export class WorkerRuntime {
       }),
     );
     if (partition !== this.partition || this.closed) return;
+    const previousIdleMs = this.idleQueueMs;
     this.resetExchange();
-    this.exchangeAt =
-      this.options.now() +
-      Math.max(NETWORK_TICK_MS, response.retry_after_seconds * 1000) * (1 + this.options.jitter());
+    const minimumMs = Math.max(NETWORK_TICK_MS, response.retry_after_seconds * 1000);
+    const idle =
+      slots.length > 0 &&
+      !response.assignments.length &&
+      !this.active.size &&
+      !pending.length &&
+      !releases.length &&
+      !renewals.length;
+    if (idle)
+      this.idleQueueMs = Math.min(MAX_IDLE_QUEUE_MS, Math.max(minimumMs, previousIdleMs * 2));
+    const delay = Math.max(minimumMs, this.idleQueueMs);
+    this.exchangeAt = this.options.now() + delay * (1 + this.options.jitter() * (idle ? 0.1 : 1));
     for (const id of releases) this.releases.delete(id);
     for (const acknowledgement of response.acknowledgements) {
       const entry = pending.find(

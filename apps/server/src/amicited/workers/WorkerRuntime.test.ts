@@ -209,6 +209,59 @@ describe("desktop worker policy and queue", () => {
     },
   );
 
+  it("backs off empty exchanges and resets the delay when switching workspaces", async () => {
+    const empty = async () => ({ ...exchangeResponse(), retry_after_seconds: 5 });
+    const h = harness({ exchange: empty });
+    await startPersonal(h.runtime);
+    await h.runtime.update({ ...defaultWorkerSettings, personal: true, community: true });
+    const polls = () => h.requests.filter(({ path }) => path === "exchange").length;
+    await h.runtime.tick();
+    for (const seconds of [5, 10, 20, 40, 60, 60]) {
+      const before = polls();
+      h.advance(seconds * 1000 - 1);
+      await h.runtime.tick();
+      expect(polls()).toBe(before);
+      h.advance(1);
+      await h.runtime.tick();
+      expect(polls()).toBe(before + 1);
+    }
+    expect(h.requests.filter(({ path }) => path === "earnings")).toHaveLength(1);
+    h.setWorkspace(id(45));
+    await h.runtime.tick();
+    expect(polls()).toBe(8);
+    h.advance(5000);
+    await h.runtime.tick();
+    expect(polls()).toBe(9);
+    await h.runtime.dispose();
+  });
+
+  it("submits work immediately after an idle period and returns to the server polling interval", async () => {
+    const h = harness({
+      exchange: async () => ({ ...exchangeResponse(), retry_after_seconds: 5 }),
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.tick();
+    h.advance(5000);
+    await h.runtime.tick();
+    h.advance(10000);
+    h.setExchange(async () => exchangeResponse(assignment(1)));
+    await h.runtime.tick();
+    await h.waitFor((current) => current.workers[0]?.step === "submitting");
+    h.setExchange(async () => ({
+      ...exchangeResponse(),
+      retry_after_seconds: 5,
+      acknowledgements: [{ assignment_id: id(1), status: "accepted" }],
+    }));
+    await h.runtime.tick();
+    const polls = () => h.requests.filter(({ path }) => path === "exchange");
+    expect(polls()).toHaveLength(4);
+    expect(h.state().pending).toHaveLength(0);
+    h.advance(5000);
+    await h.runtime.tick();
+    expect(polls()).toHaveLength(5);
+    await h.runtime.dispose();
+  });
+
   it("skips busy queue polls until eight leases need renewal, then submits and replaces all eight", async () => {
     const work = Promise.withResolvers<{ links: string[] }>();
     const slots = Array.from({ length: 8 }, (_, index) => index + 1);
