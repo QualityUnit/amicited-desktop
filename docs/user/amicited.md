@@ -70,6 +70,25 @@ visitors would see, along with available preview and file changes. Marking an
 issue done or settling its chat records the decision. Use Dismiss to hide a
 finding and Restore to bring it back.
 
+## Partner link scans
+
+In **Settings → Background workers**, choose **Personal tasks** and **Partner
+link scans** to find external links for your workspace. Other workspaces can
+reuse complete results for eligible public HTTPS pages. This applies even
+when **Community tasks** is off. Turn off **Partner link scans** to stop
+future scans on this computer.
+
+AmICited initially requires another desktop to confirm every result before
+sharing it. After 20 consecutive matches with trusted desktops outside your
+workspace, AmICited selects 5% of eligible pages for a second check. After
+100 matches, it selects 1%. The rate depends on your account’s latest 16,384
+assignments on this installation. Suspicious activity resets the rate to 100%.
+A selected result stays private unless it matches. Other eligible results
+can be shared after a single download. Checks cost no extra credits.
+
+With **Community tasks** enabled, eligible paid partner scans earn 0.001
+credits per page. Independent checks are unpaid.
+
 ## AI Visibility
 
 Open **AI Visibility** in the sidebar or choose **Open AI visibility** in the

@@ -324,6 +324,8 @@ export function WorkerConsent({
                 <span className="block font-medium">Personal tasks</span>
                 <span className="block text-muted-foreground">
                   Process tasks from your own workspace.
+                  {settings.categories.includes("website.discover_external_links") &&
+                    " Other workspaces may reuse eligible public link results from personal partner scans. See Background workers settings for verification rates."}
                 </span>
               </span>
               <Switch

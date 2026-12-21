@@ -42,7 +42,7 @@ const taskTypes = [
   [
     "website.discover_external_links",
     GlobeIcon,
-    "Find external links on partner pages. Earn 0.001 credits per verified community page.",
+    "Find external links on partner pages. Paid community scans earn 0.001 credits per eligible page. Independent checks are unpaid.",
   ],
   ["website.extract_content", FileTextIcon, "Read the main text of a page."],
   ["website.extract_links", Link2Icon, "Collect links from a page."],
@@ -112,6 +112,7 @@ export function WorkerSettingsPanel({
   workspaceSelector?: ReactNode;
 }) {
   const { snapshot, offline, canUpdate } = controller;
+  const sharingNoteId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [browserInstall, setBrowserInstall] = useState<"installing" | "failed" | null>(null);
@@ -290,6 +291,11 @@ export function WorkerSettingsPanel({
                 </div>
                 <Switch
                   aria-label={`Allow ${workerKinds[kind]} tasks`}
+                  aria-describedby={
+                    settings.personal && kind === "website.discover_external_links"
+                      ? sharingNoteId
+                      : undefined
+                  }
                   disabled={disabled}
                   checked={enabled}
                   onCheckedChange={(allowed) =>
@@ -304,6 +310,15 @@ export function WorkerSettingsPanel({
             );
           })}
         </div>
+        {settings.personal && (
+          <p id={sharingNoteId} className="mt-3 text-xs leading-relaxed text-muted-foreground">
+            <strong>Personal partner scans.</strong> Other workspaces can reuse complete results
+            from eligible public HTTPS pages. Independent desktops check 100% before sharing, then
+            5% after 20 consecutive matches and 1% after 100, for both your account and this
+            installation. Suspicious activity resets checks to 100%. Selected results stay private
+            without a match. Checks cost no extra credits.
+          </p>
+        )}
       </fieldset>
       <SettingsRow
         title="Connection profile"
