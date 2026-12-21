@@ -209,6 +209,38 @@ describe("desktop worker policy and queue", () => {
     },
   );
 
+  it("keeps one exchange in flight and runs a task only once across slots and leases", async () => {
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const execute = vi.fn(async () => ({ links: [] }));
+    const first = assignment(1);
+    const duplicate = { ...assignment(2), task_id: first.task_id };
+    const h = harness({
+      execute,
+      exchange: async () => {
+        started.resolve();
+        await resume.promise;
+        return exchangeResponse(first, duplicate);
+      },
+    });
+    await startPersonal(h.runtime);
+    const tick = h.runtime.tick();
+    await started.promise;
+    h.advance(30_000);
+    await Promise.all(Array.from({ length: 10 }, () => h.runtime.tick()));
+    expect(h.requests.filter(({ path }) => path === "exchange")).toHaveLength(1);
+    resume.resolve();
+    await tick;
+    await h.waitFor((current) => current.workers[0]?.step === "submitting");
+    h.setExchange(async () => exchangeResponse({ ...duplicate, assignment_id: id(3) }));
+    await h.runtime.tick();
+    expect(h.requests.filter(({ path }) => path === "exchange")[1]?.data).toMatchObject({
+      releases: [duplicate.assignment_id],
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+    await h.runtime.dispose();
+  });
+
   it("backs off empty exchanges and resets the delay when switching workspaces", async () => {
     const empty = async () => ({ ...exchangeResponse(), retry_after_seconds: 5 });
     const h = harness({ exchange: empty });

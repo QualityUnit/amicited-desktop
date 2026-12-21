@@ -61,6 +61,7 @@ const Pending = Schema.Struct({
   workspace: Schema.String,
   assignment: Schema.Struct({
     assignment_id: Schema.String,
+    task_id: Schema.optionalKey(WorkerAssignment.fields.task_id),
     slot: Schema.Int,
     expires_at: Schema.String,
     kind: WorkerAssignment.fields.kind,
@@ -1212,6 +1213,10 @@ export class WorkerRuntime {
       ...this.active.keys(),
       ...remainingSubmissions.map((entry) => entry.assignment.slot),
     ]);
+    const busyTasks = new Set([
+      ...queued.map((entry) => entry.assignment.task_id),
+      ...[...this.active.values()].map((entry) => entry.assignment.task_id),
+    ]);
     const known = new Set([
       ...queued.map((entry) => entry.assignment.assignment_id),
       ...[...this.active.values()].map((entry) => entry.assignment.assignment_id),
@@ -1239,6 +1244,7 @@ export class WorkerRuntime {
         this.executionBlock() ||
         !slots.includes(assignment.slot) ||
         reserved.has(assignment.slot) ||
+        busyTasks.has(assignment.task_id) ||
         assignment.slot > (this.limits?.workers ?? 0) ||
         reserved.size >= (this.limits?.workers ?? 0) ||
         !isEligible(this.state.settings, assignment.kind, isCommunity(assignment)) ||
@@ -1249,6 +1255,7 @@ export class WorkerRuntime {
         continue;
       }
       reserved.add(assignment.slot);
+      busyTasks.add(assignment.task_id);
       this.start(
         isCommunity(assignment) && assignment.input.viewer_allowed
           ? { ...assignment, input: { ...assignment.input, viewer_allowed: false } }
@@ -1430,6 +1437,7 @@ export class WorkerRuntime {
               workspace: partition,
               assignment: {
                 assignment_id,
+                task_id: assignment.task_id,
                 kind,
                 slot,
                 expires_at: active.assignment.expires_at,
