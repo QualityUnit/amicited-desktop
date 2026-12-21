@@ -285,8 +285,19 @@ it("opens HTTP failure details and keeps the last failure visible after recovery
   );
   await expect.element(details.getByText("Last failure · Worker queue failed")).toBeVisible();
   await expect.element(details.getByText(/Queue retries automatically/)).not.toBeInTheDocument();
-  await screen.rerender(<WorkerFooter controller={controller(snapshot())} />);
+  const held = controller(
+    snapshot({
+      settings: { ...defaultWorkerSettings, personal: true },
+      reason: "Workers paused for security review.",
+    }),
+  );
+  await screen.rerender(<WorkerFooter controller={held} />);
   await expect.element(details).not.toBeInTheDocument();
+  await expect.element(dialog.getByText(/security review/)).toBeVisible();
+  await screen.router?.navigate({ to: "/" });
+  await expect.element(screen.getByText(/security review/)).toBeVisible();
+  await screen.getByRole("button", { name: "Start workers" }).click();
+  await vi.waitFor(() => expect(held.run).toHaveBeenCalledWith(true));
 });
 
 it("keeps matching sources visible after a later source finds nothing in the same search", async () => {

@@ -591,6 +591,81 @@ describe("desktop worker policy and queue", () => {
     },
   );
 
+  it("pauses on a security hold, retains the outbox and requires a manual restart for that owner", async () => {
+    const execute = vi.fn<WorkerBrowser["execute"]>(async (job, signal) => {
+      if (job.slot === 1) return { links: ["https://example.org"] };
+      return new Promise((_resolve, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+      );
+    });
+    const h = harness({
+      execute,
+      exchange: async () => exchangeResponse(assignment(1), assignment(2)),
+    });
+    await startPersonal(h.runtime);
+    await h.runtime.tick();
+    await h.waitFor((s) => s.workers[0]?.step === "submitting");
+    const locked = async () => {
+      throw Object.assign(new WorkerNetworkError({ status: 423, retryAfterSeconds: 1 }), {
+        body: "unsafe response",
+      });
+    };
+    h.setExchange(locked);
+    await h.runtime.tick();
+    const paused = h.runtime.snapshot();
+    expect(paused).toMatchObject({
+      running: false,
+      status: "paused",
+      reason: expect.stringMatching(/security review/i),
+    });
+    expect(paused.retryAt).toBeUndefined();
+    expect(JSON.stringify(paused)).not.toContain("unsafe response");
+    expect(execute.mock.calls[1]?.[1].aborted).toBe(true);
+    expect(h.state().pending).toHaveLength(1);
+    const count = h.requests.length;
+    await h.runtime.update({ ...paused.settings, community: true });
+    h.setWorkspace(id(51));
+    h.advance(3600000);
+    await h.runtime.sampleHost();
+    await h.runtime.tick();
+    expect(h.requests).toHaveLength(count);
+    expect(h.runtime.snapshot().reason).toBe(paused.reason);
+    await h.runtime.dispose();
+
+    const restart = harness({ state: decodeWorkerState(h.state()).state, exchange: locked });
+    await restart.runtime.sampleHost();
+    await restart.runtime.tick();
+    expect(restart.runtime.snapshot().reason).toBe(paused.reason);
+    expect(restart.requests).toEqual([]);
+    await restart.runtime.run(true);
+    await restart.runtime.tick();
+    expect(restart.runtime.snapshot().running).toBe(false);
+    expect(restart.requests).toHaveLength(1);
+    restart.setOwner("second");
+    await restart.runtime.refreshAccount();
+    expect(restart.runtime.snapshot().reason).not.toBe(paused.reason);
+    restart.setExchange(async () => exchangeResponse());
+    await startPersonal(restart.runtime);
+    await restart.runtime.tick();
+    expect(restart.requests[1]?.data).toMatchObject({ submissions: [] });
+    restart.setOwner("owner");
+    await restart.runtime.refreshAccount();
+    await restart.runtime.update(paused.settings);
+    expect(restart.runtime.snapshot().reason).toBe(paused.reason);
+    restart.setExchange(async () => ({
+      ...exchangeResponse(),
+      acknowledgements: [{ assignment_id: id(1), status: "accepted" }],
+    }));
+    await restart.runtime.run(true);
+    await restart.runtime.tick();
+    expect(restart.requests.filter(({ path }) => path === "exchange").at(-1)?.data).toMatchObject({
+      submissions: [{ assignment_id: id(1) }],
+    });
+    expect(restart.state().pending).toHaveLength(0);
+    expect(restart.runtime.snapshot()).toMatchObject({ running: true, reason: null });
+    await restart.runtime.dispose();
+  });
+
   it("respects device cooldowns for earnings and exchanges across settings changes", async () => {
     const h = harness({
       exchange: async () => {
@@ -1365,13 +1440,17 @@ describe("desktop worker policy and queue", () => {
     old.pending[0].submission.result.links.push({
       url: "https://example.org/contact?token=redacted#private",
       count: 1,
-      rel: "",
+      rel: "NOFOLLOW <unsafe> sponsor:X",
       placement: "body",
+    });
+    old.pending[0].submission.result.links.push({
+      ...old.pending[0].submission.result.links[0],
+      url: `https://example.org/<unsafe>`,
     });
     const recoveredState = decodeWorkerState(old);
     expect(recoveredState.migrated).toBe(true);
     expect(recoveredState.state.pending[0]?.submission.result).toMatchObject({
-      links: [{ url: "https://example.org/contact" }],
+      links: [{ url: "https://example.org/contact", rel: "nofollow sponsor:x" }],
     });
     const restored = decodeWorkerState(persisted).state;
     expect(restored.pending.map(({ submission }) => submission)).toEqual([

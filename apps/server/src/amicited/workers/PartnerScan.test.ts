@@ -52,12 +52,16 @@ it("scans only the assigned public page and returns complete, conditional, and b
           })
           .end(
             page(`
-          <main><a href="https://partner.example.org/path?x=1&y=two#remove" rel="SPONSORED  nofollow">A</a>
+          <main><a href="https://partner.example.org/path?x=1&y=two#remove" rel="SPONSORED  nofollow <unsafe> onclick=bad">A</a>
           <a href="https://partner.example.org/path?token=redacted#other" rel="nofollow sponsored">B</a>
           <nav><a href="https://partner.example.org/path?x=1&y=two" rel="sponsored nofollow">C</a></nav></main>
           <a href="https://example.com/">Parent</a><a href="https://shop.example.com/">Sibling</a>
           <a href="/relative">Internal</a><a href="http://127.0.0.1/secret">Private</a>
           <a href="http://[::1]/secret">Private IPv6</a><a href="https://partner.example.org:8443/path">Port</a>
+          <a href="https://partner.example.org/&lt;img&gt;">Markup</a>
+          <a href="https://partner.example.org/&quot;quoted">Quote</a>
+          <a href="https://partner.example.org/&#96;code">Backtick</a>
+          <a href="https://partner.example.org/escaped%3Cpath%3E" rel="X:Y a.b_1-0 #bad">Public</a>
           <iframe src="http://127.0.0.1/secret"></iframe><img src="/tracking"><script src="/tracking"></script>
           ${Array.from({ length: 70 }, (_, index) => `<a href="https://partners.example.org/${index}">Partner</a>`).join("")}
         `),
@@ -196,7 +200,11 @@ it("scans only the assigned public page and returns complete, conditional, and b
     await expect(sibling).rejects.toThrow("Paused");
     expect(requests.map(({ path }) => path)).toEqual(["/page?keep=a%2Bb", "/parallel"]);
     expect(first.download_bytes + parallel.download_bytes).toBe(received);
-    expect(first.links).toHaveLength(72);
+    expect(first.links).toHaveLength(73);
+    expect(first.links[2]).toMatchObject({
+      url: "https://partner.example.org/escaped%3Cpath%3E",
+      rel: "a.b_1-0 x:y",
+    });
     expect(first.links.slice(0, 2)).toEqual([
       {
         url: "https://partner.example.org/path",

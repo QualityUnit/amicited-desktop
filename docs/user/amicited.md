@@ -89,6 +89,10 @@ can be shared after a single download. Checks cost no extra credits.
 With **Community tasks** enabled, eligible paid partner scans earn 0.001
 credits per page. Independent checks are unpaid.
 
+If a security review pauses your workers, this account stops processing and
+sending results across workspaces. Once the restriction is lifted, choose
+**Start workers** to resume and send any remaining valid results.
+
 ## AI Visibility
 
 Open **AI Visibility** in the sidebar or choose **Open AI visibility** in the

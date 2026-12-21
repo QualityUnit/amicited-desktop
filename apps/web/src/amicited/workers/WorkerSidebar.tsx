@@ -242,6 +242,10 @@ export function WorkerFooter({
       {!collapsed &&
       detail &&
       (error ||
+        (snapshot?.status === "paused" &&
+          !offline &&
+          !snapshot.settings.needsConsent &&
+          (snapshot.settings.personal || snapshot.settings.community)) ||
         snapshot?.status === "blocked" ||
         snapshot?.status === "waiting" ||
         snapshot?.status === "failed") ? (

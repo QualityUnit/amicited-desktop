@@ -49,10 +49,45 @@ const siteDomain = (url: URL) => getDomain(url.hostname) ?? bareHost(url);
 const nonPublicName = /(?:^|\.)(?:localhost|local|internal|home\.arpa)$/i;
 const isAbsoluteWeb = /^https?:\/\//i;
 
+const hasPathMarkup = (raw: string) => /[<>"`]/.test(raw.split(/[?#]/, 1)[0] ?? "");
+
+function cleanRel(value: string) {
+  const tokens = new Set<string>();
+  let size = 0;
+  for (const raw of value.split(/\s+/)) {
+    if (!/^[a-zA-Z0-9._:-]+$/.test(raw)) continue;
+    const token = raw.toLowerCase();
+    if (tokens.has(token) || size + token.length > 128) continue;
+    tokens.add(token);
+    size += token.length + 1;
+  }
+  return [...tokens].sort().join(" ");
+}
+
+export function cleanPartnerScan(result: PartnerScanResult): PartnerScanResult {
+  let changed = false;
+  const links: Link[] = [];
+  for (const link of result.links) {
+    const url = link.url.replace(/[?#].*$/s, "");
+    if (!url || hasPathMarkup(url)) {
+      changed = true;
+      continue;
+    }
+    const rel = cleanRel(link.rel);
+    if (url === link.url && rel === link.rel) links.push(link);
+    else {
+      changed = true;
+      links.push({ ...link, url, rel });
+    }
+  }
+  return changed ? { ...result, links } : result;
+}
+
 function webUrl(raw: string, base?: URL): URL | undefined {
   const clean = raw.trim();
   if (
     !clean ||
+    hasPathMarkup(clean) ||
     (base === undefined && !isAbsoluteWeb.test(clean)) ||
     /[\u0000-\u001f\u007f\\]/.test(clean)
   )
@@ -172,13 +207,8 @@ function readLinks(html: string, source: URL): PartnerScanResult["links"] {
         const url = webUrl(attr(node, "href") ?? "", base);
         if (url && siteDomain(url) !== sourceDomain) {
           url.search = "";
-          const rel = [
-            ...new Set((attr(node, "rel") ?? "").toLowerCase().split(/\s+/).filter(Boolean)),
-          ]
-            .sort()
-            .join(" ");
-          if (url.href.length > 2048 || rel.length > 128)
-            throw new Error("A link exceeds the scan limits.");
+          const rel = cleanRel(attr(node, "rel") ?? "");
+          if (url.href.length > 2048) throw new Error("A link exceeds the scan limits.");
           const key = JSON.stringify([url.href, rel, placement]);
           const existing = found.get(key);
           if (!existing && found.size >= PARTNER_SCAN_MAX_ROWS)

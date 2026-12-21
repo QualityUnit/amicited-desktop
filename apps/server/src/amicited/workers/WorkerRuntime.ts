@@ -20,7 +20,7 @@ import * as NodeCrypto from "node:crypto";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { partnerScanCounts, partnerScanTarget } from "./PartnerScan.ts";
+import { cleanPartnerScan, partnerScanCounts, partnerScanTarget } from "./PartnerScan.ts";
 import type { WorkerBrowser, WorkerView } from "./WorkerBrowser.ts";
 import type { WorkerHostSnapshot } from "./WorkerHost.ts";
 import {
@@ -148,6 +148,7 @@ export const WorkerState = Schema.Struct({
   owner: Schema.NullOr(Schema.String),
   settings: WorkerSettings,
   running: Schema.Boolean,
+  securityHolds: Schema.optionalKey(Schema.Array(Schema.String)),
   bytes: Ledger,
   pending: Schema.Array(Pending),
   daily: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(WorkerDay))),
@@ -210,13 +211,13 @@ export function decodeWorkerState(value: unknown): { state: WorkerState; migrate
     }
     seen.add(key);
     const { result } = entry.submission;
-    if (!isPartnerScanResult(result) || !result.links.some(({ url }) => /[?#]/.test(url))) {
+    const cleaned = isPartnerScanResult(result) ? cleanPartnerScan(result) : result;
+    if (cleaned === result) {
       pending.push(entry);
       continue;
     }
     migrated = true;
-    const links = result.links.map((link) => ({ ...link, url: link.url.replace(/[?#].*$/, "") }));
-    pending.push({ ...entry, submission: { ...entry.submission, result: { ...result, links } } });
+    pending.push({ ...entry, submission: { ...entry.submission, result: cleaned } });
   }
   return {
     migrated,
@@ -390,6 +391,10 @@ export class WorkerRuntime {
     return !needsConsent && (personal || community);
   }
 
+  private get securityHold() {
+    return this.account && this.state.securityHolds?.includes(this.account.owner);
+  }
+
   private transportBlock() {
     if (!this.workspace) return "Sign in to an AmICited workspace.";
     if (!this.host.online) return "This device is offline.";
@@ -501,7 +506,7 @@ export class WorkerRuntime {
     const earnings = partition ? (this.state.earnings[partition] ?? null) : null;
     const lastFailure = partition ? this.state.diagnostics?.[partition] : undefined;
     const enabled = this.options.supported;
-    const running = enabled && this.state.running && this.optedIn;
+    const running = enabled && this.state.running && this.optedIn && !this.securityHold;
     const blocked = running ? this.executionBlock() : null;
     const retryAt =
       running && !blocked && this.failures > 0
@@ -552,12 +557,14 @@ export class WorkerRuntime {
                 : "waiting",
       reason: !enabled
         ? "Background workers are available in the desktop app."
-        : !this.optedIn
-          ? "Choose how this device can participate."
-          : (blocked ??
-            (running
-              ? (this.error ?? (this.taskFailed ? "A worker could not finish its task." : null))
-              : null)),
+        : this.securityHold
+          ? "Workers paused for security review. Start workers manually after the restriction is lifted."
+          : !this.optedIn
+            ? "Choose how this device can participate."
+            : (blocked ??
+              (running
+                ? (this.error ?? (this.taskFailed ? "A worker could not finish its task." : null))
+                : null)),
       ...(lastFailure ? { lastFailure } : {}),
       ...(retryAt ? { retryAt } : {}),
       profile: this.profile(),
@@ -705,7 +712,17 @@ export class WorkerRuntime {
     this.requireDesktop();
     if (running && !this.optedIn)
       throw new Error("Choose how this device can participate before starting.");
-    this.state = { ...this.state, running };
+    this.state = {
+      ...this.state,
+      running,
+      ...(running && this.account && this.state.securityHolds
+        ? {
+            securityHolds: this.state.securityHolds.filter(
+              (owner) => owner !== this.account?.owner,
+            ),
+          }
+        : {}),
+    };
     this.enforce();
     this.resetExchange();
     this.publish();
@@ -947,15 +964,30 @@ export class WorkerRuntime {
       await this.refreshAccount();
       const workspace = this.workspace;
       const partition = this.partition;
-      if (!workspace || !partition || this.transfer || this.transportBlock()) return;
+      if (!workspace || !partition || this.transfer || this.transportBlock() || this.securityHold)
+        return;
       const now = this.options.now();
       if (now < this.rateLimitedUntil) return;
       if (this.state.running && this.optedIn && !this.executionBlock() && now >= this.exchangeAt) {
+        const owner = this.account?.owner;
         const profile = this.profile();
         const settings = this.state.settings;
         try {
           await this.exchange(workspace, partition);
         } catch (error) {
+          if (owner && isWorkerNetworkError(error) && error.status === 423) {
+            const holds = new Set(this.state.securityHolds);
+            holds.add(owner);
+            this.state = { ...this.state, securityHolds: [...holds] };
+            if (owner === this.state.owner) {
+              this.state = { ...this.state, running: false };
+              this.resetExchange();
+              this.enforce();
+              this.latest.clear();
+            }
+            await this.persistOrPause();
+            return;
+          }
           if (
             partition !== this.partition ||
             !this.state.running ||
@@ -1538,7 +1570,8 @@ export class WorkerRuntime {
         );
         if (controller.signal.aborted || this.active.get(slot) !== active) return;
         timing = elapsed();
-        const result = decodeResult(raw);
+        const decoded = decodeResult(raw);
+        const result = isPartnerScanResult(decoded) ? cleanPartnerScan(decoded) : decoded;
         if (!resultMatchesKind(kind, result)) throw new Error("Unexpected worker result.");
         if (resultBytes(result) > resultLimit(kind))
           throw new Error("Worker result exceeded the size limit.");

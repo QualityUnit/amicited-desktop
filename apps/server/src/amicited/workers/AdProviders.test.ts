@@ -984,7 +984,7 @@ it("admits a monthly private v5 scope only and verifies overlapping inactive pro
   };
   const assignment = {
     assignment_id: snapAd.id,
-    task_id: snapAd.id,
+    task_id: "7ac45c4f-4f69-4d34-a999-99011d2059ff",
     slot: 1,
     kind: "ads.discover",
     version: 5,
@@ -994,6 +994,7 @@ it("admits a monthly private v5 scope only and verifies overlapping inactive pro
   };
   const valid = Schema.is(WorkerAssignment);
   expect(valid(assignment)).toBe(true);
+  expect(valid({ ...assignment, task_id: assignment.assignment_id })).toBe(false);
   expect(valid({ ...assignment, version: 4 })).toBe(false);
   expect(valid({ ...assignment, estimated_reward_credits: 1 })).toBe(false);
   for (const patch of [
@@ -1039,7 +1040,7 @@ it("accepts private v6 Meta assignments and binds advertiser IDs to their search
   const valid = Schema.is(WorkerAssignment);
   const assignment = (search_mode: string, page_id?: string) => ({
     assignment_id: snapAd.id,
-    task_id: snapAd.id,
+    task_id: "7ac45c4f-4f69-4d34-a999-99011d2059ff",
     slot: 1,
     kind: "ads.discover",
     version: 6,
@@ -1189,7 +1190,7 @@ it("restricts active partitions to private v7 Page assignments and verifies incl
   const input = { url: "https://www.facebook.com/ads/library/", html: "", discovery };
   const assignment = {
     assignment_id: snapAd.id,
-    task_id: snapAd.id,
+    task_id: "7ac45c4f-4f69-4d34-a999-99011d2059ff",
     slot: 1,
     kind: "ads.discover",
     version: 7,
