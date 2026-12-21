@@ -101,7 +101,12 @@ const Pending = Schema.Struct({
 type Pending = typeof Pending.Type;
 const decodePending = Schema.decodeUnknownOption(Pending, { onExcessProperty: "error" });
 const decodeResult = Schema.decodeUnknownSync(WorkerResult, { onExcessProperty: "error" });
-const matchesAssignment = ({ assignment, submission }: Pending) =>
+const matchesAssignment = ({ assignment, submission, scan }: Pending) =>
+  (scan?.communityPeerCheck
+    ? assignment.kind === "website.discover_external_links" &&
+      assignment.community &&
+      assignment.task_id === assignment.assignment_id
+    : assignment.task_id !== assignment.assignment_id) &&
   assignment.assignment_id === submission.assignment_id &&
   Number.isFinite(Date.parse(assignment.expires_at)) &&
   resultMatchesKind(assignment.kind, submission.result);
@@ -279,7 +284,7 @@ const unknownHost: WorkerHostSnapshot = {
 };
 
 const isCommunity = (assignment: WorkerAssignment) =>
-  (assignment.estimated_reward_credits ?? 0) > 0;
+  assignment.community_peer_check === true || (assignment.estimated_reward_credits ?? 0) > 0;
 const requiresDirectNetwork = (kind: WorkerAssignment["kind"]) =>
   kind === "ads.discover" || kind === "website.discover_external_links";
 const isEligible = (settings: WorkerSettings, kind: WorkerAssignment["kind"], community: boolean) =>
@@ -1213,7 +1218,7 @@ export class WorkerRuntime {
         ? { partner_scans_enabled: true, partner_peer_checks_enabled: true }
         : {}),
       ...(revision.community && revision.categories.includes("website.discover_external_links")
-        ? { community_partner_scans_enabled: true }
+        ? { community_partner_scans_enabled: true, community_peer_checks_enabled: true }
         : {}),
       slots,
       registered_slots: registered,
@@ -1312,7 +1317,12 @@ export class WorkerRuntime {
       ...releases,
     ]);
     for (const raw of response.assignments) {
-      const decoded = decodeAssignment(raw);
+      const decoded = decodeAssignment(
+        raw,
+        typeof raw === "object" && raw !== null && "community_peer_check" in raw
+          ? { onExcessProperty: "error" }
+          : undefined,
+      );
       if (Option.isNone(decoded)) {
         const ref = decodeAssignmentRef(raw);
         if (Option.isSome(ref) && !known.has(ref.value.assignment_id))
@@ -1434,7 +1444,15 @@ export class WorkerRuntime {
         step: "loading",
         startedAt,
         viewerAllowed: !isScan && assignment.input.viewer_allowed === true,
-        ...(isScan ? { scan: { startedAt, ...(target ? { target } : {}) } } : {}),
+        ...(isScan
+          ? {
+              scan: {
+                startedAt,
+                ...(assignment.community_peer_check ? { communityPeerCheck: true } : {}),
+                ...(target ? { target } : {}),
+              },
+            }
+          : {}),
         ...(adPlatform ? { adPlatform } : {}),
         ...(assignment.estimated_reward_credits && assignment.estimated_reward_credits > 0
           ? { estimatedRewardCredits: assignment.estimated_reward_credits }

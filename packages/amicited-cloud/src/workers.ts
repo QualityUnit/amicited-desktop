@@ -145,6 +145,7 @@ const WorkerAdHistory = Schema.Union([
 
 const ScanCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 export const WorkerScanProgress = Schema.Struct({
+  communityPeerCheck: Schema.optionalKey(Schema.Literal(true)),
   target: Schema.optionalKey(
     Schema.Struct({
       domain: Schema.String.check(Schema.isMaxLength(253)),

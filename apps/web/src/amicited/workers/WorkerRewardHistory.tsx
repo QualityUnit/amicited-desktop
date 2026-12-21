@@ -55,6 +55,7 @@ export function WorkerRewardHistory({
   }
   const rewardByAssignment = new Map<string, WorkerReward>();
   for (const reward of snapshot.earnings?.history ?? []) {
+    if (taskByAssignment.get(reward.assignmentId)?.scan?.communityPeerCheck) continue;
     if (!rewardByAssignment.has(reward.assignmentId))
       rewardByAssignment.set(reward.assignmentId, reward);
   }
@@ -317,6 +318,8 @@ function RewardRow({
             <p className="font-medium">{formatCredits(reward.credits)} credits</p>
             <p className="text-muted-foreground">{rewardStatuses[reward.status]}</p>
           </>
+        ) : scan?.communityPeerCheck ? (
+          <span className="text-muted-foreground">Unpaid check</span>
         ) : task?.community && task.status === "completed" && scan?.outcome === "complete" ? (
           <span className="text-muted-foreground">Pending verification</span>
         ) : (

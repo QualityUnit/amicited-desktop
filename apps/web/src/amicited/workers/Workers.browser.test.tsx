@@ -631,6 +631,18 @@ it("shows partner scan progress, then keeps its outcome in the waiting slot and 
   });
   await screen.rerender(<WorkerFooter controller={controller(submitted)} />);
   await expect.element(history.getByText("Pending verification")).toBeVisible();
+  const unpaid = snapshot({
+    ...submitted,
+    history: [
+      {
+        ...submitted.history[0]!,
+        scan: { ...scan, communityPeerCheck: true, outcome: "complete" },
+      },
+    ],
+  });
+  await screen.rerender(<WorkerFooter controller={controller(unpaid)} />);
+  await expect.element(history.getByText("Pending verification")).not.toBeInTheDocument();
+  await expect.element(history.getByText("Unpaid check")).toBeVisible();
   await expect.element(slot).toBeVisible();
   const narrow = slots.element() as HTMLElement;
   narrow.style.width = "320px";

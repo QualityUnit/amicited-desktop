@@ -1126,6 +1126,116 @@ describe("desktop worker policy and queue", () => {
     },
   );
 
+  it.each(["submit", "revoke"])(
+    "keeps unpaid public checks bound to community consent through recovery and %s",
+    async (action) => {
+      const peer = (sequence: number): WorkerAssignment => ({
+        ...assignment(1, sequence),
+        task_id: id(sequence),
+        kind: "website.discover_external_links",
+        peer_check: true,
+        community_peer_check: true,
+        estimated_reward_credits: 0,
+        input: {
+          url: "https://example.com/public",
+          html: "",
+          viewer_allowed: false,
+          scan: { etag: null, last_modified: null },
+        },
+      });
+      const job = peer(1);
+      const result = { scan_status: "complete", links: [], download_bytes: 12 } as const;
+      const execute = vi.fn<WorkerBrowser["execute"]>(async () => result);
+      const h = harness({ execute, exchange: async () => exchangeResponse(job) });
+      const personal = {
+        ...defaultWorkerSettings,
+        personal: true,
+        community: false,
+        categories: [job.kind],
+      };
+      await startPersonal(h.runtime);
+      await h.runtime.update(personal);
+      await h.runtime.tick();
+      expect(h.requests[0]?.data).not.toHaveProperty("community_peer_checks_enabled");
+      expect(execute).not.toHaveBeenCalled();
+      await h.runtime.update({ ...personal, community: true, personal: false });
+      h.setExchange(async () =>
+        exchangeResponse(
+          { ...peer(2), task_id: id(90) },
+          { ...peer(3), peer_check: false },
+          { ...peer(4), estimated_reward_credits: 0.001 },
+          { ...peer(5), community_peer_check: false },
+          { ...peer(6), version: 2 },
+          { ...peer(7), kind: "website.extract_content" },
+          { ...peer(8), input: { ...job.input, viewer_allowed: true } },
+          { ...peer(9), input: { ...job.input, html: "x" } },
+        ),
+      );
+      await h.runtime.tick();
+      expect(execute).not.toHaveBeenCalled();
+      h.setExchange(async () =>
+        exchangeResponse(
+          ...[
+            { headers: { "X-Auth": "x" } },
+            { scan: { etag: "cached" } },
+            { url: "https://127.0.0.1/" },
+            { url: "https://example.com/a?email=private" },
+            { url: "https://example.com/#private" },
+            { url: "http://example.org/" },
+            { url: "https://example.com/%74oken/abcd" },
+          ].map((patch, index) => ({ ...peer(10 + index), input: { ...job.input, ...patch } })),
+          peer(17),
+        ),
+      );
+      await h.runtime.tick();
+      await h.waitFor((s) => s.workers[0]?.step === "submitting");
+      const exchanges = h.requests.filter(({ path }) => path === "exchange");
+      expect(exchanges).toHaveLength(3);
+      expect(exchanges[1]?.data).toMatchObject({
+        community_peer_checks_enabled: true,
+        releases: [id(1)],
+      });
+      expect(exchanges[1]?.data).not.toHaveProperty("partner_peer_checks_enabled");
+      expect(execute).toHaveBeenCalledOnce();
+      expect(execute.mock.calls[0]?.[0].assignment_id).toBe(id(17));
+      const state = decodeWorkerState(h.state()).state;
+      const pending = state.pending[0]!;
+      expect(pending).toMatchObject({
+        assignment: { community: true },
+        scan: { communityPeerCheck: true },
+      });
+      expect(
+        decodeWorkerState({
+          ...state,
+          pending: [{ ...pending, assignment: { ...pending.assignment, community: false } }],
+        }).state.pending,
+      ).toEqual([]);
+      await h.runtime.dispose();
+      const restarted = harness({
+        state,
+        exchange: async () => ({
+          ...exchangeResponse(),
+          acknowledgements: [{ assignment_id: id(17), status: "accepted" }],
+        }),
+      });
+      await restarted.runtime.refreshAccount();
+      await restarted.runtime.sampleHost();
+      if (action === "revoke") await restarted.runtime.update(personal);
+      await restarted.runtime.tick();
+      expect(restarted.requests.find(({ path }) => path === "exchange")?.data).toMatchObject(
+        action === "revoke"
+          ? { submissions: [], releases: [id(17)] }
+          : { submissions: [{ assignment_id: id(17), result }] },
+      );
+      expect(restarted.runtime.snapshot().history[0]).toMatchObject({
+        community: true,
+        scan: { communityPeerCheck: true },
+        status: action === "revoke" ? "cancelled" : "completed",
+      });
+      await restarted.runtime.dispose();
+    },
+  );
+
   it("opts into peer checks only with personal scans and submits fresh public pages in the next exchange", async () => {
     const peer: WorkerAssignment = {
       ...assignment(1),

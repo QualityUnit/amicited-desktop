@@ -16,6 +16,7 @@ import {
   WorkerKind,
 } from "@amicited/cloud-client/workers";
 import * as Schema from "effect/Schema";
+import { parse as parseDomain } from "tldts";
 
 export interface MetaWorkerProfile {
   readonly digest: string;
@@ -211,6 +212,7 @@ export const WorkerAssignment = Schema.Struct({
   version: Schema.Literals([1, 2, 3, 4, 5, 6, 7, 8]),
   estimated_reward_credits: Schema.optionalKey(Credits),
   peer_check: Schema.optionalKey(Schema.Boolean),
+  community_peer_check: Schema.optionalKey(Schema.Boolean),
   expires_at: Schema.String,
   input: Schema.Struct({
     url: bounded(4096),
@@ -222,6 +224,11 @@ export const WorkerAssignment = Schema.Struct({
     scan: Schema.optionalKey(Schema.NullOr(ScanInput)),
   }),
 }).check(
+  Schema.makeFilter(({ peer_check, community_peer_check, task_id, assignment_id }) =>
+    community_peer_check
+      ? peer_check === true && task_id === assignment_id
+      : task_id !== assignment_id,
+  ),
   Schema.makeFilter(
     ({ peer_check, kind, version, estimated_reward_credits }) =>
       !peer_check ||
@@ -285,10 +292,37 @@ export const WorkerAssignment = Schema.Struct({
 );
 export type WorkerAssignment = typeof WorkerAssignment.Type;
 
+function publicCheckUrl(url: URL, raw: string) {
+  if (
+    !raw.startsWith(`https://${url.hostname}/`) ||
+    /[\s\\\u0000-\u001f\u007f]/.test(raw) ||
+    !parseDomain(url.hostname).isIcann ||
+    raw.length > 2048
+  )
+    return false;
+  try {
+    const path = decodeURIComponent(url.pathname).normalize("NFKC");
+    return (
+      /^[\p{L}\p{N}_./~ -]*$/u.test(path) &&
+      !/(?:^|\/)(?:private|invite|reset-password|magic-link|oauth|auth|login|sessions?|tokens?|secrets?)(?:\/|$)/i.test(
+        path,
+      ) &&
+      !/(?:[a-f0-9]{24,}|[a-z0-9_]{32,}|access[_-]token|refresh[_-]token|client[_-]secret|api[_-]key|(?:authorization|cookies?|password|passwd|sessionid|signature|credential|headers?)\/)/i.test(
+        `${url.hostname}${path}`,
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function validPartnerScan(assignment: WorkerAssignment) {
   const { input, estimated_reward_credits: reward } = assignment;
   if (
+    assignment.kind !== "website.discover_external_links" ||
     assignment.version !== 1 ||
+    (assignment.community_peer_check &&
+      (!assignment.peer_check || assignment.task_id !== assignment.assignment_id)) ||
     !input.scan ||
     input.viewer_allowed !== false ||
     input.html !== "" ||
@@ -311,7 +345,8 @@ export function validPartnerScan(assignment: WorkerAssignment) {
     !url.password &&
     !url.port &&
     !input.url.includes("?") &&
-    !input.url.includes("#")
+    !input.url.includes("#") &&
+    (!assignment.community_peer_check || publicCheckUrl(url, input.url))
   );
 }
 
