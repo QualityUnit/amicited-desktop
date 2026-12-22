@@ -181,9 +181,10 @@ it("submits a supported search country and opens matching non-US creative links"
     .not.toBeInTheDocument();
   await page.getByRole("option", { name: "France", exact: true }).click();
   await platform.click();
-  await expect
-    .element(page.getByRole("option", { name: "LinkedIn", exact: true }))
-    .toHaveAttribute("aria-disabled", "true");
+  await page.getByRole("option", { name: "LinkedIn", exact: true }).click();
+  await expect.element(platform).toHaveTextContent("LinkedIn");
+  await expect.element(country).toHaveTextContent("France");
+  await platform.click();
   await page.getByRole("option", { name: "Google", exact: true }).click();
 
   await screen.getByRole("textbox", { name: "Advertiser or website" }).fill("airbnb.com");
