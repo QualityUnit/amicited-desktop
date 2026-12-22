@@ -63,6 +63,7 @@ export async function adBrowserRequest(
   allowed: (url: string, body?: object) => boolean,
   accept = "application/json",
   retry?: RetryAfter,
+  limits = { requests: MAX_REQUESTS, bytes: MAX_RESPONSE_BYTES },
 ): Promise<AdRequest> {
   const session = await page.context().newCDPSession(page);
   const cdpOptions = { signal, timeout: 12_000 };
@@ -81,11 +82,11 @@ export async function adBrowserRequest(
     const header = (name: string) =>
       headers.find((entry) => entry.name.toLowerCase() === name)?.value;
     const { requestId, responseStatusCode: status } = event;
+    if (status === 429) retry?.(header("retry-after"));
     await budget.charge(
       headers.reduce((size, { name, value }) => size + byteLength(name) + byteLength(value) + 4, 4),
       "download",
     );
-    if (status === 429) retry?.(header("retry-after"));
     if (status === 403) throw new AdAccessDeniedError();
     if (
       status !== 200 ||
@@ -96,11 +97,12 @@ export async function adBrowserRequest(
       throw new Error("The ad library response is unavailable.");
     }
     const length = Number(header("content-length"));
-    if (Number.isFinite(length) && length > MAX_RESPONSE_BYTES - total)
+    if (Number.isFinite(length) && length > Math.min(MAX_RESPONSE_BYTES, limits.bytes - total))
       throw new Error("The ad library response exceeds the download limit.");
     const { stream } = await send("Fetch.takeResponseBodyAsStream", { requestId }, cdpOptions);
     const decoder = new TextDecoder("utf-8", { fatal: true });
     const output: string[] = [];
+    let received = 0;
     try {
       while (true) {
         const { data, base64Encoded, eof } = await send(
@@ -113,9 +115,10 @@ export async function adBrowserRequest(
         );
         const chunk = NodeBuffer.Buffer.from(data, base64Encoded ? "base64" : "utf8");
         if (chunk.length > 0) {
+          received += chunk.length;
           total += chunk.length;
           await budget.charge(chunk.length, "download");
-          if (total > MAX_RESPONSE_BYTES)
+          if (received > MAX_RESPONSE_BYTES || total > limits.bytes)
             throw new Error("The ad library response exceeds the download limit.");
           output.push(decoder.decode(chunk, { stream: true }));
         }
@@ -180,6 +183,8 @@ export async function adBrowserRequest(
           ),
         "upload",
       );
+      signal.throwIfAborted();
+      if (current !== nav) throw new Error("The ad library navigation has expired.");
       await send(
         "Fetch.continueRequest",
         {
@@ -240,7 +245,7 @@ export async function adBrowserRequest(
 
   return async (url, body) => {
     signal.throwIfAborted();
-    if (current || requests >= MAX_REQUESTS || url.length > 4096 || !allowed(url, body))
+    if (current || requests >= limits.requests || url.length > 4096 || !allowed(url, body))
       throw new Error("The ad library request is outside the permitted limits.");
     const data = body === undefined ? undefined : JSON.stringify(body);
     if (data !== undefined && byteLength(data) > MAX_POST_BYTES)

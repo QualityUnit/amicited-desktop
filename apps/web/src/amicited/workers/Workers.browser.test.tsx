@@ -92,6 +92,8 @@ function controller(
     canRun: true,
     canUpdate: true,
     canReview: true,
+    canFrame: true,
+    frame: vi.fn(async () => null),
     canInstallBrowser: true,
     installBrowser: vi.fn(async () => true),
     update: vi.fn(async () => true),
@@ -850,4 +852,37 @@ it("shows every task type enabled on first setup and saves individual changes", 
   await expect.element(partner).toBeChecked();
   await expect.element(partner).not.toHaveAttribute("aria-describedby");
   await expect.element(group.getByText(/No second desktop is needed/)).not.toBeInTheDocument();
+});
+
+it("opens only the requested browser and closes when its assignment changes", async () => {
+  const frame = vi.fn(
+    async () =>
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  );
+  const workers = (assignmentId: string) =>
+    controller(
+      snapshot({
+        running: true,
+        status: "active",
+        workers: [task(1, { viewerAllowed: false }), task(2, { assignmentId, step: "rendering" })],
+      }),
+      { frame },
+    );
+  await using screen = await render(<WorkersPanel controller={workers("current")} />);
+  await expect
+    .element(screen.getByRole("button", { name: "View Worker 1 browser" }))
+    .not.toBeInTheDocument();
+  expect(frame).not.toHaveBeenCalled();
+  const button = screen.getByRole("button", { name: "View Worker 2 browser" });
+  await button.click();
+  const image = page.getByRole("img", { name: "Worker 2 browser" });
+  await expect.element(image).toBeVisible();
+  expect(frame).toHaveBeenCalledWith(2, "current");
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await expect.element(image).not.toBeInTheDocument();
+  await button.click();
+  await expect.element(image).toBeVisible();
+  await screen.rerender(<WorkersPanel controller={workers("next")} />);
+  await expect.element(image).not.toBeInTheDocument();
+  expect(frame).not.toHaveBeenCalledWith(2, "next");
 });

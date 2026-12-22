@@ -1,5 +1,8 @@
 import { publicAdCreativeImage } from "@amicited/cloud-client/adLibrary";
+import { isAdCountry } from "@amicited/cloud-client/adCountry";
 import { parse, type DefaultTreeAdapterTypes as Html } from "parse5";
+
+import { isAdAccessDenied } from "./AdBrowser.ts";
 
 import {
   ad,
@@ -18,16 +21,34 @@ const linkedinSearchPath = "/ad-library/search";
 const linkedinDetail = /^\/ad-library\/detail\/([1-9]\d{0,19})$/;
 const linkedinCardLabel = /^(.+), ([^,]{1,64}), View details$/i;
 const ignoredTags = new Set(["script", "style", "template", "noscript", "iframe"]);
+const MAX_LINKEDIN_DETAILS = 24;
+const MAX_LINKEDIN_COPY = 4096;
+type LinkedinFilter = "accountOwner" | "keyword";
 
-const linkedinSearch = (filter: "accountOwner" | "keyword", term: string) =>
-  target(linkedinOrigin, linkedinSearchPath, { [filter]: term });
+const linkedinSearch = (filter: LinkedinFilter, term: string, country?: string) =>
+  target(linkedinOrigin, linkedinSearchPath, {
+    [filter]: term,
+    ...(country ? { countries: country } : {}),
+  });
 
-export function isMarketAdRequestAllowed(platform: string, url: string, body?: object): boolean {
-  if (platform !== "linkedin" || body !== undefined) return false;
+export function isMarketAdRequestAllowed(
+  platform: string,
+  url: string,
+  body?: object,
+  country?: string,
+): boolean {
+  if (
+    platform !== "linkedin" ||
+    body !== undefined ||
+    (country !== undefined && !isAdCountry(country))
+  )
+    return false;
   const parsed = parseHttps(url);
+  if (parsed?.origin === linkedinOrigin && linkedinDetail.test(parsed.pathname))
+    return url === target(linkedinOrigin, parsed.pathname);
   return (["accountOwner", "keyword"] as const).some((filter) => {
     const term = parsed?.searchParams.get(filter);
-    return validTerm(term) && url === linkedinSearch(filter, term);
+    return validTerm(term) && url === linkedinSearch(filter, term, country);
   });
 }
 
@@ -85,86 +106,183 @@ function linkedinImage(preview: Html.Element) {
   return null;
 }
 
-function linkedinCreative(card: Html.Element, terms: readonly string[], keyword: boolean) {
-  const nodes = [...visibleNodes(card)].filter((node): node is Html.Element => "tagName" in node);
-  const preview = nodes.find((node) => hasClass(node, "base-ad-preview-card"));
-  const detail = nodes.filter(
+function elements(root: Html.Node, includeAriaHidden = false) {
+  return [...visibleNodes(root, includeAriaHidden)].filter(
+    (node): node is Html.Element => "tagName" in node,
+  );
+}
+
+function linkedinCopy(preview: Html.Element) {
+  const nodes = elements(preview, true);
+  const article = nodes.find(
+    (node) =>
+      attribute(node, "data-tracking-control-name") === "ad_library_ad_preview_article_content",
+  );
+  const titles = [
+    ...nodes.filter((node) => node.tagName === "h2"),
+    ...(article
+      ? elements(article).filter(
+          (node) => node.tagName === "span" && hasClass(node, "font-semibold"),
+        )
+      : []),
+    ...nodes.filter(
+      (node) =>
+        attribute(node, "data-tracking-control-name") ===
+        "ad_library_ad_preview_carousel_item_title",
+    ),
+  ];
+  const title = titles.map((node) => nodeText(node, 256)).find(Boolean) ?? "";
+  const commentary = nodes.find((node) => hasClass(node, "commentary__content"));
+  const text = commentary ? nodeText(commentary, MAX_LINKEDIN_COPY) : "";
+  return { title, text, image_url: linkedinImage(preview) };
+}
+
+function linkedinCreative(card: Html.Element, country?: string) {
+  const previews = elements(card).filter((node) => hasClass(node, "base-ad-preview-card"));
+  if (previews.length !== 1) return null;
+  const preview = previews[0]!;
+  const detail = elements(preview).filter(
     (node) =>
       node.tagName === "a" &&
       attribute(node, "data-tracking-control-name") === "ad_library_view_ad_detail",
   );
-  if (!preview || detail.length !== 1) return null;
+  if (detail.length !== 1) return null;
   const label = linkedinCardLabel.exec(field(attribute(preview, "aria-label"), 512));
   const advertiser = field(label?.[1]);
   const format = field(label?.[2], 64);
   const link = parseHttps(attribute(detail[0]!, "href"), linkedinOrigin);
   const creative = link?.origin === linkedinOrigin ? linkedinDetail.exec(link.pathname) : null;
   if (!creative || !advertiser || !format) return null;
-  const headline = nodes.find((node) => node.tagName === "h2");
-  const copy = nodes.find((node) => hasClass(node, "commentary__content"));
-  const title = headline ? nodeText(headline, 256) : "";
-  const text = copy ? nodeText(copy, 1024) : "";
-  const fields = keyword ? [advertiser, title, text] : [advertiser];
-  const matches = fields.some((value) => {
-    const fieldWords = new Set(words(value).split(" "));
-    return terms.every((term) => fieldWords.has(term));
-  });
-  if (!matches) return null;
-  return ad({
-    platform: "linkedin",
-    ad_id: creative[1]!,
+  const copy = linkedinCopy(preview);
+  return {
+    ...copy,
     advertiser,
-    title: title || `${advertiser} ${format}`.slice(0, 256),
-    text: text || null,
     format,
+    ad_id: creative[1]!,
+    country: country ?? null,
     source_url: target(linkedinOrigin, creative[0]),
-    image_url: linkedinImage(preview),
-  });
+  };
 }
 
 async function linkedinPage(
   request: ProviderRequest,
   term: string,
-  filter: "accountOwner" | "keyword",
+  filter: LinkedinFilter,
+  country?: string,
 ) {
-  const raw = await request(linkedinSearch(filter, term));
+  const raw = await request(linkedinSearch(filter, term, country));
   if (raw.length > 1_500_000) return incomplete();
-  const terms = words(term).split(" ");
-  const results = new Map<string, AdRecord>();
+  const document = parse(raw);
+  const results = new Map<string, NonNullable<ReturnType<typeof linkedinCreative>>>();
   let cards = false;
-  let search = false;
+  let search: Html.Element | undefined;
   let empty = false;
-  for (const node of visibleNodes(parse(raw))) {
+  for (const node of visibleNodes(document)) {
     if (!("tagName" in node)) continue;
-    if (node.tagName === "form" && attribute(node, "action") === linkedinSearchPath) search = true;
+    if (node.tagName === "form" && attribute(node, "action") === linkedinSearchPath) search = node;
     if (["h1", "h2", "h3"].includes(node.tagName) && /^No results found$/i.test(nodeText(node, 80)))
       empty = true;
     if (!hasClass(node, "ad-preview")) continue;
     cards = true;
     if (results.size >= MAX_AD_DISCOVERY_RESULTS) continue;
-    const creative = linkedinCreative(node, terms, filter === "keyword");
+    const creative = linkedinCreative(node, country);
     if (creative) results.set(creative.ad_id, creative);
   }
   if (!search || (!cards && !empty)) return incomplete();
-  return { ads: [...results.values()], empty: empty && !cards };
+  const controls = elements(search, true).filter((node) => node.tagName === "input");
+  if (country) {
+    const selected = new Set(
+      controls
+        .filter(
+          (node) =>
+            attribute(node, "name") === "countries" && attribute(node, "checked") !== undefined,
+        )
+        .map((node) => attribute(node, "value")),
+    );
+    if (selected.size !== 1 || !selected.has(country)) return incomplete();
+  }
+  const nativeKeyword =
+    filter === "keyword" &&
+    controls.some(
+      (node) => attribute(node, "name") === "keyword" && attribute(node, "value") === term,
+    ) &&
+    canonicalLinkedinPage(document) === linkedinSearch(filter, term, country);
+  return { candidates: [...results.values()], empty: empty && !cards, nativeKeyword };
+}
+
+function canonicalLinkedinPage(document: Html.Document) {
+  const canonicals = elements(document).filter(
+    (node) => node.tagName === "link" && attribute(node, "rel") === "canonical",
+  );
+  return canonicals.length === 1
+    ? parseHttps(attribute(canonicals[0]!, "href"), linkedinOrigin)?.href
+    : undefined;
+}
+
+function linkedinDetailCopy(raw: string, url: string) {
+  if (raw.length > 1_500_000) return null;
+  const document = parse(raw);
+  if (canonicalLinkedinPage(document) !== url) return null;
+  const main = elements(document).filter((node) => node.tagName === "main");
+  if (main.length !== 1) return null;
+  const previews = elements(main[0]!).filter((node) => hasClass(node, "base-ad-preview-card"));
+  return previews.length === 1 ? linkedinCopy(previews[0]!) : null;
 }
 
 export async function linkedin(
   request: ProviderRequest,
   term: string,
   domain: string | null,
+  country?: string,
 ): Promise<AdRecord[]> {
-  if (domain) return incomplete();
-  const { ads } = await linkedinPage(request, term, "accountOwner");
-  const keywords = await linkedinPage(request, term, "keyword").catch((error: unknown) => {
-    if (!ads.length) throw error;
-    return undefined;
-  });
-  const combined = new Map(ads.map((creative) => [creative.ad_id, creative]));
-  for (const creative of keywords?.ads ?? []) {
-    if (!combined.has(creative.ad_id)) combined.set(creative.ad_id, creative);
+  if (domain || (country !== undefined && !isAdCountry(country))) return incomplete();
+  const terms = words(term).split(" ");
+  let remaining = MAX_LINKEDIN_DETAILS;
+  let denied = false;
+  const findAds = async (filter: LinkedinFilter) => {
+    const { candidates, empty, nativeKeyword } = await linkedinPage(request, term, filter, country);
+    const ads: AdRecord[] = [];
+    const matches = (value: string) => {
+      const fieldWords = new Set(words(value).split(" "));
+      return terms.every((part) => fieldWords.has(part));
+    };
+    for (const candidate of candidates) {
+      let { title, text, image_url } = candidate;
+      const advertiserMatches = matches(candidate.advertiser);
+      if (filter === "accountOwner" && !advertiserMatches) continue;
+      if (remaining > 0 && !denied && (!text || /(?:…|\.{3})$/u.test(text) || !image_url)) {
+        remaining--;
+        try {
+          const detail = linkedinDetailCopy(
+            await request(candidate.source_url),
+            candidate.source_url,
+          );
+          title = detail?.title || title;
+          text = detail?.text || text;
+          image_url = detail?.image_url ?? image_url;
+        } catch (error) {
+          denied = isAdAccessDenied(error);
+        }
+      }
+      if (!nativeKeyword && !advertiserMatches && !matches(title) && !matches(text)) continue;
+      ads.push(
+        ad({
+          ...candidate,
+          platform: "linkedin",
+          title: title || candidate.advertiser,
+          text: text || null,
+          image_url,
+        }),
+      );
+    }
+    return { ads, empty };
+  };
+  const keyword = await findAds("keyword");
+  if (keyword.ads.length) return keyword.ads;
+  if (denied) return incomplete();
+  const advertiser = await findAds("accountOwner");
+  if (advertiser.ads.length || keyword.empty) {
+    return advertiser.ads;
   }
-  return combined.size || keywords?.empty
-    ? [...combined.values()].slice(0, MAX_AD_DISCOVERY_RESULTS)
-    : incomplete();
+  return incomplete();
 }

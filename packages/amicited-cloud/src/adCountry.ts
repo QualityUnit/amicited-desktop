@@ -29,6 +29,7 @@ export function supportsAdCountry(platform: string, value: unknown): value is st
   return (
     platform === "meta" ||
     platform === "google" ||
+    platform === "linkedin" ||
     ((platform === "apple" || platform === "pinterest") && europeanUnion.has(value))
   );
 }

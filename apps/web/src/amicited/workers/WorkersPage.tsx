@@ -204,6 +204,7 @@ export function WorkersPanel({ controller }: { controller: WorkersController }) 
               <WorkerRow
                 key={row.slot}
                 row={row}
+                frame={controller.canFrame ? controller.frame : undefined}
                 snapshot={snapshot}
                 offline={offline}
                 lastScan={lastScans.get(row.slot)}

@@ -77,11 +77,13 @@ export async function discoverAds(
   if (domainCandidate && !domainCandidate.domain) return { ads: [], unavailable: true };
   let count = 0;
   let length = 0;
+  const maximumBytes = platform === "linkedin" ? 8_000_000 : 1_500_000;
   let pending = Promise.resolve();
   const guarded: ProviderRequest = (url, body) => {
     const call = pending.then(async () => {
       if (
-        ++count > 5 ||
+        ++count > (platform === "linkedin" ? 26 : 5) ||
+        length >= maximumBytes ||
         !isAdRequestAllowed(
           platform,
           url,
@@ -96,8 +98,9 @@ export async function discoverAds(
       )
         return incomplete();
       const raw = await request(url, body);
-      length += NodeBuffer.Buffer.byteLength(raw, "utf8");
-      if (length > 1_500_000) return incomplete();
+      const size = NodeBuffer.Buffer.byteLength(raw, "utf8");
+      length += size;
+      if (size > 1_500_000 || length > maximumBytes) return incomplete();
       return raw;
     });
     pending = call.then(
@@ -131,6 +134,7 @@ export async function discoverAds(
       );
     const response = await (platform === "google" ||
     platform === "apple" ||
+    platform === "linkedin" ||
     platform === "pinterest"
       ? providers[platform](guarded, term, domain, country)
       : providers[platform as keyof typeof providers](guarded, term, domain));

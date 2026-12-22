@@ -80,6 +80,8 @@ function controller(): WorkersController {
     canRun: true,
     canUpdate: true,
     canReview: true,
+    canFrame: true,
+    frame: vi.fn(async () => null),
     canInstallBrowser: true,
     run: async () => true,
     update: async () => true,

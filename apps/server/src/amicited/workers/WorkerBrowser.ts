@@ -14,6 +14,7 @@ import type { BrowserContext, Page } from "playwright-core";
 
 import { adBrowserRequest, escapeAdPreview } from "./AdBrowser.ts";
 import { discoverAds, isAdRequestAllowed } from "./AdProviders.ts";
+import { paths } from "./AdProviderData.ts";
 import { googleBrowserRequest } from "./GoogleBrowser.ts";
 import { metaBrowser, type OpenMetaWorkerPage } from "./MetaBrowser.ts";
 import { microsoftBrowserSearch } from "./MicrosoftBrowser.ts";
@@ -106,7 +107,7 @@ export const workerBrowser = (
   return {
     execute(assignment, signal, report, budget, profile) {
       const run = (retry?: RetryAfter) =>
-        browserAttempt(openContext, openMetaPage, retry).execute(
+        browserAttempt(openContext, pacing, openMetaPage, retry).execute(
           assignment,
           signal,
           report,
@@ -114,7 +115,8 @@ export const workerBrowser = (
           profile,
         );
       const platform = assignment.input.discovery?.platform;
-      return assignment.kind === "ads.discover" && platform
+      return assignment.kind === "ads.discover" &&
+        (platform === "meta" || platform === "microsoft" || platform === "google")
         ? pacing.run(platform, signal, run)
         : run();
     },
@@ -123,6 +125,7 @@ export const workerBrowser = (
 
 const browserAttempt = (
   openContext: (render?: "google") => Promise<BrowserContext>,
+  pacing: AdSearchPacing,
   openMetaPage?: OpenMetaWorkerPage,
   retry?: RetryAfter,
 ): WorkerBrowser => ({
@@ -140,8 +143,12 @@ const browserAttempt = (
         !discovery ||
         html !== "" ||
         (assignment.estimated_reward_credits ?? 0) > 0 ||
-        (assignment.version >= 3 && assignment.version <= 7) !==
+        ((assignment.version >= 3 && assignment.version <= 7) ||
+          ((assignment.version === 9 || assignment.version === 10) &&
+            discovery.platform === "linkedin")) !==
           (discovery.country !== undefined) ||
+        ((assignment.version === 9 || assignment.version === 10) &&
+          discovery.platform !== "linkedin") ||
         (assignment.version === 7
           ? !isMetaActiveRange(discovery.active_from, discovery.active_until)
           : discovery.active_from !== undefined || discovery.active_until !== undefined) ||
@@ -222,7 +229,10 @@ const browserAttempt = (
         },
       };
       if (kind === "ads.discover" && discovery) {
-        const discoverySignal = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
+        const discoverySignal =
+          renderMicrosoft || renderGoogle
+            ? AbortSignal.any([signal, AbortSignal.timeout(45_000)])
+            : signal;
         report("rendering");
         let result: AdDiscoveryResult = { ads: [], unavailable: true };
         try {
@@ -238,6 +248,8 @@ const browserAttempt = (
             report("extracting");
             return decodeAdDiscoveryResult(result);
           }
+          let rateLimited: RetryAfter | undefined;
+          const retryRequest: RetryAfter = (header) => rateLimited?.(header);
           const request = renderGoogle
             ? await googleBrowserRequest(
                 page,
@@ -266,10 +278,29 @@ const browserAttempt = (
                 discovery.platform === "linkedin" || discovery.platform === "x"
                   ? "text/html"
                   : "application/json",
-                retry,
+                retryRequest,
+                discovery.platform === "linkedin" ? { requests: 26, bytes: 8_000_000 } : undefined,
               );
           const discovered = await discoverAds(discovery, async (url, body) => {
-            const response = await request(url, body);
+            const pathname = new URL(url).pathname;
+            const followup =
+              (discovery.platform === "pinterest" && pathname !== paths.pinterest) ||
+              (discovery.platform === "linkedin" && pathname.startsWith("/ad-library/detail/"));
+            const response = renderGoogle
+              ? await request(url, body)
+              : await pacing.run(
+                  discovery.platform,
+                  signal,
+                  async (retry) => {
+                    rateLimited = retry;
+                    try {
+                      return await request(url, body);
+                    } finally {
+                      rateLimited = undefined;
+                    }
+                  },
+                  followup,
+                );
             if (!renderGoogle) renderedUrl = page.url();
             report("extracting", viewerAllowed && !renderGoogle ? view : undefined);
             return response;

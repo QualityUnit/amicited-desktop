@@ -67,7 +67,7 @@ export function isAdRequestAllowed(
     return false;
   if (platform === "x") return rawUrl.length <= 4096 && isXAdRequestAllowed(rawUrl, body);
   if (platform === "linkedin")
-    return rawUrl.length <= 4096 && isMarketAdRequestAllowed(platform, rawUrl, body);
+    return rawUrl.length <= 4096 && isMarketAdRequestAllowed(platform, rawUrl, body, country);
   if (!Object.hasOwn(origins, platform) || rawUrl.length > 4096) return false;
   try {
     const url = new URL(rawUrl);

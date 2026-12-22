@@ -1257,7 +1257,7 @@ export class WorkerRuntime {
       capabilities: [...new Set(revision.categories)]
         .filter((kind) => kind !== "ads.discover" || revision.personal)
         .flatMap((kind) =>
-          (kind === "ads.discover" ? [1, 2, 3, 4, 5, 6, 7, 8] : [1]).map((version) => ({
+          (kind === "ads.discover" ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : [1]).map((version) => ({
             kind,
             version,
           })),
@@ -1475,7 +1475,7 @@ export class WorkerRuntime {
         assignmentId: assignment_id,
         step: "loading",
         startedAt,
-        viewerAllowed: !isScan && assignment.input.viewer_allowed === true,
+        viewerAllowed: false,
         ...(isScan
           ? {
               scan: {
@@ -1497,14 +1497,15 @@ export class WorkerRuntime {
     let lastDownloadReportAt = -Infinity;
     const report = (step: WorkerActivity["step"], view?: WorkerView) => {
       if (controller.signal.aborted || this.active.get(slot) !== active) return;
-      active.activity = { ...active.activity, step };
+      const allowed = !isScan && assignment.input.viewer_allowed === true && view !== undefined;
+      active.activity = { ...active.activity, step, viewerAllowed: allowed };
       if (active.activity.scan && downloadedBytes !== undefined) {
         active.activity = {
           ...active.activity,
           scan: { ...active.activity.scan, downloadedBytes },
         };
       }
-      if (!isScan && view) active.view = view;
+      if (allowed && view) active.view = view;
       else delete active.view;
       this.publish();
     };

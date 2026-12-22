@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import { expect, it, vi } from "vite-plus/test";
 
+import { discoverAds, isAdRequestAllowed } from "./AdProviders.ts";
 import { isMarketAdRequestAllowed, linkedin } from "./AdProvidersMarket.ts";
 import { workerBrowser } from "./WorkerBrowser.ts";
 
@@ -8,8 +9,100 @@ const origin = "https://www.linkedin.com";
 const searchUrl = `${origin}/ad-library/search`;
 const publicPage = (body: string) => `<form action="/ad-library/search"></form>${body}`;
 const emptyPage = publicPage("<h1>No results found</h1>");
+const scopedPage = (body: string, country = "US") =>
+  `<form id="search-form" action="/ad-library/search"><input form="search-form" name="countries" value="${country}" checked type="checkbox"></form>${body}`;
 const card = (id: number, advertiser: string, title: string, copy = "", preview = "") =>
   `<div class="ad-preview" data-creative-type="SPONSORED_STATUS_UPDATE"><div class="base-ad-preview-card" aria-label="${advertiser}, Single Image Ad, View details"><h2>${title}</h2><p class="commentary__content">${copy}</p>${preview}<a data-tracking-control-name="ad_library_view_ad_detail" href="/ad-library/detail/${id}">View details</a></div></div>`;
+
+it("keeps public LinkedIn previews and enriches only canonical details within the selected country", async () => {
+  const image = `https://media.licdn.com/dms/image/v2/D5610AQGep8eypl5oaQ/image-shrink_1280/B56aIwlk60KMAk-/0/1796111486934/Creative_Villa?e=1798192800&v=beta&t=${"a".repeat(43)}`;
+  const imageTag = `<img class="ad-preview__dynamic-dimensions-image" data-delayed-url="${image.replaceAll("&", "&amp;")}">`;
+  const copy = `Help desk reply ${"x".repeat(5000)}`;
+  const request = vi.fn(async (url: string) => {
+    if (url === `${searchUrl}?keyword=help+desk&countries=US`)
+      return scopedPage(
+        [
+          card(100, "Acme", "", "Help desk preview…").replace(
+            '<p class="commentary__content">Help desk preview…</p>',
+            '<div class="commentary__container" aria-hidden="true"><p class="commentary__content">Help desk preview…</p></div>',
+          ),
+          card(200, "Different company", "Other", "Preview omits the matching words…"),
+          card(300, "Other company", "Help desk preview", "Help desk complete", imageTag),
+        ].join(""),
+      );
+    if (url === `${origin}/ad-library/detail/100`)
+      return `<link rel="canonical" href="/ad-library/detail/100"><main><div class="base-ad-preview-card"><p class="commentary__content">${copy}</p>${imageTag}</div></main>`;
+    if (url === `${origin}/ad-library/detail/200`)
+      return `<link rel="canonical" href="/ad-library/detail/201"><main><div class="base-ad-preview-card"><p class="commentary__content">False help desk detail</p></div></main>`;
+    throw new Error("Unexpected request");
+  });
+  const result = await discoverAds(
+    { platform: "linkedin", query: "help desk", country: "US" },
+    request,
+  );
+  expect(result.unavailable).toBe(false);
+  expect(result.ads).toMatchObject([
+    { ad_id: "100", country: "US", image_url: image, text: copy.slice(0, 4096) },
+    { ad_id: "300", country: "US", image_url: image, text: "Help desk complete" },
+  ]);
+  expect(request.mock.calls.map(([url]) => url)).toEqual([
+    `${searchUrl}?keyword=help+desk&countries=US`,
+    `${origin}/ad-library/detail/100`,
+    `${origin}/ad-library/detail/200`,
+  ]);
+  expect(
+    isAdRequestAllowed("linkedin", `${searchUrl}?keyword=help+desk&countries=US`, undefined, "US"),
+  ).toBe(true);
+  expect(
+    isAdRequestAllowed("linkedin", `${searchUrl}?keyword=help+desk&countries=US`, undefined, "FR"),
+  ).toBe(false);
+  expect(isAdRequestAllowed("linkedin", `${origin}/ad-library/detail/100`, undefined, "US")).toBe(
+    true,
+  );
+  expect(
+    isAdRequestAllowed(
+      "linkedin",
+      `${origin}/ad-library/detail/100?url=https://evil.example`,
+      undefined,
+      "US",
+    ),
+  ).toBe(false);
+  const wrongCountry = vi.fn(async () => scopedPage(card(123, "Acme", "Acme"), "FR"));
+  await expect(linkedin(wrongCountry, "Acme", null, "US")).rejects.toThrow();
+  expect(wrongCountry).toHaveBeenCalledTimes(1);
+});
+
+it("keeps every native keyword result when detail requests fail and bounds those requests", async () => {
+  const search = `${searchUrl}?keyword=help+desk&countries=US`;
+  const request = vi.fn(async (url: string) => {
+    if (url !== search) throw new Error("Unavailable detail");
+    const previews = Array.from({ length: 28 }, (_, index) =>
+      card(
+        index + 1,
+        "Acme",
+        "",
+        "More about support…",
+        `<a data-tracking-control-name="ad_library_ad_preview_article_content"><span class="font-semibold">Support teams</span></a>`,
+      ),
+    ).join("");
+    return `<link rel="canonical" href="/ad-library/search?keyword=help+desk&amp;countries=US">${scopedPage(previews).replace("</form>", '<input name="keyword" value="help desk"></form>')}`;
+  });
+  const result = await discoverAds(
+    { platform: "linkedin", query: "help desk", country: "US" },
+    request,
+  );
+  expect(result.unavailable).toBe(false);
+  expect(result.ads).toHaveLength(28);
+  expect(result.ads[0]).toMatchObject({
+    title: "Support teams",
+    text: "More about support…",
+    country: "US",
+  });
+  expect(request.mock.calls.map(([url]) => url).filter((url) => url.startsWith(searchUrl))).toEqual(
+    [search],
+  );
+  expect(request.mock.calls.filter(([url]) => url.includes("/detail/"))).toHaveLength(24);
+});
 
 it("finds verified advertisers and canonical ids in the LinkedIn public search preview", async () => {
   const request = vi.fn(async (url: string) =>
@@ -41,8 +134,9 @@ it("finds verified advertisers and canonical ids in the LinkedIn public search p
     }),
   ]);
   expect(request.mock.calls).toEqual([
-    [`${searchUrl}?accountOwner=Acme`],
     [`${searchUrl}?keyword=Acme`],
+    [`${searchUrl}?accountOwner=Acme`],
+    [`${origin}/ad-library/detail/123`],
   ]);
 });
 
@@ -54,46 +148,50 @@ it("keeps only signed official images inside the accepted LinkedIn creative", as
   const image = `${host}${path}?${signature}`;
   const creative = (src: string) =>
     `<img class="ad-preview__dynamic-dimensions-image" data-delayed-url="${src.replaceAll("&", "&amp;")}">`;
-  const request = vi.fn(async () =>
-    publicPage(
-      [
-        card(
-          1,
-          "Acme",
-          "Verified creative",
-          "",
-          `<img class="hue-web-entity__image" data-delayed-url="${image.replaceAll("&", "&amp;")}"><div aria-hidden="true">${creative(image)}</div>`,
+  const request = vi.fn(async (url: string) =>
+    new URL(url).pathname !== "/ad-library/search"
+      ? ""
+      : publicPage(
+          [
+            card(
+              1,
+              "Acme",
+              "Verified creative",
+              "",
+              `<img class="hue-web-entity__image" data-delayed-url="${image.replaceAll("&", "&amp;")}"><div aria-hidden="true">${creative(image)}</div>`,
+            ),
+            card(
+              2,
+              "Acme",
+              "Logo alone",
+              "",
+              `<img data-delayed-url="${image.replaceAll("&", "&amp;")}">`,
+            ),
+            ...[
+              image.replace("media.licdn.com", "media.licdn.com.evil.example"),
+              image.replace("media.licdn.com", "media.licdn.com:443"),
+              image.replace("media.licdn.com", "user@media.licdn.com"),
+              image.replace("image-shrink_1280", "company-logo_100_100"),
+              image.replace("/0/", "/../0/"),
+              image + "&other=secret",
+              image + "#fragment",
+              image + String.fromCharCode(10),
+              image.replace(/t=.*/, "t=invalid"),
+            ].map((value, i) => card(i + 3, "Acme", "Invalid creative", "", creative(value))),
+          ].join(""),
         ),
-        card(
-          2,
-          "Acme",
-          "Logo alone",
-          "",
-          `<img data-delayed-url="${image.replaceAll("&", "&amp;")}">`,
-        ),
-        ...[
-          image.replace("media.licdn.com", "media.licdn.com.evil.example"),
-          image.replace("media.licdn.com", "media.licdn.com:443"),
-          image.replace("media.licdn.com", "user@media.licdn.com"),
-          image.replace("image-shrink_1280", "company-logo_100_100"),
-          image.replace("/0/", "/../0/"),
-          image + "&other=secret",
-          image + "#fragment",
-          image + String.fromCharCode(10),
-          image.replace(/t=.*/, "t=invalid"),
-        ].map((value, i) => card(i + 3, "Acme", "Invalid creative", "", creative(value))),
-      ].join(""),
-    ),
   );
   const ads = await linkedin(request, "Acme", null);
   expect(ads.map(({ image_url }) => image_url)).toEqual([
     image,
     ...Array<string | null>(10).fill(null),
   ]);
-  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls.filter(([url]) => url.startsWith(searchUrl))).toEqual([
+    [`${searchUrl}?keyword=Acme`],
+  ]);
 });
 
-it("falls back to public LinkedIn keyword search and requires complete query words inside one creative field", async () => {
+it("uses only the public LinkedIn keyword search when the previews contain matching words", async () => {
   const request = vi.fn(async (url: string) => {
     if (new URL(url).searchParams.has("accountOwner")) return emptyPage;
     return publicPage(
@@ -110,8 +208,7 @@ it("falls back to public LinkedIn keyword search and requires complete query wor
     "123",
     "124",
   ]);
-  expect(request.mock.calls).toEqual([
-    [`${searchUrl}?accountOwner=help+desk`],
+  expect(request.mock.calls.filter(([url]) => url.startsWith(searchUrl))).toEqual([
     [`${searchUrl}?keyword=help+desk`],
   ]);
 });
@@ -130,22 +227,31 @@ it("matches both whole words of a LinkedIn query within the same creative field"
         ),
   );
   expect((await linkedin(request, "helpdesk software", null)).map(({ ad_id }) => ad_id)).toEqual([
-    "129",
     "131",
   ]);
-  expect(request.mock.calls).toEqual([
-    [`${searchUrl}?accountOwner=helpdesk+software`],
+  expect(request.mock.calls.filter(([url]) => url.startsWith(searchUrl))).toEqual([
     [`${searchUrl}?keyword=helpdesk+software`],
   ]);
 });
 
-it("keeps verified LinkedIn advertiser records if the keyword request fails", async () => {
+it("falls back to verified LinkedIn advertiser previews and keeps their copy when detail fails", async () => {
   const request = vi.fn(async (url: string) => {
-    if (new URL(url).searchParams.has("keyword")) throw new Error("Unavailable");
-    return publicPage(card(123, "Acme", "Matching ad"));
+    if (new URL(url).searchParams.has("keyword")) return emptyPage;
+    if (new URL(url).searchParams.has("accountOwner"))
+      return publicPage(
+        card(129, "Fixique | Helpdesk Management Software", "Fixique public ad", "Preview…") +
+          card(130, "Helpdesks Management Software", "Unrelated ad"),
+      );
+    throw new Error("Unavailable");
   });
-  expect((await linkedin(request, "Acme", null)).map(({ ad_id }) => ad_id)).toEqual(["123"]);
-  expect(request).toHaveBeenCalledTimes(2);
+  expect(await linkedin(request, "helpdesk software", null)).toMatchObject([
+    { ad_id: "129", text: "Preview…", title: "Fixique public ad" },
+  ]);
+  expect(request.mock.calls).toEqual([
+    [`${searchUrl}?keyword=helpdesk+software`],
+    [`${searchUrl}?accountOwner=helpdesk+software`],
+    [`${origin}/ad-library/detail/129`],
+  ]);
 });
 
 it("distinguishes confirmed LinkedIn empty searches from access restrictions and unsupported domain evidence", async () => {
@@ -160,10 +266,11 @@ it("distinguishes confirmed LinkedIn empty searches from access restrictions and
   expect(page).not.toHaveBeenCalled();
 });
 
-it("allows only canonical LinkedIn public search GETs with one validated filter", () => {
+it("allows only canonical LinkedIn public searches and numeric creative detail GETs", () => {
   const supported = `${searchUrl}?accountOwner=help+desk`;
   expect(isMarketAdRequestAllowed("linkedin", supported)).toBe(true);
   expect(isMarketAdRequestAllowed("linkedin", `${searchUrl}?keyword=help+desk`)).toBe(true);
+  expect(isMarketAdRequestAllowed("linkedin", `${origin}/ad-library/detail/123`)).toBe(true);
   expect(isMarketAdRequestAllowed("linkedin", supported, {})).toBe(false);
   for (const url of [
     `${supported}&keyword=Acme`,
@@ -173,7 +280,10 @@ it("allows only canonical LinkedIn public search GETs with one validated filter"
     supported.replace("www.linkedin.com", "user@www.linkedin.com"),
     supported.replace("www.linkedin.com", "www.linkedin.com.example"),
     supported.replace("help+desk", "https%3A%2F%2F127.0.0.1"),
-    `${origin}/ad-library/detail/123`,
+    `${origin}/ad-library/detail/123/extra`,
+    `${origin}/ad-library/detail/123#fragment`,
+    `${origin}/ad-library/detail/0`,
+    `${origin}/ad-library/detail/123?trk=search`,
   ])
     expect(isMarketAdRequestAllowed("linkedin", url)).toBe(false);
 });

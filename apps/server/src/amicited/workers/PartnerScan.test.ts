@@ -142,6 +142,17 @@ it("scans only the assigned public page and returns complete, conditional, and b
     fixture.port = (site.address() as NodeNet.AddressInfo).port;
     for (const unsafe of [
       "http://127.1/secret",
+      "https://printer.corp/",
+      "https://router.home.arpa/",
+      "https://intranet.local/",
+      "https://8.8.8.8/",
+      "https://[2606:4700:4700::1111]/",
+      "http://168.63.129.16/",
+      "http://[64:ff9b::a83f:8110]/",
+      "http://[fec0::1]/",
+      "http://[::ffff:10.0.0.1]/",
+      "http://[fc00::1]/",
+      "http://[fe80::1]/",
       "http://[::ffff:127.0.0.1]/secret",
       "http://169.254.169.254/meta-data/",
       "http://someone@scan.example.com/page",

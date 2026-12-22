@@ -261,7 +261,7 @@ describe("desktop public ad discovery", () => {
       ["google", "EU"],
       ["apple", "US"],
       ["pinterest", "GB"],
-      ["linkedin", "FR"],
+      ["linkedin", "fr"],
     ]) {
       expect(
         await discoverAds({ platform: platform!, query: "Airbnb", country: country! }, rejected),

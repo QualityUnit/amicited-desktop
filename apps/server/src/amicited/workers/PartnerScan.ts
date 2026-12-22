@@ -304,7 +304,7 @@ export async function scanPartnerPage(
   });
   signal.throwIfAborted();
   const url = webUrl(rawUrl);
-  if (!url || url.href.length > 2048) return result("denied");
+  if (!url || url.href.length > 2048 || !partnerScanTarget(url.href)) return result("denied");
   const addresses = await checkedAddresses(url.hostname, operation).catch(() => undefined);
   signal.throwIfAborted();
   if (operation.aborted) return result("failed");

@@ -1,5 +1,5 @@
 const linkedinCreativeImage =
-  /^https:\/\/media[.]licdn[.]com\/dms\/image\/v2\/[A-Za-z0-9_-]{1,64}\/(?:image-shrink_[0-9]{2,4}(?:_[0-9]{2,4})?|feedshare-shrink_[0-9]{2,4}|feedshare-image-high-res|videocover-high|article-cover_image-shrink_[0-9]{2,4}_[0-9]{2,4})\/[A-Za-z0-9_-]{1,64}\/0\/[0-9]{13}(?:\/[A-Za-z0-9_-]{1,128})?[?]e=[0-9]{10}&v=beta&t=[A-Za-z0-9_-]{43}$/u;
+  /^https:\/\/media[.]licdn[.]com\/dms\/image\/(?:sync\/)?v2\/[A-Za-z0-9_-]{1,64}\/(?:articleshare-shrink_1280_800|image-shrink_[0-9]{2,4}(?:_[0-9]{2,4})?|feedshare-shrink_[0-9]{2,4}|feedshare-image-high-res|videocover-high|article-cover_image-shrink_[0-9]{2,4}_[0-9]{2,4})\/[A-Za-z0-9_-]{1,64}\/0\/[0-9]{13}(?:\/[A-Za-z0-9_-]{1,128})?[?]e=[0-9]{10}&v=beta&t=[A-Za-z0-9_-]{43}$/u;
 
 const metaImageHost =
   /^(?:scontent[.][a-z0-9-]{1,40}[.]fna[.]fbcdn[.]net|scontent(?:-[a-z0-9-]{1,40})?[.]xx[.]fbcdn[.]net)$/u;

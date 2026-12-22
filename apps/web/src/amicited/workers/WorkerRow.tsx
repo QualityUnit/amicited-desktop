@@ -29,6 +29,9 @@ import {
   type workerSlots,
 } from "./workerPresentation";
 
+import { WorkerBrowserButton } from "./WorkerBrowserButton";
+import type { WorkersController } from "./workerRpc";
+
 const states = {
   loading: [DownloadIcon, "Downloading", "bg-info/10 text-info-foreground"],
   rendering: [MonitorIcon, "Rendering", "bg-info/10 text-info-foreground"],
@@ -57,12 +60,14 @@ export function WorkerRow({
   offline,
   lastScan,
   hasToday,
+  frame,
 }: {
   row: ReturnType<typeof workerSlots>[number];
   snapshot: WorkerSnapshot;
   offline: boolean;
   lastScan: WorkerScanHistory | undefined;
   hasToday: boolean;
+  frame: WorkersController["frame"] | undefined;
 }) {
   const { slot, activity, earnedToday, earnedAllTime } = row;
   const stopped = ["failed", "paused", "blocked"].includes(snapshot.status);
@@ -174,6 +179,18 @@ export function WorkerRow({
         </TooltipTrigger>
         <TooltipPopup>{description}</TooltipPopup>
       </Tooltip>
+      {frame &&
+      snapshot.running &&
+      active?.viewerAllowed &&
+      active.assignmentId &&
+      active.step !== "submitting" ? (
+        <WorkerBrowserButton
+          key={active.assignmentId}
+          slot={slot}
+          assignmentId={active.assignmentId}
+          frame={frame}
+        />
+      ) : null}
       {showCredits ? (
         <span className="hidden shrink-0 border-l px-3 text-end text-xs leading-5 tabular-nums @lg/row:block">
           <span className="flex items-center justify-end gap-1 font-medium">

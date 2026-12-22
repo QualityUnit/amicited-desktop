@@ -95,7 +95,7 @@ export const AdRecord = Schema.Struct({
   advertiser: text(256),
   domain: optionalText(253),
   title: text(256),
-  text: optionalText(1024),
+  text: optionalText(4096),
   format: text(64),
   country: optionalText(64),
   first_seen: optionalText(40),
@@ -121,7 +121,11 @@ export const AdRecord = Schema.Struct({
   is_active: Schema.optionalKey(Schema.Boolean),
   cta_text: Schema.optionalKey(text(256)),
   link_url: Schema.optionalKey(text(2048)),
-});
+}).check(
+  Schema.makeFilter(
+    ({ platform, text }) => platform === "linkedin" || !text || text.length <= 1024,
+  ),
+);
 export type AdRecord = typeof AdRecord.Type;
 export { MAX_AD_DISCOVERY_RESULTS };
 
@@ -209,7 +213,7 @@ export const WorkerAssignment = Schema.Struct({
   task_id: Id,
   slot: Slot,
   kind: WorkerKind,
-  version: Schema.Literals([1, 2, 3, 4, 5, 6, 7, 8]),
+  version: Schema.Literals([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
   estimated_reward_credits: Schema.optionalKey(Credits),
   peer_check: Schema.optionalKey(Schema.Boolean),
   community_peer_check: Schema.optionalKey(Schema.Boolean),
@@ -259,6 +263,20 @@ export const WorkerAssignment = Schema.Struct({
         (discovery.search_mode === "advertiser") === (discovery.page_id !== undefined) &&
         discovery.exclude_ids === undefined &&
         estimated_reward_credits === 0
+      );
+    if (
+      version === 9 ||
+      version === 10 ||
+      (discovery?.platform === "linkedin" && discovery.country !== undefined)
+    )
+      return (
+        (version === 9 || version === 10) &&
+        kind === "ads.discover" &&
+        discovery?.platform === "linkedin" &&
+        supportsAdCountry(discovery.platform, discovery.country) &&
+        discovery.page_id === undefined &&
+        discovery.exclude_ids === undefined &&
+        (estimated_reward_credits ?? 0) === 0
       );
     if (version === 8 || discovery?.platform === "x")
       return (
