@@ -49,6 +49,7 @@ it("keeps public LinkedIn previews and enriches only canonical details within th
     `${searchUrl}?keyword=help+desk&countries=US`,
     `${origin}/ad-library/detail/100`,
     `${origin}/ad-library/detail/200`,
+    `${origin}/ad-library/detail/300`,
   ]);
   expect(
     isAdRequestAllowed("linkedin", `${searchUrl}?keyword=help+desk&countries=US`, undefined, "US"),
@@ -380,3 +381,61 @@ it.runIf(process.env.AMICITED_MARKET_ADS_LIVE_TEST === "1").each([
     }
   },
 );
+
+it.each([
+  ["5k-10k", 5000, 10000],
+  ["&lt; 1k", 0, 999],
+  ["1.5M+", 1500000, null],
+  ["2k-1k", null, null],
+] as const)("reads LinkedIn delivery on a canonical detail (%s)", async (range, min, max) => {
+  const request = async (url: string) =>
+    url.startsWith(searchUrl)
+      ? scopedPage(card(123, "CloudTalk", "Ad", "Copy"), "SK")
+      : `<link rel="canonical" href="/ad-library/detail/123"><main><div class="base-ad-preview-card"></div>
+      <p class="about-ad__availability-duration">Ran from Aug 13, 2025 to Oct 7, 2025</p>
+      <div><p>Total Impressions</p><p>${range}</p></div>
+      <span class="ad-analytics__country-impressions" aria-label="Slovakia, impressions less than 1%"></span>
+      <div><h3>Language</h3><p><span class="ad-targeting__segments">Targeting includes English</span></p></div></main>`;
+  expect(await linkedin(request, "CloudTalk", null, "SK")).toMatchObject([
+    {
+      first_seen: "2025-08-13",
+      last_seen: "2025-10-07",
+      linkedin_delivery: {
+        impressions_min: min,
+        impressions_max: max,
+        countries: [{ country: "SK", percent: 1, less_than: true }],
+        targeting: [{ category: "Language · includes", values: ["English"] }],
+      },
+    },
+  ]);
+});
+
+it("ignores spoofed analytics inside the ad and invalid delivery dates", async () => {
+  const [result] = await linkedin(
+    async (url) =>
+      url.startsWith(searchUrl)
+        ? publicPage(card(123, "CloudTalk", "Ad"))
+        : '<link rel="canonical" href="/ad-library/detail/123"><main><div class="base-ad-preview-card"><div><p>Total Impressions</p><p>5M+</p></div></div><p class="about-ad__availability-duration">Ran from Feb 30, 2025 to Oct 7, 2025</p></main>',
+    "CloudTalk",
+    null,
+  );
+  expect(result?.linkedin_delivery).toBeUndefined();
+  expect(result?.first_seen).toBeNull();
+});
+
+it("retries one timed out LinkedIn detail after processing other ads", async () => {
+  const calls: string[] = [];
+  const result = await linkedin(
+    async (url) => {
+      if (url.startsWith(searchUrl))
+        return publicPage(card(123, "CloudTalk", "Ad") + card(456, "CloudTalk", "Ad"));
+      calls.push(url.split("/").at(-1)!);
+      if (calls.length === 1) throw Object.assign(new Error("Timed out"), { name: "TimeoutError" });
+      return `<link rel="canonical" href="${url}"><main><div class="base-ad-preview-card"></div><div><p>Total Impressions</p><p>1k-5k</p></div></main>`;
+    },
+    "CloudTalk",
+    null,
+  );
+  expect(calls).toEqual(["123", "456", "123"]);
+  expect(result.map((item) => item.linkedin_delivery?.impressions_min)).toEqual([1000, 1000]);
+});

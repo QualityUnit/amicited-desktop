@@ -779,6 +779,9 @@ function CreativeImage({ src, thumbnail }: { src: string; thumbnail: boolean }) 
 }
 
 function CreativeDetails({ ad }: { ad: AdLibraryCreative }) {
+  const delivery = ad.platform === "linkedin" ? ad.linkedin_delivery : null;
+  const min = delivery?.impressions_min;
+  const max = delivery?.impressions_max;
   return (
     <article aria-label="Creative details" className="space-y-4 rounded-lg border p-4 text-sm">
       <div>
@@ -794,8 +797,18 @@ function CreativeDetails({ ad }: { ad: AdLibraryCreative }) {
           ["Format", ad.format],
           ["Website", ad.domain],
           ["Country", ad.country],
-          ["First seen", ad.first_seen],
-          ["Last seen", ad.last_seen],
+          [ad.platform === "linkedin" ? "First impression" : "First seen", ad.first_seen],
+          [
+            "Estimated lifetime impressions",
+            min == null
+              ? null
+              : max == null
+                ? min.toLocaleString() + "+"
+                : max === min
+                  ? min.toLocaleString()
+                  : min.toLocaleString() + "–" + max.toLocaleString(),
+          ],
+          [ad.platform === "linkedin" ? "Last impression" : "Last seen", ad.last_seen],
         ].map(
           ([label, value]) =>
             value && (

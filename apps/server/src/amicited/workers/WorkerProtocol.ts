@@ -1,5 +1,5 @@
 import { isAdCountry, supportsAdCountry } from "@amicited/cloud-client/adCountry";
-import { MAX_AD_DISCOVERY_RESULTS } from "@amicited/cloud-client/adLibrary";
+import { LinkedInDelivery, MAX_AD_DISCOVERY_RESULTS } from "@amicited/cloud-client/adLibrary";
 import {
   META_AGES,
   isMetaActiveRange,
@@ -98,6 +98,7 @@ export const AdRecord = Schema.Struct({
   text: optionalText(4096),
   format: text(64),
   country: optionalText(64),
+  linkedin_delivery: Schema.optionalKey(LinkedInDelivery),
   first_seen: optionalText(40),
   last_seen: optionalText(40),
   source_url: text(2048),

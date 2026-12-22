@@ -14,6 +14,7 @@ import {
   words,
   type ProviderRequest,
 } from "./AdProviderData.ts";
+import { linkedinDelivery } from "./LinkedInDelivery.ts";
 import { MAX_AD_DISCOVERY_RESULTS, type AdRecord } from "./WorkerProtocol.ts";
 
 const linkedinOrigin = "https://www.linkedin.com";
@@ -226,7 +227,11 @@ function linkedinDetailCopy(raw: string, url: string) {
   const main = elements(document).filter((node) => node.tagName === "main");
   if (main.length !== 1) return null;
   const previews = elements(main[0]!).filter((node) => hasClass(node, "base-ad-preview-card"));
-  return previews.length === 1 ? linkedinCopy(previews[0]!) : null;
+  if (previews.length !== 1) return null;
+  const preview = previews[0]!;
+  const excluded = new Set(elements(preview));
+  const evidence = elements(main[0]!).filter((node) => !excluded.has(node));
+  return { ...linkedinCopy(preview), delivery: linkedinDelivery(evidence, nodeText) };
 }
 
 export async function linkedin(
@@ -239,6 +244,7 @@ export async function linkedin(
   const terms = words(term).split(" ");
   let remaining = MAX_LINKEDIN_DETAILS;
   let denied = false;
+  const detailDeadline = performance.now() + 105_000;
   const findAds = async (filter: LinkedinFilter) => {
     const { candidates, empty, nativeKeyword } = await linkedinPage(request, term, filter, country);
     const ads: AdRecord[] = [];
@@ -246,34 +252,62 @@ export async function linkedin(
       const fieldWords = new Set(words(value).split(" "));
       return terms.every((part) => fieldWords.has(part));
     };
+    let retryUrl: string | undefined;
     for (const candidate of candidates) {
       let { title, text, image_url } = candidate;
       const advertiserMatches = matches(candidate.advertiser);
       if (filter === "accountOwner" && !advertiserMatches) continue;
-      if (remaining > 0 && !denied && (!text || /(?:…|\.{3})$/u.test(text) || !image_url)) {
+      let delivery = {};
+      if (remaining > 0 && !denied && performance.now() < detailDeadline) {
         remaining--;
         try {
           const detail = linkedinDetailCopy(
             await request(candidate.source_url),
             candidate.source_url,
           );
+          delivery = detail?.delivery ?? {};
           title = detail?.title || title;
           text = detail?.text || text;
           image_url = detail?.image_url ?? image_url;
         } catch (error) {
           denied = isAdAccessDenied(error);
+          if (error instanceof Error && error.name === "TimeoutError")
+            retryUrl ??= candidate.source_url;
         }
       }
       if (!nativeKeyword && !advertiserMatches && !matches(title) && !matches(text)) continue;
       ads.push(
         ad({
           ...candidate,
+          ...delivery,
           platform: "linkedin",
           title: title || candidate.advertiser,
           text: text || null,
           image_url,
         }),
       );
+    }
+    if (
+      retryUrl &&
+      !denied &&
+      (remaining > 0 || filter === "keyword") &&
+      performance.now() < detailDeadline
+    ) {
+      const index = ads.findIndex((item) => item.source_url === retryUrl);
+      const original = ads[index];
+      if (original) {
+        const detail = await request(retryUrl)
+          .then((raw) => linkedinDetailCopy(raw, original.source_url))
+          .catch(() => null);
+        if (detail)
+          ads[index] = {
+            ...original,
+            ...detail.delivery,
+            title: detail.title || original.title,
+            text: detail.text || original.text || null,
+            image_url: detail.image_url ?? original.image_url ?? null,
+          };
+      }
     }
     return { ads, empty };
   };

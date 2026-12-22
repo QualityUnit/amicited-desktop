@@ -25,6 +25,29 @@ export const AdLibrarySearch = Schema.Struct({
 );
 export const AdLibraryPoll = Schema.Struct({ workspaceId: Id, domainId: Id, searchId: Id });
 
+const ImpressionCount = Schema.NullOr(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1e12 })),
+);
+export const LinkedInDelivery = Schema.Struct({
+  impressions_min: ImpressionCount,
+  impressions_max: ImpressionCount,
+  countries: Schema.Array(
+    Schema.Struct({
+      country: Country,
+      percent: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+      less_than: Schema.Boolean,
+    }),
+  ).check(Schema.isMaxLength(250)),
+  targeting: Schema.Array(
+    Schema.Struct({
+      category: Schema.String.check(Schema.isMaxLength(64)),
+      values: Schema.Array(Schema.String.check(Schema.isMaxLength(100))).check(
+        Schema.isMaxLength(12),
+      ),
+    }),
+  ).check(Schema.isMaxLength(12)),
+});
+
 const Creative = Schema.Struct({
   platform: Platform,
   ad_id: Schema.String,
@@ -34,6 +57,7 @@ const Creative = Schema.Struct({
   text: Schema.NullOr(Schema.String),
   format: Schema.String,
   country: Schema.NullOr(Schema.String),
+  linkedin_delivery: Schema.optionalKey(Schema.NullOr(LinkedInDelivery)),
   first_seen: Schema.NullOr(Schema.String),
   last_seen: Schema.NullOr(Schema.String),
   source_url: Schema.String,
