@@ -329,7 +329,7 @@ export function WorkerConsent({
                 <span className="block text-muted-foreground">
                   Process tasks from your own workspace.
                   {settings.categories.includes("website.discover_external_links") &&
-                    " Other workspaces may reuse eligible public link results from personal partner scans. See Background workers settings for verification rates."}
+                    " Personal partner scans stay in your workspace and need no second desktop."}
                 </span>
               </span>
               <Switch

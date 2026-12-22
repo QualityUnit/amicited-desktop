@@ -825,7 +825,7 @@ it("shows every task type enabled on first setup and saves individual changes", 
   expect(toggles.elements()).toHaveLength(WorkerKind.literals.length);
   for (const toggle of toggles.all()) await expect.element(toggle).toBeChecked();
   const partner = group.getByRole("switch", { name: "Allow Partner link scans tasks" });
-  await expect.element(partner).toHaveAccessibleDescription(/100%.*5%.*1%/);
+  await expect.element(partner).toHaveAccessibleDescription(/No second desktop is needed/);
   const ads = group.getByRole("switch", { name: "Allow Public ad discovery tasks" });
   await ads.click();
   const saved = {
@@ -838,7 +838,7 @@ it("shows every task type enabled on first setup and saves individual changes", 
   );
   await expect.element(ads).not.toBeChecked();
   await expect.element(group.getByText("7 of 8 enabled")).toBeVisible();
-  await expect.element(partner).toHaveAccessibleDescription(/100%.*5%.*1%/);
+  await expect.element(partner).toHaveAccessibleDescription(/No second desktop is needed/);
   await screen.getByRole("switch", { name: "Personal tasks" }).click();
   const communityOnly = { ...saved, personal: false };
   await vi.waitFor(() => expect(api.update).toHaveBeenLastCalledWith(communityOnly));
@@ -849,5 +849,5 @@ it("shows every task type enabled on first setup and saves individual changes", 
   );
   await expect.element(partner).toBeChecked();
   await expect.element(partner).not.toHaveAttribute("aria-describedby");
-  await expect.element(group.getByText(/100%.*5%.*1%/)).not.toBeInTheDocument();
+  await expect.element(group.getByText(/No second desktop is needed/)).not.toBeInTheDocument();
 });
