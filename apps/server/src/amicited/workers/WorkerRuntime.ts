@@ -187,7 +187,9 @@ export function decodeWorkerState(value: unknown): { state: WorkerState; migrate
   const { mobile, wifi, ethernet } = stored.settings.profiles;
   const previousProfile = stored.settings.profile;
   const bytes = new Map(Object.entries(stored.bytes));
-  let migrated = ethernet !== undefined || previousProfile === "ethernet";
+  const unconfirmedCommunity = stored.settings.needsConsent && stored.settings.community;
+  let migrated =
+    ethernet !== undefined || previousProfile === "ethernet" || unconfirmedCommunity === true;
   for (const [key, count] of Object.entries(stored.bytes)) {
     if (!key.endsWith(":ethernet")) continue;
     const canonical = `${key.slice(0, -":ethernet".length)}:wifi`;
@@ -226,6 +228,7 @@ export function decodeWorkerState(value: unknown): { state: WorkerState; migrate
       pending,
       settings: {
         ...stored.settings,
+        community: !unconfirmedCommunity && stored.settings.community,
         profile: previousProfile === "ethernet" ? "wifi" : previousProfile,
         profiles: {
           mobile,
@@ -878,6 +881,7 @@ export class WorkerRuntime {
                 ...this.state.settings,
                 personal: false,
                 community: false,
+                needsConsent: true,
                 showWorkerBrowser: false,
                 categories: this.state.settings.categories.filter(
                   (kind) => !requiresDirectNetwork(kind),

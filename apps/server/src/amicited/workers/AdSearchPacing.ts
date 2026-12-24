@@ -24,15 +24,26 @@ export class AdSearchPacing {
 
   async run<A>(
     platform: string,
-    signal: AbortSignal,
-    attempt: (retry: RetryAfter) => Promise<A>,
-    followup = false,
+    parent: AbortSignal,
+    attempt: (retry: RetryAfter, signal: AbortSignal) => Promise<A>,
+    {
+      followup = false,
+      deadline = Infinity,
+      keepResult,
+    }: { followup?: boolean; deadline?: number; keepResult?: (result: A) => boolean } = {},
   ) {
+    const expiresIn = Math.ceil(deadline - this.now());
+    if (expiresIn <= 0) throw new DOMException("Ad detail deadline expired.", "TimeoutError");
+    const signal = Number.isFinite(deadline)
+      ? AbortSignal.any([parent, AbortSignal.timeout(expiresIn)])
+      : parent;
     const state = this.platforms.get(platform) ?? { searchAt: 0, retryAt: 0 };
     this.platforms.set(platform, state);
     for (let index = 0; ; index++) {
       for (;;) {
         signal.throwIfAborted();
+        if (this.now() >= deadline)
+          throw new DOMException("Ad detail deadline expired.", "TimeoutError");
         const active = state.active;
         if (active) {
           await Effect.runPromise(
@@ -43,6 +54,8 @@ export class AdSearchPacing {
         }
         const remaining = Math.max(state.retryAt, followup ? 0 : state.searchAt) - this.now();
         if (remaining <= 0) break;
+        if (this.now() + remaining >= deadline)
+          throw new DOMException("Ad detail cooldown exceeds the deadline.", "TimeoutError");
         await this.wait(Math.min(60_000, Math.ceil(remaining)), signal);
       }
       const settled = Promise.withResolvers<void>();
@@ -56,8 +69,8 @@ export class AdSearchPacing {
             ? seconds * 1000
             : Date.parse(header ?? "") - (performance.timeOrigin + performance.now());
           state.retryAt = Math.max(state.retryAt, this.now() + Math.max(30_000, delay || 0));
-        });
-        if (!limited || index > 0) return result;
+        }, signal);
+        if (!limited || index > 0 || keepResult?.(result)) return result;
       } catch (error) {
         if (!limited || index > 0) throw error;
       } finally {

@@ -112,10 +112,12 @@ export async function microsoftBrowserSearch(
   let wireBytes = 0;
   let decodedBytes = 0;
   let pending = Promise.resolve();
+  let closing: Promise<void> | undefined;
+  const closeOnce = () => (closing ??= close());
   const fail = () => {
     if (stopped) return;
     stopped = true;
-    void close();
+    void closeOnce();
   };
   const charge = (size: number, direction: "upload" | "download") => {
     if (size <= 0) return;
@@ -213,6 +215,7 @@ export async function microsoftBrowserSearch(
           { requestId, errorReason: "BlockedByClient" },
           options,
         );
+        if (denied || limited) fail();
         return;
       }
       if (document) validDocument = true;
@@ -278,12 +281,15 @@ export async function microsoftBrowserSearch(
   try {
     await navigate(`${origin}/?q=${encodeURIComponent(term)}`);
     await page.locator(`${listing}, ${selector}`).first().waitFor({ state: "visible", timeout });
-    const accounts = (await page.locator(listing).evaluateAll(
-      `(links) => links.slice(0, 12).map((a) => ({
-        path: a.getAttribute("href") || "",
-        name: (a.closest('[role="group"]')?.querySelector("h3")?.textContent || "").slice(0, 256)
-      }))`,
-    )) as { path: string; name: string }[];
+    const accounts = await page.locator(listing).evaluateAll((links) =>
+      links.slice(0, 12).map((link) => ({
+        path: link.getAttribute("href") ?? "",
+        name: (link.closest('[role="group"]')?.querySelector("h3")?.textContent ?? "").slice(
+          0,
+          256,
+        ),
+      })),
+    );
     const account = host
       ? undefined
       : accounts.find(({ path, name }) => advertiserId.test(path) && matchesName(name, term));
@@ -291,25 +297,30 @@ export async function microsoftBrowserSearch(
       await navigate(origin + account.path);
     } else if (!(await page.locator(selector).count())) {
       const ads = page.getByRole("tab", { name: "Ads", exact: true });
-      if (!(await ads.isVisible())) return { ads: [], unavailable: true };
+      if (!(await ads.isVisible()))
+        throw new Error("Microsoft Ad Library results are unavailable.");
       await ads.click({ timeout });
     }
     await page.locator(selector).first().waitFor({ state: "visible", timeout });
-    const cards = (await page.locator(selector).evaluateAll(
-      `(links) => links.slice(0, ${MAX_AD_DISCOVERY_RESULTS}).flatMap((a) => {
-        if (!a.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return [];
-        const card = a.closest('[role="group"]');
-        const landing = card?.querySelector('a[href^="https://"], a[href^="http://"]');
-        const heading = card?.querySelector("h3");
-        if (!card || !heading) return [];
-        return [{
-          path: a.getAttribute("href") || "",
-          advertiser: heading.textContent.slice(0, 160).trim(),
-          title: (landing?.textContent || card.textContent || "").trim().slice(0, 256),
-          landing: (landing?.getAttribute("href") || "").slice(0, 2_048)
-        }];
-      })`,
-    )) as MicrosoftAdCard[];
+    const cards = await page.locator(selector).evaluateAll(
+      (links, limit) =>
+        links.slice(0, limit).flatMap((link) => {
+          if (!link.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return [];
+          const card = link.closest('[role="group"]');
+          const landing = card?.querySelector('a[href^="https://"], a[href^="http://"]');
+          const heading = card?.querySelector("h3");
+          if (!card || !heading) return [];
+          return [
+            {
+              path: link.getAttribute("href") ?? "",
+              advertiser: (heading.textContent ?? "").slice(0, 160).trim(),
+              title: (landing?.textContent || card.textContent || "").trim().slice(0, 256),
+              landing: (landing?.getAttribute("href") ?? "").slice(0, 2_048),
+            },
+          ];
+        }),
+      MAX_AD_DISCOVERY_RESULTS,
+    );
     const result = microsoftAdCards(cards, term, account?.name);
     await pending;
     signal.throwIfAborted();
@@ -322,7 +333,7 @@ export async function microsoftBrowserSearch(
     signal.throwIfAborted();
   } finally {
     signal.removeEventListener("abort", fail);
-    await close();
+    await closeOnce();
     await pending;
   }
   return limited

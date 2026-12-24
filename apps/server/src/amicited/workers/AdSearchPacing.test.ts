@@ -62,3 +62,49 @@ it("does not start a retry after cancellation", async () => {
   ).rejects.toThrow();
   expect(calls).toBe(1);
 });
+
+it("keeps partial Meta results and respects the cooldown on the next search", async () => {
+  let now = 0;
+  const limiter = new AdSearchPacing(
+    () => now,
+    async (ms) => {
+      now += ms;
+    },
+  );
+  const signal = new AbortController().signal;
+  const result = await limiter.run(
+    "meta",
+    signal,
+    async (retry) => {
+      retry("60");
+      return [now];
+    },
+    { keepResult: (ads) => ads.length > 0 },
+  );
+  expect(result).toEqual([0]);
+  expect(await limiter.run("meta", signal, async () => now)).toBe(60_000);
+});
+
+it("ends optional LinkedIn details before a long retry would expire the assignment", async () => {
+  let now = 0;
+  const limiter = new AdSearchPacing(
+    () => now,
+    async (ms) => {
+      now += ms;
+    },
+  );
+  const signal = new AbortController().signal;
+  await expect(
+    limiter.run(
+      "linkedin",
+      signal,
+      async (retry) => {
+        retry("600");
+        throw new Error("limited");
+      },
+      { followup: true, deadline: 105_000 },
+    ),
+  ).rejects.toMatchObject({ name: "TimeoutError" });
+  expect(now).toBe(0);
+  expect(signal.aborted).toBe(false);
+});

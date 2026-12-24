@@ -305,7 +305,7 @@ export function WorkerConsent({
   returnFocus: RefObject<HTMLButtonElement | null>;
 }) {
   const [personal, setPersonal] = useState(settings.personal);
-  const [community, setCommunity] = useState(settings.community);
+  const [community, setCommunity] = useState(!settings.needsConsent && settings.community);
   return (
     <Dialog
       open
@@ -317,8 +317,8 @@ export function WorkerConsent({
         <DialogHeader>
           <DialogTitle>Enable background workers</DialogTitle>
           <DialogDescription>
-            Allow AmICited to use this computer and its network for website processing. You can
-            pause workers or withdraw either permission at any time.
+            Allow AmICited to use this computer and its network to scan websites and search public
+            ad libraries. You can pause workers or withdraw either permission at any time.
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

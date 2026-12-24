@@ -31,10 +31,11 @@ export class AdAccessDeniedError extends Schema.TaggedError<AdAccessDeniedError>
 
 export const isAdAccessDenied = Schema.is(AdAccessDeniedError);
 
-export type AdRequest = (url: string, body?: object) => Promise<string>;
+export type AdRequest = (url: string, body?: object, signal?: AbortSignal) => Promise<string>;
 
 interface Navigation {
   url: string;
+  signal: AbortSignal;
   body?: string;
   requestId?: string;
   result?: string;
@@ -77,7 +78,8 @@ export async function adBrowserRequest(
 
   const fail = (requestId: string) =>
     send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }, cdpOptions);
-  const readResponse = async (event: RequestPaused) => {
+  const readResponse = async (event: RequestPaused, nav: Navigation) => {
+    const options = { ...cdpOptions, signal: nav.signal };
     const headers = event.responseHeaders ?? [];
     const header = (name: string) =>
       headers.find((entry) => entry.name.toLowerCase() === name)?.value;
@@ -99,7 +101,7 @@ export async function adBrowserRequest(
     const length = Number(header("content-length"));
     if (Number.isFinite(length) && length > Math.min(MAX_RESPONSE_BYTES, limits.bytes - total))
       throw new Error("The ad library response exceeds the download limit.");
-    const { stream } = await send("Fetch.takeResponseBodyAsStream", { requestId }, cdpOptions);
+    const { stream } = await send("Fetch.takeResponseBodyAsStream", { requestId }, options);
     const decoder = new TextDecoder("utf-8", { fatal: true });
     const output: string[] = [];
     let received = 0;
@@ -111,7 +113,7 @@ export async function adBrowserRequest(
             handle: stream,
             size: READ_SIZE,
           },
-          cdpOptions,
+          options,
         );
         const chunk = NodeBuffer.Buffer.from(data, base64Encoded ? "base64" : "utf8");
         if (chunk.length > 0) {
@@ -143,9 +145,10 @@ export async function adBrowserRequest(
       return;
     }
     try {
+      nav.signal.throwIfAborted();
       if (event.responseStatusCode !== undefined || event.responseErrorReason !== undefined) {
         if (nav.requestId !== requestId) throw new Error("Unexpected ad library response.");
-        const body = await readResponse(event);
+        const body = await readResponse(event, nav);
         await send(
           "Fetch.fulfillRequest",
           {
@@ -183,7 +186,7 @@ export async function adBrowserRequest(
           ),
         "upload",
       );
-      signal.throwIfAborted();
+      nav.signal.throwIfAborted();
       if (current !== nav) throw new Error("The ad library navigation has expired.");
       await send(
         "Fetch.continueRequest",
@@ -243,8 +246,8 @@ export async function adBrowserRequest(
     cdpOptions,
   );
 
-  return async (url, body) => {
-    signal.throwIfAborted();
+  return async (url, body, requestSignal = signal) => {
+    requestSignal.throwIfAborted();
     if (current || requests >= limits.requests || url.length > 4096 || !allowed(url, body))
       throw new Error("The ad library request is outside the permitted limits.");
     const data = body === undefined ? undefined : JSON.stringify(body);
@@ -252,13 +255,18 @@ export async function adBrowserRequest(
       throw new Error("The ad library request exceeds the upload limit.");
     const nav: Navigation = {
       url: new URL(url).href,
+      signal: requestSignal,
       ...(data === undefined ? {} : { body: data }),
     };
     current = nav;
     requests += 1;
     try {
       await page.context().clearCookies();
-      await page.goto(nav.url, { waitUntil: "domcontentloaded", timeout: 12_000 });
+      await page.goto(nav.url, {
+        waitUntil: "domcontentloaded",
+        timeout: 12_000,
+        signal: requestSignal,
+      });
       if (nav.result === undefined) throw new Error("The ad library response is unavailable.");
       return nav.result;
     } catch (error) {

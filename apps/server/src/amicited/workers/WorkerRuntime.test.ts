@@ -138,7 +138,8 @@ describe("desktop worker policy and queue", () => {
     expect(settings.profiles.mobile.dailyMb).toBe(100);
     expect(settings).toMatchObject({
       personal: true,
-      community: true,
+      community: false,
+      needsConsent: true,
       showWorkerBrowser: false,
       categories: [
         ...defaultWorkerSettings.categories,
@@ -1098,7 +1099,12 @@ describe("desktop worker policy and queue", () => {
     h.setOwner("second-owner");
     await runtime.refreshAccount();
     expect(active.mock.lastCall?.[1].aborted).toBe(true);
-    expect(runtime.snapshot().settings.showWorkerBrowser).toBe(false);
+    expect(runtime.snapshot().settings).toMatchObject({
+      showWorkerBrowser: false,
+      personal: false,
+      community: false,
+      needsConsent: true,
+    });
     await runtime.update({ ...settings, showWorkerBrowser: true });
     await runtime.run(true);
     await claim(meta(4));

@@ -96,7 +96,7 @@ export function linkedinDelivery(
       const match = /^Targeting (includes|excludes) (.+)$/i.exec(raw.trim());
       if (!category || !match || !/^[a-zA-Z &-]+$/.test(category)) continue;
       const values = match[2]!
-        .split(/,\s+|\s+and\s+/)
+        .split(/,\s+/)
         .map((v) => v.trim())
         .filter((v) => v.length > 0 && v.length <= 100 && !/[<>]/.test(v))
         .slice(0, 12);

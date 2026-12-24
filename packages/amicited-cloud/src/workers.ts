@@ -65,7 +65,6 @@ export const defaultWorkerSettings: WorkerSettings = {
 export const firstSetupWorkerSettings: WorkerSettings = {
   ...defaultWorkerSettings,
   personal: true,
-  community: true,
   needsConsent: true,
   categories: WorkerKind.literals,
 };

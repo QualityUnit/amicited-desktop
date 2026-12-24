@@ -117,7 +117,9 @@ export const workerBrowser = (
       const platform = assignment.input.discovery?.platform;
       return assignment.kind === "ads.discover" &&
         (platform === "meta" || platform === "microsoft" || platform === "google")
-        ? pacing.run(platform, signal, run)
+        ? pacing.run(platform, signal, run, {
+            keepResult: (result) => platform === "meta" && "ads" in result && result.ads.length > 0,
+          })
         : run();
     },
   };
@@ -281,7 +283,7 @@ const browserAttempt = (
                 retryRequest,
                 discovery.platform === "linkedin" ? { requests: 26, bytes: 8_000_000 } : undefined,
               );
-          const discovered = await discoverAds(discovery, async (url, body) => {
+          const discovered = await discoverAds(discovery, async (url, body, deadline) => {
             const pathname = new URL(url).pathname;
             const followup =
               (discovery.platform === "pinterest" && pathname !== paths.pinterest) ||
@@ -291,15 +293,15 @@ const browserAttempt = (
               : await pacing.run(
                   discovery.platform,
                   signal,
-                  async (retry) => {
+                  async (retry, requestSignal) => {
                     rateLimited = retry;
                     try {
-                      return await request(url, body);
+                      return await request(url, body, requestSignal);
                     } finally {
                       rateLimited = undefined;
                     }
                   },
-                  followup,
+                  { followup, deadline: deadline ?? Infinity },
                 );
             if (!renderGoogle) renderedUrl = page.url();
             report("extracting", viewerAllowed && !renderGoogle ? view : undefined);
@@ -490,7 +492,14 @@ async function executeMetaWorker(
               (discovery.country === undefined || ad.country === discovery.country),
           )
         ) {
-          result = decoded;
+          result = activeMeta.rateLimited()
+            ? {
+                ...decoded,
+                coverage: "partial",
+                stop_reason: "blocked",
+                has_more: decoded.has_more ?? false,
+              }
+            : decoded;
         } else if (activeMeta.accessDenied()) {
           result = failure("blocked");
         } else if (operation.aborted || activeMeta.timedOut()) {

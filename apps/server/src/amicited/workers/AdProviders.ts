@@ -79,7 +79,7 @@ export async function discoverAds(
   let length = 0;
   const maximumBytes = platform === "linkedin" ? 8_000_000 : 1_500_000;
   let pending = Promise.resolve();
-  const guarded: ProviderRequest = (url, body) => {
+  const guarded: ProviderRequest = (url, body, deadline) => {
     const call = pending.then(async () => {
       if (
         ++count > (platform === "linkedin" ? 26 : 5) ||
@@ -97,7 +97,8 @@ export async function discoverAds(
         )
       )
         return incomplete();
-      const raw = await request(url, body);
+      const raw =
+        deadline === undefined ? await request(url, body) : await request(url, body, deadline);
       const size = NodeBuffer.Buffer.byteLength(raw, "utf8");
       length += size;
       if (size > 1_500_000 || length > maximumBytes) return incomplete();
@@ -109,6 +110,7 @@ export async function discoverAds(
     );
     return call;
   };
+  let discarded = false;
   try {
     if (page_id && country)
       return await metaPage(
@@ -132,14 +134,25 @@ export async function discoverAds(
         detailed,
         search_mode === "exact",
       );
-    const response = await (platform === "google" ||
-    platform === "apple" ||
-    platform === "linkedin" ||
-    platform === "pinterest"
-      ? providers[platform](guarded, term, domain, country)
-      : providers[platform as keyof typeof providers](guarded, term, domain));
+    const response = await (platform === "linkedin"
+      ? linkedin(guarded, term, domain, country, () => {
+          discarded = true;
+        })
+      : platform === "google" || platform === "apple" || platform === "pinterest"
+        ? providers[platform](guarded, term, domain, country)
+        : providers[platform as keyof typeof providers](guarded, term, domain));
     const distinct = new Map(response.map((item) => [item.ad_id, item]));
-    return { ads: [...distinct.values()].slice(0, MAX_AD_DISCOVERY_RESULTS), unavailable: false };
+    const ads = [...distinct.values()].slice(0, MAX_AD_DISCOVERY_RESULTS);
+    if (!discarded) return { ads, unavailable: false };
+    return ads.length
+      ? { ads, unavailable: false, coverage: "partial", stop_reason: "unverified", has_more: false }
+      : {
+          ads: [],
+          unavailable: true,
+          coverage: "unverified",
+          stop_reason: "unverified",
+          has_more: false,
+        };
   } catch (error) {
     if (isAdAccessDenied(error))
       return page_id || detailed
@@ -152,7 +165,15 @@ export async function discoverAds(
             has_more: false,
           }
         : { ads: [], unavailable: true, reason: "access_denied" };
-    return scopedUnavailable;
+    return discarded
+      ? {
+          ads: [],
+          unavailable: true,
+          coverage: "unverified",
+          stop_reason: "unverified",
+          has_more: false,
+        }
+      : scopedUnavailable;
   } finally {
     await pending;
   }

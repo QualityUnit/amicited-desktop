@@ -1,8 +1,17 @@
+import { publicAdCreativeImage } from "@amicited/cloud-client/adLibrary";
+import { parse, type DefaultTreeAdapterTypes as Html } from "parse5";
 import { chromium } from "playwright-core";
 import { expect, it, vi } from "vite-plus/test";
 
+import * as adBrowser from "./AdBrowser.ts";
 import { discoverAds, isAdRequestAllowed } from "./AdProviders.ts";
-import { isMarketAdRequestAllowed, linkedin } from "./AdProvidersMarket.ts";
+import {
+  attribute,
+  hasClass,
+  isMarketAdRequestAllowed,
+  linkedin,
+  visibleNodes,
+} from "./AdProvidersMarket.ts";
 import { workerBrowser } from "./WorkerBrowser.ts";
 
 const origin = "https://www.linkedin.com";
@@ -105,6 +114,27 @@ it("keeps every native keyword result when detail requests fail and bounds those
   expect(request.mock.calls.filter(([url]) => url.includes("/detail/"))).toHaveLength(24);
 });
 
+it("keeps safe LinkedIn cards with normalized copy and reports discarded cards", async () => {
+  const page = publicPage(
+    card(1, "Acme", "First", "A\u200bB\u200cC\u200dD") +
+      card(2, "Acme", "Second", "&lt;script&gt;") +
+      card(3, "Acme", "Third", "Good copy"),
+  );
+  const result = await discoverAds({ platform: "linkedin", query: "Acme" }, async (url) =>
+    url.startsWith(searchUrl) ? page : "",
+  );
+  expect(result).toMatchObject({
+    unavailable: false,
+    coverage: "partial",
+    stop_reason: "unverified",
+    has_more: false,
+    ads: [
+      { ad_id: "1", text: "AB\u200cC\u200dD" },
+      { ad_id: "3", text: "Good copy" },
+    ],
+  });
+});
+
 it("finds verified advertisers and canonical ids in the LinkedIn public search preview", async () => {
   const request = vi.fn(async (url: string) =>
     new URL(url).searchParams.has("keyword")
@@ -137,7 +167,7 @@ it("finds verified advertisers and canonical ids in the LinkedIn public search p
   expect(request.mock.calls).toEqual([
     [`${searchUrl}?keyword=Acme`],
     [`${searchUrl}?accountOwner=Acme`],
-    [`${origin}/ad-library/detail/123`],
+    [`${origin}/ad-library/detail/123`, undefined, expect.any(Number)],
   ]);
 });
 
@@ -251,7 +281,7 @@ it("falls back to verified LinkedIn advertiser previews and keeps their copy whe
   expect(request.mock.calls).toEqual([
     [`${searchUrl}?keyword=helpdesk+software`],
     [`${searchUrl}?accountOwner=helpdesk+software`],
-    [`${origin}/ad-library/detail/129`],
+    [`${origin}/ad-library/detail/129`, undefined, expect.any(Number)],
   ]);
 });
 
@@ -289,36 +319,39 @@ it("allows only canonical LinkedIn public searches and numeric creative detail G
     expect(isMarketAdRequestAllowed("linkedin", url)).toBe(false);
 });
 
-it.runIf(process.env.AMICITED_MARKET_ADS_LIVE_TEST === "1").each([
-  { platform: "linkedin", url: `${origin}/ad-library/`, query: "Airbnb", match: /Airbnb/i },
-  {
-    platform: "linkedin",
-    url: `${origin}/ad-library/`,
-    query: "helpdesk software",
-    match: /(?=.*\bhelpdesk\b)(?=.*\bsoftware\b)/iu,
-  },
+const liveElements = (root: Html.Node, includeAriaHidden = false) =>
+  [...visibleNodes(root, includeAriaHidden)].filter((node) => "tagName" in node);
 
-  {
-    platform: "linkedin",
-    url: `${origin}/ad-library/`,
-    query: "help desk",
-    match: /(?=.*\bhelp\b)(?=.*\bdesk\b)/iu,
-  },
-  {
-    platform: "microsoft",
-    url: "https://adlibrary.api.bingads.microsoft.com/",
-    query: "help desk",
-    match: /help[^\p{L}\p{N}]+desk\b/iu,
-  },
-] as const)(
-  "runs the real $platform search for '$query' in a script-free desktop worker",
-  async ({ platform, url, query, match }) => {
+const creativeImages = (root: Html.Node) =>
+  liveElements(root, true).flatMap((node) =>
+    node.tagName === "img" && hasClass(node, "ad-preview__dynamic-dimensions-image")
+      ? [attribute(node, "data-delayed-url"), attribute(node, "src")]
+      : [],
+  );
+
+it
+  .runIf(process.env.AMICITED_MARKET_ADS_LIVE_TEST === "1")
+  .each(["Airbnb", "helpdesk software", "help desk"])(
+  "runs the real LinkedIn search for '%s' in an isolated desktop worker",
+  async (query) => {
     const executablePath = process.env.AMICITED_WORKER_TEST_CHROME;
     if (!executablePath)
       throw new Error("Set AMICITED_WORKER_TEST_CHROME to a sandboxed Chromium executable.");
     const browser = await chromium.launch({ executablePath, chromiumSandbox: true });
+    const responses = new Map<string, string>();
+    const request = adBrowser.adBrowserRequest;
+    using _capture = vi
+      .spyOn(adBrowser, "adBrowserRequest")
+      .mockImplementation(async (...options) => {
+        const load = await request(...options);
+        return async (url, ...args) => {
+          const body = await load(url, ...args);
+          responses.set(url, body);
+          return body;
+        };
+      });
     try {
-      const navigations: URL[] = [];
+      const navigations: string[] = [];
       const worker = workerBrowser(async () => {
         const context = await browser.newContext({
           acceptDownloads: false,
@@ -326,7 +359,7 @@ it.runIf(process.env.AMICITED_MARKET_ADS_LIVE_TEST === "1").each([
           serviceWorkers: "block",
         });
         context.on("request", (request) => {
-          if (request.isNavigationRequest()) navigations.push(new URL(request.url()));
+          if (request.isNavigationRequest()) navigations.push(request.url());
         });
         return context;
       });
@@ -336,46 +369,82 @@ it.runIf(process.env.AMICITED_MARKET_ADS_LIVE_TEST === "1").each([
           task_id: "00000000-0000-4000-8000-000000000002",
           slot: 1,
           kind: "ads.discover",
-          version: 1,
+          version: 2,
           expires_at: "2030-01-01",
           estimated_reward_credits: 0,
-          input: { url, html: "", viewer_allowed: false, discovery: { query, platform } },
+          input: {
+            url: `${origin}/ad-library/`,
+            html: "",
+            viewer_allowed: false,
+            discovery: { query, platform: "linkedin" },
+          },
         },
         AbortSignal.timeout(35_000),
         () => undefined,
         { speed: () => null, charge: async () => undefined },
       );
       if (!("ads" in result)) throw new Error("Expected worker ad records.");
-      if (platform === "microsoft" && result.unavailable) {
-        expect(result).toEqual({ ads: [], unavailable: true, reason: "access_denied" });
-        expect(navigations).toHaveLength(1);
-        expect(browser.contexts()).toHaveLength(0);
-        return;
-      }
-      if (platform === "linkedin" && query === "Airbnb") {
-        expect(
-          result.ads.some(({ image_url }) => image_url?.startsWith("https://media.licdn.com/")),
-        ).toBe(true);
-      }
       expect(result.unavailable).toBe(false);
       expect(result.ads.length).toBeGreaterThan(0);
-      if (query === "help desk" || query === "helpdesk software") {
-        const keyword = platform === "linkedin" ? "keyword" : "searchText";
-        expect(
-          navigations.some(
-            (url) =>
-              url.searchParams.get(keyword) === query && !url.searchParams.has("advertiserId"),
-          ),
-        ).toBe(true);
-      }
+      expect(browser.contexts()).toHaveLength(0);
+
+      const search = searchUrl + "?" + new URLSearchParams({ keyword: query });
+      expect(new Set(navigations.filter((url) => url.startsWith(searchUrl)))).toEqual(
+        new Set([search]),
+      );
+      const searchPage = parse(responses.get(search) ?? "");
+      const nodes = liveElements(searchPage);
+      const canonical = (nodes: Html.Element[]) =>
+        nodes
+          .filter((node) => node.tagName === "link" && attribute(node, "rel") === "canonical")
+          .map((node) => new URL(attribute(node, "href") ?? "", origin).href);
+      expect(canonical(nodes)).toEqual([search]);
+      const searchForm = nodes.find(
+        (node) => node.tagName === "form" && attribute(node, "action") === "/ad-library/search",
+      );
+      expect(searchForm).toBeDefined();
       expect(
-        result.ads.every(
-          (ad) =>
-            ad.platform === platform &&
-            [ad.advertiser, ad.title, ad.text ?? ""].some((value) => match.test(value)),
+        liveElements(searchForm!).some(
+          (node) =>
+            node.tagName === "input" &&
+            attribute(node, "name") === "keyword" &&
+            attribute(node, "value") === query,
         ),
       ).toBe(true);
-      expect(browser.contexts()).toHaveLength(0);
+      const previews = new Map(
+        nodes
+          .filter((node) => hasClass(node, "ad-preview"))
+          .flatMap((preview) =>
+            liveElements(preview)
+              .filter(
+                (node) =>
+                  node.tagName === "a" &&
+                  attribute(node, "data-tracking-control-name") === "ad_library_view_ad_detail",
+              )
+              .map(
+                (link) => [new URL(attribute(link, "href") ?? "", origin).href, preview] as const,
+              ),
+          ),
+      );
+      expect(new Set(result.ads.map((ad) => ad.ad_id)).size).toBe(result.ads.length);
+      for (const ad of result.ads) {
+        expect(ad.platform).toBe("linkedin");
+        expect(ad.ad_id).toMatch(/^[1-9]\d*$/);
+        expect(ad.source_url).toBe(origin + "/ad-library/detail/" + ad.ad_id);
+        const preview = previews.get(ad.source_url);
+        expect(preview).toBeDefined();
+        if (ad.image_url) {
+          expect(publicAdCreativeImage("linkedin", ad.image_url)).toBe(ad.image_url);
+          const details = liveElements(parse(responses.get(ad.source_url) ?? ""));
+          const detailImages = canonical(details).includes(ad.source_url)
+            ? details
+                .filter((node) => hasClass(node, "base-ad-preview-card"))
+                .flatMap(creativeImages)
+            : [];
+          expect([...creativeImages(preview!), ...detailImages]).toContain(ad.image_url);
+        }
+      }
+      if (query === "Airbnb") expect(result.ads.some(({ image_url }) => image_url)).toBe(true);
     } finally {
       await browser.close();
     }
@@ -395,7 +464,8 @@ it.each([
       <p class="about-ad__availability-duration">Ran from Aug 13, 2025 to Oct 7, 2025</p>
       <div><p>Total Impressions</p><p>${range}</p></div>
       <span class="ad-analytics__country-impressions" aria-label="Slovakia, impressions less than 1%"></span>
-      <div><h3>Language</h3><p><span class="ad-targeting__segments">Targeting includes English</span></p></div></main>`;
+      <div><h3>Language</h3><p><span class="ad-targeting__segments">Targeting includes English</span></p></div>
+      <div><h3>Industry</h3><p><span class="ad-targeting__segments">Targeting includes Oil and Gas, Food and Beverage Services</span></p></div></main>`;
   expect(await linkedin(request, "CloudTalk", null, "SK")).toMatchObject([
     {
       first_seen: "2025-08-13",
@@ -404,7 +474,13 @@ it.each([
         impressions_min: min,
         impressions_max: max,
         countries: [{ country: "SK", percent: 1, less_than: true }],
-        targeting: [{ category: "Language · includes", values: ["English"] }],
+        targeting: [
+          { category: "Language · includes", values: ["English"] },
+          {
+            category: "Industry · includes",
+            values: ["Oil and Gas", "Food and Beverage Services"],
+          },
+        ],
       },
     },
   ]);

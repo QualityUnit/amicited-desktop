@@ -1,6 +1,6 @@
 import { publicAdCreativeImage } from "@amicited/cloud-client/adLibrary";
 import { isAdCountry } from "@amicited/cloud-client/adCountry";
-import { parse, type DefaultTreeAdapterTypes as Html } from "parse5";
+import { parse, parseFragment, type DefaultTreeAdapterTypes as Html } from "parse5";
 
 import { isAdAccessDenied } from "./AdBrowser.ts";
 
@@ -78,7 +78,7 @@ export function* visibleNodes(root: Html.Node, includeAriaHidden = false): Gener
   }
 }
 
-export function nodeText(root: Html.Node, limit: number) {
+function rawNodeText(root: Html.Node, limit: number) {
   const text: string[] = [];
   let length = 0;
   for (const node of visibleNodes(root)) {
@@ -89,7 +89,40 @@ export function nodeText(root: Html.Node, limit: number) {
     text.push(part);
     length += part.length;
   }
-  return field(text.join(" "), limit);
+  return text.join(" ");
+}
+
+export function nodeText(root: Html.Node, limit: number) {
+  return field(rawNodeText(root, limit), limit);
+}
+
+const disallowedControl = /[^\u200c\u200d]/u;
+const control = /[\p{Cc}\p{Cf}\p{Cs}]/u;
+const markup = /<\/?[a-z][a-z0-9:-]*(?=[\s/>]|$)|<!|<\?/i;
+const scriptUrl = /^\s*(?:java|vb)script\s*:/i;
+
+function decodeTextReferences(value: string) {
+  if (!value.includes("&")) return value;
+  const [node] = parseFragment(value.replaceAll("<", "&lt;")).childNodes;
+  return node && "value" in node ? node.value : "";
+}
+
+function linkedinField(value: unknown, limit: number) {
+  if (typeof value !== "string") return "";
+  const cleaned = field(
+    value
+      .replace(/\p{White_Space}+/gu, " ")
+      .replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, (char) => (disallowedControl.test(char) ? "" : char)),
+    limit,
+  );
+  const decoded = decodeTextReferences(decodeTextReferences(cleaned)).normalize("NFKC");
+  if (
+    control.test(decoded.replace(/[\u200c\u200d]/gu, "")) ||
+    markup.test(decoded) ||
+    scriptUrl.test(decoded)
+  )
+    return null;
+  return cleaned;
 }
 
 function linkedinImage(preview: Html.Element) {
@@ -132,10 +165,16 @@ function linkedinCopy(preview: Html.Element) {
         "ad_library_ad_preview_carousel_item_title",
     ),
   ];
-  const title = titles.map((node) => nodeText(node, 256)).find(Boolean) ?? "";
+  const title = titles
+    .map((node) => linkedinField(rawNodeText(node, 256), 256))
+    .find((value) => value !== "");
+  if (title === null) return null;
   const commentary = nodes.find((node) => hasClass(node, "commentary__content"));
-  const text = commentary ? nodeText(commentary, MAX_LINKEDIN_COPY) : "";
-  return { title, text, image_url: linkedinImage(preview) };
+  const text = commentary
+    ? linkedinField(rawNodeText(commentary, MAX_LINKEDIN_COPY), MAX_LINKEDIN_COPY)
+    : "";
+  if (text === null) return null;
+  return { title: title ?? "", text, image_url: linkedinImage(preview) };
 }
 
 function linkedinCreative(card: Html.Element, country?: string) {
@@ -149,12 +188,13 @@ function linkedinCreative(card: Html.Element, country?: string) {
   );
   if (detail.length !== 1) return null;
   const label = linkedinCardLabel.exec(field(attribute(preview, "aria-label"), 512));
-  const advertiser = field(label?.[1]);
-  const format = field(label?.[2], 64);
+  const advertiser = linkedinField(label?.[1], 256);
+  const format = linkedinField(label?.[2], 64);
   const link = parseHttps(attribute(detail[0]!, "href"), linkedinOrigin);
   const creative = link?.origin === linkedinOrigin ? linkedinDetail.exec(link.pathname) : null;
   if (!creative || !advertiser || !format) return null;
   const copy = linkedinCopy(preview);
+  if (!copy) return null;
   return {
     ...copy,
     advertiser,
@@ -176,6 +216,7 @@ async function linkedinPage(
   const document = parse(raw);
   const results = new Map<string, NonNullable<ReturnType<typeof linkedinCreative>>>();
   let cards = false;
+  let discarded = false;
   let search: Html.Element | undefined;
   let empty = false;
   for (const node of visibleNodes(document)) {
@@ -188,6 +229,7 @@ async function linkedinPage(
     if (results.size >= MAX_AD_DISCOVERY_RESULTS) continue;
     const creative = linkedinCreative(node, country);
     if (creative) results.set(creative.ad_id, creative);
+    else discarded = true;
   }
   if (!search || (!cards && !empty)) return incomplete();
   const controls = elements(search, true).filter((node) => node.tagName === "input");
@@ -208,7 +250,7 @@ async function linkedinPage(
       (node) => attribute(node, "name") === "keyword" && attribute(node, "value") === term,
     ) &&
     canonicalLinkedinPage(document) === linkedinSearch(filter, term, country);
-  return { candidates: [...results.values()], empty: empty && !cards, nativeKeyword };
+  return { candidates: [...results.values()], empty: empty && !cards, nativeKeyword, discarded };
 }
 
 function canonicalLinkedinPage(document: Html.Document) {
@@ -231,7 +273,16 @@ function linkedinDetailCopy(raw: string, url: string) {
   const preview = previews[0]!;
   const excluded = new Set(elements(preview));
   const evidence = elements(main[0]!).filter((node) => !excluded.has(node));
-  return { ...linkedinCopy(preview), delivery: linkedinDelivery(evidence, nodeText) };
+  const copy = linkedinCopy(preview);
+  return (
+    copy && {
+      ...copy,
+      delivery: linkedinDelivery(
+        evidence,
+        (node, limit) => linkedinField(rawNodeText(node, limit), limit) ?? "",
+      ),
+    }
+  );
 }
 
 export async function linkedin(
@@ -239,14 +290,21 @@ export async function linkedin(
   term: string,
   domain: string | null,
   country?: string,
+  onDiscard?: () => void,
 ): Promise<AdRecord[]> {
   if (domain || (country !== undefined && !isAdCountry(country))) return incomplete();
   const terms = words(term).split(" ");
   let remaining = MAX_LINKEDIN_DETAILS;
   let denied = false;
-  const detailDeadline = performance.now() + 105_000;
+  const detailDeadline = performance.now() + 25_000;
   const findAds = async (filter: LinkedinFilter) => {
-    const { candidates, empty, nativeKeyword } = await linkedinPage(request, term, filter, country);
+    const { candidates, empty, nativeKeyword, discarded } = await linkedinPage(
+      request,
+      term,
+      filter,
+      country,
+    );
+    if (discarded) onDiscard?.();
     const ads: AdRecord[] = [];
     const matches = (value: string) => {
       const fieldWords = new Set(words(value).split(" "));
@@ -262,7 +320,7 @@ export async function linkedin(
         remaining--;
         try {
           const detail = linkedinDetailCopy(
-            await request(candidate.source_url),
+            await request(candidate.source_url, undefined, detailDeadline),
             candidate.source_url,
           );
           delivery = detail?.delivery ?? {};
@@ -296,7 +354,7 @@ export async function linkedin(
       const index = ads.findIndex((item) => item.source_url === retryUrl);
       const original = ads[index];
       if (original) {
-        const detail = await request(retryUrl)
+        const detail = await request(retryUrl, undefined, detailDeadline)
           .then((raw) => linkedinDetailCopy(raw, original.source_url))
           .catch(() => null);
         if (detail)

@@ -3,7 +3,7 @@ import * as Option from "effect/Option";
 import { parse as parseDomain } from "tldts";
 import type { AdRecord } from "./WorkerProtocol.ts";
 
-export type ProviderRequest = (url: string, body?: object) => Promise<string>;
+export type ProviderRequest = (url: string, body?: object, deadline?: number) => Promise<string>;
 
 export const origins = {
   apple: "https://adrepository.apple.com",

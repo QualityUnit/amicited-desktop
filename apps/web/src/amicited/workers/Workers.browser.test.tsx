@@ -124,14 +124,14 @@ it.each(["footer", "page"])("reviews first setup before starting from the %s", a
   const consent = page.getByRole("dialog", { name: "Enable background workers" });
   await expect.element(consent.getByRole("switch", { name: "Allow personal tasks" })).toBeChecked();
   const community = consent.getByRole("switch", { name: "Allow community tasks" });
-  await expect.element(community).toBeChecked();
+  await expect.element(community).not.toBeChecked();
   expect(idle.run).not.toHaveBeenCalled();
-  await community.click();
+  if (entry === "page") await community.click();
   await consent.getByRole("button", { name: "Save consent and start" }).click();
   await vi.waitFor(() => expect(idle.run).toHaveBeenCalledWith(true));
   expect(idle.update).toHaveBeenCalledWith({
     ...firstSetupWorkerSettings,
-    community: false,
+    community: entry === "page",
     needsConsent: false,
   });
 });
