@@ -24,6 +24,9 @@ import { resolveThreadRouteTarget } from "../threadRoutes";
 import Sidebar from "./Sidebar";
 import { Sidebar as SidebarPanel, SidebarProvider } from "./ui/sidebar";
 
+vi.mock("~/amicited/DomainLogo", () => ({
+  DomainLogo: ({ hostname }: { hostname: string }) => <span data-working-domain={hostname} />,
+}));
 vi.mock("../rpc/amicitedApprovals", { spy: true });
 vi.mock("../threadRoutes", { spy: true });
 vi.mock("../state/entities", { spy: true });
@@ -239,7 +242,10 @@ it.each([
   const ui = () => (
     <SidebarProvider style={{ height: 800 }}>
       <SidebarPanel>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        <Sidebar
+          routeReveal={{ observedKey: null, pendingKey: null }}
+          resolveWorkingDomain={(row) => (row.projectId === domain.id ? "example.com" : undefined)}
+        />
       </SidebarPanel>
     </SidebarProvider>
   );
@@ -341,6 +347,9 @@ it.each([
     const working = screen.getByRole("button", { name: "Working 1", exact: true });
     if (working.element().getAttribute("aria-expanded") === "false") await userEvent.click(working);
     await expect.element(screen.getByTestId("sidebar-row-folder")).toBeVisible();
+    const workingRow = screen.getByTestId("sidebar-row-folder").element();
+    const favicon = workingRow.querySelector('[data-working-domain="example.com"]');
+    expect(favicon).not.toBeNull();
     await expectPersistentStatus("Working");
     await change({
       runtime:
@@ -359,7 +368,12 @@ it.each([
       .element(screen.getByRole("button", { name: "Working 1", exact: true }))
       .not.toBeInTheDocument();
     await expect.element(screen.getByTestId("sidebar-row-folder")).toBeVisible();
-    await expect.element(screen.getByTestId("sidebar-row-folder")).toBeVisible();
+    expect(
+      screen
+        .getByTestId("sidebar-row-folder")
+        .element()
+        .querySelector('[data-working-domain="example.com"]'),
+    ).toBeNull();
     return;
   }
   if (scenario === "PR") {

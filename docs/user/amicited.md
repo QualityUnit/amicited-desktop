@@ -70,6 +70,25 @@ visitors would see, along with available preview and file changes. Marking an
 issue done or settling its chat records the decision. Use Dismiss to hide a
 finding and Restore to bring it back.
 
+## Partner link scans
+
+In **Settings → Background workers**, choose **Personal tasks** and **Partner
+link scans** to find external links for your workspace. New personal results
+stay in your workspace and take effect after validation. Previously published
+links remain available to other workspaces. Personal scans already awaiting
+verification at the time of the upgrade follow the previous sharing policy.
+Turn off **Partner link scans** to stop future scans on this computer.
+
+To help other workspaces, opt in to **Community tasks**. Eligible paid
+partner scans earn 0.001 credits per page. Independent checks are unpaid.
+AmICited initially audits each paid community result. After 20 consecutive
+clean checks, the audit rate falls to 5%, then to 1% after 100 clean checks.
+A confirmed mismatch resets the clean streak.
+
+If a security review pauses your workers, this account stops processing and
+sending results across workspaces. Once the restriction is lifted, choose
+**Start workers** to resume and send any remaining valid results.
+
 ## AI Visibility
 
 Open **AI Visibility** in the sidebar or choose **Open AI visibility** in the

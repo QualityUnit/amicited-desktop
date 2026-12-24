@@ -1,3 +1,4 @@
+import { Workers } from "./amicited/workers/Workers.ts";
 import * as AmicitedTracking from "./amicited/Tracking.ts";
 import * as AmicitedConnections from "./amicited/Connections.ts";
 import { detectSitePlatform, inspectSiteFiles } from "@amicited/cloud-client/siteFiles";
@@ -7,6 +8,7 @@ import { CloudDomainError } from "@amicited/cloud-client/domains";
 import { DomainFailure, CloudApprovalExpired } from "@amicited/cloud-client/rpc";
 import * as MarketingToolsLive from "./marketing/MarketingToolsLive.ts";
 import * as AmicitedCloud from "./amicited/Cloud.ts";
+import { AdLibraryClient, adLibraryErrorMessage } from "./amicited/AdLibrary.ts";
 import * as AmicitedDomainFavicons from "./amicited/DomainFavicons.ts";
 import * as AmicitedAgents from "./amicited/Agents.ts";
 import * as AmicitedIssues from "./amicited/Issues.ts";
@@ -1950,8 +1952,13 @@ export const layerWsRpc = (
       });
 
       const connections = yield* AmicitedConnections.Connections;
+      const workers = yield* Workers;
       const tracking = yield* AmicitedTracking.Tracking;
       const cloud = yield* AmicitedCloud.AmicitedCloud;
+      const adLibrary = new AdLibraryClient(
+        (yield* AmicitedCloud.flowhuntOverride()) || "https://api.flowhunt.io",
+        cloud.account,
+      );
       const domainFavicons = yield* AmicitedDomainFavicons.DomainFavicons;
       const agents = yield* AmicitedAgents.AmicitedAgents;
       const issues = yield* AmicitedIssues.AmicitedIssues;
@@ -1987,6 +1994,12 @@ export const layerWsRpc = (
         "amicited.tracking.checkMissing": ({ runId }) => tracking.checkMissing(runId),
         "amicited.tracking.run": ({ projectId, stop, threadId, watch }) =>
           stop ? tracking.stopNow(projectId) : tracking.runNow(projectId, { threadId, watch }),
+        "amicited.workers.subscribe": () => workers.changes,
+        "amicited.workers.installBrowser": () => workers.installBrowser,
+        "amicited.workers.update": ({ settings }) => workers.update(settings),
+        "amicited.workers.run": ({ running }) => workers.run(running),
+        "amicited.workers.frame": ({ slot, assignmentId }) => workers.frame(slot, assignmentId),
+        "amicited.workers.review": ({ assignmentId }) => workers.review(assignmentId),
         "amicited.connections.status": () => connections.snapshot,
         "amicited.connections.subscribe": () => connections.changes,
         "amicited.connections.check": ({ connectionId }) =>
@@ -2003,6 +2016,16 @@ export const layerWsRpc = (
         "amicited.connections.verify": (input) => tracking.verify(input),
         "amicited.connections.stopVerify": ({ engine }) =>
           connections.run((e) => e.stopVerify(engine)),
+        "amicited.adLibrary.start": (input) =>
+          Effect.tryPromise({
+            try: (signal) => adLibrary.start(input, signal),
+            catch: (cause) => new DomainFailure({ message: adLibraryErrorMessage(cause) }),
+          }),
+        "amicited.adLibrary.poll": (input) =>
+          Effect.tryPromise({
+            try: (signal) => adLibrary.poll(input, signal),
+            catch: (cause) => new DomainFailure({ message: adLibraryErrorMessage(cause) }),
+          }),
         "amicited.account.status": () =>
           Effect.tryPromise({
             try: () => cloud.account!.status(),
@@ -2032,6 +2055,11 @@ export const layerWsRpc = (
           Effect.tryPromise({
             try: () => cloud.account!.removeWorkspace(workspaceId),
             catch: () => new DomainFailure({ message: "Could not remove workspace." }),
+          }),
+        "amicited.account.selectWorkspace": ({ workspaceId }) =>
+          Effect.tryPromise({
+            try: () => cloud.account!.selectWorkspace(workspaceId),
+            catch: () => new DomainFailure({ message: "Could not switch workspaces." }),
           }),
         "amicited.account.signOut": () =>
           Effect.tryPromise({
@@ -3593,6 +3621,7 @@ export const WS_RPC_SERVER_OPTIONS = {
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
+    const workers = yield* Workers;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const npmRelease = yield* NpmRelease.NpmRelease;
     const pullRequests = yield* PullRequestService.PullRequestService;
@@ -3668,6 +3697,7 @@ export const layer = Layer.unwrap(
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),
               Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+              Layer.provide(Layer.succeed(Workers, workers)),
               Layer.provide(AgentSessionScanner.layer),
               Layer.provide(ProviderMaintenanceRunner.layer),
               Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),

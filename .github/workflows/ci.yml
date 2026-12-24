@@ -246,6 +246,9 @@ jobs:
       - name: Ensure Electron runtime is installed
         run: vp run --filter @t3tools/desktop ensure:electron
 
+      - name: Install Chromium for desktop browser tests
+        run: node apps/desktop/node_modules/playwright-core/cli.js install --only-shell chromium
+
       - name: Test preview artifact validation
         run: python3 -B .github/scripts/stage-preview-bundle.test.py
 

@@ -669,7 +669,7 @@ try {
         await snoozedShelf.click();
       await openChatActions();
       await page.getByRole("menuitem", { name: "Wake chat", exact: true }).click();
-      await page.getByRole("button", { name: "New chat", exact: true }).click();
+      await page.goto(url + "/home");
       await page
         .getByRole("button", { name: "Add domain or project", exact: true })
         .first()
@@ -1222,7 +1222,7 @@ try {
       await firstHistory.press("ArrowDown");
       if (await firstHistory.evaluate((element) => element === document.activeElement))
         throw new Error("History ArrowDown did not move focus");
-      await page.getByRole("button", { name: "New chat", exact: true }).click();
+      await page.goto(url + "/home");
       await page.waitForURL(/\/draft\//);
       await page.getByRole("heading", { name: "What do you want to work on?" }).waitFor();
       await page.evaluate(async () => {
@@ -1410,7 +1410,7 @@ try {
         };
         const project = await cli(["project", "add", process.cwd()]);
         await NodeFSP.writeFile(NodePath.join(out, "real-provider-project.txt"), project.output);
-        await page.getByRole("button", { name: "New chat", exact: true }).click();
+        await page.goto(url + "/home");
         await page.waitForURL(/\/draft\//);
         await page.getByTestId("composer-editor").waitFor();
         await waitForOperate();
@@ -1545,7 +1545,7 @@ try {
       );
       await page.goto(chatUrl);
     }
-    await page.getByRole("button", { name: "New chat", exact: true }).click();
+    await page.goto(url + "/home");
     await page.waitForURL(/\/draft\//);
     await page.getByTestId("composer-editor").waitFor();
     await waitForOperate();
@@ -1577,7 +1577,7 @@ try {
     await page.reload();
     await page.evaluate(() => localStorage.setItem("t3code:theme", "dark"));
     await page.reload();
-    await page.getByRole("button", { name: "New chat", exact: true }).click();
+    await page.goto(url + "/home");
     await page.waitForURL(/\/draft\//);
     await page.getByTestId("composer-editor").waitFor();
     await page.getByRole("heading", { name: "What do you want to work on?" }).waitFor();

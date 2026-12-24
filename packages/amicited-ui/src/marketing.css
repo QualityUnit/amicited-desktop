@@ -1347,6 +1347,33 @@ button.am-cms-tile:focus-visible {
   display: grid;
   gap: 8px;
 }
+[data-am="am-setup-body"]:has(> .am-website-picker-body > .am-setup-workspace-picker),
+.am-website-picker-body:has(> .am-setup-workspace-picker) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.am-setup-workspace-picker {
+  flex: 1;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+.am-workspace-scroll {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.am-workspace-dropdown {
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+.am-workspace-dropdown [data-slot="scroll-area-viewport"] {
+  max-block-size: min(15rem, 42dvh);
+}
 .am-website-group-header {
   display: flex;
   align-items: center;
