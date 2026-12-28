@@ -5,11 +5,7 @@ import type {
   TrackingRun,
 } from "@amicited/cloud-client/tracking";
 import { expect, it } from "vite-plus/test";
-import {
-  sidebarWebsiteVisibility,
-  visibilityDayLabel,
-  websiteVisibility,
-} from "./visibilitySummary";
+import { sidebarWebsiteVisibility, websiteVisibility } from "./visibilitySummary";
 
 const answer = (
   engine: TrackingEngine,
@@ -55,7 +51,6 @@ it("summarises a website only when a configured engine has answered", () => {
     ],
     namedEngines: 1,
     checkedEngines: 2,
-    day: "2026-11-29",
   });
   expect(websiteVisibility({ configs: [], runs }, "a")).toBeUndefined();
   expect(websiteVisibility({ configs: [config("a", [])], runs }, "a")).toBeUndefined();
@@ -78,10 +73,4 @@ it("summarises the open chat's website, else the last used, else the first with 
   expect(named("a", "c")).toBeUndefined();
   expect(named("unregistered", "c")).toBe(0);
   expect(named(undefined, undefined)).toBe(1);
-});
-
-it("labels the check's day as today or as a date", () => {
-  expect(visibilityDayLabel("2026-11-29", "2026-11-29")).toBe("today");
-  expect(visibilityDayLabel("2026-11-28", "2026-11-29")).not.toBe("today");
-  expect(visibilityDayLabel("2025-11-28", "2026-11-29")).toContain("2025");
 });

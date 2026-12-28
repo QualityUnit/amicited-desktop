@@ -1,7 +1,7 @@
 import { getOnboardingProviderState } from "../../onboarding/providerReadiness.logic";
 import { createPortal } from "react-dom";
 import { MarketingComposerContext } from "../../marketingChat";
-import { MarketingIssueStrip, MarketingLanding } from "../../marketingIssues";
+import { MarketingIssueStrip } from "../../marketingIssues";
 import { useWorkspaceMode } from "@amicited/ui-marketing";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
@@ -347,7 +347,6 @@ export interface ChatComposerHandle {
 
 export interface ChatComposerProps {
   marketingContextTarget?: HTMLElement | null;
-  marketingSiteTarget?: HTMLElement | null;
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
   canOperateThread: boolean;
@@ -3604,7 +3603,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         ? createPortal(
             <>
               <MarketingComposerContext
-                headerTarget={props.marketingSiteTarget}
+                newChat={routeKind === "draft"}
                 projectId={activeProjectId}
                 destination={environmentId}
                 selectedInstanceId={selectedInstanceId}
@@ -3619,15 +3618,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     });
                 }}
               />
-              {routeKind === "draft" ? (
-                <MarketingLanding
-                  environmentId={environmentId}
-                  projectId={activeProjectId}
-                  onStarter={setPrompt}
-                />
-              ) : (
-                <MarketingIssueStrip threadRef={routeThreadRef} />
-              )}
+              {routeKind === "draft" ? null : <MarketingIssueStrip threadRef={routeThreadRef} />}
             </>,
             props.marketingContextTarget,
           )

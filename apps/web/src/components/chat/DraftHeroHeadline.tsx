@@ -1,5 +1,4 @@
 import { useWorkspaceMode } from "@amicited/ui-marketing";
-import { VisibilityHero } from "~/amicited/VisibilityHero";
 import type { DraftId } from "~/composerDraftStore";
 import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
 import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@t3tools/contracts";
@@ -407,17 +406,9 @@ export function DraftHeroHeadline({
 
   if (marketer)
     return (
-      <VisibilityHero
-        projectRef={activeProjectRef}
-        fallback={
-          <div>
-            <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
-              What should we <br />
-              <span className="text-primary">work on?</span>
-            </h1>
-          </div>
-        }
-      />
+      <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight">
+        What should we work on?
+      </h1>
     );
 
   if (isScratchDraft && isTriageDraftPrompt) {

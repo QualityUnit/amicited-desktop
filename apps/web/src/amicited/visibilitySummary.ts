@@ -15,7 +15,7 @@ export function websiteVisibility(snapshot: Tracking, projectId: string) {
   const run = latestVisibilityRun(snapshot.runs, projectId);
   if (!run) return undefined;
   const summary = engineVisibility(run, config.engines);
-  return summary.checkedEngines ? { ...summary, day: run.day } : undefined;
+  return summary.checkedEngines ? summary : undefined;
 }
 export type WebsiteVisibility = NonNullable<ReturnType<typeof websiteVisibility>>;
 
@@ -42,17 +42,3 @@ export function sidebarWebsiteVisibility(
   }
   return undefined;
 }
-
-function localDay(at: Date) {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-}
-
-export const visibilityDayLabel = (day: string, today = localDay(new Date())) =>
-  day === today
-    ? "today"
-    : new Date(`${day}T12:00:00`).toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }),
-      });
