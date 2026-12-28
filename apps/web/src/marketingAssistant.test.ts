@@ -46,11 +46,17 @@ function provider(driver: "claudeAgent" | "codex", slugs: string[]): ServerProvi
 
 describe("marketing assistant defaults", () => {
   it("recommends Opus and live Sol at medium effort, with a capability-aware Codex fallback", () => {
-    expect(recommendedMarketingAssistant(provider("claudeAgent", ["claude-opus-5-5"]))).toEqual({
-      instanceId: "claudeAgent",
-      model: "claude-opus-5-5",
-      options: [{ id: "effort", value: "medium" }],
-    });
+    // An older Claude Code lists only the previous Opus.
+    for (const [slugs, model] of [
+      [["claude-opus-5-5", "claude-opus-5-6"], "claude-opus-5-6"],
+      [["claude-opus-5-5"], "claude-opus-5-5"],
+    ] as const) {
+      expect(recommendedMarketingAssistant(provider("claudeAgent", [...slugs]))).toEqual({
+        instanceId: "claudeAgent",
+        model,
+        options: [{ id: "effort", value: "medium" }],
+      });
+    }
     expect(recommendedMarketingAssistant(provider("codex", ["normal", "gpt-6.1-sol"]))).toEqual({
       instanceId: "codex",
       model: "gpt-6.1-sol",
