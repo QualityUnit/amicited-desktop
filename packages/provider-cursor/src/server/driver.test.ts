@@ -118,7 +118,7 @@ it.layer(layerTest)("CursorDriver", (it) => {
           environment: [{ name: "CURSOR_API_KEY", value: "", sensitive: true }],
           config: CursorDriver.defaultConfig(),
         };
-        const openedKeys: Array<string | undefined> = [];
+        const openedKeys: Array<AgentOptions["apiKey"]> = [];
         let closed = 0;
         const instance = yield* CursorDriver.create(input).pipe(
           Effect.provideService(HttpClient.HttpClient, client),
