@@ -240,6 +240,10 @@ export class AccountConnections {
         () => {
           void this.serial(async () => {
             await this.load();
+            // A client replaced by a new sign-in can still fail late with the old token.
+            if (this.clients.get(id) !== client) return;
+            // Saving notifies listeners, which re-read status, so an unchanged value would loop.
+            if (this.saved.workspaces.find((w) => w.id === id)?.sessionEnded !== false) return;
             await this.save({
               ...this.saved,
               workspaces: this.saved.workspaces.map((w) =>
@@ -273,6 +277,8 @@ export class AccountConnections {
           return w;
         }
         if (!raw) return { ...w, sessionEnded: true };
+        // Only a new sign-in revives an ended session, so its dead token is not retried.
+        if (w.sessionEnded) return w;
         // Account workspaces share one token, so only the current one needs a live check.
         if (this.options.accountSignIn && w.id !== this.currentId()) return w;
         const connection = await this.client(w.id).status();
