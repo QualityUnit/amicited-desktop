@@ -4,10 +4,14 @@ import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { getDefaultServerModel } from "./providerModels";
 import { getOnboardingProviderState } from "./onboarding/providerReadiness.logic";
 
+// Newest first. An older Claude Code does not list the models it cannot run.
+const CLAUDE_MODELS = ["claude-opus-5-6", "claude-opus-5-5"] as const;
+
 export function recommendedMarketingAssistant(provider: ServerProvider): ModelSelection {
   const model =
     provider.driver === "claudeAgent"
-      ? "claude-opus-5-5"
+      ? (CLAUDE_MODELS.find((slug) => provider.models.some((model) => model.slug === slug)) ??
+        CLAUDE_MODELS[0])
       : (provider.models.find((model) => model.slug === "gpt-6.1-sol")?.slug ??
         provider.models.find((model) => model.isDefault && !model.isCustom)?.slug ??
         provider.models.find((model) => !model.isCustom)?.slug ??

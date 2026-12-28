@@ -319,6 +319,7 @@ const ready = {
   installed: true,
   status: "ready",
   auth: { status: "authenticated" },
+  models: [{ slug: "claude-opus-5-6" }, { slug: "claude-opus-5-5" }],
 };
 
 it.effect("starts one audit for a connected domain and leaves a turned-off audit off", () => {
@@ -408,6 +409,16 @@ it.effect.each([
     assistant: "cursor",
     expected: {
       instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "claude-opus-5-6",
+      options: [{ id: "effort", value: "high" }],
+    },
+  },
+  {
+    name: "Claude Code is too old for the newest Opus, so Claude runs it on the previous one",
+    claude: { ...ready, models: [{ slug: "claude-opus-5-5" }] },
+    assistant: "claudeAgent",
+    expected: {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
       model: "claude-opus-5-5",
       options: [{ id: "effort", value: "high" }],
     },
@@ -485,7 +496,7 @@ it.effect.each([
 
 const opus = {
   instanceId: ProviderInstanceId.make("claudeAgent"),
-  model: "claude-opus-5-5",
+  model: "claude-opus-5-6",
   options: [{ id: "effort", value: "high" }],
 };
 const off = { ...ready, enabled: false, status: "disabled" };
