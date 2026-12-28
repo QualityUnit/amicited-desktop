@@ -17,6 +17,7 @@ import {
   NewDomainDialog,
   DomainMigration,
   DomainFolderHeader,
+  DomainIcon,
   useDomains,
 } from "./marketingDomains";
 import { LocalProjectFolderHeader, NewProjectDialog, useLocalProjects } from "./marketingProjects";
@@ -788,6 +789,9 @@ function MarketingHistory({
                     group.memberProjects.length === 1
                       ? group.projectKey
                       : canonical.physicalProjectKey,
+                  displayName: domain
+                    ? [domain.hostname, workspaceName(domain)].filter(Boolean).join(" · ")
+                    : canonical.title,
                   workspaceRoot:
                     memberProjects.find((member) => member.id === domain?.chatProjectId)
                       ?.workspaceRoot ?? canonical.workspaceRoot,
@@ -800,6 +804,15 @@ function MarketingHistory({
               ];
             }),
           );
+        }}
+        renderProjectIcon={(group) => {
+          const domain = domains.rows.find((row) => row.projectId === group.id);
+          return domain ? <DomainIcon domain={domain} group={group} /> : null;
+        }}
+        projectSearchTerms={(group) => {
+          const domain = domains.rows.find((row) => row.projectId === group.id);
+          const workspace = account?.workspaces.find((w) => w.id === domain?.workspaceId);
+          return [group.title, domain?.brand, workspace?.name].filter((term) => term !== undefined);
         }}
         onNewDomain={() => setNewProjectOpen(true)}
         resolveThreadLocation={(thread) => {
@@ -837,7 +850,6 @@ function MarketingHistory({
                 {...props}
                 domain={domain}
                 destination={props.group.environmentId}
-                workspaceName={workspaceName(domain)}
               />
             );
           const local = localProjects.rows.find((row) => row.projectId === props.group.id);

@@ -1465,7 +1465,7 @@ describe("resolveSidebarRouteReveal", () => {
         delegatedUnderParent: new Set(),
         findThread,
       }),
-    ).toEqual({ pendingKey: hiddenKey, widensScope: true });
+    ).toEqual({ pendingKey: hiddenKey, hiddenThread: hidden });
   });
 
   it("never widens for a thread whose reveal already completed", () => {
@@ -1479,7 +1479,7 @@ describe("resolveSidebarRouteReveal", () => {
         delegatedUnderParent: new Set(),
         findThread,
       }),
-    ).toEqual({ pendingKey: null, widensScope: false });
+    ).toEqual({ pendingKey: null, hiddenThread: null });
   });
 
   it("widens again for a thread reopened before the thread between them listed its row", () => {
@@ -1496,7 +1496,7 @@ describe("resolveSidebarRouteReveal", () => {
         findThread,
       });
     resolve("environment-test:unlisted");
-    expect(resolve(hiddenKey)).toEqual({ pendingKey: hiddenKey, widensScope: true });
+    expect(resolve(hiddenKey)).toEqual({ pendingKey: hiddenKey, hiddenThread: hidden });
   });
 
   it("holds a pending reveal without widening while searching", () => {
@@ -1509,7 +1509,7 @@ describe("resolveSidebarRouteReveal", () => {
         delegatedUnderParent: new Set(),
         findThread,
       }),
-    ).toEqual({ pendingKey: hiddenKey, widensScope: false });
+    ).toEqual({ pendingKey: hiddenKey, hiddenThread: null });
   });
 });
 
@@ -1610,6 +1610,9 @@ describe("resolveSidebarFolderDot", () => {
     };
 
     expect(resolveSidebarFolderDot([idle])).toBeNull();
+    // A cloud approval is not part of the thread's own state.
+    expect(resolveSidebarFolderDot([{ ...working, id: "a" }], new Set(["a"]))).toBe("attention");
+    expect(resolveSidebarFolderDot([{ ...idle, id: "a" }], new Set(["b"]))).toBeNull();
     // A waiting thread stays quiet even with an unread completion, like its row.
     expect(
       resolveSidebarFolderDot([{ ...unread, runtime: { ...runtime, status: "idle" as const } }]),

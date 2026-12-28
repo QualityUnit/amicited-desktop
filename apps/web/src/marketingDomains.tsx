@@ -1846,35 +1846,39 @@ function DomainProjectActions({
   );
 }
 
+export function DomainIcon({
+  domain,
+  group,
+}: {
+  domain: Domain;
+  group: React.ComponentProps<typeof SidebarProjectFolderHeader>["group"];
+}) {
+  return (
+    <DomainLogo
+      key={domain.hostname}
+      hostname={domain.hostname}
+      className="size-4 shrink-0 rounded-[25%] object-contain"
+      fallback={<ProjectFavicon project={group} className="size-4 shrink-0" />}
+    />
+  );
+}
+
 export function DomainFolderHeader({
   domain,
   destination,
-  workspaceName,
   ...props
 }: React.ComponentProps<typeof SidebarProjectFolderHeader> & {
   domain: Domain;
   destination: EnvironmentId;
-  /** Shown when another workspace has a domain with the same hostname. */
-  workspaceName?: string | undefined;
 }) {
   return (
     <SidebarProjectFolderHeader
       {...props}
-      group={{
-        ...props.group,
-        displayName: workspaceName ? `${domain.hostname} · ${workspaceName}` : domain.hostname,
-      }}
-      icon={
-        <DomainLogo
-          key={domain.hostname}
-          hostname={domain.hostname}
-          className="size-4 shrink-0 rounded-[25%] object-contain"
-          fallback={<ProjectFavicon project={props.group} className="size-4 shrink-0" />}
-        />
-      }
+      icon={<DomainIcon domain={domain} group={props.group} />}
       newThreadLabel="New chat"
       keepChevron
       pinNewThread
+      emphasizeName
       actions={<DomainProjectActions domain={domain} destination={destination} />}
     />
   );

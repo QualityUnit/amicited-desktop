@@ -447,6 +447,7 @@ export function LocalProjectFolderHeader({
       newThreadLabel="New chat"
       keepChevron
       pinNewThread
+      emphasizeName
       actions={<LocalProjectActions project={project} destination={destination} />}
     />
   );

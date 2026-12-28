@@ -626,7 +626,7 @@ Wave 39 site-file corrections:
 ## Thread context and sidebar parity
 
 - `apps/web/src/components/AppSidebarLayout.tsx`: optional sidebar content and marketer control labels share the upstream resize rail, width persistence and native title-bar inset.
-- `apps/web/src/components/Sidebar.tsx`: optional domain folder renderer, new-domain callback and header actions retain upstream search, keyboard navigation, lifecycle menus and Working/Settled/Snoozed shelves.
+- `apps/web/src/components/Sidebar.tsx`: optional domain folder renderer, new-domain callback and header actions retain upstream search, keyboard navigation, lifecycle menus and Settled/Snoozed shelves.
 - `apps/web/src/components/sidebar/SidebarThreadRow.tsx`: marketer rows retain native metadata and context menus, preserve marketer check/sign-in failures, map cloud approvals to Needs your OK, and accept a site-folder fallback or managed-folder location omission.
 - `apps/web/src/components/ChatView.tsx`: marketer chats mount the saved upstream details card and header control only for site folders or linked PRs; managed domains omit Git/editor controls.
 - `apps/web/src/components/threadActionMenu.logic.ts` and `hooks/useThreadActionMenu.ts`: linked threads offer Open pull request in both the sidebar and header menus.
@@ -695,10 +695,9 @@ shares the same domain editor across setup, New domain and Edit domain.
 
 - `apps/web/test/fakeEnvironment.ts`: provides completed setup state so full-app marketer fixtures reach the chat.
 - `apps/web/src/components/settings/ProjectDefaultsSettings.tsx`: optional `showWorkspace` lets the marketer Edit domain dialog reuse the project model defaults without the Local/New worktree row for domains with no site folder.
-- `apps/web/src/components/Sidebar.tsx`: in marketer mode each domain folder renders as an outline, its chats indented on a guide line so membership is visible without a boxed panel.
 - `apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx`: optional `keepChevron` stops the hover actions from covering the collapse chevron; marketer domain headers set it.
 - `apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx`: optional `icon` replaces the project favicon; marketer domain headers pass the site's favicon.
-- New chat discovery in marketer mode: `SidebarProjectFolderHeader.tsx` takes an optional `pinNewThread` that keeps the New chat button visible at rest (domain headers set it), `SidebarThreadHeader.tsx` takes an optional `hideNewThread` that drops the header pen, and `Sidebar.tsx` keeps every domain and standalone project visible, with or without active chats. The New task pen opens a searchable picker for all registered domains.
+- New chat discovery in marketer mode: `SidebarProjectFolderHeader.tsx` takes an optional `pinNewThread` that keeps the New chat button visible at rest (domain headers set it), and `SidebarThreadHeader.tsx` takes an optional `hideNewThread` that drops the header pen. The New task pen opens a searchable picker for all registered domains.
 
 - `apps/web/src/hooks/useHandleNewThread.ts`: marketer new chats resolve domain, environment and recommended assistant defaults before carry-over.
 - `apps/web/src/components/chat/ProviderModelPicker.tsx`: optional effort suffix for the marketer assistant setup preview.
@@ -719,7 +718,7 @@ projects carry no website context.
 - `packages/contracts/src/clientRpcPermissions.ts`, `apps/server/src/auth/RpcAuthorization.ts`, `apps/server/src/observability/RpcInstrumentation.ts`: adding needs settings write and orchestration operate, like configuring a domain.
 - `apps/web/src/hooks/useHandleNewThread.ts`: new chats in such a project stay there instead of moving to the last domain.
 - `apps/web/src/components/chat/ChatHeader.tsx`, `ChatView.tsx`, `TimelinePendingApprovalRow.tsx`: the breadcrumb names the project, and a chosen folder counts as the site folder for thread details and approval copy.
-- `apps/web/src/components/Sidebar.tsx`: the marketer folder-plus button and empty state read "Add domain or project"; they open one dialog whose first step chooses a domain or a project. `scripts/amicited/*` captures pick Domain there.
+- `apps/web/src/components/Sidebar.tsx`: the filter menu and empty state offer "Add domain or project"; they open one dialog whose first step chooses a domain or a project. `scripts/amicited/*` captures pick Domain there.
 - `apps/web/test/fakeEnvironment.ts`: `withFakeLocalProjects` sets the project list.
 
 ## Domain favicons
@@ -936,6 +935,23 @@ on the changed line only.
 
 `SignalMark` (`@amicited/ui-marketing`) and the per-engine counts (`@amicited/cloud-client/visibility`) are package-owned. Marketer mode only; developer mode keeps the upstream icons and heading.
 
-- `apps/web/src/components/sidebar/SidebarThreadRow.tsx`: the second-line status shows the mark for working and approval statuses, beside the unchanged label.
+- `apps/web/src/components/sidebar/SidebarThreadRow.tsx`: the marketer status sits beside the title and shows the mark for working and approval statuses. The label gives way to the row buttons on hover; the icon stays.
 - `apps/web/src/components/chat/TimelineWorkGroupRows.tsx`: the quiet thinking row reads Working beside the mark.
 - `apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`: the mark replaces the shield beside Needs your OK.
+
+## Sidebar with many domains
+
+The rules live in `apps/web/src/amicited/domainShelf.ts` and the marketer rows in
+`apps/web/src/amicited/SidebarDomains.tsx`. A domain is never dropped from the
+sidebar: one that is not listed is counted in "More domains", found by Search and
+offered by the filter. Search matches every domain, even while a filter is on.
+
+- `apps/web/src/components/Sidebar.tsx`: `useSidebarLookups` swaps project groups for the allowed domains once, so the upstream filter, search and menus all work on domains. Mounts the needs-you line, "More domains", domain results and nested chats. Optional `renderProjectIcon` and `projectSearchTerms` supply the site's favicon and brand.
+- `apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx`: optional `approvalThreadIds`, `startsThread` and `emphasizeName`.
+- `apps/web/src/components/Sidebar.logic.ts`: the folder dot accepts cloud approvals, and search accepts a project title.
+
+Ported by hand from upstream, to be replaced by upstream's version at the next
+merge: the named filter chip (#63694), adding an opened chat's project to the
+filter (#64816), six threads per folder (#43598), the folder pin icon (#55602) and
+folders without the Working shelf. Upstream's virtualized filter menu (#51877)
+waits for that merge.

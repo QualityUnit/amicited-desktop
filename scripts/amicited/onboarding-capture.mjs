@@ -87,7 +87,8 @@ try {
   await page.getByRole("button", { name: "Start chatting", exact: true }).click();
   await page.getByRole("heading", { name: "What do you want to work on?" }).waitFor();
   await capture("09-chat", "New chat in flowhunt.io.");
-  await page.getByRole("button", { name: "Add domain or project", exact: true }).first().click();
+  await page.getByRole("combobox", { name: /^Filter by domain/ }).click();
+  await page.getByRole("option", { name: "Add domain or project", exact: true }).click();
   await page.getByRole("button", { name: "Domain", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New domain", exact: true });
   await dialog.waitFor();

@@ -21,6 +21,7 @@ import { useProjects, useQuietThreadShells, useServerConfigs } from "../state/en
 import type { Project } from "../types";
 import { useCloudApprovals } from "../rpc/amicitedApprovals";
 import { resolveThreadRouteTarget } from "../threadRoutes";
+import { useUiStateStore } from "../uiStateStore";
 import Sidebar from "./Sidebar";
 import { Sidebar as SidebarPanel, SidebarProvider } from "./ui/sidebar";
 
@@ -263,15 +264,17 @@ it.each([
     await expect.element(status).toBeVisible();
     const row = status.element().closest<HTMLElement>("[data-sidebar-row]");
     expect(row).not.toBeNull();
+    const icon = status.element().parentElement!.querySelector<SVGElement>("svg")!;
     await openMenu();
     await expect
       .element(screen.getByRole("menuitem", { name: "Rename chat", exact: true }))
       .toBeVisible();
     await userEvent.keyboard("{Escape}");
     row!.focus();
-    await expect.element(status).toBeVisible();
-    expect(status.element().getBoundingClientRect().top).toBeGreaterThan(
-      row!.querySelector("[dir]")!.getBoundingClientRect().bottom,
+    // The row's buttons take the label's place, never the icon's.
+    await expect.element(icon).toBeVisible();
+    expect(icon.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      row!.querySelector("[dir]")!.getBoundingClientRect().right,
     );
   };
   if (scenario === "woke") {
@@ -335,13 +338,11 @@ it.each([
         updatedAt: thread.updatedAt,
       },
     });
+    // A running chat stays under its domain, even with the Working shelf turned on.
+    await expectPersistentStatus("Working");
     await expect
       .element(screen.getByRole("button", { name: "Working 1", exact: true }))
-      .toBeVisible();
-    const working = screen.getByRole("button", { name: "Working 1", exact: true });
-    if (working.element().getAttribute("aria-expanded") === "false") await userEvent.click(working);
-    await expect.element(screen.getByTestId("sidebar-row-folder")).toBeVisible();
-    await expectPersistentStatus("Working");
+      .not.toBeInTheDocument();
     await change({
       runtime:
         scenario === "working-attention"
@@ -355,10 +356,6 @@ it.each([
             }
           : null,
     });
-    await expect
-      .element(screen.getByRole("button", { name: "Working 1", exact: true }))
-      .not.toBeInTheDocument();
-    await expect.element(screen.getByTestId("sidebar-row-folder")).toBeVisible();
     await expect.element(screen.getByTestId("sidebar-row-folder")).toBeVisible();
     return;
   }
@@ -417,4 +414,133 @@ it.each([
   ]);
   await screen.rerender(ui());
   await expect.element(screen.getByTestId("sidebar-row-folder")).toBeVisible();
+});
+
+describe("marketer sidebar with many domains", () => {
+  const setup = async (
+    chats: ReadonlyArray<{ title: string; domain: string; needsOk?: boolean }>,
+  ) => {
+    await page.viewport(1280, 800);
+    const stack = new DisposableStack();
+    const previousMode = localStorage.getItem("amicited.developer-surface");
+    localStorage.setItem("amicited.developer-surface", "marketer");
+    localStorage.removeItem("t3code:sidebar:more-domains-expanded");
+    useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
+    stack.defer(() => {
+      useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
+      localStorage.removeItem("t3code:sidebar:more-domains-expanded");
+      if (previousMode === null) localStorage.removeItem("amicited.developer-surface");
+      else localStorage.setItem("amicited.developer-surface", previousMode);
+    });
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    const domains = Array.from({ length: 12 }, (_, index) =>
+      project(`site-${String(index).padStart(2, "0")}.test`),
+    );
+    const threads = chats.map((chat, index) =>
+      makeThreadFixture({
+        id: ThreadId.make(`chat-${index}`),
+        environmentId: domains[0]!.environmentId,
+        projectId: ProjectId.make(chat.domain),
+        title: chat.title,
+        settledOverride: "active",
+        updatedAt: `2026-02-0${index + 1}T00:00:00.000Z`,
+      }),
+    );
+    vi.mocked(useProjects).mockReturnValue(domains);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useCloudApprovals).mockReturnValue(
+      chats.flatMap((chat, index) =>
+        chat.needsOk ? [{ threadId: `chat-${index}` }] : [],
+      ) as never,
+    );
+    stack.defer(() => vi.mocked(useCloudApprovals).mockRestore());
+    const startThread = vi.fn().mockResolvedValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: null,
+      handleNewThread: startThread,
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    const onNewDomain = vi.fn();
+    const ui = () => (
+      <SidebarProvider style={{ height: 800 }}>
+        <SidebarPanel>
+          <Sidebar
+            routeReveal={{ observedKey: null, pendingKey: null }}
+            allowedProjectKeys={new Set(domains.map((d) => `${d.environmentId}:${d.id}`))}
+            onNewDomain={onNewDomain}
+          />
+        </SidebarPanel>
+      </SidebarProvider>
+    );
+    return { stack, ui, startThread, onNewDomain };
+  };
+
+  it("keeps quiet domains behind More domains and finds them in search", async () => {
+    const { stack, ui, startThread } = await setup([
+      { title: "Fix titles", domain: "site-11.test" },
+    ]);
+    using _stack = stack;
+    await using screen = await render(ui());
+
+    await expect.element(screen.getByText("site-11.test", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("site-09.test")).not.toBeInTheDocument();
+    const more = screen.getByRole("button", { name: "More domains 6", exact: true });
+    await userEvent.click(more);
+    await expect.element(screen.getByText("site-09.test", { exact: true })).toBeInTheDocument();
+    await userEvent.click(more);
+    await expect.element(screen.getByText("site-09.test")).not.toBeInTheDocument();
+
+    const search = screen.getByRole("combobox", { name: "Search chats" });
+    await userEvent.fill(search, "site-11");
+    // A chat is found by its domain's name too.
+    await expect.element(screen.getByRole("option", { name: /Fix titles/ })).toBeVisible();
+    await userEvent.fill(search, "site-09");
+    await expect
+      .element(screen.getByRole("option", { name: "New chat in site-09.test" }))
+      .toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    expect(startThread).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "local",
+      projectId: "site-09.test",
+    });
+  });
+
+  it("filters to one domain, still says when another needs you, and adds it on open", async () => {
+    const { stack, ui, onNewDomain } = await setup([
+      { title: "Fix titles", domain: "site-01.test" },
+      { title: "Publish post", domain: "site-02.test", needsOk: true },
+    ]);
+    using _stack = stack;
+    await using screen = await render(ui());
+
+    const filter = screen.getByRole("combobox", { name: "Filter by domain" });
+    await userEvent.click(filter);
+    await userEvent.click(page.getByRole("option", { name: "Add domain or project" }));
+    expect(onNewDomain).toHaveBeenCalledOnce();
+
+    await userEvent.click(filter);
+    await userEvent.click(page.getByRole("option", { name: "site-01.test" }));
+    await expect.element(screen.getByText("Fix titles").last()).toBeVisible();
+    await expect.element(screen.getByText("Publish post")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "site-02.test needs you" }));
+    expect(screen.router!.state.location.pathname).toBe("/local/chat-1");
+    vi.mocked(resolveThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("chat-1") },
+    });
+    stack.defer(() => vi.mocked(resolveThreadRouteTarget).mockRestore());
+    // The test router has no thread route, so the sidebar reads the opened chat on a new mount.
+    await screen.unmount();
+    await using opened = await render(ui());
+    await expect.element(opened.getByText("Publish post").last()).toBeVisible();
+    await expect.element(opened.getByText("Fix titles").last()).toBeVisible();
+    await expect.element(opened.getByText(/needs you/)).not.toBeInTheDocument();
+    await userEvent.click(opened.getByRole("button", { name: /Show all domains/ }));
+    await expect.element(opened.getByText("site-03.test", { exact: true })).toBeVisible();
+  });
 });

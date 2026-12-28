@@ -1,6 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ChevronDownIcon, SquarePenIcon } from "lucide-react";
+import { ChevronDownIcon, PinIcon, SquarePenIcon } from "lucide-react";
 import { memo, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
@@ -35,8 +35,8 @@ export function sidebarFolderRowId(projectKey: string) {
 
 /**
  * A project folder in the boring sidebar. It reads like a shelf header: a trailing
- * count and chevron, with the count and a status dot only while it is closed, so a
- * closed folder still says when a hidden thread needs you.
+ * count and chevron, with the count only while closed and a status dot whenever hidden
+ * threads need you.
  */
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
@@ -49,6 +49,12 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   keepChevron?: boolean;
   /** Shows the new-thread button at rest instead of only on hover. */
   pinNewThread?: boolean;
+  /** Threads waiting on a cloud approval, which their own state does not show. */
+  approvalThreadIds?: ReadonlySet<string>;
+  /** An empty folder's name starts a thread instead of opening an empty list. */
+  startsThread?: boolean;
+  /** Sets the name above its nested threads. */
+  emphasizeName?: boolean;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
   onToggle: (group: SidebarProjectSnapshot) => void;
@@ -58,19 +64,21 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const { group, collapsed, hiddenThreads } = props;
   const rowId = sidebarFolderRowId(group.projectKey);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
-  const dot = collapsed
-    ? resolveSidebarFolderDot(
-        hiddenThreads.map((thread) => ({
-          ...thread,
-          lastVisitedAt: resolveThreadLastVisitedAt(
-            thread.lastVisitedAt,
-            localLastVisitedAtById[
-              scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))
-            ],
-          ),
-        })),
-      )
-    : null;
+  const dot =
+    hiddenThreads.length > 0
+      ? resolveSidebarFolderDot(
+          hiddenThreads.map((thread) => ({
+            ...thread,
+            lastVisitedAt: resolveThreadLastVisitedAt(
+              thread.lastVisitedAt,
+              localLastVisitedAtById[
+                scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))
+              ],
+            ),
+          })),
+          props.approvalThreadIds,
+        )
+      : null;
   return (
     <li
       data-testid="sidebar-project-folder"
@@ -82,8 +90,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       <button
         type="button"
         data-sidebar-row={rowId}
-        aria-expanded={!collapsed}
-        onClick={() => props.onToggle(group)}
+        aria-expanded={props.startsThread ? undefined : !collapsed}
+        onClick={() => (props.startsThread ? props.onNewThread(group) : props.onToggle(group))}
         onContextMenu={(event) => {
           event.preventDefault();
           props.onContextMenu(group, { x: event.clientX, y: event.clientY });
@@ -95,7 +103,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       >
         {props.icon ?? <ProjectFavicon project={group} className="size-4 shrink-0" />}
         <span
-          className={cn("min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90")}
+          className={cn(
+            "min-w-0 flex-1 truncate text-sm text-sidebar-foreground/90",
+            props.emphasizeName ? "font-semibold" : "font-medium",
+          )}
         >
           {group.displayName}
         </span>
@@ -104,6 +115,13 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             {props.status}
           </span>
         )}
+        {group.pinned ? (
+          <PinIcon
+            aria-label="Pinned"
+            role="img"
+            className="size-3 shrink-0 text-sidebar-muted-foreground/70"
+          />
+        ) : null}
         {dot ? (
           <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
             <span className="sr-only">{FOLDER_DOT_LABEL[dot]}</span>
@@ -121,6 +139,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           className={cn(
             "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
             collapsed && "-rotate-90",
+            props.startsThread && "invisible",
           )}
         />
       </button>

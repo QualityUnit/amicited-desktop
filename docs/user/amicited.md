@@ -2,8 +2,9 @@
 
 ## Connect AmICited
 
-Open **New domain** in the sidebar. The sidebar shows the domains of every
-workspace you signed in to, so there is nothing to switch. Pick the workspace,
+Open the filter beside Search and choose **Add domain or project**. The sidebar
+covers the domains of every workspace you signed in to, so there is nothing to
+switch. Pick the workspace,
 then pick one of its domains from the list. Choose **New domain** under the list
 only when the website isn't in AmICited yet. Every domain lives in AmICited; if
 the workspace has reached its plan limit, you can still pick an existing domain
@@ -13,6 +14,16 @@ domain from this computer is added to AmICited the next time you save it in
 
 Chats under a domain use its website for checks. Chats without a domain stay in
 **No domain**. You can dismiss cloud connection prompts and keep chatting.
+
+## Work with many domains
+
+The sidebar lists domains you pinned, domains with open chats, and the last few
+that went quiet. The rest are under **More domains**. Right-click a domain to
+pin it. Search finds every domain by name or brand. The filter beside Search
+narrows the sidebar to the domains you pick; Shift-click picks several. A line
+under Search says when a chat in any domain needs you, even while filtered.
+
+## Plans and access
 
 Connecting gives access to free AmICited tools that use workspace credits;
 welcome credits cover new accounts. A 7-day trial (card required) or eligible
