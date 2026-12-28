@@ -495,7 +495,8 @@ try {
       "Fixture",
     ]);
     NodeChildProcess.execFileSync("git", ["clone", "--bare", site, bare]);
-    await page.getByRole("button", { name: "Add domain or project", exact: true }).first().click();
+    await page.getByRole("combobox", { name: /^Filter by domain/ }).click();
+    await page.getByRole("option", { name: "Add domain or project", exact: true }).click();
     await page.getByRole("button", { name: "Domain", exact: true }).click();
     await page.getByLabel("Website", { exact: true }).fill("flowhunt.io");
     await capture("38-new-domain-cms");
@@ -670,10 +671,8 @@ try {
       await openChatActions();
       await page.getByRole("menuitem", { name: "Wake chat", exact: true }).click();
       await page.getByRole("button", { name: "New chat", exact: true }).click();
-      await page
-        .getByRole("button", { name: "Add domain or project", exact: true })
-        .first()
-        .click();
+      await page.getByRole("combobox", { name: /^Filter by domain/ }).click();
+      await page.getByRole("option", { name: "Add domain or project", exact: true }).click();
       await page.getByRole("button", { name: "Domain", exact: true }).click();
       await page.getByLabel("Website", { exact: true }).fill("managed.example");
       await page.getByRole("button", { name: "Create domain", exact: true }).click();
@@ -871,7 +870,8 @@ try {
     await page.getByRole("button", { name: "Close", exact: true }).click();
 
     await page.goto(url + "/");
-    await page.getByRole("button", { name: "Add domain or project", exact: true }).first().click();
+    await page.getByRole("combobox", { name: /^Filter by domain/ }).click();
+    await page.getByRole("option", { name: "Add domain or project", exact: true }).click();
     await page.getByRole("button", { name: "Domain", exact: true }).click();
     await page.getByLabel("Website", { exact: true }).fill("clone.example");
     await page.getByRole("combobox", { name: "CMS", exact: true }).click();
@@ -970,10 +970,8 @@ try {
       await page.getByPlaceholder("Search models...").waitFor();
       await capture("02e-model-picker");
       await page.keyboard.press("Escape");
-      await page
-        .getByRole("button", { name: "Add domain or project", exact: true })
-        .first()
-        .click();
+      await page.getByRole("combobox", { name: /^Filter by domain/ }).click();
+      await page.getByRole("option", { name: "Add domain or project", exact: true }).click();
       await page.getByRole("button", { name: "Domain", exact: true }).click();
       await page.getByRole("button", { name: "Create domain" }).waitFor();
       await capture("02c-website-popover");
@@ -993,10 +991,6 @@ try {
         ).t3dev.replay("marketing"),
       );
       await page.locator("p", { hasText: /^Working$/ }).waitFor();
-      const workingShelf = page.getByRole("button", { name: /Working 1/, exact: true });
-      await workingShelf.waitFor();
-      if ((await workingShelf.getAttribute("aria-expanded")) === "false")
-        await workingShelf.click();
       await capture("46-working");
       await capture("03b-thinking");
       await page.locator('[data-state="pending"]').waitFor({ timeout: 45000 });
@@ -1584,7 +1578,8 @@ try {
     await page.evaluate(() => document.documentElement.classList.add("dark"));
     await page.addStyleTag({ content: "* { transition: none !important; }" });
     await page.setViewportSize({ width: 1344, height: 1016 });
-    await page.getByRole("button", { name: "Add domain or project", exact: true }).first().click();
+    await page.getByRole("combobox", { name: /^Filter by domain/ }).click();
+    await page.getByRole("option", { name: "Add domain or project", exact: true }).click();
     await page.getByRole("button", { name: "Domain", exact: true }).click();
     await page.getByRole("dialog", { name: "New domain" }).waitFor();
     await page.screenshot({ path: NodePath.join(out, "13-fresh-dark-1344.png") });
