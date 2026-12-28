@@ -69,11 +69,17 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
         <div class="nav-inner">
           <a href="/" class="nav-brand" aria-label={`${PRODUCT_NAME} home`}>
             <AmICitedLogo class="nav-brand-mark" size={20} />
-            <span class="nav-brand-name"><strong>AmICited</strong> Desktop</span>
+            <span class="nav-brand-name">
+              <strong>AmICited</strong> Desktop
+            </span>
           </a>
           <div class="nav-right">
-            <a class="nav-link" href="/download">Download</a>
-            <a class="nav-link" href={`mailto:${SUPPORT_EMAIL}`}>Support</a>
+            <a class="nav-link" href="/download">
+              Download
+            </a>
+            <a class="nav-link" href={`mailto:${SUPPORT_EMAIL}`}>
+              Support
+            </a>
           </div>
         </div>
       </nav>
@@ -89,7 +95,11 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
             <span>
               &copy; {new Date().getFullYear()} {PUBLISHER_NAME}{" "}
               <span class="footer-credit">
-                · Based on <a href={UPSTREAM_URL} target="_blank" rel="noopener noreferrer">{UPSTREAM_NAME}</a>, MIT licensed
+                · Based on{" "}
+                <a href={UPSTREAM_URL} target="_blank" rel="noopener noreferrer">
+                  {UPSTREAM_NAME}
+                </a>
+                , MIT licensed
               </span>
             </span>
           </div>
@@ -132,8 +142,10 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
     --accent: oklch(0.68 0.17 var(--accent-h));
     --ok: oklch(0.72 0.16 150);
     --warn: oklch(0.76 0.15 75);
-    --font-sans: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
-    --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    --font-sans:
+      -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+    --font-mono:
+      ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
     --radius: 12px;
     --radius-sm: 8px;
     --radius-lg: 16px;
@@ -160,7 +172,6 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
     overflow-x: hidden;
     line-height: 1.5;
   }
-
 
   a {
     color: inherit;
@@ -212,8 +223,11 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
     font-size: 14px;
     padding: 10px 18px;
     border-radius: 8px;
-    transition: transform 0.18s ease, background 0.18s ease,
-      border-color 0.18s ease, color 0.18s ease;
+    transition:
+      transform 0.18s ease,
+      background 0.18s ease,
+      border-color 0.18s ease,
+      color 0.18s ease;
     white-space: nowrap;
   }
 
@@ -277,15 +291,23 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
 
   /* Page-load sequence: [data-rise] plays once with delay --d. */
   @keyframes rise {
-    from { opacity: 0; transform: translateY(16px); }
-    to { opacity: 1; transform: none; }
+    from {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
   [data-rise] {
     animation: rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
     animation-delay: var(--d, 0ms);
   }
   @media (prefers-reduced-motion: reduce) {
-    [data-rise] { animation: none; }
+    [data-rise] {
+      animation: none;
+    }
   }
 </style>
 
