@@ -1012,11 +1012,12 @@ jobs:
     environment: release
     permissions:
       contents: write
+      pull-requests: write
     env:
       RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
     steps:
-      # Without the Release App this falls back to the workflow token, which
-      # can push only while main has no ruleset.
+      # Without the Release App the workflow token cannot push to a protected
+      # main, so the last step opens a version bump PR instead.
       - id: app_token
         name: Mint release app token
         if: env.RELEASE_APP_ID != ''
@@ -1057,12 +1058,15 @@ jobs:
         if: steps.update_versions.outputs.changed == 'true'
         run: vp install --lockfile-only --ignore-scripts
 
-      - name: Commit and push version bump
+      - name: Push version bump or open its PR
         if: steps.update_versions.outputs.changed == 'true'
         shell: bash
         env:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          APP_TOKEN: ${{ steps.app_token.outputs.token }}
           PUSH_TOKEN: ${{ steps.app_token.outputs.token || github.token }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if git diff --quiet -- apps/server/package.json apps/desktop/package.json apps/web/package.json packages/contracts/package.json pnpm-lock.yaml; then
             echo "No version changes to commit."
@@ -1074,11 +1078,30 @@ jobs:
 
           git add apps/server/package.json apps/desktop/package.json apps/web/package.json packages/contracts/package.json pnpm-lock.yaml
           git commit --no-verify -m "chore(release): prepare $RELEASE_TAG"
-          # The helper reads the token from the environment, keeping it out of argv.
-          # shellcheck disable=SC2016
-          git -c credential.helper= \
-            -c 'credential.helper=!f() { echo username=x-access-token; echo "password=${PUSH_TOKEN}"; }; f' \
+          push() {
+            # The helper reads the token from the environment, keeping it out of argv.
+            # shellcheck disable=SC2016
+            git -c credential.helper= \
+              -c 'credential.helper=!f() { echo username=x-access-token; echo "password=${PUSH_TOKEN}"; }; f' \
+              push "$@"
+          }
+
+          if [ -n "$APP_TOKEN" ]; then
             push origin HEAD:main
+            exit 0
+          fi
+
+          # This job owns the branch, so a rerun replaces it and reuses its open PR.
+          branch="release/prepare-$RELEASE_TAG"
+          push --force origin "HEAD:refs/heads/$branch"
+          pr_url="$(gh pr list --head "$branch" --base main --state open --json url --jq '.[0].url // ""')"
+          if [ -z "$pr_url" ]; then
+            body="$(printf '%s\n\n%s' \
+              "Sets the package versions on main to the released $RELEASE_TAG. Nightly versions are derived from them, so merge this soon." \
+              'GitHub does not start CI for pull requests opened with the workflow token. If the required checks are missing, close and reopen this PR to start them.')"
+            pr_url="$(gh pr create --head "$branch" --base main --title "chore(release): prepare $RELEASE_TAG" --body "$body")"
+          fi
+          echo "::notice::Merge the version bump for $RELEASE_TAG: $pr_url"
 
   announce_discord:
     name: Announce release on Discord
