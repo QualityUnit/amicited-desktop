@@ -40,8 +40,7 @@ import { usePrimaryEnvironmentId, useEnvironmentProviders } from "./state/enviro
 import { getOnboardingProviderState } from "./onboarding/providerReadiness.logic";
 import { hasReadyMarketingAssistant } from "./marketingContext";
 /* oxlint-disable shadcn/no-unknown-classes -- Marketer styles are owned by @amicited/ui-marketing. */
-import { useState, useEffect, useEffectEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useState, useEffect, useEffectEvent } from "react";
 import { isUsefulResult, type ToolResult } from "@amicited/tools-core";
 import {
   CompactMarketingResult,
@@ -59,44 +58,16 @@ import {
   SignalMark,
 } from "@amicited/ui-marketing";
 import { MarketingSubscriptions, useMarketingTask } from "./marketing";
-import { CloudConnectedChip } from "./rpc/amicitedCloud";
-/** The composer's top line on a new chat: ChatComposer fills the site, ChatView the branch. */
-export function MarketingComposerHeader({
-  siteRef,
-  branchRef,
-}: {
-  siteRef: (element: HTMLDivElement | null) => void;
-  branchRef: (element: HTMLDivElement | null) => void;
-}) {
-  return (
-    <div className="am-composer-header">
-      <div ref={siteRef} />
-      <div ref={branchRef} />
-    </div>
-  );
-}
-export function MarketingBranchSlot({
-  target,
-  children,
-}: {
-  target: HTMLElement | null;
-  children: ReactNode;
-}) {
-  return target ? (
-    createPortal(children, target)
-  ) : (
-    <div className="pointer-events-auto">{children}</div>
-  );
-}
 export function MarketingComposerContext({
-  headerTarget,
+  newChat,
   destination,
   projectId,
   selectedInstanceId,
   onConnected,
   onSelected,
 }: {
-  headerTarget?: HTMLElement | null | undefined;
+  /** A new chat stays bare: its breadcrumb names the website. */
+  newChat: boolean;
   destination?: EnvironmentId | null | undefined;
   projectId?: string | null | undefined;
   selectedInstanceId: string;
@@ -184,19 +155,9 @@ export function MarketingComposerContext({
   return (
     <div>
       <NewDomainDialog open={newDomainOpen} onOpenChange={setNewDomainOpen} />
-      {headerTarget
-        ? createPortal(
-            <div className="am-composer-context">
-              {domain || project ? <span>Working on</span> : null}
-              {site}
-              <CloudConnectedChip destination={environmentId ?? undefined} />
-            </div>,
-            headerTarget,
-          )
-        : null}
       <div className="am-composer-context">
-        {headerTarget ? null : site}
-        {domain && environmentId && (
+        {newChat ? null : site}
+        {!newChat && domain && environmentId && (
           <DomainConnection
             key={domain.projectId}
             domain={domain}

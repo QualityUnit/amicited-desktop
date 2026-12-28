@@ -17,7 +17,7 @@ No patch files are required; this supersedes section 2 of the specification.
 - `apps/server/src/auth/RpcAuthorization.ts`: requires orchestration read for listing and orchestration operate for running tools.
 - `apps/web/package.json`: dependencies on marketing UI and tool types.
 - `apps/web/src/branding.ts`: sources the marketer-facing product name from one package constant.
-- `apps/web/src/components/ChatView.tsx`: reads the shared workspace mode to hide branch controls (except for domains with a git site folder), terminal drawer, and developer panel launchers and mounts marketer composer context in the existing ContextStrip outside Host. On a new chat it mounts the marketer header inside Host, above the composer form, and moves the branch controls into it.
+- `apps/web/src/components/ChatView.tsx`: reads the shared workspace mode to hide branch controls (except for domains with a git site folder), terminal drawer, and developer panel launchers and mounts marketer composer context in the existing ContextStrip outside Host. A new marketer chat hides the thread details card.
 - `apps/web/src/routeTree.gen.ts`: generated route registration for the marketing mounts.
 - `knip.jsonc`: declares the scripted screenshot entry points.
 - `scripts/lib/third-party-licenses.ts`: treats the fork’s @amicited packages as first-party while retaining their dependency notices.
@@ -119,7 +119,7 @@ weekly merges and is selected only by tests and capture scripts (see
 - `apps/web/src/routes/_chat.new.tsx`: empty links open a task composer and invalid links offer recovery.
 - `apps/web/src/components/onboarding/WelcomeWizard.tsx`: exports a provider-filtered connection step for direct marketer sign-in.
 - `apps/web/src/components/ComposerPromptEditorTiptap.tsx` mounts remove controls beside inline file and image chips. Removal goes through the editor so Undo restores the attachment.
-- `apps/web/src/components/chat/ChatComposer.tsx`: provides the marketer composer prompt and portals website and connection controls to the composer header on a new chat, or to that context strip in a thread; disconnected assistants disable sending.
+- `apps/web/src/components/chat/ChatComposer.tsx`: provides the marketer composer prompt and portals website and connection controls to that context strip in a thread, and only the assistant setup action on a new chat; disconnected assistants disable sending.
 - `apps/web/src/components/chat/ProviderModelPicker.tsx`: friendly subscription label; the existing popup retains advanced model selection.
 - `apps/web/src/components/chat/useThreadLifecycle.tsx`: labels completed marketer tasks Done.
 
@@ -269,7 +269,7 @@ a recorded migration id whose name differs from its own.
 - `apps/server/src/ws.ts`: thin issue handlers; connecting or disconnecting a domain turns its daily audit on or off. Saving, adopting or reading the status of a connected domain without an audit starts one, because websites joined through the account never pass the per-domain connect; an audit the user turned off stays off.
 - `apps/server/src/server.ts`: provides the issues service and starts its settlement worker on the shared orchestration event sink. Explicit settlement completes linked open issues, while automatic settlement can move inactive threads out of the sidebar without completing their issues.
 - `apps/server/src/mcp/McpHttpServer.ts`: registers `issues_list`, `issue_upsert` and `issue_set_status`; `agentContextBudget.json` records them.
-- `apps/web/src/components/chat/ChatComposer.tsx`: mounts the top issues and starter prompts under a new chat and the issue strip in an issue's thread.
+- `apps/web/src/components/chat/ChatComposer.tsx`: mounts four suggestions that fill the composer of an empty new chat, and the issue strip in an issue's thread.
 - `apps/web/src/components/CommandPalette.tsx`: Open issues replaces Open Tools.
 - `packages/contracts/src/ipc.ts`, `apps/desktop/src/{preload.ts,ipc/channels.ts,ipc/DesktopIpcHandlers.ts}`: optional open-at-login bridge so a missed audit runs at startup (XDG autostart on Linux).
 
@@ -382,7 +382,7 @@ This supersedes the earlier dashboard landing and website-first flow above.
 
 - `apps/web/src/routes/__root.tsx`: fresh marketer launches enter chat without website onboarding.
 - `apps/web/src/marketing.tsx`: opens an upstream draft in the implicit workspace; supplies recent chats and existing subscription connection.
-- `apps/web/src/components/chat/DraftHeroHeadline.tsx`: marketer headline and four starters seed the existing draft store.
+- `apps/web/src/components/chat/DraftHeroHeadline.tsx`: a new marketer chat shows `amicited/NewChatWelcome.tsx`: one plain headline and a small mascot resting on the composer, which leaves once there is a draft.
 - `apps/web/src/components/chat/ChatComposer.tsx`: optional website/connection row; hands a preserved prompt to the selected assistant after connection.
 - `apps/web/src/components/chat/ChatHeader.tsx`: marketer New chat title.
 - `apps/web/src/components/chat/ProviderModelPicker.tsx`: plain assistant name, including the Replay development provider; permissions remain available in the footer when a model has no effort controls.
@@ -399,7 +399,7 @@ the offer compares friendly assistant names against the measured scope.
 - `apps/web/src/components/chat/MessagesTimeline.tsx`: opts marketer mode into keeping marketing-result turns unfolded and shows unclaimed cloud approvals at the timeline end in both modes; developer mode retains upstream folding.
 - `apps/web/src/components/chat/useComposerSend.ts`: preserves user text and adds website context separately on the first message.
 - `apps/web/src/components/chat/MessagesTimeline.logic.test.ts`: covers keeping results visible and refreshing completed folded entries.
-- `apps/web/src/components/ChatView.browser.test.tsx`: extends the existing draft fixture with marketer-mode starters while retaining developer assertions.
+- `apps/web/src/components/ChatView.browser.test.tsx`: extends the existing draft fixture with marketer mode while retaining developer assertions.
 - `apps/web/src/amicited-cloud.browser.test.tsx`: replaces retired dashboard assertions with compact-card, result-context and chat-sidebar coverage.
 - `apps/web/src/components/chat/ComposerControlsBar.tsx`: friendly disconnected assistant label in marketer mode.
 
@@ -422,7 +422,6 @@ service; standalone RPC calls continue to use the explicit environment default.
 - `apps/web/src/components/chat/ThreadNow.tsx`: suppresses message-sync chrome in marketer mode.
 - `apps/web/src/components/chat/ThreadErrorBanner.tsx`: suppresses the duplicate sign-in banner when the transcript offers recovery.
 - `apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`: renders named marketing requests as tool cards with explicit permission buttons.
-- `apps/web/src/components/chat/DraftHeroHeadline.tsx`: sends starters through the existing new-draft action.
 - `apps/web/src/amicited-cloud.browser.test.tsx`: asserts the failure reason is visible before opening raw details.
 - `apps/server/src/marketing/MarketingToolsLive.test.ts`: verifies website and report context projection, including rejected URL schemes.
 
@@ -519,7 +518,6 @@ Wave 30 keeps existing cloud RPC and toolkit seams and adds:
 - `apps/web/src/components/chat/MessagesTimeline.logic.ts`: includes cloud calls in compact results outside collapsed work groups.
 - `apps/web/src/components/chat/TimelineWorkGroupRows.tsx`: folds discovery into one compact result.
 - `apps/server/scripts/dev-replay-agent.ts`: adds the controlled cloud site-health scenario.
-- `apps/web/src/components/chat/ChatComposer.tsx`: starter arrows indicate an in-app action.
 - `apps/web/src/components/chat/MessagesTimeline.logic.test.ts`: covers cloud results in the existing completed-turn folding case.
 
 Cloud MCP calls wait up to ten minutes for an app-owned decision and return the
@@ -628,7 +626,7 @@ Wave 39 site-file corrections:
 ## Thread context and sidebar parity
 
 - `apps/web/src/components/AppSidebarLayout.tsx`: optional sidebar content and marketer control labels share the upstream resize rail, width persistence and native title-bar inset.
-- `apps/web/src/components/Sidebar.tsx`: optional domain folder renderer, new-domain callback, empty-project policy and header actions retain upstream search, keyboard navigation, lifecycle menus and Working/Settled/Snoozed shelves.
+- `apps/web/src/components/Sidebar.tsx`: optional domain folder renderer, new-domain callback and header actions retain upstream search, keyboard navigation, lifecycle menus and Working/Settled/Snoozed shelves.
 - `apps/web/src/components/sidebar/SidebarThreadRow.tsx`: marketer rows retain native metadata and context menus, preserve marketer check/sign-in failures, map cloud approvals to Needs your OK, and accept a site-folder fallback or managed-folder location omission.
 - `apps/web/src/components/ChatView.tsx`: marketer chats mount the saved upstream details card and header control only for site folders or linked PRs; managed domains omit Git/editor controls.
 - `apps/web/src/components/threadActionMenu.logic.ts` and `hooks/useThreadActionMenu.ts`: linked threads offer Open pull request in both the sidebar and header menus.
@@ -700,7 +698,7 @@ shares the same domain editor across setup, New domain and Edit domain.
 - `apps/web/src/components/Sidebar.tsx`: in marketer mode each domain folder renders as an outline, its chats indented on a guide line so membership is visible without a boxed panel.
 - `apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx`: optional `keepChevron` stops the hover actions from covering the collapse chevron; marketer domain headers set it.
 - `apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx`: optional `icon` replaces the project favicon; marketer domain headers pass the site's favicon.
-- New chat discovery in marketer mode: `SidebarProjectFolderHeader.tsx` takes an optional `pinNewThread` that keeps the New chat button visible at rest (domain headers set it), `SidebarThreadHeader.tsx` takes an optional `hideNewThread` that drops the header pen, and `Sidebar.tsx` shows only domains with active chats, while keeping standalone projects visible. The New task pen opens a searchable picker for all registered domains, including those without chats.
+- New chat discovery in marketer mode: `SidebarProjectFolderHeader.tsx` takes an optional `pinNewThread` that keeps the New chat button visible at rest (domain headers set it), `SidebarThreadHeader.tsx` takes an optional `hideNewThread` that drops the header pen, and `Sidebar.tsx` keeps every domain and standalone project visible, with or without active chats. The New task pen opens a searchable picker for all registered domains.
 
 - `apps/web/src/hooks/useHandleNewThread.ts`: marketer new chats resolve domain, environment and recommended assistant defaults before carry-over.
 - `apps/web/src/components/chat/ProviderModelPicker.tsx`: optional effort suffix for the marketer assistant setup preview.
@@ -941,4 +939,3 @@ on the changed line only.
 - `apps/web/src/components/sidebar/SidebarThreadRow.tsx`: the second-line status shows the mark for working and approval statuses, beside the unchanged label.
 - `apps/web/src/components/chat/TimelineWorkGroupRows.tsx`: the quiet thinking row reads Working beside the mark.
 - `apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`: the mark replaces the shield beside Needs your OK.
-- `apps/web/src/components/chat/DraftHeroHeadline.tsx`: the marketer heading yields to `amicited/VisibilityHero.tsx` when the draft's website has an answered check.

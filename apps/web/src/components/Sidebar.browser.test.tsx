@@ -387,14 +387,14 @@ it.each([
     await userEvent.keyboard("{Escape}");
     return;
   }
-  await expect.element(screen.getByText("empty.test")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("empty.test")).toBeVisible();
   await expect.element(screen.getByText("example.com")).toBeVisible();
   await openMenu();
   await userEvent.click(page.getByRole("menuitem", { name: "Settle chat", exact: true }));
   await expect
     .element(screen.getByRole("button", { name: "Settled 1", exact: true }))
     .toBeVisible();
-  await expect.element(screen.getByText("example.com")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("example.com")).toBeVisible();
   const settled = screen.getByRole("button", { name: "Settled 1", exact: true });
   if (settled.element().getAttribute("aria-expanded") === "false") await userEvent.click(settled);
   await openMenu();

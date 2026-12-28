@@ -905,13 +905,11 @@ export default function Sidebar({
   resolveProjectFolders,
   onNewDomain,
   headerActions,
-  keepEmptyProject,
   allowedProjectKeys,
 }: {
   routeReveal: SidebarRouteReveal;
   onNewDomain?: () => void;
   headerActions?: ReactNode;
-  keepEmptyProject?: (group: SidebarProjectSnapshot) => boolean;
   allowedProjectKeys?: ReadonlySet<string>;
   resolveProjectFolders?: (
     groups: ReturnType<typeof useSidebarProjectGroups>,
@@ -1388,9 +1386,7 @@ export default function Sidebar({
           : scopedProjectGroups
         : null,
     keepEmptyFolders: (group) =>
-      marketer
-        ? (keepEmptyProject?.(group) ?? false)
-        : scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      marketer || scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
   });
 
   // Ranked across environments as the palette ranks them, so one

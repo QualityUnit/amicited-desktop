@@ -34,7 +34,6 @@ export {
 export {
   marketingSignInError,
   marketingErrorText,
-  marketingStarters,
   marketingToolResult,
   marketingOfferResult,
   MarketingCallState,
