@@ -269,7 +269,7 @@ a recorded migration id whose name differs from its own.
 - `apps/server/src/ws.ts`: thin issue handlers; connecting or disconnecting a domain turns its daily audit on or off. Saving, adopting or reading the status of a connected domain without an audit starts one, because websites joined through the account never pass the per-domain connect; an audit the user turned off stays off.
 - `apps/server/src/server.ts`: provides the issues service and starts its settlement worker on the shared orchestration event sink. Explicit settlement completes linked open issues, while automatic settlement can move inactive threads out of the sidebar without completing their issues.
 - `apps/server/src/mcp/McpHttpServer.ts`: registers `issues_list`, `issue_upsert` and `issue_set_status`; `agentContextBudget.json` records them.
-- `apps/web/src/components/chat/ChatComposer.tsx`: mounts the issue strip in an issue's thread.
+- `apps/web/src/components/chat/ChatComposer.tsx`: mounts four suggestions that fill the composer of an empty new chat, and the issue strip in an issue's thread.
 - `apps/web/src/components/CommandPalette.tsx`: Open issues replaces Open Tools.
 - `packages/contracts/src/ipc.ts`, `apps/desktop/src/{preload.ts,ipc/channels.ts,ipc/DesktopIpcHandlers.ts}`: optional open-at-login bridge so a missed audit runs at startup (XDG autostart on Linux).
 
@@ -382,7 +382,7 @@ This supersedes the earlier dashboard landing and website-first flow above.
 
 - `apps/web/src/routes/__root.tsx`: fresh marketer launches enter chat without website onboarding.
 - `apps/web/src/marketing.tsx`: opens an upstream draft in the implicit workspace; supplies recent chats and existing subscription connection.
-- `apps/web/src/components/chat/DraftHeroHeadline.tsx`: a new marketer chat shows one plain headline above the composer and nothing else, so the text area keeps the focus.
+- `apps/web/src/components/chat/DraftHeroHeadline.tsx`: a new marketer chat shows `amicited/NewChatWelcome.tsx`: one plain headline and a small mascot resting on the composer, which leaves once there is a draft.
 - `apps/web/src/components/chat/ChatComposer.tsx`: optional website/connection row; hands a preserved prompt to the selected assistant after connection.
 - `apps/web/src/components/chat/ChatHeader.tsx`: marketer New chat title.
 - `apps/web/src/components/chat/ProviderModelPicker.tsx`: plain assistant name, including the Replay development provider; permissions remain available in the footer when a model has no effort controls.

@@ -1,4 +1,5 @@
 import { useWorkspaceMode } from "@amicited/ui-marketing";
+import { NewChatHeadline } from "~/amicited/NewChatWelcome";
 import type { DraftId } from "~/composerDraftStore";
 import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
 import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@t3tools/contracts";
@@ -89,6 +90,9 @@ export function DraftHeroHeadline({
   // A boolean, so typing in a draft does not re-render the hero.
   const isTriageDraftPrompt = useComposerDraftStore((store) =>
     draftId ? isTriagePrompt(store.getComposerDraft(draftId)?.prompt ?? "") : false,
+  );
+  const hasDraftContent = useComposerDraftStore((store) =>
+    draftId ? composerDraftHasUserContent(store.getComposerDraft(draftId)) : false,
   );
   const applyStickyState = useComposerDraftStore((store) => store.applyStickyState);
   const setModelSelection = useComposerDraftStore((store) => store.setModelSelection);
@@ -404,12 +408,7 @@ export function DraftHeroHeadline({
       </Tooltip>
     ) : null;
 
-  if (marketer)
-    return (
-      <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight">
-        What should we work on?
-      </h1>
-    );
+  if (marketer) return <NewChatHeadline hasDraft={hasDraftContent} />;
 
   if (isScratchDraft && isTriageDraftPrompt) {
     const environment = environments.find(

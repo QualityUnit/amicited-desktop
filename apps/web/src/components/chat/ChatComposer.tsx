@@ -1,6 +1,7 @@
 import { getOnboardingProviderState } from "../../onboarding/providerReadiness.logic";
 import { createPortal } from "react-dom";
 import { MarketingComposerContext } from "../../marketingChat";
+import { NewChatSuggestions } from "../../amicited/NewChatWelcome";
 import { MarketingIssueStrip } from "../../marketingIssues";
 import { useWorkspaceMode } from "@amicited/ui-marketing";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -3618,7 +3619,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     });
                 }}
               />
-              {routeKind === "draft" ? null : <MarketingIssueStrip threadRef={routeThreadRef} />}
+              {routeKind === "draft" ? (
+                <NewChatSuggestions
+                  hasDraft={composerDraftHasUserContent(composerDraft)}
+                  onPick={(suggestion) => {
+                    setPrompt(suggestion);
+                    scheduleComposerFocus();
+                  }}
+                />
+              ) : (
+                <MarketingIssueStrip threadRef={routeThreadRef} />
+              )}
             </>,
             props.marketingContextTarget,
           )

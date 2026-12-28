@@ -128,6 +128,12 @@ it.each(["developer", "marketer"] as const)(
       await expect.element(checkout).toBeInTheDocument();
       await act(() => publish(ENVIRONMENT_ID, [{ ...domain, cms: "unknown", siteFiles: null }]));
       await expect.element(checkout).not.toBeInTheDocument();
+      const suggestion = page.getByRole("button", { name: "Run an audit" });
+      await suggestion.click();
+      await expect
+        .element(page.getByTestId("composer-editor"))
+        .toHaveTextContent("Audit my website for AI search");
+      await expect.element(suggestion).not.toBeInTheDocument();
     }
 
     const threadRequests = fetchSpy.mock.calls
