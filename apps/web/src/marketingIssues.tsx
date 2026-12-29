@@ -1,4 +1,4 @@
-import { DomainName } from "~/amicited/DomainLogo";
+import { DomainLogo, DomainName } from "~/amicited/DomainLogo";
 import {
   compareIssues,
   issuePrompt,
@@ -15,7 +15,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { useNavigate } from "@tanstack/react-router";
-import { marketingNavigate } from "@amicited/ui-marketing";
+import { IssueIllustration, marketingNavigate } from "@amicited/ui-marketing";
 import {
   Check,
   ChevronDown,
@@ -31,7 +31,7 @@ import {
   Plug,
   X,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import ChatMarkdown from "./components/ChatMarkdown";
 import { Badge } from "./components/ui/badge";
@@ -44,6 +44,7 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  DialogTrigger,
 } from "./components/ui/dialog";
 import { Input } from "./components/ui/input";
 import {
@@ -63,7 +64,6 @@ import { toastManager } from "./components/ui/toast";
 import { Toggle, ToggleGroup } from "./components/ui/toggle-group";
 import { connectionAtomRuntime } from "./connection/runtime";
 import { isElectron } from "./env";
-import { useMediaQuery } from "./hooks/useMediaQuery";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { cn } from "./lib/utils";
 import {
@@ -126,7 +126,10 @@ function isLocalIssue(issue: Issue) {
   return issue.fingerprint.startsWith("local-audit:") || issue.fingerprint.startsWith("tracking:");
 }
 
-/** Signing in to an AI app is fixed locally; every other connect issue is a report set up in AmICited. */
+function visibleIssue(issue: Issue, links: ReturnType<typeof useDomainLinks>) {
+  return isLocalIssue(issue) ? links.has(issue.projectId) : links.get(issue.projectId) === "linked";
+}
+
 function findingPrompt(issue: Issue) {
   return issuePrompt({
     kind: issue.kind,
@@ -136,6 +139,7 @@ function findingPrompt(issue: Issue) {
   });
 }
 
+/** Signing in to an AI app is fixed locally; every other connect issue is a report set up in AmICited. */
 function isCloudConnect(issue: Issue) {
   return issue.kind === "connect" && !issue.fingerprint.startsWith("tracking:connection:");
 }
@@ -167,49 +171,25 @@ function useIssueActions(
           .getState()
           .getDraftIdByRef(scopeThreadRef(environmentId, ThreadId.make(issue.threadId)))
       : null;
-  const label = (issue: Issue, stage: IssueStage, long: boolean): string | null => {
-    if (stage === "todo") {
-      if (isCloudConnect(issue)) {
-        if ((issue.threadId && threads.has(issue.threadId)) || draftFor(issue)) return "Open chat";
-        return long ? "Open domain settings" : "Domain settings";
-      }
-      return issue.kind === "connect" ? "Connect" : long ? "Start fix" : "Start";
-    }
-    if (stage === "working" || stage === "input") return "Open chat";
-    if (stage === "approval") return "Review approval";
-    if (stage === "failed") return "Open run";
-    if (stage === "review") return "Open chat";
-    return null;
-  };
+  const [starting, setStarting] = useState(false);
   const setStatus = async (issue: Issue, status: Issue["status"]) => {
     if (!environmentId) return;
     const result = await update({ environmentId, input: { id: issue.id, status } });
     if (result._tag !== "Success")
       toastManager.add({ type: "error", title: "Could not update this issue. Please try again." });
   };
-  const start = async (issue: Issue, instructions = "") => {
+  const openLinkedChat = async (issue: Issue) => {
     if (!environmentId) return;
-    if (issue.fingerprint.startsWith("tracking:connection:")) {
-      await navigate({
-        to: "/marketing-settings",
-        search: { connect: issue.fingerprint.slice("tracking:connection:".length) },
-      });
-      return;
-    }
     if (issue.threadId && threads.has(issue.threadId)) {
       await navigate(openThreadRoute(environmentId, issue.threadId));
       return;
     }
     const existingDraftId = draftFor(issue);
     if (existingDraftId) {
-      if (instructions.trim()) {
-        const drafts = useComposerDraftStore.getState();
-        const prompt = drafts.getComposerDraft(existingDraftId)?.prompt || findingPrompt(issue);
-        drafts.setPrompt(existingDraftId, withInstructions(prompt, instructions));
-      }
       await navigate({ to: "/draft/$draftId", params: { draftId: existingDraftId } });
-      return;
     }
+  };
+  const connect = async (issue: Issue) => {
     if (isCloudConnect(issue)) {
       const domain = domainByProject(domains, issue.projectId);
       await createLocalApi()
@@ -217,12 +197,23 @@ function useIssueActions(
         .catch(() =>
           toastManager.add({ type: "error", title: "Could not open AmICited in your browser." }),
         );
-      return;
+    } else {
+      await navigate({
+        to: "/marketing-settings",
+        search: { connect: issue.fingerprint.slice("tracking:connection:".length) },
+      });
     }
+  };
+  const startFix = async (issue: Issue, instructions = "") => {
+    if (!environmentId || starting) return;
+    const ready = hasReadyMarketingAssistant(providers.get(environmentId) ?? []);
+    setStarting(true);
     const draft = await newThread(scopeProjectRef(environmentId, ProjectId.make(issue.projectId)), {
       prompt: withInstructions(findingPrompt(issue), instructions),
-      sendImmediately: false,
-    });
+      sendImmediately: ready && !instructions,
+    })
+      .catch(() => null)
+      .finally(() => setStarting(false));
     if (!draft) {
       toastManager.add({ type: "error", title: "Could not open a thread for this issue." });
       return;
@@ -233,10 +224,31 @@ function useIssueActions(
     });
     if (result._tag !== "Success")
       toastManager.add({ type: "error", title: "Could not link this chat to the issue." });
-    if (!hasReadyMarketingAssistant(providers.get(environmentId) ?? []))
-      toastManager.add({ type: "info", title: "Choose an assistant to start this fix." });
+    if (!ready) toastManager.add({ type: "info", title: "Choose an assistant to start this fix." });
   };
-  return { start, setStatus, label, threads, domains };
+  const hasChat = (issue: Issue) =>
+    Boolean(issue.threadId && (threads.has(issue.threadId) || draftFor(issue)));
+  const canFix = (issue: Issue, stage: IssueStage) =>
+    issue.kind === "fix" &&
+    (stage === "review" || stage === "failed" || (stage === "todo" && !hasChat(issue)));
+  const primary = (issue: Issue, stage: IssueStage) => {
+    if (issue.status !== "open") return null;
+    if (canFix(issue, stage))
+      return { label: "Fix it", run: () => startFix(issue), disabled: starting };
+    if (issue.kind === "connect" && (!isCloudConnect(issue) || !hasChat(issue))) {
+      return {
+        label: isCloudConnect(issue) ? "Domain settings" : "Connect",
+        run: () => connect(issue),
+        disabled: false,
+      };
+    }
+    return {
+      label: stage === "approval" ? "Review approval" : "Open chat",
+      run: () => openLinkedChat(issue),
+      disabled: false,
+    };
+  };
+  return { primary, canFix, startFix, openLinkedChat, setStatus, threads, domains };
 }
 
 function priorityBadge(issue: Issue): ReactNode {
@@ -311,15 +323,7 @@ function issueProgress(issue: Issue, stage: IssueStage): string | null {
   return issue.effort ? effortLabel[issue.effort] : null;
 }
 
-function IssueMeta({
-  issue,
-  hostname,
-  progress,
-}: {
-  issue: Issue;
-  hostname?: string | undefined;
-  progress?: string | null | undefined;
-}) {
+function IssueMeta({ issue, hostname }: { issue: Issue; hostname?: string | undefined }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
       {issue.kind === "connect" ? (
@@ -338,7 +342,6 @@ function IssueMeta({
             · <DomainName hostname={hostname} />
           </>
         )}
-        {progress && ` · ${progress}`}
       </span>
     </span>
   );
@@ -358,7 +361,7 @@ function FixWithInstructions({
   const submit = () => {
     if (!instructions.trim()) return;
     setOpen(false);
-    void actions.start(issue, instructions);
+    void actions.startFix(issue, instructions);
   };
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -385,7 +388,7 @@ function FixWithInstructions({
             }}
           />
           <Button type="submit" size="sm" className="self-end" disabled={!instructions.trim()}>
-            Start fix
+            Open draft
           </Button>
         </form>
       </PopoverPopup>
@@ -434,44 +437,23 @@ function IssueResult({
 function IssueDetail({
   issue,
   stage,
-  hostname,
-  embedded,
   actions,
 }: StagedIssue & {
-  hostname?: string | undefined;
-  embedded?: boolean;
   actions: ReturnType<typeof useIssueActions>;
 }) {
   const day = (value: string) =>
     new Date(value).toLocaleDateString(undefined, { dateStyle: "medium" });
-  const primary = actions.label(issue, stage, true);
   const thread = issue.threadId ? actions.threads.get(issue.threadId) : undefined;
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {embedded ? null : (
-        <header className="flex flex-col gap-2.5">
-          <p className="text-xs text-muted-foreground">
-            {hostname && (
-              <>
-                <DomainName hostname={hostname} /> ·{" "}
-              </>
-            )}
-            {[
-              issue.report,
-              `First seen ${day(issue.firstSeenAt)}`,
-              `Last seen ${day(issue.lastSeenAt)}`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-          <h2 className="text-2xl font-bold tracking-tight">{issue.title}</h2>
-          <div className="flex flex-wrap gap-1.5">
-            {priorityBadge(issue)}
-            {issue.effort ? <Badge variant="secondary">{effortLabel[issue.effort]}</Badge> : null}
-            <Badge variant="outline">{stageLabel[stage]}</Badge>
-          </div>
-        </header>
-      )}
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        {priorityBadge(issue)}
+        {issue.report && <span>{issue.report}</span>}
+        {issue.effort && <span>{effortLabel[issue.effort]}</span>}
+        <span>
+          First seen {day(issue.firstSeenAt)} · Last seen {day(issue.lastSeenAt)}
+        </span>
+      </div>
       <div className="text-sm">
         <ChatMarkdown text={issue.body} cwd={undefined} />
       </div>
@@ -495,20 +477,24 @@ function IssueDetail({
       ) : null}
       {stage === "review" && issue.kind === "fix" && thread ? (
         <IssueResult thread={thread} actions={actions} issue={issue} />
-      ) : (
+      ) : stage !== "todo" ? (
         <p className="text-xs text-muted-foreground">{issueProgress(issue, stage)}</p>
-      )}
+      ) : null}
       {issue.status === "open" ? (
         <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-          {!embedded && primary ? (
-            <Button onClick={() => void actions.start(issue)}>{primary}</Button>
+          {thread && actions.canFix(issue, stage) ? (
+            <Button variant="outline" size="sm" onClick={() => void actions.openLinkedChat(issue)}>
+              Open previous chat
+            </Button>
           ) : null}
-          {stage === "todo" &&
-          issue.kind === "fix" &&
-          !(issue.threadId && actions.threads.has(issue.threadId)) ? (
+          {actions.canFix(issue, stage) ? (
             <FixWithInstructions issue={issue} actions={actions} />
           ) : null}
-          <Button variant="outline" onClick={() => void actions.setStatus(issue, "done")}>
+          <Button
+            variant="ghost-muted"
+            size="sm"
+            onClick={() => void actions.setStatus(issue, "done")}
+          >
             Mark as done
           </Button>
           <span className="flex-1" />
@@ -516,68 +502,91 @@ function IssueDetail({
             Dismiss
           </Button>
         </div>
-      ) : embedded ? null : (
-        <div className="flex border-t pt-4">
-          <Button variant="outline" onClick={() => void actions.setStatus(issue, "open")}>
-            {issue.status === "done" ? "Reopen" : "Restore"}
-          </Button>
-        </div>
-      )}
+      ) : null}
     </div>
+  );
+}
+
+function DomainOption({ hostname }: { hostname?: string | undefined }) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2 align-middle">
+      {hostname ? (
+        <DomainLogo
+          key={hostname}
+          hostname={hostname}
+          className="size-4 shrink-0 rounded-sm object-contain"
+          fallback={<Globe />}
+        />
+      ) : (
+        <Globe />
+      )}
+      <span className="truncate">{hostname ?? "All domains"}</span>
+    </span>
   );
 }
 
 function IssueRow({
   issue,
   stage,
-  rank,
   hostname,
   selected,
-  split,
   onSelect,
   actions,
 }: StagedIssue & {
-  rank?: number | undefined;
   hostname?: string | undefined;
   selected: boolean;
-  /** In the split layout the detail pane carries the actions, so the row stays compact. */
-  split: boolean;
   onSelect: () => void;
   actions: ReturnType<typeof useIssueActions>;
 }) {
-  const primary = actions.label(issue, stage, false);
+  const primary = actions.primary(issue, stage);
   return (
-    <li
-      className={cn(
-        "border-b last:border-b-0",
-        split && selected && "bg-accent inset-ring-2 inset-ring-primary",
-      )}
-    >
-      <div className="flex items-center gap-3 px-4 py-4">
+    <li className="border-b last:border-b-0">
+      <div className="flex items-center gap-3 py-1.5">
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-start gap-3 text-left"
-          aria-expanded={split ? undefined : selected}
-          aria-current={split && selected ? "true" : undefined}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          aria-expanded={selected}
           onClick={onSelect}
         >
-          <span className="flex size-5 shrink-0 items-center justify-center text-xs text-muted-foreground tabular-nums">
-            {rank ?? <StageIcon stage={stage} />}
-          </span>
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className={cn("text-sm font-medium", split ? "line-clamp-2" : "truncate")}>
+          <IssueIllustration
+            title={issue.title}
+            report={issue.report}
+            connect={issue.kind === "connect"}
+          />
+          <span className="min-w-0 flex-1 lg:flex lg:items-center lg:gap-4">
+            <span
+              className={cn(
+                "block min-w-0 flex-1 text-sm font-medium",
+                selected ? "wrap-anywhere" : "truncate",
+              )}
+            >
               {issue.title}
             </span>
-            <IssueMeta issue={issue} hostname={hostname} progress={issueProgress(issue, stage)} />
+            {hostname && (
+              <span
+                className={cn(
+                  "block text-xs text-muted-foreground lg:w-40",
+                  selected ? "wrap-anywhere" : "truncate",
+                )}
+              >
+                <DomainName hostname={hostname} />
+              </span>
+            )}
           </span>
+          {issue.kind === "fix" && <PriorityBars priority={issue.priority} />}
+          <ChevronDown
+            aria-hidden="true"
+            className={cn("size-3.5 shrink-0 text-muted-foreground", selected && "rotate-180")}
+          />
         </button>
-        {split ? null : primary ? (
+        {primary ? (
           <Button
             size="sm"
-            variant={stage === "review" ? "default" : "outline"}
-            onClick={() => void actions.start(issue)}
+            variant={selected || stage === "review" ? "default" : "outline"}
+            disabled={primary.disabled}
+            onClick={() => void primary.run()}
           >
-            {primary}
+            {primary.label}
           </Button>
         ) : (
           <Button size="sm" variant="ghost" onClick={() => void actions.setStatus(issue, "open")}>
@@ -585,11 +594,11 @@ function IssueRow({
           </Button>
         )}
       </div>
-      {!split && selected ? (
-        <div className="pr-3 pb-3 pl-11">
-          <IssueDetail issue={issue} stage={stage} embedded actions={actions} />
+      {selected && (
+        <div className="pt-2 pr-2 pb-4 sm:pl-11">
+          <IssueDetail issue={issue} stage={stage} actions={actions} />
         </div>
-      ) : null}
+      )}
     </li>
   );
 }
@@ -763,6 +772,16 @@ function DomainAuditSetup({
   );
 }
 
+function auditUnfinished(audit: IssueAudit, thread: EnvironmentThreadShell | undefined) {
+  const status = thread?.latestRun?.status;
+  return (
+    audit.lastRunStatus === "failed" ||
+    status === "interrupted" ||
+    status === "cancelled" ||
+    status === "failed"
+  );
+}
+
 function AuditBar({
   environmentId,
   audit,
@@ -786,12 +805,7 @@ function AuditBar({
   const [starting, setStarting] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const threadId = audit.threadId;
-  const status = thread?.latestRun?.status;
-  const unfinished =
-    audit.lastRunStatus === "failed" ||
-    status === "interrupted" ||
-    status === "cancelled" ||
-    status === "failed";
+  const unfinished = auditUnfinished(audit, thread);
   return (
     <div
       data-spotlight="audit"
@@ -935,8 +949,8 @@ export function IssuesPage({
     environmentId,
     domains.rows.map((domain) => domain.projectId),
   );
-  const wide = useMediaQuery("xl");
-  const [domainFilter, setDomainFilter] = useState<string | null>(site ?? null);
+  const [selectedDomain, setDomainFilter] = useState<string | null>(site ?? null);
+  const pageRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<"list" | "board">("list");
   const [selectedId, setSelectedId] = useState<string | null>(issueId ?? null);
   const [filter, setFilter] = useState<"open" | "working" | "done" | "dismissed" | null>(null);
@@ -956,18 +970,24 @@ export function IssuesPage({
         </Button>
       </div>
     );
+  const hostnames = new Map(domains.rows.map((row) => [row.projectId, row.hostname]));
+  const domainFilter = selectedDomain && hostnames.has(selectedDomain) ? selectedDomain : null;
   const shown = domains.rows.filter(
     (row) => domainFilter === null || row.projectId === domainFilter,
   );
-  const hostnames = new Map(domains.rows.map((row) => [row.projectId, row.hostname]));
+  const currentHost = shown.length === 1 ? shown[0]?.hostname : undefined;
   const auditFor = new Map(snapshot.audits.map((audit) => [audit.projectId, audit]));
   const linked = shown.filter((domain) => links.get(domain.projectId) === "linked");
-  const shownIds = new Set(shown.map((domain) => domain.projectId));
-  const linkedIds = new Set(linked.map((domain) => domain.projectId));
-  const staged: ReadonlyArray<StagedIssue> = snapshot.issues
-    .filter((issue) =>
-      isLocalIssue(issue) ? shownIds.has(issue.projectId) : linkedIds.has(issue.projectId),
-    )
+  const issues = snapshot.issues.filter((issue) => visibleIssue(issue, links));
+  const openCounts = new Map<string, number>();
+  let totalOpen = 0;
+  for (const issue of issues) {
+    if (issue.status !== "open") continue;
+    totalOpen++;
+    openCounts.set(issue.projectId, (openCounts.get(issue.projectId) ?? 0) + 1);
+  }
+  const staged: ReadonlyArray<StagedIssue> = issues
+    .filter((issue) => domainFilter === null || issue.projectId === domainFilter)
     .toSorted(compareIssues)
     .map((issue) => ({
       issue,
@@ -995,22 +1015,14 @@ export function IssuesPage({
   const showHost = domainFilter === null && domains.rows.length > 1;
   const hostOf = (issue: Issue) => (showHost ? hostnames.get(issue.projectId) : undefined);
   const anyRunning = audited.some(({ running }) => running);
-  // A wide window always shows one issue in full, so the page never opens onto empty space.
-  const picked =
-    filteredIssues.find(({ issue }) => issue.id === selectedId) ??
-    (wide ? sections[0]?.rows[0] : undefined);
-  const detail = view === "list" && wide ? picked : undefined;
-  const split = detail !== undefined;
-  const row = ({ issue, stage }: StagedIssue, rank?: number) => (
+  const row = ({ issue, stage }: StagedIssue) => (
     <IssueRow
       key={issue.id}
       issue={issue}
       stage={stage}
-      rank={rank}
       hostname={hostOf(issue)}
-      selected={picked?.issue.id === issue.id}
-      split={split}
-      onSelect={() => setSelectedId(!split && selectedId === issue.id ? null : issue.id)}
+      selected={selectedId === issue.id}
+      onSelect={() => setSelectedId(selectedId === issue.id ? null : issue.id)}
       actions={actions}
     />
   );
@@ -1018,12 +1030,15 @@ export function IssuesPage({
     <div className="flex min-w-0 flex-col gap-4">
       {sections.map(({ stage, rows }) => (
         <section key={stage} aria-label={stageLabel[stage]} className="flex flex-col gap-1.5">
-          <h2 className="px-0.5 text-xs font-semibold text-muted-foreground">
+          <h2
+            className={cn(
+              "px-0.5 text-xs font-semibold text-muted-foreground",
+              sections.length === 1 && stage === "todo" && "sr-only",
+            )}
+          >
             {stageLabel[stage]} <span className="font-normal">{rows.length}</span>
           </h2>
-          <ol className="overflow-hidden rounded-2xl border bg-card shadow-sm">
-            {rows.map((entry, index) => row(entry, stage === "todo" ? index + 1 : undefined))}
-          </ol>
+          <ol className="min-w-0">{rows.map(row)}</ol>
         </section>
       ))}
       {filteredIssues.length === 0 && (staged.length > 0 || (audited.length > 0 && !anyRunning)) ? (
@@ -1035,81 +1050,8 @@ export function IssuesPage({
       ) : null}
     </div>
   );
-  return (
-    <div
-      className={cn(
-        "mx-auto flex w-full flex-col gap-4",
-        view === "board" ? "max-w-screen-2xl" : split ? "max-w-7xl" : "max-w-4xl",
-      )}
-    >
-      <IssuesHeading />
-      <div className="flex flex-wrap items-center gap-2">
-        {view === "list" && staged.length > 0 && (
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Issue status">
-            {(["open", "working", "done", "dismissed"] as const).map((key) => (
-              <Button
-                key={key}
-                aria-pressed={current === key}
-                variant={current === key ? "default" : "outline"}
-                onClick={() => {
-                  setFilter(key);
-                  setSelectedId(null);
-                }}
-              >
-                {key === "open" ? "All open" : stageLabel[key]}{" "}
-                {staged.filter((entry) => matches(entry, key)).length}
-              </Button>
-            ))}
-          </div>
-        )}
-        <span className="flex-1" />
-        {domains.rows.length > 1 ? (
-          <Menu>
-            <MenuTrigger render={<Button size="sm" variant="outline" aria-label="Domain" />}>
-              {domainFilter && hostnames.has(domainFilter) ? (
-                <DomainName hostname={hostnames.get(domainFilter)!} />
-              ) : (
-                <>
-                  <Globe />
-                  All domains
-                </>
-              )}
-              <ChevronDown />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuRadioGroup
-                value={domainFilter ?? ""}
-                onValueChange={(value) => setDomainFilter(value === "" ? null : String(value))}
-              >
-                <MenuRadioItem value="" closeOnClick>
-                  All domains
-                </MenuRadioItem>
-                {domains.rows.map((domain) => (
-                  <MenuRadioItem key={domain.projectId} value={domain.projectId} closeOnClick>
-                    <DomainName hostname={domain.hostname} />
-                  </MenuRadioItem>
-                ))}
-              </MenuRadioGroup>
-            </MenuPopup>
-          </Menu>
-        ) : null}
-        {linked.length > 0 || staged.length > 0 ? (
-          <ToggleGroup
-            aria-label="View"
-            value={[view]}
-            onValueChange={(values) => {
-              if (values[0] === "list" || values[0] === "board") setView(values[0]);
-            }}
-          >
-            <Toggle value="list" aria-label="List" title="List">
-              <List />
-            </Toggle>
-            <Toggle value="board" aria-label="Board" title="Board">
-              <Kanban />
-            </Toggle>
-          </ToggleGroup>
-        ) : null}
-      </div>
+  const auditControls = (
+    <div className="flex flex-col gap-3">
       {audited.map(({ audit, hostname, running }) => (
         <AuditBar
           key={audit.projectId}
@@ -1134,6 +1076,131 @@ export function IssuesPage({
           audit={auditFor.get(domain.projectId)}
         />
       ))}
+    </div>
+  );
+  const hasAudits = audited.length > 0 || needsSetup.length > 0;
+  const unfinished = audited.some(
+    ({ audit, running }) =>
+      !running &&
+      auditUnfinished(audit, audit.threadId ? actions.threads.get(audit.threadId) : undefined),
+  );
+  return (
+    <div
+      data-am-issues=""
+      ref={pageRef}
+      className={cn(
+        "mx-auto flex w-full min-w-0 scroll-mt-24 flex-col gap-3",
+        view === "board" ? "max-w-screen-2xl" : "max-w-5xl",
+      )}
+    >
+      <NewDomainDialog open={newDomainOpen} onOpenChange={setNewDomainOpen} />
+      <div
+        data-spotlight="issues-page"
+        className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b bg-background py-2"
+      >
+        <Menu>
+          <MenuTrigger render={<Button variant="outline" />}>
+            <span className="flex max-w-[42vw]">
+              <DomainOption hostname={currentHost} />
+            </span>
+            <span className="border-l pl-2 text-xs text-info-foreground">Switch domain</span>
+            <ChevronDown />
+          </MenuTrigger>
+          <MenuPopup align="start">
+            <MenuRadioGroup
+              value={currentHost ? shown[0]?.projectId : ""}
+              onValueChange={(value) => {
+                setDomainFilter(value === "" ? null : String(value));
+                setSelectedId(null);
+                setFilter("open");
+                setDoneOpen(false);
+                pageRef.current?.scrollIntoView({ block: "start" });
+              }}
+            >
+              {domains.rows.length > 1 && (
+                <MenuRadioItem value="" closeOnClick>
+                  <span className="flex min-w-52 items-center gap-2">
+                    <DomainOption />
+                    <span className="ml-auto pl-4 text-xs text-muted-foreground tabular-nums">
+                      {totalOpen}
+                    </span>
+                  </span>
+                </MenuRadioItem>
+              )}
+              {domains.rows.map((domain) => (
+                <MenuRadioItem key={domain.projectId} value={domain.projectId} closeOnClick>
+                  <span className="flex items-center justify-between gap-4">
+                    <span className="flex max-w-[52vw]">
+                      <DomainOption hostname={domain.hostname} />
+                    </span>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {openCounts.get(domain.projectId) ?? 0}
+                    </span>
+                  </span>
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+            <MenuItem onClick={() => setNewDomainOpen(true)}>New domain</MenuItem>
+          </MenuPopup>
+        </Menu>
+
+        <span className="flex-1" />
+        {hasAudits && staged.length > 0 && (
+          <Dialog>
+            <DialogTrigger render={<Button data-spotlight="audit" size="sm" variant="outline" />}>
+              {anyRunning ? <Spinner size="xs" /> : <Clock />}
+              {anyRunning ? "Audit running" : "Audits"}
+              {unfinished && (
+                <span className="size-2 rounded-full bg-warning" aria-label="Audit incomplete" />
+              )}
+            </DialogTrigger>
+            <DialogPopup>
+              <DialogHeader>
+                <DialogTitle>Website audits</DialogTitle>
+              </DialogHeader>
+              <DialogPanel>{auditControls}</DialogPanel>
+            </DialogPopup>
+          </Dialog>
+        )}
+        {linked.length > 0 || staged.length > 0 ? (
+          <ToggleGroup
+            aria-label="View"
+            value={[view]}
+            onValueChange={(values) => {
+              if (values[0] === "list" || values[0] === "board") setView(values[0]);
+            }}
+          >
+            <Toggle value="list" aria-label="List" title="List">
+              <List />
+            </Toggle>
+            <Toggle value="board" aria-label="Board" title="Board">
+              <Kanban />
+            </Toggle>
+          </ToggleGroup>
+        ) : null}
+      </div>
+
+      {view === "list" && staged.length > 0 && (
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Issue status">
+          {(["open", "working", "done", "dismissed"] as const).map((key) => (
+            <Button
+              key={key}
+              size="sm"
+              aria-pressed={current === key}
+              variant={current === key ? "secondary" : "ghost-muted"}
+              onClick={() => {
+                setFilter(key);
+                setSelectedId(null);
+              }}
+            >
+              {key === "open" ? "All open" : stageLabel[key]}{" "}
+              {staged.filter((entry) => matches(entry, key)).length}
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {staged.length === 0 && hasAudits && auditControls}
       {linked.length === 0 && staged.length === 0 ? null : view === "board" ? (
         <div className="grid grid-cols-1 gap-x-4 gap-y-6 md:grid-cols-2 xl:grid-cols-4">
           {boardColumns.map((column) => {
@@ -1185,22 +1252,6 @@ export function IssuesPage({
             );
           })}
         </div>
-      ) : detail ? (
-        <div className="grid grid-cols-[minmax(0,26rem)_minmax(0,1fr)] items-start gap-6">
-          {list}
-          <section
-            aria-label="Issue details"
-            className="sticky top-4 max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-2xl border bg-card p-6 shadow-sm"
-          >
-            <IssueDetail
-              key={detail.issue.id}
-              issue={detail.issue}
-              stage={detail.stage}
-              hostname={hostOf(detail.issue)}
-              actions={actions}
-            />
-          </section>
-        </div>
       ) : (
         list
       )}
@@ -1217,7 +1268,7 @@ function BoardCard({
   hostname?: string | undefined;
   actions: ReturnType<typeof useIssueActions>;
 }) {
-  const primary = actions.label(issue, stage, false);
+  const primary = actions.primary(issue, stage);
   return (
     <li
       className={cn(
@@ -1232,22 +1283,26 @@ function BoardCard({
           {issueProgress(issue, stage)}
         </span>
         <div className="ml-auto flex items-center gap-1.5">
-          {stage === "review" ? (
-            <Button
-              size="xs"
-              variant="ghost-muted"
-              onClick={() => void actions.setStatus(issue, "done")}
-            >
-              Mark as done
-            </Button>
+          {stage === "review" || stage === "failed" ? (
+            <Menu>
+              <MenuTrigger
+                render={<Button size="icon-xs" variant="ghost-muted" aria-label="Issue actions" />}
+              >
+                <Ellipsis />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                <MenuItem onClick={() => void actions.openLinkedChat(issue)}>
+                  Open previous chat
+                </MenuItem>
+                <MenuItem onClick={() => void actions.setStatus(issue, "done")}>
+                  Mark as done
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
           ) : null}
           {primary ? (
-            <Button
-              size="xs"
-              variant={stage === "review" ? "default" : "outline"}
-              onClick={() => void actions.start(issue)}
-            >
-              {primary}
+            <Button size="xs" disabled={primary.disabled} onClick={() => void primary.run()}>
+              {primary.label}
             </Button>
           ) : (
             <Button
@@ -1275,11 +1330,7 @@ export function IssuesSidebarRow({ active, onOpen }: { active: boolean; onOpen: 
   );
   const linked = (projectId: string) => links.get(projectId) === "linked";
   const open = snapshot.issues.filter(
-    (issue) =>
-      issue.status === "open" &&
-      (linked(issue.projectId) ||
-        (isLocalIssue(issue) &&
-          domains.rows.some((domain) => domain.projectId === issue.projectId))),
+    (issue) => issue.status === "open" && visibleIssue(issue, links),
   ).length;
   const audited = snapshot.audits.some((audit) => audit.enabled && linked(audit.projectId));
   const known = [...links.values()].every((link) => link !== "unknown");

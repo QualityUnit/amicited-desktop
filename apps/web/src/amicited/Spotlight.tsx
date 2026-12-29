@@ -6,10 +6,12 @@ import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle } from "../components/ui/popover";
 import { observeResize } from "../lib/observeResize";
 import { useDomains } from "../marketingDomains";
+import { showAiVisibilityInSidebar } from "../marketingNavigation";
 
 const SEEN_KEY = "amicited:spotlight-seen";
 
 interface Step {
+  readonly enabled?: boolean;
   /** Selectors; the first one on screen wins. */
   readonly targets: ReadonlyArray<string>;
   readonly path?: "/issues";
@@ -17,7 +19,7 @@ interface Step {
   readonly body: (site: ReactNode) => ReactNode;
 }
 
-const steps: ReadonlyArray<Step> = [
+const tour: ReadonlyArray<Step> = [
   {
     targets: ['[data-spotlight="issues"]'],
     title: "Start here: Issues",
@@ -33,6 +35,7 @@ const steps: ReadonlyArray<Step> = [
       "An agent audits your website every day and files what it finds as issues. Run it any time from here.",
   },
   {
+    enabled: showAiVisibilityInSidebar,
     targets: ['[data-spotlight="visibility"]'],
     title: "AI Visibility",
     body: (site) => (
@@ -49,6 +52,7 @@ const steps: ReadonlyArray<Step> = [
       "Your chats live under each website. Start one to write a post, research keywords or ask about your results.",
   },
 ];
+const steps = tour.filter((step) => step.enabled !== false);
 
 // Storage can be missing or blocked; then the tour stays quiet rather than showing on every launch.
 function seen(): boolean {

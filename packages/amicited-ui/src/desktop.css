@@ -41,7 +41,7 @@
 
   & [data-workspace-area="conversation"],
   & [data-am="am-setup"],
-  & .am-wide-page:has([data-am-hero]) {
+  & .am-wide-page:has([data-am-hero], [data-am-issues]) {
     background: linear-gradient(180deg, white 21%, #edf2ff 56%, #f8faff);
     min-height: 0;
   }
@@ -125,6 +125,14 @@
   transform: rotate(15deg);
   border-radius: 3px;
   background: #ff8316;
+}
+.am-issue-illustration {
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  padding: 3px;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, currentColor 10%, transparent);
 }
 .am-wide-page:has([data-am-hero]) {
   --control-radius: 9999px;

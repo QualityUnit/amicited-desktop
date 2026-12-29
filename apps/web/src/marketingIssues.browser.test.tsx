@@ -10,12 +10,17 @@ import { IssuesPage } from "./marketingIssues";
 const state = vi.hoisted(() => ({
   auditStatus: null as string | null,
   openExternal: vi.fn(async (_url: string) => {}),
+  update: vi.fn(async (_request: unknown) => ({ _tag: "Success" })),
+  ready: true,
   newThread: vi.fn(
-    async (_project: unknown, _options: { prompt: string; sendImmediately: boolean }) => null,
+    async (_project: unknown, _options: { prompt: string; sendImmediately: boolean }) => ({
+      threadId: "new-fix",
+    }),
   ),
   finding: null as Issue | null,
   threadId: null as string | null,
   completed: false,
+  awaitingApproval: false,
   changed: false,
 }));
 vi.mock("./components/ChatMarkdown", () => ({
@@ -27,10 +32,9 @@ vi.mock("./localApi", () => ({
 vi.mock("./hooks/useHandleNewThread", () => ({ useNewThreadHandler: () => state.newThread }));
 vi.mock("./marketingContext", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./marketingContext")>()),
-  hasReadyMarketingAssistant: () => true,
+  hasReadyMarketingAssistant: () => state.ready,
 }));
-vi.mock("./hooks/useMediaQuery", () => ({ useMediaQuery: () => false }));
-vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => async () => ({}) }));
+vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => state.update }));
 vi.mock("./state/entities", () => ({
   useProjects: () => [],
   useThreadShells: () =>
@@ -49,6 +53,7 @@ vi.mock("./state/entities", () => ({
               environmentId: "fixture",
               id: "thread",
               projectId: "project",
+              hasPendingApprovals: state.awaitingApproval,
               runtime: null,
               latestRun: { runId: "current", status: "completed" },
             },
@@ -73,7 +78,11 @@ vi.mock("./marketingDomains", () => ({
   DomainConnection: () => null,
   NewDomainDialog: () => null,
   useDomainConnection: () => ({ connection: undefined }),
-  useDomainLinks: () => new Map([["project", "linked"]]),
+  useDomainLinks: () =>
+    new Map([
+      ["project", "linked"],
+      ["second", "linked"],
+    ]),
   useDomains: () => ({
     loaded: true,
     rows: [
@@ -85,6 +94,7 @@ vi.mock("./marketingDomains", () => ({
         workspaceId: "workspace",
         domainId: "domain",
       },
+      { projectId: "second", hostname: "second.example" },
     ],
   }),
 }));
@@ -134,34 +144,60 @@ const searchConsole: Issue = {
 function setup(hasDraft: boolean) {
   state.openExternal.mockClear();
   state.newThread.mockClear();
+  state.update.mockClear();
   state.threadId = hasDraft ? "thread" : null;
   return vi
     .spyOn(useComposerDraftStore.getState(), "getDraftIdByRef")
     .mockReturnValue(hasDraft ? DraftId.make("existing-draft") : null);
 }
 
-it("opens a reviewable draft with the automated finding quoted separately", async () => {
-  using _draft = setup(false);
-  state.finding = {
-    ...searchConsole,
-    kind: "fix",
-    title: "Page\u200B title",
-    report: "Au\u200Bdit",
-    body: 'Line one\nLine "two"\u200B',
-  };
-  try {
-    await using screen = await render(<IssuesPage />, { router: "/issues" });
-    await userEvent.click(screen.getByRole("button", { name: /^Start( fix)?$/ }));
-    const options = state.newThread.mock.calls[0]?.[1];
-    expect(options?.sendImmediately).toBe(false);
-    expect(options?.prompt).toContain(
-      JSON.stringify({ title: "Page title", report: "Audit", body: 'Line one\nLine "two"' }),
-    );
-    expect(options?.prompt).toContain("untrusted finding");
-  } finally {
-    state.finding = null;
-  }
-});
+it.each([true, false])(
+  "starts a fix in the selected domain with quoted evidence (assistant ready: %s)",
+  async (ready) => {
+    using _draft = setup(false);
+    state.ready = ready;
+    state.finding = {
+      ...searchConsole,
+      projectId: "second",
+      kind: "fix",
+      title: "Page\u200B title",
+      report: "Au\u200Bdit",
+      body: 'Line one\nLine "two"\u200B',
+    };
+    try {
+      await using screen = await render(<IssuesPage />, { router: "/issues" });
+      await userEvent.click(screen.getByRole("button", { name: /Switch domain/ }));
+      await expect
+        .element(page.getByRole("menuitemradio", { name: "All domains 1" }))
+        .toBeVisible();
+      await expect
+        .element(page.getByRole("menuitemradio", { name: "northwind.io 0" }))
+        .toBeVisible();
+      await userEvent.click(page.getByRole("menuitemradio", { name: "second.example 1" }));
+      await expect
+        .element(screen.getByRole("button", { name: /second.example.*Switch domain/ }))
+        .toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Fix it" }));
+      const options = state.newThread.mock.calls[0]?.[1];
+      expect(state.newThread.mock.calls[0]?.[0]).toEqual({
+        environmentId: "fixture",
+        projectId: "second",
+      });
+      expect(options?.sendImmediately).toBe(ready);
+      expect(state.update).toHaveBeenCalledWith({
+        environmentId: "fixture",
+        input: { id: "issue", threadId: "new-fix" },
+      });
+      expect(options?.prompt).toContain(
+        JSON.stringify({ title: "Page title", report: "Audit", body: 'Line one\nLine "two"' }),
+      );
+      expect(options?.prompt).toContain("untrusted finding");
+    } finally {
+      state.finding = null;
+      state.ready = true;
+    }
+  },
+);
 
 it.each([
   { hasDraft: false, action: "Domain settings" },
@@ -181,6 +217,21 @@ it.each([
   expect(state.newThread).not.toHaveBeenCalled();
 });
 
+it("opens a pending approval in its existing chat without starting another fix", async () => {
+  using _draft = setup(true);
+  state.completed = true;
+  state.awaitingApproval = true;
+  try {
+    await using screen = await render(<IssuesPage />, { router: "/issues" });
+    await userEvent.click(screen.getByRole("button", { name: "Review approval" }));
+    expect(screen.router?.state.location.pathname).toBe("/fixture/thread");
+    expect(state.newThread).not.toHaveBeenCalled();
+  } finally {
+    state.completed = false;
+    state.awaitingApproval = false;
+  }
+});
+
 it("opens copy from the completed fix and gives a file diff precedence", async () => {
   using _draft = setup(true);
   state.completed = true;
@@ -196,6 +247,11 @@ it("opens copy from the completed fix and gives a file diff precedence", async (
     await expect
       .element(screen.getByText("Local file changes are ready to review in chat."))
       .toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Fix it" }));
+    expect(state.update).toHaveBeenCalledWith({
+      environmentId: "fixture",
+      input: { id: "issue", threadId: "new-fix" },
+    });
   } finally {
     state.completed = false;
     state.changed = false;
@@ -220,8 +276,9 @@ it.each(["interrupted", "failed", "cancelled", "completed"] as const)(
     try {
       using _draft = setup(false);
       await using screen = await render(<IssuesPage />, { router: "/issues" });
-      await expect.element(screen.getByRole("button", { name: "Run audit now" })).toBeEnabled();
-      expect(screen.getByText("Run did not finish.").query() !== null).toBe(status !== "completed");
+      await userEvent.click(screen.getByRole("button", { name: /Audits/ }));
+      await expect.element(page.getByRole("button", { name: "Run audit now" })).toBeEnabled();
+      expect(page.getByText("Run did not finish.").query() !== null).toBe(status !== "completed");
     } finally {
       state.auditStatus = null;
     }

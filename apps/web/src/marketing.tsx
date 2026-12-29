@@ -112,6 +112,7 @@ import { observeVisibleAnimation } from "./lib/visibleAnimation";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { IssuesSidebarRow } from "./marketingIssues";
 import { Spotlight } from "./amicited/Spotlight";
+import { showAiVisibilityInSidebar } from "./marketingNavigation";
 import { AgentsSidebarRow } from "./amicited/AgentsPage";
 import { MarketerSettingsDialog } from "./amicited/MarketerSettings";
 import { UsagePage } from "./components/usage/UsagePage";
@@ -345,13 +346,15 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   void navigate({ to: "/issues" });
                 }}
               />
-              <AiVisibilitySidebarRow
-                active={path.startsWith("/visibility") || path.startsWith("/prompts")}
-                onOpen={() => {
-                  setArchived(false);
-                  void navigate({ to: "/visibility" });
-                }}
-              />
+              {showAiVisibilityInSidebar && (
+                <AiVisibilitySidebarRow
+                  active={path.startsWith("/visibility") || path.startsWith("/prompts")}
+                  onOpen={() => {
+                    setArchived(false);
+                    void navigate({ to: "/visibility" });
+                  }}
+                />
+              )}
               <AgentsSidebarRow
                 active={path === "/agents" || path.startsWith("/agents/")}
                 onOpen={() => {

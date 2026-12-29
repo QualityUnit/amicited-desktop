@@ -61,31 +61,32 @@ directories and history. **Settings → Domains** shows the folder for new chats
 Issues lists what to fix on your websites, most important first. Open it from
 the top of the sidebar or with Open issues in the command palette.
 
-After setup, a short tour shows Issues, AI Visibility and your chats.
+After setup, a short tour shows Issues, website audits and your chats.
 
-Daily AmICited audits are available through cloud setup and in Issues. An
-agent audits your website, reads the connected reports and adds what it finds.
+Use **Switch domain** to see a single website or all domains. Open **Audits**
+to manage daily checks. If there are no issues yet, the audit controls appear
+directly on the page.
+
+An agent audits your website, reads the connected reports and adds what it finds.
 Use Run audit now to start one right away, and Watch the audit to follow it
 while it runs. Cloud checks can use workspace credits. Audits follow your AmICited
 confirmation settings. If a request needs approval, open the audit chat to
 review it. Unanswered requests expire after ten minutes. Turn off the daily audit
 or change its time in the audit's Settings.
 
-Start fix opens a draft with the finding’s evidence for you to review and send.
-Fix with instructions does
-the same and adds your own direction at the end, such as which page to leave
-alone. A report that is not connected yet shows Open domain settings instead,
-which opens that website's Domain settings in AmICited in your browser, where
-you connect it. Review changes shows what
+**Fix it** starts a new chat for the issue’s website and sends the finding to
+your assistant. If no assistant is ready, choose one and send the draft.
+Open an issue and choose **Fix with instructions** to review the request and
+add your own directions before sending. For a disconnected report, choose
+**Domain settings** to connect it in your browser. Review changes shows what
 visitors would see, along with available preview and file changes. Marking an
 issue done or settling its chat records the decision. Use Dismiss to hide a
 finding and Restore to bring it back.
 
 ## AI Visibility
 
-Open **AI Visibility** in the sidebar or choose **Open AI visibility** in the
-command palette to see how AI apps answer your prompts. To switch websites,
-use the menu under the title.
+Choose **Open AI visibility** in the command palette to see how AI apps answer
+your prompts. To switch websites, use the menu under the title.
 Every prompt is asked in each connected AI app, from this computer's country,
 once a day. Choose the time under the title to change it.
 

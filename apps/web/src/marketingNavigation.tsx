@@ -1,5 +1,8 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
+
+export const showAiVisibilityInSidebar = false;
+
 export function MarketingNavigationBridge({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Router bridge for the standalone marketing UI package.
