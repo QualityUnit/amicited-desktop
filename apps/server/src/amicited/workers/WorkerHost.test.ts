@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime";
 import {
   classifyLinuxNetwork,
   classifyMacNetwork,
+  classifyWindowsNetwork,
   linuxRouteDevice,
   readWorkerHost,
 } from "./WorkerHost.ts";
@@ -42,6 +43,29 @@ Ethernet Address: hidden
     );
     expect(classifyMacNetwork(" interface: en0", ports, null).metered).toBe(true);
     expect(classifyMacNetwork(null, ports, null).online).toBe(false);
+  });
+
+  it("uses the preferred Windows adapter and its connection cost", () => {
+    expect(classifyWindowsNetwork("71 Unrestricted\r\n")).toEqual({
+      profile: "wifi",
+      metered: false,
+      online: true,
+    });
+    expect(classifyWindowsNetwork("6 Unrestricted")).toEqual({
+      profile: "ethernet",
+      metered: false,
+      online: true,
+    });
+    for (const cost of ["Fixed", "Variable", "Restricted", "Unknown"]) {
+      expect(classifyWindowsNetwork(`71 ${cost}`).metered).toBe(true);
+    }
+    expect(classifyWindowsNetwork("243 Unrestricted")).toEqual({
+      profile: "mobile",
+      metered: true,
+      online: true,
+    });
+    expect(classifyWindowsNetwork("131 Unrestricted").profile).toBe("unknown");
+    expect(classifyWindowsNetwork("offline").online).toBe(false);
   });
 
   it("uses the lowest-metric active Linux default route and fails closed on unknown interfaces", () => {

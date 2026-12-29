@@ -44,6 +44,39 @@ function networkState(port: string | null): NetworkState {
   return { profile, metered: profile === "mobile" || profile === "unknown", online: true };
 }
 
+const windowsNetworkProbe = `
+$ErrorActionPreference = 'Stop'
+$profileInfo = [Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.Connectivity, ContentType=WindowsRuntime]::GetInternetConnectionProfile()
+if (!$profileInfo -or $profileInfo.GetNetworkConnectivityLevel() -ne 'InternetAccess') {
+  'offline'
+} else {
+  $cost = $profileInfo.GetConnectionCost()
+  $type = $cost.NetworkCostType
+  if ($cost.Roaming -or $cost.OverDataLimit -or $cost.ApproachingDataLimit -or $cost.BackgroundDataUsageRestricted) {
+    $type = 'Restricted'
+  }
+  '{0} {1}' -f $profileInfo.NetworkAdapter.IanaInterfaceType, $type
+}`;
+
+export function classifyWindowsNetwork(output: string): NetworkState {
+  if (output.trim() === "offline") return offline;
+  const [adapter, cost] = output.trim().split(/\s+/);
+  // IANA interface types are independent of localized or renamed adapter names.
+  const profile =
+    adapter === "71"
+      ? "wifi"
+      : adapter === "6"
+        ? "ethernet"
+        : adapter === "243" || adapter === "244"
+          ? "mobile"
+          : "unknown";
+  return {
+    profile,
+    online: true,
+    metered: profile === "mobile" || profile === "unknown" || cost !== "Unrestricted",
+  };
+}
+
 function macRouteDevice(route: string | null) {
   return route?.match(/^\s*interface:\s*([a-z0-9][a-z0-9_.-]*)\s*$/im)?.[1];
 }
@@ -119,6 +152,16 @@ let hardwarePorts: { expiresAt: number; value: Promise<string | null> } | undefi
 let nmcliAvailable: Promise<boolean> | undefined;
 
 async function readNetwork(platform: NodeJS.Platform): Promise<NetworkState> {
+  if (platform === "win32") {
+    const root = process.env.SYSTEMROOT || process.env.windir || "C:\\Windows";
+    const output = await readCommand(`${root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      windowsNetworkProbe,
+    ]);
+    if (output) return classifyWindowsNetwork(output);
+  }
   if (platform === "darwin") {
     const now = performance.now();
     if (!hardwarePorts || now >= hardwarePorts.expiresAt) {
@@ -157,7 +200,7 @@ async function readNetwork(platform: NodeJS.Platform): Promise<NetworkState> {
     : offline;
 }
 
-let currentNetwork: { expiresAt: number; value: Promise<NetworkState> } | undefined;
+let currentNetwork: { key: string; expiresAt: number; value: Promise<NetworkState> } | undefined;
 let previousCpu: { total: number; idle: number } | undefined;
 
 function readCpuPercent() {
@@ -182,8 +225,14 @@ export async function readWorkerHost(
   platform: NodeJS.Platform,
 ): Promise<WorkerHostSnapshot> {
   const now = performance.now();
-  if (!currentNetwork || now >= currentNetwork.expiresAt) {
-    currentNetwork = { expiresAt: now + 2_000, value: readNetwork(platform).catch(() => offline) };
+  // Avoid starting PowerShell on every sample, but recheck immediately when interfaces change.
+  const key = platform === "win32" ? JSON.stringify(NodeOS.networkInterfaces()) : platform;
+  if (currentNetwork?.key !== key || now >= currentNetwork.expiresAt) {
+    currentNetwork = {
+      key,
+      expiresAt: now + (platform === "win32" ? 15_000 : 2_000),
+      value: readNetwork(platform).catch(() => offline),
+    };
   }
   const network = await currentNetwork.value;
   const powerAge =

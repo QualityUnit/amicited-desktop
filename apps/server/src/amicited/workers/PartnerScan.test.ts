@@ -62,6 +62,9 @@ it("scans only the assigned public page and returns complete, conditional, and b
           <a href="https://partner.example.org/&quot;quoted">Quote</a>
           <a href="https://partner.example.org/&#96;code">Backtick</a>
           <a href="https://partner.example.org/escaped%3Cpath%3E" rel="X:Y a.b_1-0 #bad">Public</a>
+          <a href="https://1.1.1.1/">Public IP</a><a href="https://[2606:4700:4700::1111]/">IPv6</a>
+          <a href="https://docs.example.invalid/">Placeholder</a><a href="https://co.uk/">Suffix</a>
+          <a href="https://bad_label.example.org/">Invalid host</a>
           <iframe src="http://127.0.0.1/secret"></iframe><img src="/tracking"><script src="/tracking"></script>
           ${Array.from({ length: 70 }, (_, index) => `<a href="https://partners.example.org/${index}">Partner</a>`).join("")}
         `),

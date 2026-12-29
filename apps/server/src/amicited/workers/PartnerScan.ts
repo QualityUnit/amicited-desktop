@@ -4,7 +4,7 @@ import * as NodeHttps from "node:https";
 import * as Effect from "effect/Effect";
 import { getDomain, parse as parseDomain } from "tldts";
 
-import { checkedAddresses, isPublicIpAddress, pinnedLookup } from "@amicited/tools/public-address";
+import { checkedAddresses, pinnedLookup } from "@amicited/tools/public-address";
 import { defaultTreeAdapter, parse, type DefaultTreeAdapterTypes as Html } from "parse5";
 
 import {
@@ -46,7 +46,7 @@ type Link = PartnerScanResult["links"][number];
 
 const bareHost = (url: URL) => url.hostname.replace(/\.$/, "");
 const siteDomain = (url: URL) => getDomain(url.hostname) ?? bareHost(url);
-const nonPublicName = /(?:^|\.)(?:localhost|local|internal|home\.arpa)$/i;
+const dnsLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const isAbsoluteWeb = /^https?:\/\//i;
 
 const hasPathMarkup = (raw: string) => /[<>"`]/.test(raw.split(/[?#]/, 1)[0] ?? "");
@@ -68,8 +68,8 @@ export function cleanPartnerScan(result: PartnerScanResult): PartnerScanResult {
   let changed = false;
   const links: Link[] = [];
   for (const link of result.links) {
-    const url = link.url.replace(/[?#].*$/s, "");
-    if (!url || hasPathMarkup(url)) {
+    const url = webUrl(link.url)?.href.replace(/[?#].*$/s, "");
+    if (!url || url.length > 2048) {
       changed = true;
       continue;
     }
@@ -98,14 +98,15 @@ function webUrl(raw: string, base?: URL): URL | undefined {
     (url.protocol !== "http:" && url.protocol !== "https:") ||
     url.username ||
     url.password ||
-    url.port ||
-    (!bareHost(url).includes(".") && !url.hostname.startsWith("[")) ||
-    nonPublicName.test(bareHost(url))
+    url.port
   )
     return undefined;
-  const host = bareHost(url).replace(/^\[|\]$/g, "");
-  if ((url.hostname.startsWith("[") || /^\d+(?:\.\d+){3}$/.test(host)) && !isPublicIpAddress(host))
+  // The queue rejects the entire scan if even one link lacks a registrable public domain.
+  const host = bareHost(url);
+  if (host.length > 253 || !host.split(".").every((label) => dnsLabel.test(label)))
     return undefined;
+  const { domain, isIcann } = parseDomain(host);
+  if (!domain || !isIcann || host === "home.arpa" || host.endsWith(".home.arpa")) return undefined;
   url.hash = "";
   return url;
 }

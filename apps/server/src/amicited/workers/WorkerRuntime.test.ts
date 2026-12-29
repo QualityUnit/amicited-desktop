@@ -46,6 +46,7 @@ function harness(
 ) {
   let now = start;
   let state = options.state ?? initialWorkerState(deviceId);
+  let writes = 0;
   let profile: WorkerHostSnapshot["profile"] = "ethernet";
   let owner = "owner";
   let workspace = workspaceId;
@@ -67,6 +68,7 @@ function harness(
     ...(options.serverOrigin ? { serverOrigin: options.serverOrigin } : {}),
     state,
     write: (next) => {
+      writes++;
       state = next;
       return Promise.resolve();
     },
@@ -91,6 +93,7 @@ function harness(
     runtime,
     requests,
     state: () => state,
+    writes: () => writes,
     waitFor: (predicate: (snapshot: WorkerSnapshot) => boolean) => {
       const waiting = Promise.withResolvers<WorkerSnapshot>();
       if (predicate(runtime.snapshot())) return Promise.resolve(runtime.snapshot());
@@ -1453,6 +1456,10 @@ describe("desktop worker policy and queue", () => {
       ...old.pending[0].submission.result.links[0],
       url: `https://example.org/<unsafe>`,
     });
+    old.pending[0].submission.result.links.push({
+      ...old.pending[0].submission.result.links[0],
+      url: "https://1.1.1.1/",
+    });
     const recoveredState = decodeWorkerState(old);
     expect(recoveredState.migrated).toBe(true);
     expect(recoveredState.state.pending[0]?.submission.result).toMatchObject({
@@ -2100,6 +2107,43 @@ describe("desktop worker policy and queue", () => {
       h.setOwner("other-owner");
       await h.runtime.refreshAccount();
       expect(h.runtime.snapshot().history).toEqual([]);
+      await h.runtime.dispose();
+    },
+  );
+
+  it.each([null, 10])(
+    "batches storage writes while accounting for every chunk (daily MB %s)",
+    async (dailyMb) => {
+      const charged = Promise.withResolvers<void>();
+      const finish = Promise.withResolvers<void>();
+      const h = harness({
+        exchange: async (_path, _params, _token, _signal, budget) => {
+          for (let i = 0; i < 128; i++) await budget.charge(16_384, "upload");
+          charged.resolve();
+          await finish.promise;
+          return exchangeResponse();
+        },
+      });
+      await startPersonal(h.runtime);
+      const settings = h.runtime.snapshot().settings;
+      await h.runtime.update({
+        ...settings,
+        profiles: { ...settings.profiles, wifi: { ...settings.profiles.wifi, dailyMb } },
+      });
+      const before = h.writes();
+      const tick = h.runtime.tick();
+      await charged.promise;
+      const total = 2 * 1024 * 1024;
+      expect(h.runtime.snapshot().bytesToday).toBe(total);
+      if (dailyMb !== null) {
+        const saved = h.state().bytes["2026-12-17:wifi"];
+        expect(saved).toBeGreaterThanOrEqual(total);
+        expect(saved).toBeLessThanOrEqual(dailyMb * 1_000_000);
+      }
+      finish.resolve();
+      await tick;
+      expect(h.writes() - before).toBeLessThan(10);
+      expect(h.state().bytes).toEqual({ "2026-12-17:wifi": total });
       await h.runtime.dispose();
     },
   );

@@ -53,6 +53,7 @@ it("shows queued status and personal worker setup after starting a search", asyn
     ads: [ad],
     sources: [{ ...metaSource, status: "live", pending: false }],
   }));
+  poll.mockResolvedValueOnce({ ...job, sources: [{ ...metaSource, pending: true }] });
   await using screen = await render(
     <AdLibrarySearchPanel
       domainId={domainId}
@@ -81,6 +82,8 @@ it("shows queued status and personal worker setup after starting a search", asyn
   await screen.getByRole("button", { name: "Search ads" }).click();
   await act(() => vi.advanceTimersByTimeAsync(3500));
   expect(poll).toHaveBeenCalledWith(searchId);
+  await expect.element(screen.getByText("Waiting for a personal worker…")).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(3500));
   await expect.element(screen.getByText("Public creative copy")).toBeVisible();
   await expect.element(screen.getByText("Live source")).toBeVisible();
   expect(start).toHaveBeenCalledTimes(1);

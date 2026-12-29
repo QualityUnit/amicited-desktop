@@ -351,13 +351,13 @@ export function AdLibrarySearchPanel({
         update({ error: message(cause) });
       }
     };
-    const timeout = openingLink ? undefined : setTimeout(read, phase === "queued" ? 3500 : 2000);
-    if (openingLink) void read();
+    const timeout = result ? setTimeout(read, phase === "queued" ? 3500 : 2000) : undefined;
+    if (!result) void read();
     return () => {
       active = false;
       clearTimeout(timeout);
     };
-  }, [searchId, linkedSearchId, openingLink, result, phase, error, requestedCountry]);
+  }, [searchId, linkedSearchId, result, phase, error, requestedCountry]);
 
   async function submit(input: AdLibrarySearch) {
     setSearch({ input });

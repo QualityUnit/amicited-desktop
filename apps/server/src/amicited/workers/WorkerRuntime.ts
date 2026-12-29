@@ -67,6 +67,7 @@ const NETWORK_TICK_MS = 1_000;
 const MAX_IDLE_QUEUE_MS = 60_000;
 const RENEW_BEFORE_MS = 60_000;
 const MIN_CLAIM_BYTES = 4_096;
+const TRANSFER_RESERVATION_BYTES = 512 * 1024;
 const MAX_INPUT_BYTES = WORKER_EXCHANGE_LIMIT * WORKER_INPUT_LIMIT;
 const SUBMISSION_RECOVERY_MS = 48 * 60 * 60 * 1_000;
 const EARNINGS_INTERVAL_MS = 30_000;
@@ -326,6 +327,8 @@ export class WorkerRuntime {
   private earningsStatus: WorkerSnapshot["earningsStatus"] = "unavailable";
   private transfer: AbortController | undefined;
   private storage = Promise.resolve();
+  private reservation: { key: string; through: number; saved: Promise<void> } | undefined;
+  private savedBytes: WorkerState["bytes"];
   private taskRuns = new Set<Promise<void>>();
   private active = new Map<number, Active>();
   private latest = new Map<number, WorkerActivity>();
@@ -347,6 +350,7 @@ export class WorkerRuntime {
     this.options = options;
     this.browserReady = !options.browserReady && options.supported;
     this.state = options.state;
+    this.savedBytes = options.state.bytes;
     this.lastRateAt = options.now();
     this.observedDay = this.day();
   }
@@ -611,9 +615,12 @@ export class WorkerRuntime {
     this.options.publish(snapshot);
   }
 
-  private persist() {
-    const next = this.state;
-    const saved = this.storage.then(() => this.options.write(next));
+  private persist(next = this.state) {
+    this.reservation = undefined;
+    const saved = this.storage.then(async () => {
+      await this.options.write(next);
+      this.savedBytes = next.bytes;
+    });
     this.storage = saved.catch(() => undefined);
     return saved;
   }
@@ -738,9 +745,9 @@ export class WorkerRuntime {
       throw new Error("Background workers are available in the desktop app.");
   }
 
-  private async persistOrPause() {
+  private async persistOrPause(next = this.state) {
     try {
-      await this.persist();
+      await this.persist(next);
     } catch (error) {
       this.state = { ...this.state, running: false };
       this.enforce();
@@ -1099,18 +1106,34 @@ export class WorkerRuntime {
     if (direction === "upload" && remaining !== null && bytes > remaining) {
       throw new Error("The daily data allowance cannot fit the next upload.");
     }
-    const ledger = Object.fromEntries(
-      Object.entries(this.state.bytes)
-        .toSorted(([a], [b]) => b.localeCompare(a))
-        .slice(0, 28),
-    );
-    this.state = { ...this.state, bytes: { ...ledger, [key]: previous + bytes } };
+    const ledger =
+      previous > 0
+        ? this.state.bytes
+        : Object.fromEntries(
+            Object.entries(this.state.bytes)
+              .toSorted(([a], [b]) => b.localeCompare(a))
+              .slice(0, 28),
+          );
+    const total = previous + bytes;
+    this.state = { ...this.state, bytes: { ...ledger, [key]: total } };
     this.bytes[direction] += bytes;
-    await this.persistOrPause();
-    if (remaining !== null && bytes > remaining) {
+    if (remaining === null) return;
+    if (bytes > remaining) {
+      await this.persistOrPause();
       this.enforce();
       throw new Error("The daily data allowance has been reached.");
     }
+    // Reserve ahead on disk so a crash cannot restore spent allowance. The next
+    // regular state write replaces the reservation with the exact byte count.
+    const reserved = this.reservation;
+    if (reserved?.key === key && total <= reserved.through) return reserved.saved;
+    const through = Math.min(previous + remaining, total + TRANSFER_RESERVATION_BYTES);
+    const saved = this.persistOrPause({
+      ...this.state,
+      bytes: { ...this.state.bytes, [key]: through },
+    });
+    this.reservation = { key, through, saved };
+    await saved;
   }
 
   private async refreshEarnings(workspace: string, partition: string) {
@@ -1637,5 +1660,6 @@ export class WorkerRuntime {
     this.stopTransfer();
     this.cancelActive(false);
     await Promise.allSettled([...this.taskRuns, this.storage]);
+    if (this.savedBytes !== this.state.bytes) await this.persist();
   }
 }
