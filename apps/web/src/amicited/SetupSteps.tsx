@@ -1,22 +1,40 @@
-import { WizardSteps } from "../components/ui/wizard";
-
 const LABELS = {
   account: "Account",
   website: "Website",
-  cloud: "Tracking",
+  profile: "Profile",
   apps: "AI apps",
   prompts: "Prompts",
 };
-type SetupStep = keyof typeof LABELS;
+export type SetupStep = keyof typeof LABELS;
 const FREE: readonly SetupStep[] = ["account", "website", "apps", "prompts"];
-// Paid workspaces are tracked in the cloud, so they skip the AI apps and Prompts steps.
-const PAID: readonly SetupStep[] = ["account", "website", "cloud"];
+const CLOUD: readonly SetupStep[] = ["account", "website", "prompts"];
+const PROFILE: readonly SetupStep[] = [...CLOUD, "profile"];
 
-export function SetupSteps({ step, paid = false }: { step: SetupStep; paid?: boolean }) {
-  const flow = paid && PAID.includes(step) ? PAID : FREE;
+export function SetupSteps({
+  step,
+  cloud,
+  needsProfile,
+}: {
+  step: SetupStep;
+  cloud: boolean;
+  needsProfile: boolean;
+}) {
+  const flow = cloud ? (needsProfile ? PROFILE : CLOUD) : FREE;
+  const position = flow.indexOf(step) + 1;
   return (
-    <div data-am="am-setup-steps">
-      <WizardSteps steps={flow.map((item) => LABELS[item])} currentStep={flow.indexOf(step)} />
-    </div>
+    <span
+      data-am="am-setup-progress"
+      role="progressbar"
+      aria-label={`Setup progress, ${LABELS[step]}`}
+      aria-valuetext={`Step ${position} of ${flow.length}`}
+      aria-valuenow={position}
+      aria-valuemin={1}
+      aria-valuemax={flow.length}
+    >
+      {flow.map((item, index) => (
+        <i key={item} data-complete={index < position} />
+      ))}
+      Step {position} of {flow.length}
+    </span>
   );
 }

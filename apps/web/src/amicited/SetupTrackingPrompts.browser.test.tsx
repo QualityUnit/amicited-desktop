@@ -62,7 +62,6 @@ function setup({ loaded = true, usedElsewhere = 0, limit = 20 } = {}) {
     destination: EnvironmentId.make("fixture"),
     engines: ["chatgpt"] as const,
     initialPrompts: [],
-    onBack: () => {},
     onComplete: vi.fn().mockResolvedValue(undefined),
   };
 }
@@ -111,6 +110,22 @@ it("stops adding at the shared limit and says why finishing is blocked", async (
   await expect
     .element(screen.getByRole("status").filter({ hasText: "Choose at least one prompt to track." }))
     .toBeVisible();
+});
+
+it("selects only the prompts that fit alongside other websites", async () => {
+  const props = setup({ usedElsewhere: 18 });
+  await using screen = await render(
+    <SetupTrackingPrompts
+      {...props}
+      domain={{ ...props.domain, projectId: "another" }}
+      initialPrompts={["First question", "Second question"]}
+    />,
+  );
+  await screen.getByRole("checkbox", { name: "Clear all" }).click();
+  await screen.getByText("Select all").click();
+  await expect.element(screen.getByRole("checkbox", { name: /First question/ })).toBeChecked();
+  await expect.element(screen.getByRole("checkbox", { name: /Second question/ })).not.toBeChecked();
+  await expect.element(screen.getByRole("button", { name: "Run first check" })).toBeEnabled();
 });
 
 it("updates the country menu as selections fill or free the shared allowance", async () => {

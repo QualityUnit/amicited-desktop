@@ -41,6 +41,7 @@ export class DomainConnections {
         hostname: string,
         brand: string,
         domainId?: string,
+        visibilityOnly?: boolean,
       ): Promise<string>;
       currentId(): string | undefined;
       workspaceIds(): readonly string[];
@@ -129,12 +130,19 @@ export class DomainConnections {
     });
   }
   /** Every website is an AmICited domain, so saving one creates or links it in the cloud first. */
-  private cloudDomainId(workspaceId: string, hostname: string, brand: string, domainId?: string) {
+  private cloudDomainId(
+    workspaceId: string,
+    hostname: string,
+    brand: string,
+    domainId?: string,
+    visibilityOnly = false,
+  ) {
     return this.options.account!.resolveCloudDomain(
       workspaceId,
       hostname,
       brand || guessBrandName(hostname),
       domainId,
+      visibilityOnly,
     );
   }
   list() {
@@ -262,6 +270,7 @@ export class DomainConnections {
               hostname,
               brand,
               input.mode === "cloud" ? input.domainId : undefined,
+              input.visibilityOnly,
             );
       // Signing out while the cloud call ran must not leave a local project behind.
       this.targetWorkspace(input.workspaceId);

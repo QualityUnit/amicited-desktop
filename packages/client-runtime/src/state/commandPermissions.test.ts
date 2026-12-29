@@ -174,6 +174,7 @@ describe("command permissions", () => {
     "amicited.account.signOut",
     "amicited.domains.adopt",
     "amicited.setup.write",
+    "amicited.setup.prepare",
     "amicited.domains.save",
     "amicited.domains.connection",
     "amicited.domains.reuse",
@@ -206,28 +207,30 @@ describe("command permissions", () => {
     ),
   );
 
-  it.effect.each(["amicited.domains.configure", "amicited.projects.add"] as const)(
-    "requires both settings and project access for %s",
-    (method) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const registry = yield* setup;
-          const command = createCommandPermissions(runtime, method);
-          const scopes = [AuthSettingsWriteScope, AuthOrchestrationOperateScope] as const;
-          for (const permissions of [[scopes[0]], [scopes[1]], scopes]) {
-            registry.set(
-              sessions(env),
-              AsyncResult.success({
-                ...grant(false),
-                scopes: permissions,
-                permissions,
-              }),
-            );
-            expect(registry.get(command.permissionAtom(env))).toBe(permissions.length === 2);
-          }
-          yield* command.authorize(registry, env);
-        }),
-      ),
+  it.effect.each([
+    "amicited.domains.configure",
+    "amicited.projects.add",
+    "amicited.setup.start",
+  ] as const)("requires both settings and project access for %s", (method) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        const command = createCommandPermissions(runtime, method);
+        const scopes = [AuthSettingsWriteScope, AuthOrchestrationOperateScope] as const;
+        for (const permissions of [[scopes[0]], [scopes[1]], scopes]) {
+          registry.set(
+            sessions(env),
+            AsyncResult.success({
+              ...grant(false),
+              scopes: permissions,
+              permissions,
+            }),
+          );
+          expect(registry.get(command.permissionAtom(env))).toBe(permissions.length === 2);
+        }
+        yield* command.authorize(registry, env);
+      }),
+    ),
   );
 
   it.effect("requires the destination settings grant to check OTLP endpoints", () =>

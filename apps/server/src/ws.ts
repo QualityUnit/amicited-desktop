@@ -5,6 +5,7 @@ import { detectSitePlatform, inspectSiteFiles } from "@amicited/cloud-client/sit
 import { configureDomain } from "./amicited/ConfigureDomain.ts";
 import { addProject } from "./amicited/AddProject.ts";
 import { CloudDomainError } from "@amicited/cloud-client/domains";
+import { OnboardingError } from "@amicited/cloud-client/account";
 import { DomainFailure, CloudApprovalExpired } from "@amicited/cloud-client/rpc";
 import * as MarketingToolsLive from "./marketing/MarketingToolsLive.ts";
 import * as AmicitedCloud from "./amicited/Cloud.ts";
@@ -2091,6 +2092,28 @@ export const layerWsRpc = (
           Effect.tryPromise({
             try: () => cloud.account!.listCloudPrompts(workspaceId, domainId),
             catch: () => new DomainFailure({ message: "Could not read this website's prompts." }),
+          }),
+        "amicited.setup.prepare": ({ projectId, country, suggest }) =>
+          Effect.tryPromise({
+            try: () => cloud.account!.prepareSetup(projectId, country, suggest),
+            catch: (cause) =>
+              new DomainFailure({
+                message:
+                  cause instanceof OnboardingError
+                    ? cause.message
+                    : "Could not load cloud setup. Try again.",
+              }),
+          }),
+        "amicited.setup.start": ({ projectId, reviewId, answers }) =>
+          Effect.tryPromise({
+            try: () => cloud.account!.startSetup(projectId, reviewId, answers),
+            catch: (cause) =>
+              new DomainFailure({
+                message:
+                  cause instanceof OnboardingError
+                    ? cause.message
+                    : "Could not start cloud checks. Try again.",
+              }),
           }),
         "amicited.setup.read": () =>
           Effect.tryPromise({

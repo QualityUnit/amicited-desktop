@@ -189,7 +189,6 @@ export function ConnectAiAppsGrid({
   const plan = useWorkspacePlan(workspaceId, state.environmentId);
   return (
     <section>
-      <h2 className="am-section-label">AI apps to track</h2>
       <div className="am-engine-grid">
         {supportedEngines.map((engine) => {
           const id = engineConnection(engine);
@@ -206,10 +205,11 @@ export function ConnectAiAppsGrid({
               {connected ? (
                 <label>
                   <Checkbox
+                    aria-label={`Track ${engineLabel(engine)}`}
                     checked={!excluded.includes(engine)}
                     onCheckedChange={() => onToggle(engine)}
                   />{" "}
-                  {row ? labels[row.status] : "Not set up"}
+                  Track
                 </label>
               ) : (
                 <Button
@@ -221,37 +221,16 @@ export function ConnectAiAppsGrid({
                   Connect
                 </Button>
               )}
-              <small>
-                {signInFree
-                  ? "No sign-in needed"
-                  : connected
-                    ? "Sign-in stays on this computer"
-                    : "Sign in inside AmICited"}
-              </small>
             </article>
           );
         })}
       </div>
-      <p className="am-muted">
-        Apps that answer without a sign-in are on already. Connect the others to track them; your
-        sign-ins stay on this computer. You can manage them later in Connections.
-      </p>
       {(!plan.offersHidden || plan.tier === "paid") && (
-        <>
-          <h2 className="am-section-label">Available with AmICited</h2>
-          <div className="am-engine-grid">
-            {["Meta Muse", "Grok", "DeepSeek"].map((label) => (
-              <article className="am-engine-tile" key={label}>
-                <strong>{label}</strong>
-                {plan.tier === "paid" && <small>Included in your {plan.name} plan</small>}
-                <AmicitedPlanLink plan={plan} trialLabel="🔒 AmICited" />
-              </article>
-            ))}
-          </div>
-          <p className="am-muted">
-            These can't be reached from a personal sign-in. AmICited checks them in the cloud.
-          </p>
-        </>
+        <p className="am-muted">
+          Meta Muse, Grok and DeepSeek{" "}
+          {plan.tier === "paid" ? `are included in ${plan.name}.` : "require cloud tracking."}{" "}
+          <AmicitedPlanLink plan={plan} />
+        </p>
       )}
       <ConnectionSignIn state={state} />
     </section>

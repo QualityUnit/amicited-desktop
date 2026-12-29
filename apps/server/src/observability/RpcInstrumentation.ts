@@ -51,6 +51,8 @@ const RPC_AGGREGATES = {
   "amicited.domains.cloudEvidence": "amicited",
   "amicited.domains.cloudSummary": "amicited",
   "amicited.setup.read": "amicited",
+  "amicited.setup.prepare": "amicited",
+  "amicited.setup.start": "amicited",
   "amicited.setup.write": "amicited",
   "amicited.domains.status": "amicited",
   "amicited.domains.reuse": "amicited",
