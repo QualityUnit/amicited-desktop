@@ -74,6 +74,10 @@ confirmation settings. If a request needs approval, open the audit chat to
 review it. Unanswered requests expire after ten minutes. Turn off the daily audit
 or change its time in the audit's Settings.
 
+Select an issue title to review the finding in the right drawer. In list view,
+use the arrows to move between issues. Press Escape to return to the list.
+The drawer’s **Issue actions** menu includes **Mark as done** and **Dismiss**.
+
 **Fix it** starts a new chat for the issue’s website and sends the finding to
 your assistant. If no assistant is ready, choose one and send the draft.
 Open an issue and choose **Fix with instructions** to review the request and

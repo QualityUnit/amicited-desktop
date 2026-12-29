@@ -107,6 +107,9 @@ vi.mock("./amicited/siteAuditState", () => ({
         threadId: state.threadId,
       },
       { ...searchConsole, id: "dismissed", title: "Old finding", status: "dismissed" },
+      ...(state.completed
+        ? [{ ...searchConsole, id: "next", projectId: "second", title: "Connect Analytics" }]
+        : []),
     ],
     audits: state.auditStatus
       ? [
@@ -238,16 +241,22 @@ it("opens copy from the completed fix and gives a file diff precedence", async (
   try {
     await using screen = await render(<IssuesPage />, { router: "/issues" });
     await userEvent.click(screen.getByRole("button", { name: /Connect Google Search Console/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Open copy" }));
+    const drawer = page.getByRole("dialog", { name: searchConsole.title });
+    await userEvent.click(drawer.getByRole("button", { name: "Open copy" }));
     await expect.element(page.getByRole("dialog").getByText("Use this paragraph.")).toBeVisible();
     await userEvent.keyboard("{Escape}");
     state.changed = true;
     await screen.rerender(<IssuesPage />);
-    await expect.element(screen.getByRole("button", { name: "Open copy" })).not.toBeInTheDocument();
+    await expect.element(drawer.getByRole("button", { name: "Open copy" })).not.toBeInTheDocument();
     await expect
-      .element(screen.getByText("Local file changes are ready to review in chat."))
+      .element(drawer.getByText("Local file changes are ready to review in chat."))
       .toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Fix it" }));
+    await userEvent.click(drawer.getByRole("button", { name: "Next issue" }));
+    const next = page.getByRole("dialog", { name: "Connect Analytics" });
+    await expect.element(next.getByText("second.example")).toBeVisible();
+    await expect.element(next.getByRole("button", { name: "Next issue" })).toBeDisabled();
+    await userEvent.click(next.getByRole("button", { name: "Previous issue" }));
+    await userEvent.click(drawer.getByRole("button", { name: "Fix it" }));
     expect(state.update).toHaveBeenCalledWith({
       environmentId: "fixture",
       input: { id: "issue", threadId: "new-fix" },
@@ -261,7 +270,10 @@ it("opens copy from the completed fix and gives a file diff precedence", async (
 it("keeps a dismissed issue reachable from its link and filters it out of open work", async () => {
   using _draft = setup(false);
   await using screen = await render(<IssuesPage issueId="dismissed" />, { router: "/issues" });
-  await expect.element(screen.getByText("Old finding")).toBeVisible();
+  const drawer = page.getByRole("dialog", { name: "Old finding" });
+  await expect.element(drawer.getByRole("button", { name: "Restore" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(drawer).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "All open 1" }));
   await expect.element(screen.getByText("Old finding")).not.toBeInTheDocument();
   await expect.element(screen.getByText(searchConsole.title)).toBeVisible();

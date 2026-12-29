@@ -19,6 +19,8 @@ import { IssueIllustration, marketingNavigate } from "@amicited/ui-marketing";
 import {
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Circle,
   CircleCheck,
   Clock,
@@ -56,6 +58,7 @@ import {
   MenuTrigger,
 } from "./components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "./components/ui/popover";
+import { Sheet, SheetPopup, SheetTitle } from "./components/ui/sheet";
 import { SidebarMenuButton } from "./components/ui/sidebar";
 import { Spinner } from "./components/ui/spinner";
 import { Switch } from "./components/ui/switch";
@@ -177,6 +180,7 @@ function useIssueActions(
     const result = await update({ environmentId, input: { id: issue.id, status } });
     if (result._tag !== "Success")
       toastManager.add({ type: "error", title: "Could not update this issue. Please try again." });
+    return result._tag === "Success";
   };
   const openLinkedChat = async (issue: Issue) => {
     if (!environmentId) return;
@@ -438,72 +442,107 @@ function IssueDetail({
   issue,
   stage,
   actions,
+  onClose,
 }: StagedIssue & {
   actions: ReturnType<typeof useIssueActions>;
+  onClose: () => void;
 }) {
   const day = (value: string) =>
     new Date(value).toLocaleDateString(undefined, { dateStyle: "medium" });
   const thread = issue.threadId ? actions.threads.get(issue.threadId) : undefined;
+  const primary = actions.primary(issue, stage);
+  const changeStatus = async (status: Issue["status"]) => {
+    if (await actions.setStatus(issue, status)) onClose();
+  };
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        {priorityBadge(issue)}
-        {issue.report && <span>{issue.report}</span>}
-        {issue.effort && <span>{effortLabel[issue.effort]}</span>}
-        <span>
-          First seen {day(issue.firstSeenAt)} · Last seen {day(issue.lastSeenAt)}
-        </span>
-      </div>
-      <div className="text-sm">
-        <ChatMarkdown text={issue.body} cwd={undefined} />
-      </div>
-      {issue.kind === "fix" && issue.evidence?.destination.startsWith("/prompts") ? (
-        <div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              const destination = issue.evidence!.destination;
-              marketingNavigate(
-                issue.fingerprint.startsWith("tracking:")
-                  ? `${destination}&issue=${encodeURIComponent(issue.id)}`
-                  : destination,
-              );
-            }}
-          >
-            Open answers
-          </Button>
+    <>
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain p-6 wrap-anywhere">
+        <div className="flex flex-col gap-3">
+          <div className="flex items-start gap-3">
+            <IssueIllustration
+              title={issue.title}
+              report={issue.report}
+              connect={issue.kind === "connect"}
+            />
+            <SheetTitle>{issue.title}</SheetTitle>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            {priorityBadge(issue)}
+            <span>{stageLabel[stage]}</span>
+            {issue.effort && <span>· {effortLabel[issue.effort]}</span>}
+          </div>
         </div>
-      ) : null}
-      {stage === "review" && issue.kind === "fix" && thread ? (
-        <IssueResult thread={thread} actions={actions} issue={issue} />
-      ) : stage !== "todo" ? (
-        <p className="text-xs text-muted-foreground">{issueProgress(issue, stage)}</p>
-      ) : null}
-      {issue.status === "open" ? (
-        <div className="flex flex-wrap items-center gap-2 border-t pt-4">
-          {thread && actions.canFix(issue, stage) ? (
+        <div className="text-sm">
+          <ChatMarkdown text={issue.body} cwd={undefined} />
+        </div>
+        {issue.kind === "fix" && issue.evidence?.destination.startsWith("/prompts") ? (
+          <div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const destination = issue.evidence!.destination;
+                marketingNavigate(
+                  issue.fingerprint.startsWith("tracking:")
+                    ? `${destination}&issue=${encodeURIComponent(issue.id)}`
+                    : destination,
+                );
+              }}
+            >
+              Open answers
+            </Button>
+          </div>
+        ) : null}
+        {stage === "review" && issue.kind === "fix" && thread ? (
+          <IssueResult thread={thread} actions={actions} issue={issue} />
+        ) : stage === "done" ? (
+          <p className="text-xs text-muted-foreground">{issueProgress(issue, stage)}</p>
+        ) : null}
+
+        {thread && actions.canFix(issue, stage) ? (
+          <div>
             <Button variant="outline" size="sm" onClick={() => void actions.openLinkedChat(issue)}>
               Open previous chat
             </Button>
-          ) : null}
-          {actions.canFix(issue, stage) ? (
-            <FixWithInstructions issue={issue} actions={actions} />
-          ) : null}
-          <Button
-            variant="ghost-muted"
-            size="sm"
-            onClick={() => void actions.setStatus(issue, "done")}
-          >
-            Mark as done
-          </Button>
-          <span className="flex-1" />
-          <Button variant="ghost-muted" onClick={() => void actions.setStatus(issue, "dismissed")}>
-            Dismiss
-          </Button>
+          </div>
+        ) : null}
+        <div className="flex flex-col gap-1 border-t pt-4 text-xs text-muted-foreground">
+          {issue.report && <span>{issue.report}</span>}
+          <span>
+            First seen {day(issue.firstSeenAt)} · Last seen {day(issue.lastSeenAt)}
+          </span>
         </div>
-      ) : null}
-    </div>
+      </div>
+      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-5 py-4">
+        {primary ? (
+          <>
+            <div className="mr-auto">
+              <Menu>
+                <MenuTrigger
+                  render={<Button size="icon" variant="ghost-muted" aria-label="Issue actions" />}
+                >
+                  <Ellipsis />
+                </MenuTrigger>
+                <MenuPopup align="start">
+                  <MenuItem onClick={() => void changeStatus("done")}>Mark as done</MenuItem>
+                  <MenuItem onClick={() => void changeStatus("dismissed")}>Dismiss</MenuItem>
+                </MenuPopup>
+              </Menu>
+            </div>
+            {actions.canFix(issue, stage) && (
+              <FixWithInstructions issue={issue} actions={actions} />
+            )}
+            <Button disabled={primary.disabled} onClick={() => void primary.run()}>
+              {primary.label}
+            </Button>
+          </>
+        ) : (
+          <Button variant="outline" onClick={() => void changeStatus("open")}>
+            {issue.status === "done" ? "Reopen" : "Restore"}
+          </Button>
+        )}
+      </footer>
+    </>
   );
 }
 
@@ -515,7 +554,7 @@ function DomainOption({ hostname }: { hostname?: string | undefined }) {
           key={hostname}
           hostname={hostname}
           className="size-4 shrink-0 rounded-sm object-contain"
-          fallback={<Globe />}
+          fallback={<Globe className="size-4 shrink-0" />}
         />
       ) : (
         <Globe />
@@ -545,6 +584,7 @@ function IssueRow({
         <button
           type="button"
           className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          aria-haspopup="dialog"
           aria-expanded={selected}
           onClick={onSelect}
         >
@@ -554,30 +594,15 @@ function IssueRow({
             connect={issue.kind === "connect"}
           />
           <span className="min-w-0 flex-1 lg:flex lg:items-center lg:gap-4">
-            <span
-              className={cn(
-                "block min-w-0 flex-1 text-sm font-medium",
-                selected ? "wrap-anywhere" : "truncate",
-              )}
-            >
-              {issue.title}
-            </span>
+            <span className="block min-w-0 flex-1 truncate text-sm font-medium">{issue.title}</span>
             {hostname && (
-              <span
-                className={cn(
-                  "block text-xs text-muted-foreground lg:w-40",
-                  selected ? "wrap-anywhere" : "truncate",
-                )}
-              >
+              <span className="block truncate text-xs text-muted-foreground lg:w-40">
                 <DomainName hostname={hostname} />
               </span>
             )}
           </span>
           {issue.kind === "fix" && <PriorityBars priority={issue.priority} />}
-          <ChevronDown
-            aria-hidden="true"
-            className={cn("size-3.5 shrink-0 text-muted-foreground", selected && "rotate-180")}
-          />
+          <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
         {primary ? (
           <Button
@@ -594,11 +619,6 @@ function IssueRow({
           </Button>
         )}
       </div>
-      {selected && (
-        <div className="pt-2 pr-2 pb-4 sm:pl-11">
-          <IssueDetail issue={issue} stage={stage} actions={actions} />
-        </div>
-      )}
     </li>
   );
 }
@@ -1002,6 +1022,14 @@ export function IssuesPage({
   const sections = groups
     .map((stage) => ({ stage, rows: filteredIssues.filter((row) => row.stage === stage) }))
     .filter((group) => group.rows.length > 0);
+  const drawerItems =
+    selectedId === null
+      ? []
+      : view === "list"
+        ? sections.flatMap((section) => section.rows)
+        : staged;
+  const index = drawerItems.findIndex(({ issue }) => issue.id === selectedId);
+  const selected = drawerItems[index];
   const needsSetup = shown.filter((domain) => {
     const link = links.get(domain.projectId);
     return link === "locked" || (link === "linked" && !auditFor.get(domain.projectId)?.enabled);
@@ -1022,7 +1050,7 @@ export function IssuesPage({
       stage={stage}
       hostname={hostOf(issue)}
       selected={selectedId === issue.id}
-      onSelect={() => setSelectedId(selectedId === issue.id ? null : issue.id)}
+      onSelect={() => setSelectedId(issue.id)}
       actions={actions}
     />
   );
@@ -1236,6 +1264,7 @@ export function IssuesPage({
                         issue={issue}
                         stage={stage}
                         hostname={hostOf(issue)}
+                        onSelect={() => setSelectedId(issue.id)}
                         actions={actions}
                       />
                     ))}
@@ -1255,17 +1284,68 @@ export function IssuesPage({
       ) : (
         list
       )}
+      <Sheet
+        open={!!selected}
+        onOpenChange={(open) => {
+          if (!open) setSelectedId(null);
+        }}
+      >
+        <SheetPopup side="right" className="w-full max-w-xl wco:mt-(--workspace-topbar-height)">
+          {selected && (
+            <>
+              <div className="flex h-12 shrink-0 items-center gap-2 border-b pr-12 pl-6 text-sm">
+                <span className="mr-auto flex min-w-0 font-medium">
+                  <DomainOption hostname={hostnames.get(selected.issue.projectId)} />
+                </span>
+                {view === "list" && drawerItems.length > 1 && (
+                  <div className="flex items-center gap-1">
+                    <span className="mr-1 text-xs text-muted-foreground tabular-nums">
+                      {index + 1} / {drawerItems.length}
+                    </span>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost-muted"
+                      aria-label="Previous issue"
+                      disabled={index === 0}
+                      onClick={() => setSelectedId(drawerItems[index - 1]!.issue.id)}
+                    >
+                      <ChevronLeft />
+                    </Button>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost-muted"
+                      aria-label="Next issue"
+                      disabled={index === drawerItems.length - 1}
+                      onClick={() => setSelectedId(drawerItems[index + 1]!.issue.id)}
+                    >
+                      <ChevronRight />
+                    </Button>
+                  </div>
+                )}
+              </div>
+              <IssueDetail
+                key={selected.issue.id}
+                {...selected}
+                actions={actions}
+                onClose={() => setSelectedId((id) => (id === selected.issue.id ? null : id))}
+              />
+            </>
+          )}
+        </SheetPopup>
+      </Sheet>
     </div>
   );
 }
 
 function BoardCard({
+  onSelect,
   issue,
   stage,
   hostname,
   actions,
 }: StagedIssue & {
   hostname?: string | undefined;
+  onSelect: () => void;
   actions: ReturnType<typeof useIssueActions>;
 }) {
   const primary = actions.primary(issue, stage);
@@ -1276,8 +1356,15 @@ function BoardCard({
         stage === "done" ? "text-muted-foreground" : "bg-card",
       )}
     >
-      <span className="text-sm font-medium">{issue.title}</span>
-      <IssueMeta issue={issue} hostname={hostname} />
+      <button
+        type="button"
+        className="flex min-w-0 flex-col gap-2.5 rounded-sm text-left hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        aria-haspopup="dialog"
+        onClick={onSelect}
+      >
+        <span className="text-sm font-medium wrap-anywhere">{issue.title}</span>
+        <IssueMeta issue={issue} hostname={hostname} />
+      </button>
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-xs text-muted-foreground first-letter:uppercase">
           {issueProgress(issue, stage)}
