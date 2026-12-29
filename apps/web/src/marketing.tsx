@@ -36,7 +36,7 @@ import {
   WorkspaceBreadcrumbText,
   WorkspaceBreadcrumbSeparator,
 } from "./components/WorkspaceBreadcrumb";
-import { Settings } from "lucide-react";
+import { McpSettingsIcon } from "./amicited/McpWarning";
 import { WorkLogButton, WorkLogDetails } from "./components/chat/WorkLog";
 import { Hammer } from "lucide-react";
 import { SidebarChromeHeader } from "./components/sidebar/SidebarChrome";
@@ -364,7 +364,7 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                 <SidebarUpdateArchitectureWarning />
                 <SidebarMenu className="flex-row items-center">
                   {[
-                    ["Settings", "/settings/general", Settings],
+                    ["Settings", "/settings/general", McpSettingsIcon],
                     ["Connections", "/marketing-settings", PlugZap],
                     ["Usage", "/usage", ChartNoAxesColumnIcon],
                   ].map(([label, href, Icon]) => (

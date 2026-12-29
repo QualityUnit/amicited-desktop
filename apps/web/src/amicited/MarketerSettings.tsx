@@ -7,6 +7,7 @@ import {
   InfoIcon,
   MessageSquareTextIcon,
   PaletteIcon,
+  PlugIcon,
   Settings2Icon,
   ShieldCheckIcon,
 } from "lucide-react";
@@ -62,6 +63,8 @@ import { effectiveMarketingAssistant } from "../marketingAssistant";
 import { DomainsSettings, NewDomainDialog } from "../marketingDomains";
 import { LocalProjectsSettings, NewProjectDialog } from "../marketingProjects";
 import { TrialOffersRow } from "../rpc/amicitedCloud";
+import { McpTools } from "./McpTools";
+import { McpWarning } from "./McpWarning";
 import { McpApprovalSettings } from "./McpApprovalSettings";
 import {
   AccountAvatar,
@@ -90,6 +93,7 @@ const SECTION_GROUPS: ReadonlyArray<ReadonlyArray<Section>> = [
       Panel: AppearancePanel,
     },
     { path: "/settings/chat", label: "Chat", Icon: MessageSquareTextIcon, Panel: ChatPanel },
+    { path: "/settings/tools", label: "Tools", Icon: PlugIcon, Panel: ToolsPanel },
     { path: "/settings/providers", label: "AI assistant", Icon: BotIcon, Panel: AssistantPanel },
     {
       path: "/settings/projects",
@@ -157,6 +161,7 @@ export function MarketerSettingsDialog({ path }: { path: string }) {
           <SidebarContent>
             <SidebarGroup>
               <div className="flex flex-col gap-4">
+                <McpWarning />
                 {SECTION_GROUPS.map((group) => (
                   <SidebarMenu key={group[0]!.path}>
                     {group.map(({ path: to, label, Icon }) => (
@@ -230,6 +235,14 @@ export function MarketerSettingsDialog({ path }: { path: string }) {
         </div>
       </div>
     </AppRouteModal>
+  );
+}
+
+function ToolsPanel() {
+  return (
+    <MarketerPage>
+      <McpTools marketer />
+    </MarketerPage>
   );
 }
 

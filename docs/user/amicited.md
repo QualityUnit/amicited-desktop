@@ -15,6 +15,18 @@ domain from this computer is added to AmICited the next time you save it in
 Chats under a domain use its website for checks. Chats without a domain stay in
 **No domain**. You can dismiss cloud connection prompts and keep chatting.
 
+## Check MCP connections
+
+Open **Settings → Tools** to see which MCP servers your ChatGPT or Claude chats
+can use. An orange dot on Settings means a server needs attention. Select the
+warning to find the affected chat. Choose **Sign in** if prompted, complete
+sign-in in your browser, then choose **Check again**. For a startup failure,
+check the server’s configuration before retrying.
+
+A server under **Not checked** has no live status yet. Start a chat with that
+assistant in the project that uses the server. Opening Settings alone does
+not start programs from your projects.
+
 ## Work with many domains
 
 The sidebar lists domains you pinned, domains with open chats, and the last few

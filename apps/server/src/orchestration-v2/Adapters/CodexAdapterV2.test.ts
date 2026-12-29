@@ -4316,6 +4316,111 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
+  it.effect(
+    "routes a startup sign-in to the native thread and clears its MCP warning on unload",
+    () =>
+      Effect.gen(function* () {
+        const threadId = BG_NATIVE_THREAD;
+        const name = "calendar";
+        const preamble = codexReplayPreamble({
+          nativeThreadId: threadId,
+          nativeTurnId: BG_NATIVE_TURN,
+          prompt: BG_PROMPT,
+        });
+        const authorizationUrl = "https://example.test/authorize";
+        const harness = yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({
+            scenario: "codex-mcp-sign-in",
+            entries: [
+              ...preamble.slice(0, 4),
+              {
+                type: "emit_inbound",
+                label: "needs sign-in",
+                frame: {
+                  method: "mcpServer/startupStatus/updated",
+                  params: {
+                    threadId,
+                    name,
+                    status: "failed",
+                    failureReason: "reauthenticationRequired",
+                  },
+                },
+              },
+              preamble[4]!,
+              {
+                type: "expect_outbound",
+                label: "login",
+                frame: { id: 3, method: "mcpServer/oauth/login", params: { threadId, name } },
+              },
+              {
+                type: "emit_inbound",
+                label: "URL",
+                frame: { id: 3, result: { authorizationUrl } },
+              },
+              {
+                type: "emit_inbound",
+                label: "signed in",
+                frame: {
+                  method: "mcpServer/oauthLogin/completed",
+                  params: { name, success: true },
+                },
+              },
+              {
+                type: "expect_outbound",
+                label: "reload",
+                frame: { id: 4, method: "config/mcpServer/reload" },
+              },
+              {
+                type: "emit_inbound",
+                label: "connected",
+                frame: {
+                  method: "mcpServer/startupStatus/updated",
+                  params: { threadId, name, status: "ready" },
+                },
+              },
+              { type: "emit_inbound", label: "reloaded", frame: { id: 4, result: {} } },
+              {
+                type: "expect_outbound",
+                label: "unload",
+                frame: { id: 5, method: "thread/unsubscribe", params: { threadId } },
+              },
+              {
+                type: "emit_inbound",
+                label: "unloaded",
+                frame: { id: 5, result: { status: "unsubscribed" } },
+              },
+            ],
+          }),
+        );
+        const { connections } = yield* McpProviderSessions.McpProviderSessions;
+        const snapshot = connections.changes.pipe(
+          Stream.runHead,
+          Effect.map((option) => (option._tag === "Some" ? option.value : [])),
+        );
+        const [row] = yield* snapshot;
+        assert.equal(row?.status, "needs-auth");
+        assert.equal(
+          yield* connections.connect({ session: row!.session, name, action: "sign-in" }),
+          authorizationUrl,
+        );
+        yield* connections.changes.pipe(
+          Stream.filter((rows) => rows[0]?.status === "connected"),
+          Stream.runHead,
+        );
+        yield* harness.runtime.unloadThread!({ providerThread: harness.providerThread });
+        assert.deepEqual(yield* snapshot, []);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
   it.effect.each([false, true])(
     "keeps commands interrupted after native thread closure (persistent tool: %s)",
     (retainContext) =>

@@ -642,6 +642,9 @@ Wave 39 site-file corrections:
 
 - `apps/web/src/components/chat/ComposerPermissionsSection.browser.test.tsx`: verifies the two labelled marketer access choices.
 - `apps/server/src/mcp/toolkits/marketing/handlers.test.ts`: covers both access modes and read-only clients.
+- `packages/provider-core/src/server/McpProviderSessions.ts` owns the live connection registry. The Claude and Codex adapters report status and bind recovery to the originating query or native thread. Their session finalizers retire the binding.
+- `packages/contracts/src/{index,rpc,clientRpcPermissions}.ts`, `packages/client-runtime/src/rpc/client.ts`, and the server's `ws.ts`, `RpcAuthorization.ts` and `RpcInstrumentation.ts` expose the provider-management-only status stream and connection command.
+- `apps/web/src/marketing.tsx` and `components/sidebar/SidebarChrome.tsx` mount the warning on Settings. `MarketerSettings.tsx`, `SettingsSidebarNav.tsx`, `settingsSearch.ts`, `SettingsScopeSentence.tsx` and the generated route tree expose the local Tools page in both modes.
 - `packages/contracts/src/{amicitedMcpApprovals,index,server,settings}.ts`, `packages/shared/src/serverSettings{,.test}.ts`: define MCP approval settings and merge per-server updates and resets.
 - `apps/server/src/policy/managedSettings.ts` and `apps/server/src/serverSettings.test.ts`: allow managed locks on the approval record or on a server, including names with dots.
 - `apps/server/src/orchestration-v2/Adapters/{Claude,Codex}AdapterV2{,.test}.ts`: translate Inherit, Ask and Allow into provider rules at query or thread start. The built-in server defaults to Allow and AmICited owns its action confirmations.
