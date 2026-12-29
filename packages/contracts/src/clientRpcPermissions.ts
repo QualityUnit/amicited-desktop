@@ -3,6 +3,7 @@ import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./gi
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthProvidersManageScope,
   AuthPreviewOperateScope,
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
@@ -14,6 +15,7 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  "amicited.mcp.connect": AuthProvidersManageScope,
   "amicited.account.addWorkspace": AuthSettingsWriteScope,
   "amicited.account.cancelSignIn": AuthSettingsWriteScope,
   "amicited.tracking.save": AuthSettingsWriteScope,

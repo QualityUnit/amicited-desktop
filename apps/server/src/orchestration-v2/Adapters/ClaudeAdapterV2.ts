@@ -1,3 +1,4 @@
+import { decodeMcpAuth, trackClaudeMcp } from "../../amicited/ClaudeMcpConnections.ts";
 import { MCP_SERVER_KEY, PRODUCT_NAME } from "@amicited/identity";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
@@ -567,6 +568,10 @@ export interface ClaudeAgentSdkQuerySession {
   readonly backgroundTasks: (
     toolUseId: string,
   ) => Effect.Effect<boolean, ClaudeAgentSdkQueryRunnerError>;
+  readonly connectMcp?: (
+    name: string,
+    action: "sign-in" | "reconnect",
+  ) => Effect.Effect<string | null, ClaudeAgentSdkQueryRunnerError>;
   readonly mcpServerStatus: Effect.Effect<
     ReadonlyArray<ClaudeMcpServerStatus>,
     ClaudeAgentSdkQueryRunnerError
@@ -731,7 +736,7 @@ function closeClaudeQuery(queryRuntime: ClaudeQuery) {
 async function sendClaudeControlRequest(
   queryRuntime: ClaudeQuery,
   request: {
-    readonly subtype: "mcp_call" | "list_permission_rules";
+    readonly subtype: "mcp_call" | "list_permission_rules" | "mcp_authenticate";
     readonly [key: string]: unknown;
   },
 ): Promise<unknown> {
@@ -1489,6 +1494,26 @@ export const layerQueryRunner: Layer.Layer<
                   }),
                 ),
               ),
+            connectMcp: (serverName, action) =>
+              action === "reconnect"
+                ? Effect.tryPromise({
+                    try: () => queryRuntime.reconnectMcpServer(serverName),
+                    catch: (cause) => queryRunnerError(cause, "mcpReconnect"),
+                  }).pipe(Effect.as(null))
+                : Effect.tryPromise({
+                    try: () =>
+                      sendClaudeControlRequest(queryRuntime, {
+                        subtype: "mcp_authenticate",
+                        serverName,
+                      }),
+                    catch: (cause) => queryRunnerError(cause, "mcpAuthenticate"),
+                  }).pipe(
+                    Effect.flatMap(decodeMcpAuth),
+                    Effect.map((reply) =>
+                      reply.requiresUserAction ? (reply.authUrl ?? null) : null,
+                    ),
+                    Effect.mapError((cause) => queryRunnerError(cause, "mcpAuthenticate")),
+                  ),
             mcpServerStatus: Effect.tryPromise({
               try: () => queryRuntime.mcpServerStatus(),
               catch: (cause) => queryRunnerError(cause, "mcpServerStatus"),
@@ -11170,6 +11195,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
             return context;
           });
+          const mcpConnections = yield* trackClaudeMcp(
+            querySession,
+            mcpSessions.connections,
+            adapterOptions.instanceId,
+            turnInput.threadId,
+          );
           yield* querySession.messages.pipe(
             Stream.runForEach((message) =>
               sdkMessageLock.withPermits(1)(
@@ -11208,7 +11239,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       resultsReportingNewContextWindow.add(message);
                     }
                   }
-                  return handleSdkMessage({ query: querySession, message });
+                  const handle = handleSdkMessage({ query: querySession, message });
+                  if (message.type === "system" && message.subtype === "init") {
+                    return mcpConnections
+                      .report(message.mcp_servers ?? [])
+                      .pipe(Effect.andThen(handle));
+                  }
+                  const settle = message.type === "result" ? mcpConnections.settle() : undefined;
+                  return settle
+                    ? handle.pipe(Effect.tap(() => Effect.forkIn(settle, sessionScope)))
+                    : handle;
                 }),
               ),
             ),
@@ -11240,6 +11280,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 }
               }),
             ),
+            Effect.ensuring(mcpConnections.close),
             Effect.ensuring(Deferred.succeed(closed, undefined)),
             Effect.forkIn(sessionScope),
           );
