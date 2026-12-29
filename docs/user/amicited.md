@@ -6,14 +6,29 @@ Open the filter beside Search and choose **Add domain or project**. The sidebar
 covers the domains of every workspace you signed in to, so there is nothing to
 switch. Pick the workspace,
 then pick one of its domains from the list. Choose **New domain** under the list
-only when the website isn't in AmICited yet. Every domain lives in AmICited; if
-the workspace has reached its plan limit, you can still pick an existing domain
-or another workspace. **View plans** opens the subscription page. An older
+only when the website isn't in AmICited yet. An empty Free workspace can
+start monitoring on this computer. If your workspace has reached its plan
+limit, you can still pick an existing domain or another workspace. **View plans** opens the subscription page. An older
 domain from this computer is added to AmICited the next time you save it in
 **Edit domain**.
 
 Chats under a domain use its website for checks. Chats without a domain stay in
 **No domain**. You can dismiss cloud connection prompts and keep chatting.
+
+## Run your first checks
+
+During setup, choose a website and review the prompts you want to check. You
+can edit suggestions or add your own. If AmICited asks how you found us,
+choose an answer. Your phone number is optional.
+
+**Start checks and audit** runs the selected prompts once in the cloud. Cloud
+checks can use workspace credits. Once AmICited accepts the checks, Desktop
+starts an agent audit and schedules daily audits for a new website. Manage the
+schedule in **Issues → Audits**. If the agent can't start, **Retry audit** keeps
+the cloud checks you already started.
+
+Choose **Use free local tracking** to check prompts on this computer instead.
+Select the AI apps you want to use, then choose when to run the first check.
 
 ## Check MCP connections
 

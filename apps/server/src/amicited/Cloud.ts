@@ -220,8 +220,14 @@ export const layer = Layer.effect(
               mcpUrl: `${restUrl}/mcp/amicited`,
               workspaces: (token: string, filter?: Parameters<typeof readAccountWorkspaces>[2]) =>
                 readAccountWorkspaces(token, restUrl, filter),
-              createDomain: (token: string, workspaceId: string, hostname: string, brand: string) =>
-                createAccountDomain(token, restUrl, workspaceId, hostname, brand),
+              createDomain: (
+                token: string,
+                workspaceId: string,
+                hostname: string,
+                brand: string,
+                visibilityOnly: boolean,
+              ) =>
+                createAccountDomain(token, restUrl, workspaceId, hostname, brand, visibilityOnly),
               listDomains: (token: string, workspaceId: string) =>
                 readAccountDomains(token, restUrl, workspaceId),
               workspacePlan: (token: string, workspaceId: string) =>

@@ -53,27 +53,19 @@ const causeMessage = (cause: Cause.Cause<unknown>, fallback: string) => {
     : fallback;
 };
 
-/** The website's tracking config and its one save path; every prompt is checked in every available app. */
 export function useWebsiteTracking(environmentId: EnvironmentId, domain: Domain) {
   const tracking = useTracking(environmentId);
   const connections = useConnections(environmentId);
   const saved = tracking.snapshot.configs.find((c) => c.projectId === domain.projectId);
-  // Before connections load, the placeholder would drop every app that needs a sign-in.
-  const engines =
-    connections.loaded || !saved
-      ? availableEngines(connections.snapshot.connections)
-      : saved.engines;
-  const config: TrackingConfig = {
-    ...(saved ?? {
-      projectId: domain.projectId,
-      country: tracking.snapshot.country,
-      time: "09:00",
-      prompts: [],
-    }),
-    engines,
+  const config: TrackingConfig = saved ?? {
+    projectId: domain.projectId,
+    country: tracking.snapshot.country,
+    time: "09:00",
+    prompts: [],
+    engines: availableEngines(connections.snapshot.connections),
   };
   const save = async (next: TrackingConfig): Promise<SaveOutcome> => {
-    const result = await tracking.save({ environmentId, input: { config: { ...next, engines } } });
+    const result = await tracking.save({ environmentId, input: { config: next } });
     if (result._tag === "Failure")
       return { status: "failed", message: causeMessage(result.cause, "Could not save prompts.") };
     return result.value.status === "limit_reached"

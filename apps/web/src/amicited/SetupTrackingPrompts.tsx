@@ -1,5 +1,5 @@
 import { DomainName } from "~/amicited/DomainLogo";
-import { LockIcon } from "lucide-react";
+import { ArrowRight, ChevronDown } from "lucide-react";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited owns the setup layout. */
 import { useState, useEffect, useEffectEvent } from "react";
 import * as Cause from "effect/Cause";
@@ -11,8 +11,8 @@ import { newMessageId } from "../lib/utils";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
-import { Checkbox } from "../components/ui/checkbox";
 import { uploadNote } from "./trackingPresentation";
+import { SetupPromptReview } from "./SetupPromptReview";
 import { BudgetBar, useTracking } from "./amicitedTracking";
 import { AmicitedPlanLink, CountryMenu, useWorkspacePlan } from "./amicitedPlan";
 type SetupTrackingProps = {
@@ -20,7 +20,6 @@ type SetupTrackingProps = {
   destination: EnvironmentId;
   engines: readonly import("@amicited/cloud-client/tracking").TrackingEngine[];
   initialPrompts: readonly string[];
-  onBack(): void;
   onComplete(config?: TrackingConfig): Promise<void>;
 };
 export function SetupTrackingPrompts(props: SetupTrackingProps) {
@@ -36,7 +35,6 @@ function TrackingPromptsSetupForm({
   destination,
   engines,
   initialPrompts,
-  onBack,
   onComplete,
   state,
 }: SetupTrackingProps & { state: ReturnType<typeof useTracking> }) {
@@ -55,7 +53,6 @@ function TrackingPromptsSetupForm({
   const [time, setTime] = useState(saved?.time ?? "09:00");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
   const [suggestionAttempt, setSuggestionAttempt] = useState(0);
   const [suggestedAttempt, setSuggestedAttempt] = useState(-1);
   const wantsSuggestions = !((saved || initialPrompts.length) && suggestionAttempt === 0);
@@ -96,7 +93,9 @@ function TrackingPromptsSetupForm({
   const { limit } = state.snapshot.usage;
   const usedElsewhere =
     state.snapshot.usage.used - (saved?.prompts.filter((p) => p.enabled).length ?? 0);
-  const used = usedElsewhere + prompts.filter((p) => p.enabled && p.text.trim()).length;
+  const selected = prompts.filter((p) => p.enabled && p.text.trim()).length;
+  const capacity = Math.max(0, limit - usedElsewhere);
+  const used = usedElsewhere + selected;
   const over = used - limit;
   const hasBlank = prompts.some((p) => !p.text.trim());
   const promptProblem = hasBlank
@@ -107,14 +106,6 @@ function TrackingPromptsSetupForm({
         ? `Uncheck ${over} ${over === 1 ? "prompt" : "prompts"} to fit ${limit} a day.`
         : null;
   const canFinish = !busy && state.canSave && engines.length > 0 && !promptProblem;
-  const addPrompt = () => {
-    const id = newMessageId();
-    setPrompts((rows) => [
-      ...rows,
-      { id, text: "", enabled: true, created: new Date().toISOString() },
-    ]);
-    setEditing(id);
-  };
   const finish = async (run: boolean) => {
     setBusy(true);
     setError("");
@@ -147,23 +138,23 @@ function TrackingPromptsSetupForm({
   };
   return (
     <section className="am-prompt-setup">
+      {initialPrompts.length ? (
+        <p className="am-muted">
+          Saved prompts for <DomainName hostname={domain.hostname} />
+        </p>
+      ) : suggesting ? (
+        <p className="am-muted">
+          Drafting prompts for <DomainName hostname={domain.hostname} />…
+        </p>
+      ) : null}
+      <SetupPromptReview
+        prompts={prompts}
+        setPrompts={setPrompts}
+        busy={busy}
+        capacity={capacity}
+      />
       <p className="am-muted">
-        {initialPrompts.length ? (
-          <>
-            We started with the {initialPrompts.length} prompts you already have in AmICited for{" "}
-            <DomainName hostname={domain.hostname} />.
-          </>
-        ) : suggesting ? (
-          <>
-            Drafting suggestions from <DomainName hostname={domain.hostname} />. You can add your
-            own prompts now.
-          </>
-        ) : (
-          "Choose questions your buyers might ask AI."
-        )}
-      </p>
-      <p>
-        {used} of {limit} free prompts a day · One limit for this computer, across workspaces
+        {used} of {limit} free prompts a day · Shared on this computer
       </p>
       <BudgetBar used={used} />
       <p className="am-muted">
@@ -179,69 +170,16 @@ function TrackingPromptsSetupForm({
           limit={limit}
           trigger={<Button variant="outline" size="sm" />}
         >
-          Asked from {countryName(state.snapshot.country)} (this computer) ⌄
+          Asked from {countryName(state.snapshot.country)} <ChevronDown aria-hidden="true" />
         </CountryMenu>
         <Label>
-          Checked daily at
+          Daily at
           <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
         </Label>
       </div>
-      <div className="am-prompt-list">
-        {prompts.map((p) => (
-          <div key={p.id} className="am-prompt-row">
-            <Checkbox
-              aria-label={`Track ${p.text}`}
-              checked={p.enabled}
-              onCheckedChange={(enabled) =>
-                setPrompts((rows) =>
-                  rows.map((row) => (row.id === p.id ? { ...row, enabled } : row)),
-                )
-              }
-            />
-            {editing === p.id || !p.text.trim() ? (
-              <Input
-                aria-label="Prompt"
-                autoFocus
-                value={p.text}
-                onChange={(e) =>
-                  setPrompts((rows) =>
-                    rows.map((row) => (row.id === p.id ? { ...row, text: e.target.value } : row)),
-                  )
-                }
-                onBlur={() => setEditing(null)}
-              />
-            ) : (
-              <span>{p.text}</span>
-            )}
-            <Button variant="ghost" size="sm" onClick={() => setEditing(p.id)}>
-              Edit
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setPrompts((rows) => rows.filter((row) => row.id !== p.id))}
-            >
-              Remove
-            </Button>
-          </div>
-        ))}
-      </div>
-      <Button variant="ghost" disabled={hasBlank || used >= limit} onClick={addPrompt}>
-        Add a prompt
-      </Button>
       {(!plan.offersHidden || plan.tier === "paid") && (
-        <p>
-          Other countries and more than {limit} prompts a day run in the cloud.{" "}
-          <AmicitedPlanLink
-            plan={plan}
-            className="inline-flex items-center gap-1"
-            trialLabel={
-              <>
-                <LockIcon aria-hidden className="size-3.5" />
-                <span>AmICited</span> · Start 7-day trial
-              </>
-            }
-          />
+        <p className="am-muted">
+          More prompts and countries in the cloud. <AmicitedPlanLink plan={plan} />
         </p>
       )}
       {engines.length === 0 && <p role="status">Choose at least one AI app to track.</p>}
@@ -260,18 +198,13 @@ function TrackingPromptsSetupForm({
           </Button>
         </p>
       )}
-      <footer data-am="am-setup-footer">
-        <Button variant="ghost" onClick={onBack}>
-          Back
+      <footer data-am="am-setup-submit">
+        <Button size="xl" disabled={!canFinish || !state.canRun} onClick={() => void finish(true)}>
+          Run first check <ArrowRight aria-hidden="true" />
         </Button>
-        <div className="flex gap-2">
-          <Button variant="ghost" disabled={!canFinish} onClick={() => void finish(false)}>
-            Wait until {time}
-          </Button>
-          <Button disabled={!canFinish || !state.canRun} onClick={() => void finish(true)}>
-            Run first check
-          </Button>
-        </div>
+        <Button variant="ghost" disabled={!canFinish} onClick={() => void finish(false)}>
+          Wait until {time}
+        </Button>
       </footer>
     </section>
   );

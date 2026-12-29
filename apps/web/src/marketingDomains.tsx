@@ -67,6 +67,7 @@ import {
   WorkspaceSelect,
   useWebsiteLists,
 } from "./amicited/SetupWebsitePicker";
+import { WebsiteSetup, type WebsiteSetupOptions } from "./amicited/WebsiteSetup";
 import { useAmicitedAccount } from "./amicited/amicitedAccount";
 import {
   canStartOnDesktop,
@@ -216,12 +217,13 @@ function DomainSection({
 }
 
 type NewDomainFormProps = {
+  websiteSetup?: WebsiteSetupOptions;
   onReadyChange?: (ready: boolean) => void;
   inline?: boolean;
   initialWebsite?: string;
   cloudDomain?: CloudWebsite | undefined;
   onBack?: () => void;
-  onCreated?: (projectId: string) => void;
+  onCreated?: (projectId: string, domainId?: string) => void;
   editing?: Domain;
   /** The workspace a new domain goes to; the user can pick another one. */
   workspaceId?: string;
@@ -265,6 +267,7 @@ function NewDomainForm({
   editing,
   onCreated,
   inline = false,
+  websiteSetup,
   initialWebsite = "",
   cloudDomain,
   onBack,
@@ -517,6 +520,7 @@ function NewDomainForm({
         input: {
           workspaceId: current.id,
           mode: desktopOnly ? "desktop" : editing ? "edit" : "cloud",
+          ...(websiteSetup?.market && !desktopOnly ? { visibilityOnly: true } : {}),
           ...(existing ? { projectId: existing.projectId } : {}),
           ...(cloud?.domainId ? { domainId: cloud.domainId } : {}),
           ...(copiedProject.current ? { copiedProjectId: copiedProject.current } : {}),
@@ -546,7 +550,8 @@ function NewDomainForm({
       const savedProjectId = result.value.chatProjectId ?? projectId;
       setSavedCopies((rows) => rows.filter((r) => r.id !== savedProjectId && r.id !== usedCopy));
       resetDraft();
-      if (onCreated) onCreated(projectId);
+      if (onCreated && inline && result.value.domainId) onCreated(projectId, result.value.domainId);
+      else if (onCreated) onCreated(projectId);
       else if (!editing) await newThread(scopeProjectRef(environmentId, projectId));
     })()
       .catch((error) =>
@@ -677,11 +682,16 @@ function NewDomainForm({
   );
   const newFields = (
     <>
-      <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+      <div className={inline ? "am-website-fields" : "grid grid-cols-2 gap-3 max-sm:grid-cols-1"}>
         <div className="grid gap-1.5">
           <Label htmlFor={websiteId}>Website</Label>
+          {inline && <Globe aria-hidden="true" />}
           <Input
             id={websiteId}
+            autoComplete="url"
+            inputMode="url"
+            autoCapitalize="none"
+            spellCheck={false}
             required
             disabled={busy || !canSubmitSource}
             autoFocus
@@ -698,6 +708,8 @@ function NewDomainForm({
           <Label htmlFor={brandId}>Brand name</Label>
           <Input
             id={brandId}
+            autoComplete="organization"
+            placeholder={inline ? "Acme Inc" : undefined}
             value={brand}
             disabled={busy || !canSubmitSource}
             onChange={(event) => {
@@ -844,7 +856,7 @@ function NewDomainForm({
             type="button"
             className="am-domain-new"
             aria-expanded={newOpen}
-            disabled={busy || creationBlock !== null}
+            disabled={busy || (!desktopOnly && creationBlock !== null)}
             onClick={startNew}
           >
             {newOpen ? <MinusIcon aria-hidden="true" /> : <PlusIcon aria-hidden="true" />}
@@ -1231,7 +1243,7 @@ function NewDomainForm({
       <>
         {cloudDomain
           ? current && <LockedDomain workspace={current} hostname={cloudDomain.hostname} />
-          : workspaceField}
+          : !websiteSetup && workspaceField}
         {pickedFirst && current
           ? domainPicker
           : !cloudDomain && (
@@ -1247,13 +1259,29 @@ function NewDomainForm({
         )}
       </>
     );
-  if (inline)
-    return (
+  if (inline) {
+    const form = (
       <form id="amicited-onboarding-domain" className="flex flex-col gap-4" onSubmit={submit}>
         {body}
         {notices}
       </form>
     );
+    return websiteSetup ? (
+      <WebsiteSetup
+        {...websiteSetup}
+        {...(desktopOnly ? { market: undefined } : {})}
+        website={website}
+        workspace={workspaceField}
+        workspaceId={current?.id}
+        form={form}
+        paid={current?.access === "full"}
+        ready={ready}
+        busy={busy}
+      />
+    ) : (
+      form
+    );
+  }
   const title = editing ? "Edit domain" : "New domain";
   return (
     <Dialog open={open} onOpenChange={closeDialog}>

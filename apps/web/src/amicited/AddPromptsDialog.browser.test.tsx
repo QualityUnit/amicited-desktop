@@ -105,7 +105,7 @@ it("adds pasted prompts, ignoring empty lines and duplicates", async () => {
     <AddPromptsDialog environmentId={environmentId} domain={domain} onClose={onClose} />,
   );
   await expect.element(page.getByText("Checked daily at 10:30")).toBeVisible();
-  await expect.element(page.getByRole("img", { name: "Perplexity" })).toBeVisible();
+  await expect.element(page.getByRole("img", { name: "Claude" })).toBeVisible();
   await page
     .getByLabelText("Prompts")
     .fill("Best CRM for startups\n\ncrm pricing\nbest crm for startups\nWhich CRM has an API?");
@@ -118,11 +118,11 @@ it("adds pasted prompts, ignoring empty lines and duplicates", async () => {
     "Best CRM for startups",
     "Which CRM has an API?",
   ]);
-  // Every save checks the prompts in the apps available now, not the ones saved before.
+  // Adding a prompt must not opt the website back into apps unchecked during onboarding.
   expect(
     (save.mock.calls[0] as unknown as [{ input: { config: TrackingConfig } }])[0].input.config
       .engines,
-  ).toEqual(["chatgpt", "perplexity", "gemini", "google_overviews"]);
+  ).toEqual(tracked.engines);
 });
 
 it("lets the user pick from an uploaded CSV", async () => {

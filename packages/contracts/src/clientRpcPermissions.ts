@@ -40,6 +40,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   "amicited.account.selectWorkspace": AuthSettingsWriteScope,
   "amicited.account.signOut": AuthSettingsWriteScope,
   "amicited.domains.adopt": AuthSettingsWriteScope,
+  "amicited.setup.prepare": AuthSettingsWriteScope,
+  "amicited.setup.start": AuthSettingsWriteScope,
   "amicited.setup.write": AuthSettingsWriteScope,
   "amicited.domains.reuse": AuthSettingsWriteScope,
   "amicited.domains.inspect": AuthSettingsWriteScope,
@@ -119,7 +121,11 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
-  if (method === "amicited.domains.configure" || method === "amicited.projects.add")
+  if (
+    method === "amicited.setup.start" ||
+    method === "amicited.domains.configure" ||
+    method === "amicited.projects.add"
+  )
     return [AuthSettingsWriteScope, AuthOrchestrationOperateScope];
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);

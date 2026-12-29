@@ -194,7 +194,6 @@ export function ConnectAiAppsGrid({
   const plan = useWorkspacePlan(workspaceId, state.environmentId);
   return (
     <section>
-      <h2 className="am-section-label">AI apps to track</h2>
       <div className="am-engine-grid">
         {supportedEngines.map((engine) => {
           const id = engineConnection(engine);
@@ -211,16 +210,11 @@ export function ConnectAiAppsGrid({
               {connected ? (
                 <label>
                   <Checkbox
+                    aria-label={`Track ${engineLabel(engine)}`}
                     checked={!excluded.includes(engine)}
                     onCheckedChange={() => onToggle(engine)}
                   />{" "}
-                  {signInFree
-                    ? excluded.includes(engine)
-                      ? "Off"
-                      : "On"
-                    : row
-                      ? labels[row.status]
-                      : "Not set up"}
+                  Track
                 </label>
               ) : (
                 <Button
@@ -232,37 +226,19 @@ export function ConnectAiAppsGrid({
                   Connect
                 </Button>
               )}
-              <small>
-                {signInFree
-                  ? "May ask you to sign in"
-                  : connected
-                    ? "Sign-in stays on this computer"
-                    : "Sign in inside AmICited"}
-              </small>
             </article>
           );
         })}
       </div>
       <p className="am-muted">
-        Start with the selected apps or connect more. Your sign-ins stay on this computer. Manage
-        them later in AI Visibility → AI apps.
+        Some apps may ask you to sign in. You can connect them later in AI Visibility.
       </p>
       {(!plan.offersHidden || plan.tier === "paid") && (
-        <>
-          <h2 className="am-section-label">Cloud only</h2>
-          <div className="am-engine-grid">
-            {cloudApps.map(({ id, label }) => (
-              <article className="am-engine-tile" key={id}>
-                <strong>{label}</strong>
-                {plan.tier === "paid" && <small>Included in your {plan.name} plan</small>}
-                <AmicitedPlanLink plan={plan} trialLabel="🔒 AmICited" />
-              </article>
-            ))}
-          </div>
-          <p className="am-muted">
-            AmICited checks these apps in the cloud, even when this computer is off.
-          </p>
-        </>
+        <p className="am-muted">
+          {new Intl.ListFormat("en").format(cloudApps.map((app) => app.label))}{" "}
+          {plan.tier === "paid" ? `are included in ${plan.name}.` : "require cloud tracking."}{" "}
+          <AmicitedPlanLink plan={plan} />
+        </p>
       )}
       <ConnectionSignIn state={state} />
     </section>

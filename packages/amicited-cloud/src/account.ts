@@ -7,12 +7,15 @@ import {
   cloudSetupPrompts,
   cloudSetupWebsites,
   domainCreationBlock,
+  type DomainCreation,
   canStartOnDesktop,
   domainCreationMessage,
   pageCloudWebsites,
   type DomainPageRequest,
 } from "./setup.ts";
-import type { AccountStatus, AccountWorkspace } from "./rpc.ts";
+import { cloudOnboarding, OnboardingError } from "./onboarding.ts";
+export { OnboardingError } from "./onboarding.ts";
+import type { SetupAnswers, AccountStatus, AccountWorkspace } from "./rpc.ts";
 
 type Workspace = Schema.Schema.Type<typeof AccountWorkspace>;
 type AccountUser = { email: string; name: string; avatarUrl?: string };
@@ -95,6 +98,10 @@ function workspaceLabels(workspaces: readonly Workspace[]) {
 }
 
 export class AccountConnections {
+  private reviews = new Map<
+    string,
+    { projectId: string; flow: ReturnType<typeof cloudOnboarding>; running: boolean }
+  >();
   private saved: SavedAccount = { workspaces: [] };
   private loaded?: Promise<void>;
   private listeners = new Set<() => void>();
@@ -126,6 +133,7 @@ export class AccountConnections {
         workspaceId: string,
         website: string,
         brand: string,
+        visibilityOnly: boolean,
       ): ReturnType<typeof createAccountDomain>;
       listDomains(token: string, workspaceId: string): ReturnType<typeof readAccountDomains>;
       workspacePlan(
@@ -706,6 +714,7 @@ export class AccountConnections {
     return this.status();
   }
   async signOut() {
+    this.reviews.clear();
     await this.cancelSignIn();
     for (const w of this.saved.workspaces) await this.removeWorkspace(w.id);
     await this.endAccountSession();
@@ -763,7 +772,7 @@ export class AccountConnections {
     hostname: string,
     brand: string,
     domainId?: string,
-    allowDesktop = false,
+    creation: DomainCreation = "cloud",
   ) {
     const websites = await this.listCloudDomains(workspaceId);
     const existing = websites.find((website) => website.hostname === hostname && website.domainId);
@@ -777,7 +786,7 @@ export class AccountConnections {
     const workspace = this.saved.workspaces.find((row) => row.id === workspaceId);
     if (!workspace)
       throw new CloudDomainError("This workspace is no longer available. Reopen the domain form.");
-    if (allowDesktop && canStartOnDesktop(workspace, websites.length)) return undefined;
+    if (creation === "desktop" && canStartOnDesktop(workspace, websites.length)) return undefined;
     const block = domainCreationBlock(workspace, websites.length);
     if (block) throw new CloudDomainError(domainCreationMessage[block]);
     const account = this.options.accountSignIn;
@@ -787,7 +796,7 @@ export class AccountConnections {
       : undefined;
     const created =
       account?.createDomain && token
-        ? await account.createDomain(token, workspaceId, hostname, brand)
+        ? await account.createDomain(token, workspaceId, hostname, brand, creation === "visibility")
         : toolData(
             await client.call("create_domain", {
               create_request: { homepage_url: `https://${hostname}`, brand_name: brand },
@@ -799,6 +808,45 @@ export class AccountConnections {
         "Could not confirm the cloud domain. Refresh the website list and try again.",
       );
     return website.domainId;
+  }
+  async prepareSetup(projectId: string, country: string, suggest: boolean) {
+    await this.load();
+    const account = this.options.accountSignIn;
+    const site = domainByProject((await this.options.domains()?.metadata()) ?? [], projectId);
+    if (!account || !site?.domainId || !site.workspaceId)
+      throw new OnboardingError("Connect this website to your AmICited account first.");
+    const { workspaceId, domainId, hostname, brand } = site;
+    const client = this.client(workspaceId);
+    const token = async () => {
+      const workspace = this.saved.workspaces.find((w) => w.id === workspaceId);
+      const current = domainByProject((await this.options.domains()?.metadata()) ?? [], projectId);
+      if (
+        !workspace ||
+        workspace.sessionEnded ||
+        current?.domainId !== domainId ||
+        current.workspaceId !== workspaceId ||
+        this.clients.get(workspaceId) !== client
+      )
+        throw new OnboardingError("This website or account changed. Open setup again.");
+      return client.accountAccessToken();
+    };
+    const flow = cloudOnboarding(account.mcpUrl, token, { workspaceId, domainId, hostname, brand });
+    const review = await flow.prepare(country, suggest);
+    if (this.reviews.size >= 16) this.reviews.delete(this.reviews.keys().next().value!);
+    this.reviews.set(review.reviewId, { projectId, flow, running: false });
+    return review;
+  }
+  async startSetup(projectId: string, reviewId: string, answers: SetupAnswers) {
+    const review = this.reviews.get(reviewId);
+    if (!review || review.projectId !== projectId)
+      throw new OnboardingError("Reopen the website to review prompts again.");
+    if (review.running) throw new OnboardingError("These checks are already starting.");
+    review.running = true;
+    try {
+      await review.flow.start(answers);
+    } finally {
+      review.running = false;
+    }
   }
   async listCloudPrompts(workspaceId: string, domainId: string) {
     const id = await this.websiteWorkspace(workspaceId);
@@ -909,6 +957,7 @@ export async function createAccountDomain(
   workspaceId: string,
   hostname: string,
   brand: string,
+  visibilityOnly: boolean,
   fetchDomains?: typeof fetch,
 ) {
   const response = await requestAccountDomains(
@@ -918,7 +967,11 @@ export async function createAccountDomain(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ homepage_url: `https://${hostname}`, brand_name: brand }),
+      body: JSON.stringify({
+        homepage_url: `https://${hostname}`,
+        brand_name: brand,
+        visibility_only: visibilityOnly,
+      }),
     },
     fetchDomains,
   );

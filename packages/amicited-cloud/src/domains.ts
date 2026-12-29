@@ -1,3 +1,4 @@
+import type { DomainCreation } from "./setup.ts";
 import * as NodeCrypto from "node:crypto";
 import type { ConfigureDomain, DomainRecord } from "./rpc.ts";
 import type { CloudClient, SecretStorage } from "./index.ts";
@@ -41,7 +42,7 @@ export class DomainConnections {
         hostname: string,
         brand: string,
         domainId?: string,
-        allowDesktop?: boolean,
+        creation?: DomainCreation,
       ): Promise<string | undefined>;
       currentId(): string | undefined;
       workspaceIds(): readonly string[];
@@ -135,14 +136,14 @@ export class DomainConnections {
     hostname: string,
     brand: string,
     domainId?: string,
-    allowDesktop = false,
+    creation: DomainCreation = "cloud",
   ) {
     return this.options.account!.resolveCloudDomain(
       workspaceId,
       hostname,
       brand || guessBrandName(hostname),
       domainId,
-      ...(allowDesktop ? [true] : []),
+      creation,
     );
   }
   list() {
@@ -270,7 +271,11 @@ export class DomainConnections {
               hostname,
               brand,
               input.mode === "cloud" ? input.domainId : undefined,
-              input.mode === "desktop" && !existing?.domainId,
+              input.mode === "desktop" && !existing?.domainId
+                ? "desktop"
+                : input.visibilityOnly
+                  ? "visibility"
+                  : "cloud",
             );
       // Signing out while the cloud call ran must not leave a local project behind.
       this.targetWorkspace(input.workspaceId);

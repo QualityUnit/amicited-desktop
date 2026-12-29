@@ -1,7 +1,7 @@
 import { usePlanOffersHidden } from "~/amicited/usePlanOffersHidden";
 import { VisibilityNotifications } from "./VisibilityNotifications";
 import { WindowDragStrip } from "./WindowDragStrip";
-import { AccountGateScreen, BrowserSignInPreview } from "./AccountGateScreen";
+import { AccountGateScreen } from "./AccountGateScreen";
 import { useIssues } from "./siteAuditState";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited setup classes are owned by the marketing package. */
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
@@ -15,7 +15,7 @@ import {
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { usePrimaryEnvironmentId } from "../state/environments";
-import { AmICitedLoader, AmICitedMark } from "@amicited/ui-marketing";
+import { AmICitedLoader } from "@amicited/ui-marketing";
 import {
   Dialog,
   DialogPopup,
@@ -131,6 +131,25 @@ function useAccountActions() {
     signOut: () => environmentId && doSignOut({ environmentId, input: undefined }),
   };
 }
+export function SetupAccountSwitch({ disabled }: { disabled: boolean }) {
+  const actions = useAccountActions();
+  if (!actions.account?.accountWide || !actions.canManage) return null;
+  return (
+    <div data-am="am-website-account">
+      Wrong account?
+      <Button
+        variant="link"
+        size="sm"
+        disabled={disabled || actions.account.signingIn}
+        onClick={() => void actions.add()}
+      >
+        Log in with another account
+      </Button>
+      {actions.account.error && <p role="alert">{actions.account.error}</p>}
+    </div>
+  );
+}
+
 export function AmicitedAccountGate({ children }: { children: ReactNode }) {
   const actions = useAccountActions();
   const readDomains = useEffectEvent(useAtomCommand(domains));
@@ -187,55 +206,7 @@ export function AmicitedAccountGate({ children }: { children: ReactNode }) {
         <AmICitedLoader label={`Loading ${current?.name ?? "your"} workspace…`} />
       </main>
     );
-  if (account.state === "signed_in" && account.signingIn)
-    return (
-      <main data-am="am-setup" data-onboarding-surface="">
-        <WindowDragStrip />
-        <div data-am="am-setup-column">
-          <div data-am="am-setup-brand">
-            <AmICitedMark />
-            <span className="am-muted">
-              {current?.email} · {current?.name} workspace
-            </span>
-          </div>
-          <nav data-am="am-setup-progress">Add workspace</nav>
-          <header>
-            <h1>Add another workspace</h1>
-            <p className="am-muted">
-              We opened AmICited in your browser. Choose the workspace to add there; this screen
-              moves on by itself.
-            </p>
-          </header>
-          <section data-am="am-setup-cloud">
-            <p>Waiting for your browser…</p>
-            <p className="am-muted">{current?.name} stays open in the app meanwhile</p>
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => void actions.cancel()}>
-                Cancel
-              </Button>
-              <Button variant="outline" onClick={() => void actions.reopen()}>
-                Open the page again
-              </Button>
-            </div>
-          </section>
-          <BrowserSignInPreview
-            email={current?.email}
-            accountWide={account.accountWide}
-            workspaces={account.workspaces.map((w) => w.name)}
-          />
-          <div className="flex-1" />
-          <footer data-am="am-setup-footer">
-            <Button variant="ghost" onClick={() => void actions.cancel()}>
-              Back to {current?.name}
-            </Button>
-            <span className="am-muted">
-              Websites from every workspace show together in the sidebar.
-            </span>
-          </footer>
-        </div>
-      </main>
-    );
-  if (account.state === "signed_in")
+  if (account.state === "signed_in" && !account.signingIn)
     return (
       <>
         <VisibilityNotifications key={accountScope} />

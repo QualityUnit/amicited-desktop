@@ -79,6 +79,7 @@ export const ConfigureDomain = Schema.Struct({
   copiedProjectId: Schema.optionalKey(Schema.String),
   domainId: Schema.optionalKey(Schema.String),
   mode: Schema.Literals(["cloud", "edit", "desktop"]),
+  visibilityOnly: Schema.optionalKey(Schema.Boolean),
   ...SiteMetadata,
   brandProfile: Schema.optionalKey(BrandProfile),
 });
@@ -101,6 +102,29 @@ export const LocalProjectRecord = Schema.Struct({
   folder: Schema.NullOr(Schema.String),
   workspaceId: Schema.optionalKey(Schema.String),
 });
+const SetupReview = Schema.Struct({
+  reviewId: Schema.String,
+  needsProfile: Schema.Boolean,
+  prompts: Schema.Array(Schema.String),
+  limit: Schema.Number,
+  saved: Schema.Boolean,
+  activationRequired: Schema.Boolean,
+});
+export type SetupReview = typeof SetupReview.Type;
+const SetupAnswers = Schema.Struct({
+  country: Schema.String,
+  timezone: Schema.String,
+  prompts: Schema.Array(Schema.String),
+  profile: Schema.optionalKey(
+    Schema.Struct({
+      channel: Schema.Literals(["X", "I", "G", "A", "R", "O"]),
+      other: Schema.String,
+      phone: Schema.String,
+    }),
+  ),
+});
+export type SetupAnswers = typeof SetupAnswers.Type;
+
 const SetupState = Schema.Struct({
   finished: Schema.Boolean,
   trackingOffered: Schema.optionalKey(Schema.Boolean),
@@ -227,6 +251,16 @@ export const cloudRpcs = [
   Rpc.make("amicited.domains.listCloudPrompts", {
     payload: { workspaceId: Schema.String, domainId: Schema.String },
     success: Schema.Array(Schema.String),
+    error: DomainFailure,
+  }),
+  Rpc.make("amicited.setup.prepare", {
+    payload: { projectId: Schema.String, country: Schema.String, suggest: Schema.Boolean },
+    success: SetupReview,
+    error: DomainFailure,
+  }),
+  Rpc.make("amicited.setup.start", {
+    payload: { projectId: Schema.String, reviewId: Schema.String, answers: SetupAnswers },
+    success: Schema.Void,
     error: DomainFailure,
   }),
   Rpc.make("amicited.setup.read", { success: SetupState, error: DomainFailure }),
