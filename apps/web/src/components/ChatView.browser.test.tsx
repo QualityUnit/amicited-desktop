@@ -128,14 +128,12 @@ it.each(["developer", "marketer"] as const)(
       await expect.element(checkout).toBeInTheDocument();
       await act(() => publish(ENVIRONMENT_ID, [{ ...domain, cms: "unknown", siteFiles: null }]));
       await expect.element(checkout).not.toBeInTheDocument();
-      await page.getByRole("button", { name: "Run an audit" }).click();
-      const brief = page.getByRole("dialog", { name: "Edit brief" });
-      await brief.getByRole("button", { name: "Use brief in chat" }).click();
-      await vi.waitFor(() =>
-        expect(page.getByTestId("composer-editor").element().textContent).toContain(
-          "Audit my website for AI search",
-        ),
-      );
+      const suggestion = page.getByRole("button", { name: "Run an audit" });
+      await suggestion.click();
+      await expect
+        .element(page.getByTestId("composer-editor"))
+        .toHaveTextContent("Audit my website for AI search");
+      await expect.element(suggestion).not.toBeInTheDocument();
     }
 
     const threadRequests = fetchSpy.mock.calls
@@ -236,7 +234,7 @@ it.each([false, true])("shows marketer thread location with site files=%s", asyn
     .not.toBeInTheDocument();
 });
 
-it("starts a task in a hidden domain from the sidebar picker", async () => {
+it("keeps a domain with only settled chats in the sidebar and starts a task from the picker", async () => {
   await page.viewport(1344, 900);
   using stack = new DisposableStack();
   for (const [key, value] of [
@@ -270,8 +268,8 @@ it("starts a task in a hidden domain from the sidebar picker", async () => {
     getProjectFileQueryAtom(ENVIRONMENT_ID, "/workspace/render", T3_PROJECT_FILE_NAME),
   );
   await expect
-    .element(page.getByRole("button", { name: "New chat", exact: true }))
-    .not.toBeInTheDocument();
+    .element(page.getByRole("button", { name: "Domain actions for example.com" }))
+    .toBeInTheDocument();
   await page.getByRole("button", { name: "Archived", exact: true }).click();
   await expect.element(page.getByText("No archived chats")).toBeVisible();
   await page.getByRole("button", { name: "New task", exact: true }).click();

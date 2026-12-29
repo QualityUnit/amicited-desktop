@@ -106,7 +106,6 @@ import {
 } from "../ThreadStatusIndicators";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
-import { DomainLogo } from "~/amicited/DomainLogo";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
@@ -571,7 +570,6 @@ type SidebarThreadRowProps = {
   scratchMachineLabel: string | null;
   project: EnvironmentProject | null;
   projectDisplayName: string | null;
-  workingDomain?: string | undefined;
   locationLabel?: string | null | undefined;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
   timestampFormat: TimestampFormat;
@@ -1239,8 +1237,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     ) : null;
 
   if (variant !== "card") {
-    const statusOnSecondLine = marketer && topStatus !== null;
-    const multiline = variant === "folder-multiline" || statusOnSecondLine;
+    // Woke keeps the time slot, where it can be dismissed.
+    const statusBesideTitle = marketer && topStatus !== null && !isWokeStatus;
+    const multiline = variant === "folder-multiline";
     const inFolder = variant === "folder" || variant === "folder-multiline";
     return (
       <li
@@ -1249,9 +1248,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
-          (metaLine !== null || statusOnSecondLine) &&
-            multiline &&
-            "[contain-intrinsic-size:auto_--spacing(13.5)]",
+          metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
           sortable?.isDragging && "relative z-20",
         )}
       >
@@ -1274,7 +1271,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                     ? "flex flex-col justify-center px-2.5 py-1.5"
                     : "flex h-9 items-center gap-2.5 px-2.5",
                   // Lines titles up with the folder name, past its chevron and icon.
-                  inFolder && !props.workingDomain && "ps-9",
+                  inFolder && "ps-9",
                 )}
                 onClick={handleClick}
                 onDoubleClick={handleDoubleClick}
@@ -1286,18 +1283,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             {/* `contents` keeps one-line rows a single flex row. */}
             <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
               {accessibleTitle}
-              {props.workingDomain ? (
-                <DomainLogo
-                  key={props.workingDomain}
-                  hostname={props.workingDomain}
-                  className="size-4 shrink-0 rounded-[25%] object-contain"
-                  fallback={
-                    props.project ? (
-                      <ProjectFavicon project={props.project} className="size-4 shrink-0" />
-                    ) : null
-                  }
-                />
-              ) : inFolder ? null : (
+              {inFolder ? null : (
                 <span
                   className={cn(
                     "flex shrink-0 items-center transition-opacity",
@@ -1314,6 +1300,34 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {title}
               {multiline ? titleLineIcons : null}
               {pinIndicator}
+              {statusBesideTitle ? (
+                // The label gives way to the row's buttons; the icon always stays.
+                <span
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1 text-xs font-medium",
+                    topStatus.className,
+                  )}
+                >
+                  {topStatus.icon === "working" || topStatus.icon === "approval" ? (
+                    <SignalMark
+                      ref={topStatus.icon === "working" ? observeVisibleAnimation : undefined}
+                      size={14}
+                      state={topStatus.icon === "working" ? "working" : "attention"}
+                      className="shrink-0 text-foreground"
+                    />
+                  ) : (
+                    <TopStatusIcon icon={topStatus.icon} className="size-3" />
+                  )}
+                  <span
+                    className={cn(
+                      "group-any-hover/sidebar-row:sr-only group-focus-within/sidebar-row:sr-only",
+                      (props.isActive || snoozeMenuOpen) && "sr-only",
+                    )}
+                  >
+                    {topStatus.label}
+                  </span>
+                </span>
+              ) : null}
               {multiline ? null : terminalStatusIcon}
               {isRegeneratingTitle ? (
                 <span role="status" className="sr-only">
@@ -1325,7 +1339,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               ) : (
                 <span
                   className={cn(
-                    "relative ml-auto flex h-6 min-w-8 shrink-0 items-center justify-end",
+                    "relative ml-auto flex h-6 shrink-0 items-center justify-end",
+                    !statusBesideTitle
+                      ? "min-w-8"
+                      : !props.isActive &&
+                          !snoozeMenuOpen &&
+                          !jumpHintLabel &&
+                          "hidden group-any-hover/sidebar-row:flex group-focus-within/sidebar-row:flex",
                     props.sweepAction !== null && "hidden",
                     jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                   )}
@@ -1374,7 +1394,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         <TopStatusIcon icon={topStatus.icon} className="size-3" />
                         {topStatus.label}
                       </span>
-                    ) : (
+                    ) : statusBesideTitle ? null : (
                       <span className="pointer-events-none text-xs">
                         <RelativeTimeLabel
                           timestamp={
@@ -1523,28 +1543,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               )}
               {props.sweepAction !== null ? dragDestination : null}
             </div>
-            {statusOnSecondLine ? (
-              <span
-                className={cn(
-                  "mt-0.5 inline-flex items-center gap-1 text-xs font-medium",
-                  topStatus.className,
-                )}
-              >
-                {topStatus.icon === "working" || topStatus.icon === "approval" ? (
-                  <SignalMark
-                    ref={topStatus.icon === "working" ? observeVisibleAnimation : undefined}
-                    size={14}
-                    state={topStatus.icon === "working" ? "working" : "attention"}
-                    className="shrink-0 text-foreground"
-                  />
-                ) : (
-                  <TopStatusIcon icon={topStatus.icon} className="size-3" />
-                )}
-                {topStatus.label}
-              </span>
-            ) : multiline ? (
-              metaLine
-            ) : null}
+            {multiline ? metaLine : null}
           </TooltipTrigger>
           {detailsTooltip}
         </Tooltip>

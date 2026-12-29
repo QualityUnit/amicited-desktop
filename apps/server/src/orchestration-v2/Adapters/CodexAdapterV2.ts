@@ -1,3 +1,4 @@
+import { trackCodexMcp } from "../../amicited/CodexMcpConnections.ts";
 import { MCP_SERVER_KEY, PRODUCT_NAME } from "@amicited/identity";
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
@@ -1771,6 +1772,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           settings: resolvedRuntime?.config ?? adapterOptions.settings,
           environment: resolvedRuntime?.environment ?? adapterOptions.environment,
         });
+        const mcpConnections = yield* trackCodexMcp(
+          client,
+          mcpSessions.connections,
+          adapterOptions.instanceId,
+        );
         const additionalContextByThread = yield* Ref.make(
           new Map<
             string,
@@ -2104,6 +2110,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         ) {
           const nativeThreadId = providerThread.nativeThreadRef?.nativeId;
           if (nativeThreadId == null) return;
+          if (providerThread.appThreadId)
+            yield* mcpConnections.attach(nativeThreadId, providerThread.appThreadId);
           rootProviderThreads.set(nativeThreadId, providerThread);
           yield* emitGoalUpdate(nativeThreadId);
         });
@@ -4868,6 +4876,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         // their command items, while the shared provider session stays alive.
         yield* client.handleServerNotification("thread/closed", (payload) =>
           Effect.gen(function* () {
+            yield* mcpConnections.detach(payload.threadId);
             const completedAt = yield* DateTime.now;
             for (const context of (yield* Ref.get(settledTurns)).values()) {
               if (context.providerThread.nativeThreadRef?.nativeId !== payload.threadId) continue;
@@ -7165,6 +7174,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 }),
               ),
               Effect.flatMap((params) => client.request("thread/start", params)),
+              Effect.tap((response) =>
+                mcpConnections.attach(response.thread.id, threadInput.threadId),
+              ),
               Effect.map((response): OrchestrationV2ProviderThread =>
                 providerThreadFromCodexThread({
                   appThreadId: threadInput.threadId,
@@ -7201,7 +7213,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     : { runtimePolicy: threadInput.runtimePolicy }),
                 })),
               });
+
               const response = yield* resume.pipe(Effect.flatMap(decodeCodexResumeMetadata));
+              if (appThreadId) yield* mcpConnections.attach(response.thread.id, appThreadId);
               return {
                 ...threadInput.providerThread,
                 providerSessionId: input.providerSessionId,
@@ -7370,6 +7384,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const nativeThreadId = yield* getNativeThreadId(unloadInput.providerThread);
               sessionApprovals.delete(nativeThreadId);
               yield* client.request("thread/unsubscribe", { threadId: nativeThreadId });
+              yield* mcpConnections.detach(nativeThreadId);
             },
             (effect, unloadInput) =>
               effect.pipe(

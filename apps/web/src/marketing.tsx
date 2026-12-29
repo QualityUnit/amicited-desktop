@@ -17,6 +17,7 @@ import {
   NewDomainDialog,
   DomainMigration,
   DomainFolderHeader,
+  DomainIcon,
   useDomains,
 } from "./marketingDomains";
 import { LocalProjectFolderHeader, NewProjectDialog, useLocalProjects } from "./marketingProjects";
@@ -35,7 +36,7 @@ import {
   WorkspaceBreadcrumbText,
   WorkspaceBreadcrumbSeparator,
 } from "./components/WorkspaceBreadcrumb";
-import { Settings } from "lucide-react";
+import { McpSettingsIcon } from "./amicited/McpWarning";
 import { WorkLogButton, WorkLogDetails } from "./components/chat/WorkLog";
 import { Hammer } from "lucide-react";
 import { SidebarChromeHeader } from "./components/sidebar/SidebarChrome";
@@ -111,6 +112,7 @@ import { observeVisibleAnimation } from "./lib/visibleAnimation";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { IssuesSidebarRow } from "./marketingIssues";
 import { Spotlight } from "./amicited/Spotlight";
+import { showAiVisibilityInSidebar } from "./marketingNavigation";
 import { AgentsSidebarRow } from "./amicited/AgentsPage";
 import { MarketerSettingsDialog } from "./amicited/MarketerSettings";
 import { UsagePage } from "./components/usage/UsagePage";
@@ -354,13 +356,15 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   void navigate({ to: "/issues" });
                 }}
               />
-              <AiVisibilitySidebarRow
-                active={path.startsWith("/visibility") || path.startsWith("/prompts")}
-                onOpen={() => {
-                  setArchived(false);
-                  void navigate({ to: "/visibility" });
-                }}
-              />
+              {showAiVisibilityInSidebar && (
+                <AiVisibilitySidebarRow
+                  active={path.startsWith("/visibility") || path.startsWith("/prompts")}
+                  onOpen={() => {
+                    setArchived(false);
+                    void navigate({ to: "/visibility" });
+                  }}
+                />
+              )}
               {isElectron && (
                 <AdLibrarySidebarRow
                   active={page === "/ad-library"}
@@ -383,7 +387,7 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                 <SidebarUpdateArchitectureWarning />
                 <SidebarMenu className="flex-row items-center">
                   {[
-                    ["Settings", "/settings/general", Settings],
+                    ["Settings", "/settings/general", McpSettingsIcon],
                     ["Connections", "/marketing-settings", PlugZap],
                     ["Usage", "/usage", ChartNoAxesColumnIcon],
                   ].map(([label, href, Icon]) => (
@@ -816,6 +820,9 @@ function MarketingHistory({
                     group.memberProjects.length === 1
                       ? group.projectKey
                       : canonical.physicalProjectKey,
+                  displayName: domain
+                    ? [domain.hostname, workspaceName(domain)].filter(Boolean).join(" · ")
+                    : canonical.title,
                   workspaceRoot:
                     memberProjects.find((member) => member.id === domain?.chatProjectId)
                       ?.workspaceRoot ?? canonical.workspaceRoot,
@@ -829,16 +836,21 @@ function MarketingHistory({
             }),
           );
         }}
+        renderProjectIcon={(group) => {
+          const domain = domains.rows.find((row) => row.projectId === group.id);
+          return domain ? <DomainIcon domain={domain} group={group} /> : null;
+        }}
+        projectSearchTerms={(group) => {
+          const domain = domains.rows.find((row) => row.projectId === group.id);
+          const workspace = account?.workspaces.find((w) => w.id === domain?.workspaceId);
+          return [group.title, domain?.brand, workspace?.name].filter((term) => term !== undefined);
+        }}
         onNewDomain={() => setNewProjectOpen(true)}
-        resolveWorkingDomain={(thread) =>
-          domainForChatProject(domains.rows, thread.projectId)?.hostname
-        }
         resolveThreadLocation={(thread) => {
           const folder = domainForChatProject(domains.rows, thread.projectId)?.siteFiles;
           const location = thread.worktreePath ?? folder;
           return location ? location.split(/[\\/]/).filter(Boolean).at(-1) : null;
         }}
-        keepEmptyProject={(group) => localProjects.rows.some((row) => row.projectId === group.id)}
         headerActions={
           <>
             <NewTaskPicker
@@ -869,7 +881,6 @@ function MarketingHistory({
                 {...props}
                 domain={domain}
                 destination={props.group.environmentId}
-                workspaceName={workspaceName(domain)}
               />
             );
           const local = localProjects.rows.find((row) => row.projectId === props.group.id);

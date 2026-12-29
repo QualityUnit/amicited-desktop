@@ -24,6 +24,7 @@ export type SettingsPath =
   | "/settings/diffs"
   | "/settings/keybindings"
   | "/settings/snap-shot"
+  | "/settings/tools"
   | "/settings/providers"
   | "/settings/threads"
   | "/settings/browser"
@@ -86,6 +87,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/diffs": "Diffs & pull requests",
   "/settings/keybindings": "Keybindings",
   "/settings/snap-shot": "Screen capture",
+  "/settings/tools": "Tools",
   "/settings/providers": "Providers",
   "/settings/threads": "Threads",
   "/settings/browser": "Browser",
@@ -121,6 +123,7 @@ export const SETTINGS_NAV_GROUPS: ReadonlyArray<{
   {
     heading: "Agents",
     paths: [
+      "/settings/tools",
       "/settings/providers",
       "/settings/threads",
       "/settings/browser",
@@ -798,6 +801,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "mcp-servers",
+    title: "MCP servers",
+    to: "/settings/tools",
+    searchTerms: [
+      "tools sign in check again needs attention connection status reconnect Claude Codex",
+    ],
+  },
+  {
     id: "tool-approvals",
     title: "Tool approvals",
     to: "/settings/providers",
@@ -1127,6 +1138,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/diffs": null,
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
+  "/settings/tools": null,
   "/settings/providers": null,
   "/settings/threads": null,
   "/settings/browser": null,

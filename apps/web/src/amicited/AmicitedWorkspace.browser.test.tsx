@@ -56,14 +56,13 @@ it("tours Issues first once after setup", async () => {
   await expect.element(tour.getByText("Check your website")).toBeVisible();
   expect(router.state.location.pathname).toBe("/issues");
   await tour.getByRole("button", { name: "Next" }).click();
-  await expect.element(tour.getByText("AI Visibility")).toBeVisible();
-  await tour.getByRole("button", { name: "Next" }).click();
   await expect.element(tour.getByText("Chats")).toBeVisible();
   await tour.getByRole("button", { name: "Done" }).click();
   await expect.element(tour.getByText("Chats")).not.toBeInTheDocument();
   expect(localStorage.getItem("amicited:spotlight-seen")).toBe("1");
 
-  await page.getByRole("link", { name: /AI Visibility/ }).click();
+  await expect.element(page.getByRole("link", { name: /AI Visibility/ })).not.toBeInTheDocument();
+  await router.navigate({ to: "/visibility" });
   await expect
     .element(page.getByRole("tab", { name: "AI apps" }))
     .toHaveAttribute("aria-selected", "true");

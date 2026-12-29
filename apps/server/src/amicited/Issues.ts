@@ -18,6 +18,7 @@ import {
   ScheduledTaskId,
   type ModelSelection,
   type ScheduledTask,
+  type ServerProvider,
   type ThreadId,
 } from "@t3tools/contracts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
@@ -185,9 +186,10 @@ const migrations: ReadonlyArray<
 ];
 
 // Audits read every report and rank the fixes, so they need a flagship model, never a fast one.
-const AUDIT_MODELS: Partial<Record<string, ModelSelection["model"]>> = {
-  claudeAgent: "claude-opus-5-5",
-  codex: "gpt-6.1-sol",
+// Newest first. An older Claude Code does not list the models it cannot run.
+const AUDIT_MODELS: Partial<Record<string, ReadonlyArray<ModelSelection["model"]>>> = {
+  claudeAgent: ["claude-opus-5-6", "claude-opus-5-5"],
+  codex: ["gpt-6.1-sol"],
 };
 const AUDIT_EFFORT_OPTION: Partial<Record<string, string>> = {
   claudeAgent: "effort",
@@ -197,8 +199,11 @@ const AUDIT_EFFORT_OPTION: Partial<Record<string, string>> = {
 function auditModelFor(
   instanceId: ModelSelection["instanceId"],
   driverKind: string,
+  available: ServerProvider["models"],
 ): ModelSelection | undefined {
-  const model = AUDIT_MODELS[driverKind];
+  const candidates = AUDIT_MODELS[driverKind];
+  const model =
+    candidates?.find((slug) => available.some((entry) => entry.slug === slug)) ?? candidates?.[0];
   const effort = AUDIT_EFFORT_OPTION[driverKind];
   if (!model || !effort) return undefined;
   return { instanceId, model, options: [{ id: effort, value: "high" }] };
@@ -676,12 +681,19 @@ const make = Effect.gen(function* () {
         resolveProjectProviderInstanceEnabled(current, projectId, instance.instanceId) &&
         (yield* canRun(instance))
       )
-        usable.set(instance.instanceId, auditModelFor(instance.instanceId, instance.driverKind));
+        usable.set(
+          instance.instanceId,
+          auditModelFor(
+            instance.instanceId,
+            instance.driverKind,
+            (yield* instance.snapshot.getSnapshot).models,
+          ),
+        );
     }
     const strongest = [...usable.values()].filter((selection) => selection !== undefined);
     const model =
       preferred.map((selection) => usable.get(selection.instanceId)).find(Boolean) ??
-      strongest.find((selection) => selection.model === AUDIT_MODELS.claudeAgent) ??
+      strongest.find((selection) => AUDIT_MODELS.claudeAgent?.includes(selection.model)) ??
       strongest[0] ??
       preferred.find((selection) => usable.has(selection.instanceId));
     return model

@@ -9,6 +9,7 @@ import { vi } from "vite-plus/test";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthProvidersManageScope,
   AuthPreviewOperateScope,
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
@@ -66,6 +67,7 @@ describe("command permissions", () => {
       Effect.gen(function* () {
         const registry = yield* setup;
         const refresh = createCommandPermissions(runtime, WS_METHODS.serverRefreshProviders);
+        const connect = createCommandPermissions(runtime, "amicited.mcp.connect");
         const marketing = createCommandPermissions(runtime, "amicited.tools.run");
         const tracking = createCommandPermissions(runtime, "amicited.tracking.run");
         const recovery = createCommandPermissions(runtime, "amicited.tracking.checkMissing");
@@ -98,6 +100,19 @@ describe("command permissions", () => {
           }),
         );
         expect(registry.get(refresh.permissionAtom(env))).toBe(true);
+        expect(registry.get(connect.permissionAtom(env))).toBe(false);
+        registry.set(
+          sessions(other),
+          AsyncResult.success({
+            ...grant(false),
+            scopes: [AuthProvidersManageScope],
+            permissions: [AuthProvidersManageScope],
+          }),
+        );
+        yield* connect.authorize(registry, other);
+        expect((yield* connect.authorize(registry, env).pipe(Effect.flip))._tag).toBe(
+          "EnvironmentAuthorizationError",
+        );
         yield* refresh.authorize(registry, env);
         registry.set(sessions(other), AsyncResult.success(grant(false)));
         expect(registry.get(refresh.permissionAtom(other))).toBe(false);

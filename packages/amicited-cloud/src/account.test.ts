@@ -692,3 +692,72 @@ it("reads the avatar from /me and signs in without it when /me refuses the token
     ),
   ).toEqual(user);
 });
+it("keeps a new sign-in when the ended session fails late, and checks an ended session once", async () => {
+  const stored = new Map([["account", JSON.stringify({ tokens: { access_token: "dead" } })]]);
+  let saved: import("./account.ts").SavedAccount = {
+    workspaces: [workspace("one")],
+    currentWorkspaceId: "one",
+  };
+  const rejections: Array<() => void> = [];
+  let deadChecks = 0;
+  const account = new AccountConnections({
+    read: async () => saved,
+    write: async (value) => void (saved = value),
+    secrets: (id) => ({
+      read: async () => stored.get(id),
+      write: async (value) => void stored.set(id, value),
+      clear: async () => void stored.delete(id),
+    }),
+    client: (secrets, _open, rejected) => {
+      rejections.push(rejected);
+      return {
+        connectOAuth: async () => {
+          await secrets.write(JSON.stringify({ tokens: { access_token: "fresh" } }));
+          return { state: "connected" };
+        },
+        status: async () => {
+          if (!(await secrets.read())?.includes("dead")) return { state: "connected" };
+          // The cap ends the loop this test guards against, so a regression fails instead of hanging.
+          if (++deadChecks < 20) rejected();
+          return { state: "error" };
+        },
+        accountAccessToken: async () => "fresh",
+        call: async () => ({ structuredContent: { workspaces: [] } }),
+        close: async () => {},
+      } as unknown as CloudClient;
+    },
+    openExternal: async () => {},
+    userinfo: async () => ({ email: "a@acme.com", name: "A" }),
+    domains: () => undefined,
+    accountSignIn: {
+      mcpUrl: "https://flowhunt.test/mcp/amicited",
+      workspaces: async () => [{ id: "one", name: "Acme" }],
+      listDomains: async () => [],
+      workspacePlan: async () => undefined,
+    },
+  });
+  // The app re-reads status on every change, as the account RPC stream does.
+  const reads = new Set<Promise<unknown>>();
+  const settle = async () => {
+    for (const read of reads) await read;
+  };
+  account.subscribe(() => void reads.add(account.status()));
+  expect((await account.status()).state).toBe("session_ended");
+  await settle();
+  expect(deadChecks).toBe(1);
+
+  const old = [...rejections];
+  const signedIn = new Promise<void>((resolve) => {
+    account.subscribe(() => {
+      if (stored.get("account")?.includes("fresh")) resolve();
+    });
+  });
+  await account.addWorkspace();
+  await signedIn;
+  await settle();
+  expect((await account.status()).state).toBe("signed_in");
+
+  for (const reject of old) reject();
+  await settle();
+  expect((await account.status()).state).toBe("signed_in");
+});

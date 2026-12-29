@@ -86,8 +86,8 @@ when the label is removed by hand before a build consumed it, and never checks o
 
 ## Required release credentials
 
-Stable releases require these secrets in the protected `release` environment, in addition to the
-platform and deployment credentials documented below:
+To let stable releases update `main` without a pull request, add these secrets to the protected
+`release` environment, in addition to the platform and deployment credentials documented below:
 
 - `RELEASE_APP_ID`
 - `RELEASE_APP_PRIVATE_KEY`
@@ -97,7 +97,11 @@ which must be the only bypass actor (mode **Always**) on the `main` ruleset. Kee
 repository secrets: any branch's workflow can read those and would inherit the bypass. Restrict the
 environment's deployments to `main` (and `v*` tags only once a tag ruleset limits who creates and moves them)
 before adding the secrets, and add `RELEASE_APP_ID` last, since it switches finalize to the App.
-Without these secrets finalize pushes with the workflow token, which fails once `main` is protected.
+Without these secrets finalize pushes the version bump to `release/prepare-vX.Y.Z` and opens a PR
+to `main` with the workflow token, which needs the repository setting that lets GitHub Actions create
+pull requests. GitHub does not start CI for such a PR: close and reopen it to run the required
+checks, then merge it before the next release. Until it merges, nightlies keep the old base version
+and a stable dispatch without a version resolves to the one that already shipped.
 The release job creates nightly and `channel=stable` tags with the workflow token, so a tag ruleset
 that restricts creation of those tags breaks both paths.
 GitHub Release publication uses the repository-scoped workflow token so it has a rate-limit quota

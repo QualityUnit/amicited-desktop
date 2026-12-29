@@ -1035,42 +1035,7 @@ button.am-cms-tile:focus-visible {
   min-width: 0;
   container-type: inline-size;
 }
-/* Unlayered so these win over the branch strip's own utilities. */
-.am-composer-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 34px;
-  padding: 4px 10px 4px 16px;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.75rem;
-  color: var(--muted-foreground);
-}
-[data-slot="composer-shell"]:has([data-composer-banner-surface="attached"]) .am-composer-header {
-  border-bottom: 0;
-}
-.am-composer-header > div {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.am-composer-header > div:last-child {
-  flex: 1;
-}
-.am-composer-header > div:empty {
-  display: none;
-}
-.am-composer-header > div:last-child::before {
-  content: "\00b7";
-  opacity: 0.6;
-}
-/* An inline-size container has no intrinsic width, so it would collapse in this row. */
-.am-composer-header .am-composer-context {
-  container-type: normal;
-}
-.am-composer-header .am-composer-context > .am-context-domain {
+.am-composer-context > .am-context-domain {
   max-width: none;
   color: var(--foreground);
   font-weight: 500;
@@ -1112,10 +1077,6 @@ button.am-cms-tile:focus-visible {
   width: 14px;
   height: 14px;
   border-radius: 3px;
-}
-.am-context-cloud {
-  display: inline-flex;
-  color: var(--muted-foreground);
 }
 .am-composer-context .am-cloud-actions {
   display: flex;

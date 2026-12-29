@@ -34,7 +34,6 @@ export {
 export {
   marketingSignInError,
   marketingErrorText,
-  marketingStarters,
   marketingToolResult,
   marketingOfferResult,
   MarketingCallState,
@@ -49,3 +48,4 @@ export { marketerLabel, marketerMenuItems } from "./menu.js";
 export { MarketingThreadLocation } from "./threadDetails.js";
 
 export { CmsGrid, CmsIcon } from "./CmsGrid.js";
+export { IssueIllustration } from "./IssueIllustration.js";

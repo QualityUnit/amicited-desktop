@@ -1,4 +1,5 @@
 import { Workers } from "./amicited/workers/Workers.ts";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as AmicitedTracking from "./amicited/Tracking.ts";
 import * as AmicitedConnections from "./amicited/Connections.ts";
 import { detectSitePlatform, inspectSiteFiles } from "@amicited/cloud-client/siteFiles";
@@ -1418,6 +1419,7 @@ export const layerWsRpc = (
       const acpRegistryRuntimeCoordinator =
         yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;
       const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
+      const { connections: mcpConnections } = yield* McpProviderSessions.McpProviderSessions;
       const providerAuth = yield* ProviderAuthService.ProviderAuthService;
       const providerInstallation = yield* makeProviderInstallation();
       const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
@@ -2216,6 +2218,8 @@ export const layerWsRpc = (
           }).pipe((effect) =>
             action === "status" && !apiKey ? effect : syncAudit(projectId)(effect),
           ),
+        "amicited.mcp.subscribe": () => mcpConnections.changes,
+        "amicited.mcp.connect": (input) => mcpConnections.connect(input),
         // AmICited cloud: credentials stay inside the server.
         "amicited.cloud.answerApproval": ({ requestId, decision }) =>
           Effect.tryPromise({
