@@ -41,11 +41,13 @@ export function SetupPromptReview({
               indeterminate={!allSelected && selected > 0}
               disabled={busy || hasBlank || (!capacity && !selected)}
               onCheckedChange={(checked) => {
-                let left = capacity - selected;
+                const additional = new Set(
+                  prompts.filter((row) => !row.enabled).slice(0, Math.max(0, capacity - selected)),
+                );
                 setPrompts(
                   prompts.map((row) => ({
                     ...row,
-                    enabled: checked && (row.enabled || left-- > 0),
+                    enabled: checked && (row.enabled || additional.has(row)),
                   })),
                 );
               }}

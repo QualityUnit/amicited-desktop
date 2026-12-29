@@ -190,8 +190,8 @@ export function SetupCloudTracking({
         setStage("finish");
       }
       await finish();
-    } finally {
-      setBusy(false);
+    } catch {
+      setError("Could not complete setup. Try again.");
     }
   };
   return (
@@ -332,7 +332,7 @@ export function SetupCloudTracking({
           <Button
             size="xl"
             disabled={busy || invalid || (profile && profileInvalid)}
-            onClick={() => void submit()}
+            onClick={() => void submit().finally(() => setBusy(false))}
           >
             {busy ? (
               <>
