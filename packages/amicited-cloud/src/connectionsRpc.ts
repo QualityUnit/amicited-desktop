@@ -11,6 +11,7 @@ export const ConnectionId = Schema.Literals([
   "gemini",
   "claude",
   "google",
+  "google_ai_mode",
   "meta_muse",
   "grok",
   "deepseek",

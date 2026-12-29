@@ -1,10 +1,9 @@
-import { DomainName } from "~/amicited/DomainLogo";
 import { useState, type ReactNode } from "react";
 import { ChevronRightIcon, SparklesIcon } from "lucide-react";
 import { ProjectId, type EnvironmentId } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { TrackingRun } from "@amicited/cloud-client/tracking";
-import { answerNamesBrand, latestVisibilityRun } from "@amicited/cloud-client/visibility";
+import { answerNamesBrand } from "@amicited/cloud-client/visibility";
 import { analyzeVisibilityPrompt } from "@amicited/cloud-client/issues";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { Button } from "../components/ui/button";
@@ -25,27 +24,22 @@ export function AiVisibilityDashboard({
   onAddPrompts(): void;
   onOpenRun(runId: string): void;
   /** The website's AmICited dashboard; missing until the website is in a workspace. */
-  cloud?: { url: string } | undefined;
-  /** The running check, between the cloud link and what this computer already checked. */
+  cloud?: { url: string; status?: ReactNode } | undefined;
   progress?: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-5">
+      {progress}
       {cloud && (
         <CloudDashboard
           url={cloud.url}
-          title={
-            <>
-              See how <DomainName hostname={local.hostname} /> shows up in AI answers
-            </>
-          }
-          description="Share of voice over time, competitors, cited domains and every answer, including the ones this computer checked and uploaded."
-          action="Open dashboard"
+          title="AI answers and sources"
+          description={cloud.status ?? "Desktop uploads results here after each check."}
+          action="View in AmICited dashboard"
         />
       )}
-      {progress}
       {(!local.running || local.runs.some((r) => r.status !== "running")) && (
-        <LocalSummary {...local} />
+        <LocalSummary {...local} linked={!!cloud} />
       )}
     </div>
   );
@@ -56,11 +50,14 @@ function LocalSummary({
   environmentId,
   projectId,
   hostname,
+  linked,
   runs,
   trackedPromptIds,
   onAddPrompts,
   onOpenRun,
-}: Omit<Parameters<typeof AiVisibilityDashboard>[0], "cloud" | "progress" | "running">) {
+}: Omit<Parameters<typeof AiVisibilityDashboard>[0], "cloud" | "progress" | "running"> & {
+  linked: boolean;
+}) {
   if (trackedPromptIds.length === 0)
     return (
       <EmptyState>
@@ -70,7 +67,7 @@ function LocalSummary({
         </Button>
       </EmptyState>
     );
-  const latest = latestVisibilityRun(runs, projectId);
+  const latest = runs.find((run) => run.status !== "running" && run.status !== "missed");
   if (!latest)
     return (
       <div className="flex flex-col gap-3">
@@ -84,7 +81,9 @@ function LocalSummary({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <Coverage run={latest} />
-        <AnalyzeButton environmentId={environmentId} projectId={projectId} hostname={hostname} />
+        {linked && latest.answers.some((a) => a.status === "answered") && (
+          <AnalyzeButton environmentId={environmentId} projectId={projectId} hostname={hostname} />
+        )}
       </div>
       <CheckHistory runs={runs} onOpenRun={onOpenRun} />
     </div>
@@ -94,8 +93,10 @@ function LocalSummary({
 /** The latest check this computer ran, so a gap is not read as "not named". */
 function Coverage({ run }: { run: TrackingRun }) {
   const answered = run.answers.filter((a) => a.status === "answered");
+  if (!answered.length)
+    return <span className="text-sm">No answers collected · {dayLabel(run.day)}</span>;
   return (
-    <span className="text-xs text-muted-foreground">
+    <span className="text-sm text-muted-foreground">
       Brand named in {answered.filter(answerNamesBrand).length} of {answered.length} answers ·{" "}
       {answered.length} of {run.total} checks returned an answer · last check {dayLabel(run.day)}
     </span>
@@ -167,7 +168,12 @@ function AnalyzeButton({
           Could not start the chat
         </span>
       )}
-      <Button size="sm" disabled={state === "starting"} onClick={() => void analyze()}>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={state === "starting"}
+        onClick={() => void analyze()}
+      >
         <SparklesIcon />
         {state === "starting" ? "Starting…" : "Analyze with agent"}
       </Button>

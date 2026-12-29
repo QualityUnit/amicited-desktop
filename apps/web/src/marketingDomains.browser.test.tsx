@@ -2,12 +2,24 @@ vi.mock("./components/settings/useSettingsProjectGroups", () => ({
   useSettingsProjectGroups: () => [],
 }));
 vi.mock("./amicited/SetupTrackingPrompts", () => ({
-  SetupTrackingPrompts: ({ initialPrompts }: { initialPrompts: readonly string[] }) => (
-    <ul aria-label="Initial prompts">
-      {initialPrompts.map((prompt) => (
-        <li key={prompt}>{prompt}</li>
-      ))}
-    </ul>
+  SetupTrackingPrompts: ({
+    initialPrompts,
+    onComplete,
+  }: {
+    initialPrompts: readonly string[];
+    onComplete(config: object): Promise<void>;
+  }) => (
+    <>
+      {" "}
+      <ul aria-label="Initial prompts">
+        {initialPrompts.map((prompt) => (
+          <li key={prompt}>{prompt}</li>
+        ))}
+      </ul>
+      <button type="button" onClick={() => void onComplete({})}>
+        Run first check
+      </button>
+    </>
   ),
 }));
 vi.mock("./amicited/siteAuditState", async (original) => ({
@@ -17,13 +29,15 @@ vi.mock("./amicited/siteAuditState", async (original) => ({
 vi.mock("./amicited/amicitedTracking", () => ({
   useFirstCheckChat: () => async () => {
     state.firstCheckCalls.push("create");
-    return null;
+    return "first-check";
   },
 }));
 vi.mock("./amicited/amicitedConnections", () => ({
   ConnectAiAppsGrid: () => <section aria-label="AI apps">Connect your AI apps</section>,
   useConnections: () => ({ snapshot: { connections: [] } }),
 }));
+import { useState } from "react";
+import { useLocation } from "@tanstack/react-router";
 import { CloudFooter } from "./rpc/amicitedCloud";
 import "./index.css";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -861,6 +875,7 @@ it("finds websites added to an empty workspace when onboarding regains focus", a
   await using screen = await render(<MarketingSetupHost />);
   const addWebsite = screen.getByRole("heading", { name: "Add your website" });
   await expect.element(addWebsite).toBeVisible();
+  await expect.element(screen.getByRole("textbox", { name: "Website", exact: true })).toBeEnabled();
 
   let finishRefresh!: () => void;
   const refreshed = new Promise<void>((resolve) => {
@@ -1198,6 +1213,12 @@ it("selects a domain row once by keyboard and leaves disabled rows inactive", as
     .not.toBeInTheDocument();
 });
 
+function WorkspaceDestination() {
+  const location = useLocation();
+  const [firstPath] = useState(location.pathname);
+  return <div data-testid="destination">{firstPath}</div>;
+}
+
 it.each([false, true])(
   "imports a website and loads its prompts (connect folder: %s)",
   async (connectFolder) => {
@@ -1211,7 +1232,12 @@ it.each([false, true])(
     });
     state.cloudPrompts = ["Which products should I compare?"];
     state.detectedCms = "webflow";
-    await using screen = await render(<MarketingSetupHost />);
+    await using screen = await render(
+      <MarketingSetupHost>
+        <WorkspaceDestination />
+      </MarketingSetupHost>,
+      { router: "/home" },
+    );
     const websiteRow = screen.getByRole("button", { name: otherWebsite.hostname, exact: true });
     await websiteRow.getByText(otherWebsite.hostname, { exact: true }).click();
     await expect.element(screen.getByText("Side project", { exact: true })).toBeVisible();
@@ -1247,6 +1273,8 @@ it.each([false, true])(
     await expect
       .element(screen.getByRole("list", { name: "Initial prompts" }))
       .toHaveTextContent("Which products should I compare?");
+    await screen.getByRole("button", { name: "Run first check" }).click();
+    await expect.element(screen.getByTestId("destination")).toHaveTextContent("/local/first-check");
   },
 );
 

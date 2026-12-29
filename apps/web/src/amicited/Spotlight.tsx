@@ -6,12 +6,15 @@ import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle } from "../components/ui/popover";
 import { observeResize } from "../lib/observeResize";
 import { useDomains } from "../marketingDomains";
-import { showAiVisibilityInSidebar } from "../marketingNavigation";
+import { defaultDomain } from "@amicited/cloud-client/setup";
+import { lastDomains } from "../marketingDomainStore";
+import { useTracking } from "./amicitedTracking";
+import { useAmicitedAccount } from "./amicitedAccount";
+import { ArrowRight, Cloud, Monitor } from "lucide-react";
 
 const SEEN_KEY = "amicited:spotlight-seen";
 
 interface Step {
-  readonly enabled?: boolean;
   /** Selectors; the first one on screen wins. */
   readonly targets: ReadonlyArray<string>;
   readonly path?: "/issues";
@@ -35,37 +38,30 @@ const tour: ReadonlyArray<Step> = [
       "An agent audits your website every day and files what it finds as issues. Run it any time from here.",
   },
   {
-    enabled: showAiVisibilityInSidebar,
-    targets: ['[data-spotlight="visibility"]'],
-    title: "AI Visibility",
-    body: (site) => (
-      <>
-        See how often AI assistants like ChatGPT mention {site} for the prompts you track, and which
-        competitors they name instead.
-      </>
-    ),
-  },
-  {
     targets: ['[data-sidebar-row^="folder:"]'],
     title: "Chats",
     body: () =>
       "Your chats live under each website. Start one to write a post, research keywords or ask about your results.",
   },
 ];
-const steps = tour.filter((step) => step.enabled !== false);
+const visibility: Step = {
+  targets: ['[data-spotlight="visibility"]'],
+  title: "AI Visibility",
+  body: () => null,
+};
 
 // Storage can be missing or blocked; then the tour stays quiet rather than showing on every launch.
-function seen(): boolean {
+function seen(key: string): boolean {
   try {
-    return localStorage.getItem(SEEN_KEY) !== null;
+    return localStorage.getItem(key) !== null;
   } catch {
     return true;
   }
 }
 
-function markSeen() {
+function markSeen(key: string) {
   try {
-    localStorage.setItem(SEEN_KEY, "1");
+    localStorage.setItem(key, "1");
   } catch {
     // The tour simply shows again next launch.
   }
@@ -90,8 +86,57 @@ const centered = {
 
 export function Spotlight() {
   const domains = useDomains();
+  const tracking = useTracking();
+  const { account } = useAmicitedAccount();
+  const env = tracking.environmentId;
+  const domain = defaultDomain(domains.rows, env ? lastDomains.get(env) : undefined);
+  if (!env || !domain || !domains.loaded || (!tracking.loaded && !tracking.failed)) return null;
+  const workspace = account?.workspaces.find((w) => w.id === domain.workspaceId);
+  const configured = tracking.snapshot.configs.some(
+    (c) => c.projectId === domain.projectId && c.engines.length && c.prompts.some((p) => p.enabled),
+  );
+  const { used, limit } = tracking.snapshot.usage;
+  const introKey = `amicited:visibility-intro:${env}:${domain.workspaceId ?? domain.projectId}`;
+  return (
+    <Tour
+      key={introKey}
+      introKey={introKey}
+      hostname={domain.hostname}
+      projectId={domain.projectId}
+      linked={!!domain.domainId}
+      configured={configured}
+      cloud={workspace?.access === "full"}
+      limit={limit}
+      remaining={Math.max(0, limit - used)}
+    />
+  );
+}
+
+function Tour({
+  introKey,
+  hostname,
+  projectId,
+  configured,
+  cloud,
+  limit,
+  remaining,
+  linked,
+}: {
+  linked: boolean;
+  introKey: string;
+  hostname: string;
+  projectId: string;
+  configured: boolean;
+  cloud: boolean;
+  limit: number;
+  remaining: number;
+}) {
   const navigate = useNavigate();
-  const [index, setIndex] = useState<number | null>(() => (seen() ? null : 0));
+  const [steps] = useState(() => [
+    ...(seen(introKey) ? [] : [visibility]),
+    ...(seen(SEEN_KEY) ? [] : tour),
+  ]);
+  const [index, setIndex] = useState<number | null>(0);
   const [frame, setFrame] = useState<Frame | null>(null);
   const current = index === null ? undefined : steps[index];
 
@@ -123,26 +168,36 @@ export function Spotlight() {
     };
   }, [current]);
 
-  if (index === null || !current || !domains.loaded || domains.rows.length === 0) return null;
+  if (index === null || !current) return null;
+  const intro = current === visibility;
+  const manage = configured || remaining === 0;
+  const site = <DomainName hostname={hostname} />;
 
   const finish = () => {
-    markSeen();
+    markSeen(introKey);
+    markSeen(SEEN_KEY);
     setIndex(null);
   };
   const go = (next: number) => {
+    if (intro) markSeen(introKey);
     const step = steps[next];
     if (!step) return finish();
     setIndex(next);
     if (step.path) void navigate({ to: step.path });
   };
   const last = index === steps.length - 1;
-  const site =
-    domains.rows.length === 1 ? (
-      <DomainName hostname={domains.rows[0]!.hostname} />
-    ) : (
-      "your websites"
-    );
   const rect = frame?.rect;
+  const openVisibility = () => {
+    finish();
+    void navigate({
+      to: "/visibility",
+      search: {
+        site: projectId,
+        tab: configured ? "dashboard" : "prompts",
+        ...(!manage ? { add: true } : {}),
+      },
+    });
+  };
   return (
     <>
       <svg aria-hidden="true" className="pointer-events-none fixed inset-0 z-[120] size-full">
@@ -183,8 +238,11 @@ export function Spotlight() {
       <Popover
         open
         onOpenChange={(open, details) => {
-          // Clicking the highlighted control is part of the tour, so only Escape ends it early.
-          if (!open && details.reason === "escape-key") finish();
+          if (
+            !open &&
+            (details.reason === "escape-key" || (intro && details.reason === "outside-press"))
+          )
+            finish();
         }}
       >
         <PopoverPopup
@@ -195,25 +253,99 @@ export function Spotlight() {
           width="md"
         >
           <div className="flex flex-col gap-3">
-            <p className="text-xs text-muted-foreground">
-              {index + 1} of {steps.length}
-            </p>
-            <PopoverTitle>{current.title}</PopoverTitle>
-            <p className="text-sm text-muted-foreground">{current.body(site)}</p>
-            <div className="flex items-center gap-2">
-              <Button size="sm" variant="ghost" onClick={finish}>
-                Skip tour
-              </Button>
-              <span className="flex-1" />
-              {index > 0 ? (
-                <Button size="sm" variant="outline" onClick={() => go(index - 1)}>
-                  Back
-                </Button>
-              ) : null}
-              <Button size="sm" onClick={() => (last ? finish() : go(index + 1))}>
-                {last ? "Done" : "Next"}
-              </Button>
-            </div>
+            {intro ? (
+              <>
+                <div className="flex items-center gap-2 text-xs font-medium text-primary">
+                  <Monitor className="size-4" /> AI Visibility <ArrowRight className="size-3.5" />
+                  {linked ? (
+                    <>
+                      <Cloud className="size-4" /> AmICited dashboard
+                    </>
+                  ) : (
+                    "This computer"
+                  )}
+                </div>
+                <PopoverTitle>
+                  {configured
+                    ? "Your daily AI checks are set up"
+                    : !remaining
+                      ? "Your free prompts are in use"
+                      : cloud
+                        ? "Monitor more AI search prompts"
+                        : "Does AI recommend your brand?"}
+                </PopoverTitle>
+                <p className="text-sm text-muted-foreground">
+                  {configured ? (
+                    <>
+                      Keep Desktop running to check {site} daily. Open AI Visibility here to manage
+                      prompts
+                      {linked
+                        ? " and see results in your AmICited dashboard."
+                        : " and review your checks."}
+                    </>
+                  ) : !remaining ? (
+                    <>
+                      All {limit} daily prompts on this computer are in use. Pause a prompt to make
+                      room for another.
+                    </>
+                  ) : (
+                    <>
+                      This computer can check {remaining}
+                      {remaining < limit ? " more" : ""} prompts daily for free.{" "}
+                      {linked ? (
+                        <>See answers and sources for {site} in your AmICited dashboard.</>
+                      ) : (
+                        <>
+                          See which apps name {site} here. Dashboard sync needs a matching website
+                          in AmICited.
+                        </>
+                      )}{" "}
+                      {cloud && "Your cloud schedule stays the same."}
+                    </>
+                  )}
+                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Button size="sm" variant="ghost" onClick={finish}>
+                    {configured ? "Got it" : "Maybe later"}
+                  </Button>
+                  <Button size="sm" onClick={openVisibility}>
+                    {configured
+                      ? "View progress"
+                      : !remaining
+                        ? "Manage prompts"
+                        : "Choose prompts"}
+                    <ArrowRight />
+                  </Button>
+                </div>
+                {!last && (
+                  <Button size="sm" variant="link" onClick={() => go(index + 1)}>
+                    Continue the workspace tour
+                  </Button>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  {index + 1} of {steps.length}
+                </p>
+                <PopoverTitle>{current.title}</PopoverTitle>
+                <p className="text-sm text-muted-foreground">{current.body(site)}</p>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="ghost" onClick={finish}>
+                    Skip tour
+                  </Button>
+                  <span className="flex-1" />
+                  {index > 0 ? (
+                    <Button size="sm" variant="outline" onClick={() => go(index - 1)}>
+                      Back
+                    </Button>
+                  ) : null}
+                  <Button size="sm" onClick={() => (last ? finish() : go(index + 1))}>
+                    {last ? "Done" : "Next"}
+                  </Button>
+                </div>
+              </>
+            )}
           </div>
         </PopoverPopup>
       </Popover>

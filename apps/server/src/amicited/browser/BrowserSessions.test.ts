@@ -89,7 +89,7 @@ it.effect("uses the connector once chosen, remembers it, and relaunches the brow
   let connector: BridgeConnection | null = null;
   let reconnects = true;
   const launched: string[] = [];
-  let defaultBrowser = "firefox_firefox.desktop";
+  let defaultBrowser = "firefox";
   const sessions = BrowserSessions.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -111,9 +111,29 @@ it.effect("uses the connector once chosen, remembers it, and relaunches the brow
           launchBrowser: (url) => Effect.sync(() => void launched.push(url)),
         }),
         Layer.mock(ProcessRunner)({
-          run: () => Effect.sync(() => ({ code: 0, stdout: `${defaultBrowser}\n` }) as never),
+          run: ({ command }) =>
+            Effect.sync(() => {
+              const isFirefox = defaultBrowser === "firefox";
+              const stdout =
+                command === "reg"
+                  ? `    ProgId    REG_SZ    ${isFirefox ? "FirefoxURL-308046B0AF4A39CB" : "ChromeHTML"}\r\n`
+                  : command === "plutil"
+                    ? JSON.stringify({
+                        LSHandlers: [
+                          {
+                            LSHandlerURLScheme: "https",
+                            LSHandlerRoleAll: isFirefox
+                              ? "org.mozilla.firefox"
+                              : "com.google.chrome",
+                          },
+                        ],
+                      })
+                    : isFirefox
+                      ? "firefox_firefox.desktop\n"
+                      : "google-chrome.desktop\n";
+              return { code: 0, stdout } as never;
+            }),
         }),
-        Layer.succeed(HostProcess.Platform, "linux"),
       ),
     ),
   );
@@ -148,7 +168,7 @@ it.effect("uses the connector once chosen, remembers it, and relaunches the brow
 
     // A connector in a browser that is not the default reconnects on its own; wait for it.
     connector = null;
-    defaultBrowser = "google-chrome.desktop";
+    defaultBrowser = "chrome";
     const reconnected = yield* session((s) => s.open("perplexity"));
     assert.equal(reconnected.page.driver, "extension");
     assert.deepEqual(launched, [

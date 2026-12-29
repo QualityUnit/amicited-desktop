@@ -12,7 +12,11 @@ import { useLocation } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
-import { connectionCatalogue, signInIsOptional } from "@amicited/cloud-client/connections";
+import {
+  cloudApps,
+  connectionCatalogue,
+  signInIsOptional,
+} from "@amicited/cloud-client/connections";
 import {
   engineConnection,
   engineNeedsConnect,
@@ -41,6 +45,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../components/ui/collapsible";
 import { MarketingLink } from "@amicited/ui-marketing";
+import { CloudAiApps } from "./CloudAiApps";
 import { BudgetBar } from "./amicitedTracking";
 import { AmicitedPlanLink, useWorkspacePlan } from "./amicitedPlan";
 import { engineLabel, connectionLabels as labels } from "./trackingPresentation";
@@ -209,7 +214,13 @@ export function ConnectAiAppsGrid({
                     checked={!excluded.includes(engine)}
                     onCheckedChange={() => onToggle(engine)}
                   />{" "}
-                  {row ? labels[row.status] : "Not set up"}
+                  {signInFree
+                    ? excluded.includes(engine)
+                      ? "Off"
+                      : "On"
+                    : row
+                      ? labels[row.status]
+                      : "Not set up"}
                 </label>
               ) : (
                 <Button
@@ -223,7 +234,7 @@ export function ConnectAiAppsGrid({
               )}
               <small>
                 {signInFree
-                  ? "No sign-in needed"
+                  ? "May ask you to sign in"
                   : connected
                     ? "Sign-in stays on this computer"
                     : "Sign in inside AmICited"}
@@ -233,15 +244,15 @@ export function ConnectAiAppsGrid({
         })}
       </div>
       <p className="am-muted">
-        Apps that answer without a sign-in are on already. Connect the others to track them; your
-        sign-ins stay on this computer. You can manage them later in Connections.
+        Start with the selected apps or connect more. Your sign-ins stay on this computer. Manage
+        them later in AI Visibility → AI apps.
       </p>
       {(!plan.offersHidden || plan.tier === "paid") && (
         <>
-          <h2 className="am-section-label">Available with AmICited</h2>
+          <h2 className="am-section-label">Cloud only</h2>
           <div className="am-engine-grid">
-            {["Meta Muse", "Grok", "DeepSeek"].map((label) => (
-              <article className="am-engine-tile" key={label}>
+            {cloudApps.map(({ id, label }) => (
+              <article className="am-engine-tile" key={id}>
                 <strong>{label}</strong>
                 {plan.tier === "paid" && <small>Included in your {plan.name} plan</small>}
                 <AmicitedPlanLink plan={plan} trialLabel="🔒 AmICited" />
@@ -249,7 +260,7 @@ export function ConnectAiAppsGrid({
             ))}
           </div>
           <p className="am-muted">
-            These can't be reached from a personal sign-in. AmICited checks them in the cloud.
+            AmICited checks these apps in the cloud, even when this computer is off.
           </p>
         </>
       )}
@@ -290,10 +301,10 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
     <div className="am-page am-connections">
       <h1 className="sr-only">{onboarding ? "Connect your AI apps" : "Connections"}</h1>
       <p>
-        AmICited asks your prompts in its own browser on this computer, signed in as you. Sign in
-        once to each. Your agents ask first before anything goes public.
+        Sign in here for apps that need an account on this computer. AmICited manages cloud-only
+        checks separately.
       </p>
-      {row && detail ? (
+      {row && detail?.availability === "local" ? (
         <section className="am-card">
           <Button variant="ghost" onClick={() => select(null)}>
             Back to Connections
@@ -362,19 +373,7 @@ export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean })
           ...(!onboarding ? ["social"] : []),
         ].map((group) =>
           group === "cloud" ? (
-            <section className="am-card" key={group}>
-              <h2>Available with AmICited</h2>
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <strong>Meta Muse, Grok and DeepSeek</strong>
-                  <p className="am-muted">
-                    A personal sign-in can't reach these. AmICited checks them in the cloud.
-                    {paid && ` Included in your ${plan.name} plan.`}
-                  </p>
-                </div>
-                <AmicitedPlanLink plan={plan} trialLabel="🔒 AmICited · Start 7-day trial" />
-              </div>
-            </section>
+            <CloudAiApps key={group} plan={plan} workspaceId={current?.id} />
           ) : (
             <section key={group} className="am-card">
               <h2>
@@ -616,9 +615,10 @@ function ConnectionSignIn({ state }: { state: ReturnType<typeof useConnections> 
               </p>
             ) : (
               <p className="text-xs text-muted-foreground">
-                {signInIsOptional(pending.id)
-                  ? `Signing in to ${label} is optional. Accept or close anything the page asks, then choose Finish connecting: AmICited keeps this browser for ${label}, on this computer.`
-                  : `Sign in to ${label} below, then choose Finish connecting. Your sign-in stays in AmICited, on this computer.`}
+                Sign in to {label} below. This window closes automatically when you’re connected.
+                Your sign-in stays on this computer.
+                {signInIsOptional(pending.id) &&
+                  ` If ${label} allows guest access, choose Finish connecting to continue signed out.`}
               </p>
             )}
           </div>

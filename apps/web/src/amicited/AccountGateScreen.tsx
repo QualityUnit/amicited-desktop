@@ -107,8 +107,9 @@ export function AccountGateScreen({
               <Collapsible>
                 <CollapsibleTrigger>› How this works</CollapsibleTrigger>
                 <CollapsiblePanel>
-                  Your AI sign-ins stay on this computer. Checks run in AmICited's built-in browser
-                  while this computer is on. AmICited never sees your passwords.
+                  Free checks run on this computer while AmICited Desktop is running. Your AI
+                  sign-ins stay here. Desktop uploads prompts, check status, answers and sources
+                  from supported apps to your AmICited workspace.
                 </CollapsiblePanel>
               </Collapsible>
             </div>

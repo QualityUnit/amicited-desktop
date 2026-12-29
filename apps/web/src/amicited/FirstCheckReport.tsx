@@ -1,7 +1,9 @@
+import { isCloudEngine } from "@amicited/cloud-client/localResults";
 import { DomainName } from "~/amicited/DomainLogo";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited owns the report layout. */
 import type { Domain } from "@amicited/cloud-client/domains";
-import type { TrackingRun } from "@amicited/cloud-client/tracking";
+import { CloudDashboard } from "./CloudDashboard";
+import type { TrackingConfig, TrackingSync, TrackingRun } from "@amicited/cloud-client/tracking";
 import { cloudPageUrl } from "@amicited/cloud-client/model";
 import { MarketingLink } from "@amicited/ui-marketing";
 import { Button } from "../components/ui/button";
@@ -14,6 +16,8 @@ export function FirstCheckReport({
   onFix,
   onRetry,
   engineIds,
+  config,
+  sync,
 }: {
   domain: Domain;
   run: TrackingRun | undefined;
@@ -21,12 +25,23 @@ export function FirstCheckReport({
   onStop(): void;
   onFix(prompt: string): void;
   onRetry?(): void;
+  config?: TrackingConfig | undefined;
+  sync?: TrackingSync | undefined;
   engineIds?: readonly string[];
 }) {
   if (!run) return null;
   const engines = engineIds?.length ? engineIds : [...new Set(run.answers.map((a) => a.engine))];
   const totalPerEngine = Math.round(run.total / (engines.length || 1));
   const answers = run.answers.filter((a) => a.status === "answered");
+  const missed = answers.find(
+    (a) =>
+      !a.mentioned &&
+      isCloudEngine(a.engine) &&
+      config?.prompts.some((p) => p.id === a.promptId && p.text === a.prompt && p.cloudId),
+  );
+  const promptId = config?.prompts.find((p) => p.id === missed?.promptId)?.cloudId;
+  const available =
+    sync?.visibleAnswerAt && answers.some((a) => a.capturedAt === sync.visibleAnswerAt);
   const named = answers.filter((a) => a.mentioned).length;
   const visibility = run.visibility ?? (answers.length ? (named / answers.length) * 100 : null);
   const competitors = [...new Set(answers.flatMap((a) => a.competitorsMentioned))];
@@ -47,14 +62,49 @@ export function FirstCheckReport({
       </p>
       {run.status === "running" && (
         <p>
-          I'm asking your prompts in the AI apps you connected, one question at a time. You can
-          start another chat meanwhile; your results stay here.
+          This computer is asking AI apps one question at a time. Keep AmICited Desktop running. You
+          can use other chats while it runs.{" "}
+          {domain.domainId
+            ? "Desktop uploads results to your AmICited workspace."
+            : "Dashboard sync starts once this website is linked in AmICited."}
         </p>
       )}
       {run.status === "running" && (
         <Button variant="ghost" disabled={!canRun} onClick={onStop}>
           Stop check
         </Button>
+      )}
+      {domain.domainId && (
+        <CloudDashboard
+          url={cloudPageUrl("dashboard", domain)}
+          title={
+            available ? (
+              "Your first answer is in AmICited"
+            ) : (
+              <>
+                See the results for <DomainName hostname={domain.hostname} />
+              </>
+            )
+          }
+          description={
+            sync && sync.state !== "synced"
+              ? sync.message
+              : "Compare competitors and see cited sources in your browser. Reports can take a few minutes to update after upload."
+          }
+          action="View in AmICited dashboard"
+          status={
+            promptId && missed ? (
+              <MarketingLink
+                href={cloudPageUrl("prompts", { ...domain, promptId })}
+                target="_blank"
+                rel="noreferrer"
+                className="underline underline-offset-4"
+              >
+                See who was named for “{missed.prompt}”
+              </MarketingLink>
+            ) : undefined
+          }
+        />
       )}
       <div className="am-check-summary">
         {run.status === "complete" && (
@@ -101,15 +151,23 @@ export function FirstCheckReport({
             AI named {domain.brand} in {named} of {answers.length} answers (
             {visibility == null ? "unavailable" : `${Math.round(visibility)}%`} visibility).
           </p>
-          <p>Competitors recommended instead: {competitors.join(", ") || "None identified"}</p>
+          {competitors.length > 0 && (
+            <p>
+              Other names in the answers include{" "}
+              {new Intl.ListFormat("en").format(competitors.slice(0, 4))}.
+            </p>
+          )}
           <p>
             <DomainName hostname={domain.hostname} /> cited in {cited} of {answers.length} answers.
           </p>
-          <p>
-            Possible next steps to discuss on <DomainName hostname={domain.hostname} />. Ask your
-            assistant to review the evidence before drafting anything that goes live.
-          </p>
-          {answers.length > 0 &&
+          {domain.domainId && answers.length > 0 && (
+            <p>
+              Possible next steps to discuss on <DomainName hostname={domain.hostname} />. Ask your
+              assistant to review the evidence before drafting anything that goes live.
+            </p>
+          )}
+          {domain.domainId &&
+            answers.length > 0 &&
             [
               `Draft a comparison page for ${domain.brand} and ${competitors.slice(0, 2).join(" and ") || "the alternatives buyers ask about"}`,
               "Add clear product and pricing facts to the homepage",
@@ -142,13 +200,10 @@ export function FirstCheckReport({
       <MarketingLink href={`/prompts?site=${encodeURIComponent(domain.projectId)}`}>
         All prompts
       </MarketingLink>
-      {domain.domainId && run.answers.some((a) => a.status === "answered") && (
-        <MarketingLink href={cloudPageUrl("prompts", domain)}>
-          Read the answers in AmICited
+      {run.answers.some((a) => a.status === "needs_sign_in" || a.status === "blocked") && (
+        <MarketingLink href={`/visibility?site=${encodeURIComponent(domain.projectId)}&tab=apps`}>
+          Verify AI apps
         </MarketingLink>
-      )}
-      {run.answers.some((a) => a.status === "needs_sign_in") && (
-        <MarketingLink href="/marketing-settings">Sign in again in Connections</MarketingLink>
       )}
     </section>
   );

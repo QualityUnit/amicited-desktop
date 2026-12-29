@@ -138,7 +138,12 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (
           new SyncUploadError({ message: error instanceof Error ? error.message : String(error) }),
       }),
     );
-    if (Result.isFailure(response)) return { problem: syncProblem(response.failure.message) };
+    if (Result.isFailure(response)) {
+      const connection = client.connectionSnapshot();
+      if (connection.state === "error" && connection.kind === "auth")
+        return { problem: "signed_out" as const };
+      return { problem: syncProblem(response.failure.message) };
+    }
     if (response.success.isError) return { problem: syncProblem(response.success) };
     return { result: response.success };
   });
@@ -197,9 +202,77 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (
     }
   });
 
+  // Check one accepted answer per website and UTC day. Upload acceptance precedes report indexing.
+  const reports = new Map<
+    string,
+    {
+      domainId: string;
+      workspaceId: string;
+      promptId: string;
+      engine: string;
+      checkedAt: string;
+      attempts: number;
+      visible: boolean;
+    }
+  >();
+  const checkReports = Effect.fn("TrackingSync.checkReports")(function* () {
+    if (!reports.size || !cloud.account) return false;
+    const sites = yield* domains();
+    let changed = false;
+    for (const [projectId, report] of reports) {
+      if (
+        !sites.some(
+          (d) =>
+            d.projectId === projectId &&
+            d.domainId === report.domainId &&
+            d.workspaceId === report.workspaceId,
+        )
+      ) {
+        reports.delete(projectId);
+        continue;
+      }
+      if (report.visible || report.attempts >= 15) continue;
+      report.attempts++;
+      const day = report.checkedAt.slice(0, 10);
+      const response = yield* call(
+        cloud.account.client(report.workspaceId),
+        "list_prompt_responses",
+        {
+          domain_id: report.domainId,
+          prompt_id: report.promptId,
+          since: day,
+          until: day,
+          limit: 20,
+        },
+      );
+      if (response.problem) {
+        if (response.problem !== "offline" && response.problem !== "error") report.attempts = 15;
+        continue;
+      }
+      const runs = (toolData(response.result) as { runs?: unknown } | null)?.runs;
+      if (
+        Array.isArray(runs) &&
+        runs.some(
+          (row) =>
+            row?.collector === "desktop" &&
+            row.provider === report.engine &&
+            typeof row.run_at === "string" &&
+            Date.parse(row.run_at) === Date.parse(report.checkedAt) &&
+            typeof row.answer === "string" &&
+            row.answer.trim(),
+        )
+      ) {
+        report.visible = true;
+        changed = true;
+      }
+    }
+    return changed;
+  });
+
   const upload = Effect.fn("TrackingSync.upload")(function* (
     projectId: string,
     client: CloudClient,
+    workspaceId: string,
     submission: { domain_id: string; day_pass?: string },
     tool: string,
     rows: readonly OutboxRow[],
@@ -220,6 +293,7 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (
     if (!outcomes) return syncProblem("AmICited sent an unreadable reply.");
     const now = yield* Clock.currentTimeMillis;
     const stopped = new Set<string>();
+    let accepted = false;
     const learned = new Map<string, string>(
       results.flatMap((r) => (r.prompt_id ? [[promptKey(r.prompt), r.prompt_id] as const] : [])),
     );
@@ -227,15 +301,39 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (
       const outcome =
         outcomes.find((o) => (o as { index?: unknown } | null)?.index === index) ?? outcomes[index];
       const next = itemDisposition(outcome, now, row.attempts);
+      if (next.state === "done") accepted = true;
       const promptId = (outcome as { prompt_id?: unknown } | null)?.prompt_id;
       if (next.state === "done" && typeof promptId === "string")
         learned.set(promptKey(results[index]!.prompt), promptId);
+      const item = results[index]!;
+      const id = learned.get(promptKey(item.prompt));
+      const prior = reports.get(projectId);
+      if (
+        next.state === "done" &&
+        id &&
+        item.status === "answered" &&
+        (!prior ||
+          prior.domainId !== submission.domain_id ||
+          prior.workspaceId !== workspaceId ||
+          prior.checkedAt.slice(0, 10) < item.checked_at.slice(0, 10))
+      ) {
+        reports.set(projectId, {
+          domainId: submission.domain_id,
+          workspaceId,
+          promptId: id,
+          engine: item.engine,
+          checkedAt: item.checked_at,
+          attempts: 0,
+          visible: false,
+        });
+      }
       const payload = next.state === "pending" ? yield* encodeResult(results[index]) : "";
       yield* sql`UPDATE amicited_tracking_outbox SET state = ${next.state}, outcome = ${next.outcome}, payload = ${payload}, attempts = attempts + ${next.state === "pending" ? 1 : 0}, next_at = ${next.state === "pending" ? next.at : 0} WHERE project_id = ${projectId} AND key = ${row.key}`;
       if (next.state === "dropped" && next.stopPrompt) stopped.add(row.prompt);
     }
     for (const prompt of stopped)
       yield* sql`UPDATE amicited_tracking_outbox SET state = 'dropped', outcome = 'prompt_limit_reached', payload = '' WHERE project_id = ${projectId} AND prompt = ${prompt} AND state = 'pending'`;
+    yield* sql`INSERT INTO amicited_tracking_sync (project_id, synced_at) VALUES (${projectId}, ${accepted ? iso(now) : null}) ON CONFLICT(project_id) DO UPDATE SET problem = NULL, synced_at = COALESCE(excluded.synced_at, synced_at), attempts = 0, retry_at = 0`;
     if (learned.size)
       yield* onPromptIds(
         projectId,
@@ -254,7 +352,10 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (
     }>`SELECT attempts FROM amicited_tracking_sync WHERE project_id = ${projectId}`;
     const attempts = state?.attempts ?? 0;
     const wait =
-      problem === "offline" || problem === "error" || problem === "pass_invalid"
+      problem === "offline" ||
+      problem === "signed_out" ||
+      problem === "error" ||
+      problem === "pass_invalid"
         ? syncBackoff(attempts)
         : BLOCKED_RETRY;
     yield* setProblem(projectId, problem, now + wait, attempts + 1);
@@ -306,6 +407,7 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (
             : yield* upload(
                 projectId,
                 client,
+                workspaceId,
                 { domain_id: domainId, day_pass: pass.pass },
                 "submit_free_local_results",
                 rows,
@@ -320,6 +422,7 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (
         problem = yield* upload(
           projectId,
           client,
+          workspaceId,
           { domain_id: domainId },
           "submit_local_results",
           rows,
@@ -340,7 +443,6 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (
         continue;
       }
       if (problem) return yield* pause(projectId, problem);
-      yield* sql`INSERT INTO amicited_tracking_sync (project_id, problem, synced_at, attempts, retry_at) VALUES (${projectId}, NULL, ${iso(now)}, 0, 0) ON CONFLICT(project_id) DO UPDATE SET problem = NULL, synced_at = excluded.synced_at, attempts = 0, retry_at = 0`;
     }
     return changed;
   });
@@ -380,14 +482,17 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (
       const pending = Number(r.pending);
       return {
         projectId: r.project_id,
+        ...(reports.get(r.project_id)?.visible
+          ? { visibleAnswerAt: reports.get(r.project_id)!.checkedAt }
+          : {}),
         state: problem ?? (pending ? "pending" : r.synced_at ? "synced" : "error"),
         message: problem
           ? syncMessages[problem]
           : pending
-            ? `${pending} answers waiting to sync to AmICited.`
+            ? `${pending} ${pending === 1 ? "result" : "results"} waiting to upload to AmICited.`
             : r.synced_at
               ? "Synced to AmICited."
-              : "Not synced: AmICited refused these answers.",
+              : "No results were uploaded to AmICited.",
         lastSyncedAt: r.synced_at,
         pending,
         skipped: Number(r.skipped),
@@ -396,6 +501,6 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (
     });
   });
 
-  return { enqueue, drain, status };
+  return { enqueue, drain, status, checkReports };
 });
 export type TrackingSyncEngine = Effect.Success<ReturnType<typeof makeTrackingSync>>;

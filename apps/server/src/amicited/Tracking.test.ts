@@ -64,6 +64,7 @@ const fixture = (recorded = false, blockAnswer = false, generation = false) => {
     read: async () =>
       ["one", "two", "paid"].map((id) => ({
         projectId: id,
+        ...(id === "paid" ? { domainId: "cloud-site" } : {}),
         hostname: `${id}.example`,
         brand: id,
         workspaceId: id,
@@ -96,6 +97,8 @@ const fixture = (recorded = false, blockAnswer = false, generation = false) => {
       ({
         status: async () => ({ state: "error", kind: "network" }),
         call: async (tool: string, args: Record<string, unknown>) => {
+          if (tool === "list_prompts" && args.domain_id === "cloud-site")
+            return { structuredContent: { prompts: [{ content: " Cloud  QUESTION ONE " }] } };
           cloudCalls.push({ tool, args });
           return {
             structuredContent: {
@@ -378,7 +381,7 @@ it.effect("records sign-in failures without aborting the run and creates connect
     yield* Fiber.join(done);
     assert.equal(f.findings.length, 2);
     const r = (yield* t.snapshot()).runs.find((r) => r.id === id)!;
-    // Google AI Mode is not offered, so the saved config tracks the other two.
+    // Google AI Mode is cloud-only, so the saved config tracks the other two.
     assert.deepEqual((yield* t.snapshot()).configs[0]!.engines, ["chatgpt", "google_overviews"]);
     assert.deepEqual(
       r.answers.map((a) => a.engine),
@@ -631,7 +634,7 @@ it.effect(
   "verifies an app outside the prompt budget, keeping its site's Issue open while another app needs the user",
   () => {
     const f = fixture();
-    type Checked = "gemini" | "google_overviews" | "google";
+    type Checked = "gemini" | "google_overviews";
     const verification = (engine: Checked) =>
       f.engine.snapshot().connections.find((c) => c.id === "google")?.verifications?.[engine];
     // Subscribes before the check starts, so its end cannot be missed.
@@ -716,8 +719,14 @@ it.effect(
         ["done"],
       );
       assert.deepEqual(yield* tracked, ["chatgpt", "gemini", "google_overviews"]);
-      // Google AI Mode is not offered, so passing its check tracks nothing new.
-      yield* check("google", true);
+      const opened = f.visibleThreads.length;
+      const refused = yield* Effect.flip(
+        t
+          .verify({ engine: "google", prompt: "Best CRM?", threadId: "check" })
+          .pipe(Effect.provideService(Tracking.TrackingEngines, fakeEngines)),
+      );
+      assert.match(refused.message, /cloud/i);
+      assert.equal(f.visibleThreads.length, opened);
       assert.deepEqual(yield* tracked, ["chatgpt", "gemini", "google_overviews"]);
       const sql = yield* SqlClient.SqlClient;
       assert.equal((yield* sql`SELECT * FROM amicited_tracking_ledger`).length, 0);
@@ -731,7 +740,7 @@ it.effect("groups engine findings and maps every Google engine to its connection
       ["gemini", "google", "google_overviews"].map((e) => engineConnection(e as TrackingEngine)),
       ["google", "google", "google"],
     );
-    // Google AI Mode is neither offered as an AI app nor tracked.
+    // Google AI Mode stays out of local checks.
     assert.deepEqual(supportedEngines, [
       "chatgpt",
       "perplexity",
@@ -843,11 +852,15 @@ it.effect(
       const partialValue = yield* encodeTestRun({
         ...partial,
         outcome: "partial",
-        answers: [preserved],
+        answers: [
+          preserved,
+          { ...partial.answers[0]!, promptId: c.prompts[1]!.id, prompt: c.prompts[1]!.text },
+        ],
       });
       yield* sql`UPDATE amicited_tracking_runs SET value=${partialValue} WHERE id=${id}`;
       f.setRecorded(true);
-      assert.equal(yield* t.checkMissing(id), id);
+      assert.equal(yield* t.runNow("one", { watch: true }), id);
+      assert.deepEqual((yield* t.detail(id))?.answers, [preserved]);
       yield* TestClock.adjust("1 minute");
       yield* t.subscribe().pipe(
         Stream.filter((s) => s.runs.some((r) => r.id === id && r.status === "complete")),
@@ -894,10 +907,7 @@ it.effect("generates website suggestions and persists assistant-written fixes", 
     const t = yield* Tracking.Tracking;
     const country = (yield* t.snapshot()).country;
     // A workspace with cloud access gets FlowHunt's suggestions; free ones use the local model.
-    assert.deepEqual(yield* t.suggest({ projectId: "paid" }), [
-      "Cloud question one",
-      "Cloud question two",
-    ]);
+    assert.deepEqual(yield* t.suggest({ projectId: "paid" }), ["Cloud question two"]);
     assert.deepEqual(f.cloudCalls, [
       {
         tool: "generate_prompts_from_url",
@@ -987,14 +997,8 @@ it.effect(
     return Effect.gen(function* () {
       const t = yield* Tracking.Tracking;
       const country = (yield* t.snapshot()).country;
-      yield* t.save({ ...config("one", 1, country), engines: ["gemini"] });
+      yield* t.save({ ...config("one", 1, country), engines: ["gemini", "chatgpt"] });
       const id = yield* t.runNow("one");
-      yield* TestClock.adjust("1 minute");
-      yield* t.subscribe().pipe(
-        Stream.filter((s) => s.runs.some((r) => r.id === id && r.status === "complete")),
-        Stream.take(1),
-        Stream.runDrain,
-      );
       const connected = (stamp: string) =>
         f.engine.restore([
           {
@@ -1007,19 +1011,37 @@ it.effect(
             signingIn: false,
           },
         ]);
-      connected("reconnect-one");
+      const waitFor = (count: number) =>
+        t.subscribe().pipe(
+          Stream.filter((s) => s.runs.some((r) => r.id === id && r.answers.length === count)),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+      yield* waitFor(1);
+      connected("2026-11-29T10:00:00.000Z");
+      yield* t.tick;
+      assert.deepEqual((yield* t.detail(id))?.reconnectAttempts, []);
+      yield* TestClock.adjust("1 minute");
+      yield* waitFor(2);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE amicited_tracking_config SET value=json_set(value, '$.prompts[0].cloudId', 'cloud-id') WHERE project_id='one'`;
       yield* t.tick;
       assert.equal((yield* t.detail(id))?.status, "running");
+      assert.deepEqual(
+        (yield* t.detail(id))?.answers.map((a) => a.engine),
+        ["chatgpt"],
+      );
       yield* TestClock.adjust("1 minute");
       yield* t.subscribe().pipe(
         Stream.filter((s) => s.runs.some((r) => r.id === id && r.status === "complete")),
         Stream.take(1),
         Stream.runDrain,
       );
-      connected("reconnect-one");
+      assert.deepEqual(f.openedSites, ["google", "chatgpt", "google"]);
+      connected("2026-11-29T10:00:00.000Z");
       yield* t.tick;
       assert.equal((yield* t.detail(id))?.status, "complete");
-      connected("reconnect-two");
+      connected("2026-11-29T10:05:00.000Z");
       yield* t.tick;
       assert.equal((yield* t.detail(id))?.status, "running");
       yield* t.stopNow("one");

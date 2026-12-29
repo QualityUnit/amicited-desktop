@@ -143,7 +143,7 @@ export function parseBrandExtraction(
 
 /**
  * One engine result in the cloud's local-results shape, or null when the cloud cannot take
- * it: engines it does not check (Google AI Mode, Claude) and countries it does not track.
+ * it, including cloud-only Google AI Mode, local-only Claude and unsupported countries.
  * `brands` is null when no model could read the answer: the upload then names no brands
  * beyond whether the tracked brand appears word for word.
  */

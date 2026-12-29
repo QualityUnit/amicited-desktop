@@ -1,4 +1,4 @@
-/** Sites the user signs in to. Several engines can share one site (Gemini and both Google engines). */
+/** Sites the user signs in to. Several engines can share one site (Gemini and AI Overviews). */
 export const sites = {
   chatgpt: {
     id: "chatgpt",
@@ -29,7 +29,7 @@ export const sites = {
   },
   google: {
     id: "google",
-    label: "Google (Gemini, AI Overviews and AI Mode)",
+    label: "Google (Gemini and AI Overviews)",
     url: "https://www.google.com/",
     hosts: ["www.google.com", "gemini.google.com", "consent.google.com"],
     loggedIn: 'a[href*="accounts.google.com/SignOutOptions"], a[href*="myaccount.google.com"]',

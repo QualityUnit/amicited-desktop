@@ -23,6 +23,7 @@ import {
   TrackingRun,
   detectCountry,
   trackingAnswer,
+  recoveryToken,
   trackingBrowserThread,
   trackingFindings,
   engineConnection,
@@ -46,7 +47,6 @@ import * as Semaphore from "effect/Semaphore";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
@@ -77,6 +77,7 @@ type RunOptions = {
   watch?: boolean | undefined;
   resumeId?: string;
   slot?: string;
+  recovered?: ReadonlyMap<SiteId, string> | undefined;
 };
 const decodeSuggestions = Schema.decodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeCloudSuggestions = Schema.decodeUnknownEffect(
@@ -381,7 +382,7 @@ export const layer = Layer.effect(
             }));
           const next = {
             ...config,
-            engines: [...new Set(config.engines)],
+            engines: [...new Set(config.engines.filter(isSupportedEngine))],
             prompts: config.prompts.map((p) =>
               keepCloudId(p.id === replacePromptId ? { ...p, enabled: false } : p),
             ),
@@ -566,6 +567,7 @@ export const layer = Layer.effect(
       c: TrackingConfig,
       r: TrackingRun,
       watch: boolean,
+      recovered?: ReadonlyMap<SiteId, string>,
     ) {
       const meta = yield* metadata();
       const d = meta.domains.find((d) => d.projectId === c.projectId);
@@ -593,6 +595,7 @@ export const layer = Layer.effect(
           continue;
         const implementation = registry[engine];
         const site = implementation.site;
+        if (recovered && !recovered.has(site)) continue;
         if (pacer.stopped(site)) continue;
         if (!usage([c], yield* metadata()).domains.length) break;
         yield* Effect.sleep(Duration.millis(pacer.delayBefore(site, now(), random())));
@@ -775,7 +778,10 @@ export const layer = Layer.effect(
       });
     }, Effect.mapError(failure));
     const startRun = Effect.fn("Tracking.startRun")(
-      function* (projectId: string, { threadId, resumeId, slot, watch = false }: RunOptions = {}) {
+      function* (
+        projectId: string,
+        { threadId, resumeId, slot, recovered, watch = false }: RunOptions = {},
+      ) {
         if (active.has(projectId)) {
           if (threadId)
             yield* sql`INSERT OR IGNORE INTO amicited_tracking_threads VALUES (${active.get(projectId)!}, ${threadId})`;
@@ -843,7 +849,22 @@ export const layer = Layer.effect(
           engines: c.engines,
           prompts: c.prompts,
         });
-        const sameConfig = old?.configKey === configKey;
+        // Uploads can assign cloud IDs mid-run without changing which questions to ask.
+        const prior =
+          old?.configKey && old.configKey !== configKey
+            ? yield* decodeConfig(old.configKey).pipe(Effect.orElseSucceed(() => undefined))
+            : undefined;
+        const sameConfig =
+          old?.configKey === configKey ||
+          (prior !== undefined &&
+            (yield* encodeConfig({
+              ...prior,
+              prompts: prior.prompts.map((p, index) => {
+                const { cloudId: _old, ...prompt } = p;
+                const cloudId = c.prompts[index]?.cloudId;
+                return cloudId ? { ...prompt, cloudId } : prompt;
+              }),
+            })) === configKey);
         const priorBinding = c.threadId
           ? yield* sql`SELECT run_id FROM amicited_tracking_threads WHERE thread_id = ${c.threadId}`
           : [];
@@ -854,13 +875,18 @@ export const layer = Layer.effect(
           ...(watch ? { watched: true } : {}),
           configKey,
           engines: c.engines,
-          reconnectAttempts: sameConfig ? (old?.reconnectAttempts ?? []) : [],
+          reconnectAttempts: sameConfig
+            ? [...(old?.reconnectAttempts ?? []), ...(recovered?.values() ?? [])]
+            : [],
           projectId,
           day: resumeRun?.day ?? day,
           status: "running",
           total: c.prompts.filter((p) => p.enabled).length * c.engines.length,
+          // A previous failure is not a finished ask while its site is being retried.
           answers: (sameConfig ? old!.answers : []).filter(
             (a) =>
+              (a.status === "answered" ||
+                (recovered && !recovered.has(engineConnection(a.engine)))) &&
               c.engines.includes(a.engine) &&
               c.prompts.some((p) => p.enabled && p.id === a.promptId && p.text === a.prompt),
           ),
@@ -872,7 +898,7 @@ export const layer = Layer.effect(
           Effect.onError(() => Effect.sync(() => active.delete(projectId))),
         );
         const fiber = yield* lock
-          .withPermits(1)(execute(c, r, watch))
+          .withPermits(1)(execute(c, r, watch, sameConfig ? recovered : undefined))
           .pipe(
             Effect.onError(() =>
               Effect.gen(function* () {
@@ -946,37 +972,29 @@ export const layer = Layer.effect(
           });
         // The latest slot's run, or a manual run made today before today's slot.
         const current = latest && latest.day >= plan.latestSlot ? latest : undefined;
-        const reconnect = current?.answers.some(
-          (a) =>
-            (a.status === "needs_sign_in" || a.status === "blocked") &&
-            connections.engine
-              .snapshot()
-              .connections.some(
-                (connection) =>
-                  connection.id === engineConnection(a.engine) &&
-                  connection.status === "connected" &&
-                  !(current.reconnectAttempts ?? []).includes(
-                    `${connection.id}:${connection.reconnectedAt ?? "initial"}`,
-                  ),
-              ),
-        );
-        const interrupted =
-          (current?.status === "running" || current?.status === "interrupted") &&
-          !active.has(c.projectId);
-        if (reconnect && current) {
-          const tokens = connections.engine
-            .snapshot()
-            .connections.filter((c) => c.status === "connected")
-            .map((c) => `${c.id}:${c.reconnectedAt ?? "initial"}`);
-          yield* persistRun({
-            ...current,
-            reconnectAttempts: [...new Set([...(current.reconnectAttempts ?? []), ...tokens])],
-          });
+        if (active.has(c.projectId)) continue;
+        const interrupted = current?.status === "running" || current?.status === "interrupted";
+        const recovered = new Map<SiteId, string>();
+        if (current?.status === "complete" && !plan.due) {
+          const rows = connections.engine.snapshot().connections;
+          for (const answer of current.answers) {
+            if (answer.status !== "needs_sign_in" && answer.status !== "blocked") continue;
+            const token = recoveryToken(answer, rows);
+            if (token && !current.reconnectAttempts?.includes(token))
+              recovered.set(engineConnection(answer.engine), token);
+          }
         }
-        const slot = plan.due ?? (reconnect || interrupted ? current?.day : undefined);
-        if (slot) yield* startLock.withPermits(1)(startRun(c.projectId, { slot }));
+        const slot = plan.due ?? (recovered.size || interrupted ? current?.day : undefined);
+        if (slot)
+          yield* startLock.withPermits(1)(
+            startRun(c.projectId, {
+              slot,
+              recovered: recovered.size ? recovered : undefined,
+            }),
+          );
       }
       yield* syncNow;
+      if (yield* sync.checkReports().pipe(Effect.orElseSucceed(() => false))) yield* notify;
     }).pipe(Effect.mapError(failure));
 
     // Uploads answers still waiting from before a restart, such as while offline or closed.
@@ -1226,9 +1244,17 @@ export const layer = Layer.effect(
             return yield* new TrackingFailure({
               message: "Enter a web address, such as https://example.com/pricing.",
             });
-          const fromCloud = yield* cloudSuggestions(d, meta.account?.workspaces, url, avoid);
+          const workspace = meta.account?.workspaces.find((w) => w.id === d.workspaceId);
+          const existing =
+            cloud.account && d.domainId && workspace?.access === "full" && !workspace.sessionEnded
+              ? yield* Effect.promise(() =>
+                  cloud.account!.listCloudPrompts(workspace.id, d.domainId!).catch(() => []),
+                )
+              : [];
+          const excluded = [...avoid, ...existing];
+          const fromCloud = yield* cloudSuggestions(d, meta.account?.workspaces, url, excluded);
           if (fromCloud) return fromCloud;
-          const fromAssistant = yield* assistantSuggestions(d, category, url, avoid);
+          const fromAssistant = yield* assistantSuggestions(d, category, url, excluded);
           if (fromAssistant) return fromAssistant;
           return yield* new TrackingFailure({
             message: `Couldn't suggest prompts for ${new URL(url).hostname}. Add your own, or try again.`,
@@ -1247,16 +1273,5 @@ export const layer = Layer.effect(
           }),
         ),
     };
-  }),
-);
-
-export const layerWorker = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const tracking = yield* Tracking;
-    yield* tracking.tick.pipe(
-      Effect.ignoreCause({ log: true }),
-      Effect.repeat(Schedule.spaced("1 minute")),
-      Effect.forkScoped,
-    );
   }),
 );

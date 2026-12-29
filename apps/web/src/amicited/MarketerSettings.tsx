@@ -272,7 +272,7 @@ function GeneralPanel() {
         <NotificationSettings />
         <SettingsRow
           title="In-app notifications"
-          description="Show a message when another chat finishes or needs your approval."
+          description="Show messages for chat updates and AI Visibility sign-ins. For alerts while Desktop is in the background, choose notifications above."
           control={
             <Switch
               checked={settings.inAppNotificationsEnabled}

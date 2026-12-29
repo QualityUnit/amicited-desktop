@@ -4,7 +4,21 @@ import {
   TrackingEngine,
   type TrackingAnswer,
 } from "@amicited/cloud-client/tracking";
+import { isCloudEngine } from "@amicited/cloud-client/localResults";
 import { answerNamesBrand } from "@amicited/cloud-client/visibility";
+
+export function uploadNote(country: string, engines: readonly TrackingEngine[], linked = true) {
+  if (country === "ZZ")
+    return "Uploads are off because AmICited couldn’t determine your country. Check this computer’s time zone.";
+  if (!linked)
+    return "Review mentions here. Desktop uploads eligible prompts, answers and sources once you link this website in AmICited.";
+  const local = engines.filter((id) => !isCloudEngine(id)).map(engineLabel);
+  const note =
+    "Desktop uploads prompts, check status, answers and sources to your AmICited workspace.";
+  if (!local.length) return note;
+  const exception = `${local.join(" and ")} results aren’t uploaded.`;
+  return local.length === engines.length ? exception : `${note} ${exception}`;
+}
 
 const isEngine = Schema.is(TrackingEngine);
 export function engineLabel(engine: string) {

@@ -1,5 +1,6 @@
 import { defaultDomain } from "@amicited/cloud-client/setup";
-import type { TrackingSnapshot } from "@amicited/cloud-client/tracking";
+import type { ConnectionsSnapshot } from "@amicited/cloud-client/connectionsRpc";
+import { recoveryToken, type TrackingSnapshot } from "@amicited/cloud-client/tracking";
 import {
   engineVisibility,
   latestVisibilityRun,
@@ -41,4 +42,25 @@ export function sidebarWebsiteVisibility(
     if (summary) return summary;
   }
   return undefined;
+}
+
+export function visibilityAttention(
+  snapshot: Tracking,
+  rows: ConnectionsSnapshot["connections"],
+  projectId: string,
+) {
+  const config = snapshot.configs.find((c) => c.projectId === projectId);
+  const latest = snapshot.runs.find((r) => r.projectId === projectId && r.status !== "missed");
+  if (!config || !latest || latest.status === "stopped") return [];
+  return config.engines.flatMap((engine) => {
+    const answer = latest.answers.find(
+      (a) =>
+        a.engine === engine &&
+        (a.status === "needs_sign_in" || a.status === "blocked") &&
+        config.prompts.some((p) => p.enabled && p.id === a.promptId && p.text === a.prompt),
+    );
+    if (!answer) return [];
+    if (recoveryToken(answer, rows)) return [];
+    return [{ engine, projectId, blocked: answer.status === "blocked" }];
+  });
 }

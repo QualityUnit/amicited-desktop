@@ -174,6 +174,7 @@ export function AiVisibilityPrompts({
   domain,
   adding,
   onAddingChange,
+  onStarted,
   evidenceRunId,
   evidenceIssueId,
   onCloseEvidence,
@@ -182,6 +183,7 @@ export function AiVisibilityPrompts({
   domain: Domain;
   adding: boolean;
   onAddingChange(open: boolean): void;
+  onStarted?: (() => void) | undefined;
   /** A saved check to list, from an Issue's or the Dashboard's link. */
   evidenceRunId?: string | undefined;
   evidenceIssueId?: string | undefined;
@@ -422,9 +424,11 @@ export function AiVisibilityPrompts({
           environmentId={environmentId}
           domain={domain}
           onClose={() => onAddingChange(false)}
+          onStarted={onStarted}
         />
       )}
       <AnswerDialog
+        projectId={domain.projectId}
         answer={answer}
         cloudUrl={cloudUrl(config.prompts.find((p) => p.id === answer?.promptId)?.cloudId)}
         onClose={() => setAnswer(null)}

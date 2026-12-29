@@ -7,6 +7,7 @@ import {
   cloudSetupPrompts,
   cloudSetupWebsites,
   domainCreationBlock,
+  canStartOnDesktop,
   domainCreationMessage,
   pageCloudWebsites,
   type DomainPageRequest,
@@ -191,6 +192,8 @@ export class AccountConnections {
       const workspaces = this.saved.workspaces.map((w) => {
         const connection = this.clients.get(w.id)?.connectionSnapshot();
         if (connection?.state !== "connected") return w;
+        // A successful MCP read or free upload cannot override the workspace billing catalog.
+        if (this.options.accountSignIn && w.access !== "unknown") return w;
         const access =
           connection.access && connection.access !== "unknown" ? connection.access : w.access;
         const plan = this.options.accountSignIn
@@ -760,6 +763,7 @@ export class AccountConnections {
     hostname: string,
     brand: string,
     domainId?: string,
+    allowDesktop = false,
   ) {
     const websites = await this.listCloudDomains(workspaceId);
     const existing = websites.find((website) => website.hostname === hostname && website.domainId);
@@ -773,6 +777,7 @@ export class AccountConnections {
     const workspace = this.saved.workspaces.find((row) => row.id === workspaceId);
     if (!workspace)
       throw new CloudDomainError("This workspace is no longer available. Reopen the domain form.");
+    if (allowDesktop && canStartOnDesktop(workspace, websites.length)) return undefined;
     const block = domainCreationBlock(workspace, websites.length);
     if (block) throw new CloudDomainError(domainCreationMessage[block]);
     const account = this.options.accountSignIn;

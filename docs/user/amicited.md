@@ -73,7 +73,7 @@ directories and history. **Settings → Domains** shows the folder for new chats
 Issues lists what to fix on your websites, most important first. Open it from
 the top of the sidebar or with Open issues in the command palette.
 
-After setup, a short tour shows Issues, website audits and your chats.
+After setup, choose **Continue the workspace tour** to see Issues, website audits and your chats.
 
 Use **Switch domain** to see a single website or all domains. Open **Audits**
 to manage daily checks. If there are no issues yet, the audit controls appear
@@ -120,14 +120,35 @@ sending results across workspaces. Once the restriction is lifted, choose
 
 ## AI Visibility
 
-Choose **Open AI visibility** in the command palette to see how AI apps answer
-your prompts. To switch websites, use the menu under the title.
-Every prompt is asked in each connected AI app, from this computer's country,
-once a day. Choose the time under the title to change it.
+Choose **AI Visibility** in the sidebar or **Open AI visibility** in the
+command palette. Free monitoring runs on this computer. Keep AmICited Desktop
+running and the computer awake at the daily check time. If you miss a check,
+the app catches up on the most recent one when you return. You can leave
+**Background workers** off.
 
-The page has three tabs:
+Choose the website and local check time under the title. Each enabled prompt
+runs in the available AI apps from this computer's country.
 
-- **AI apps** connects the apps to check. Start here.
+During setup, select the AI apps you want to use, choose your prompts and
+select **Run first check**. Follow progress in the first-check chat. If you
+skipped setup, open **AI Visibility → Prompts** and select **Add prompts**, then
+**Add and run now**. You can also wait for the scheduled check.
+
+If you already track prompts in the cloud, use spare slots on this computer
+for other questions. Generating suggestions can use workspace credits.
+Adding Desktop prompts leaves your cloud schedule unchanged.
+
+For a website already in your workspace, choose **View in AmICited dashboard**
+to open its results in your browser. The report can take a few minutes to
+update after upload. When AmICited confirms an answer is available, Desktop
+can notify you.
+
+An empty Free workspace can start checks before it has a cloud website.
+Review mentions in Desktop. To sync results, add the same hostname in that
+workspace when your plan allows it. Desktop can then link the matching site
+and upload recent eligible results. Older checks can expire before linking.
+
+- **AI apps** lets you test each app and sign in if prompted.
 - **Prompts** lists the tracked prompts. Choose Add prompts to paste them,
   upload a CSV, or generate them from a web page. This computer checks up to 20
   prompts a day across all workspaces.
@@ -137,27 +158,42 @@ The page has three tabs:
   chat where the agent reads them and files Issues for what to change on the
   website.
 
-Answers sync to AmICited as soon as a check finishes, and the app retries every
-minute until they arrive. The line under the tabs says when they last synced.
+For linked sites, Desktop uploads the prompt, check status, answer and
+sources to the website's AmICited workspace as each check finishes. Claude
+results are excluded.
+Your AI sign-ins stay on this computer. A blocked check can upload its status
+without an answer. Compare the answer count with the last successful upload
+to see what happened. If you're offline, reopen the app as soon as you're
+back online. Free uploads cover today and yesterday in UTC.
 
-Choose a prompt in the Prompts list to open its own page. It links to the
-prompt's history in AmICited and shows each app's latest answer with its
-sources. You can edit or delete the prompt there.
+Choose a prompt to see each app's latest result, edit or delete the prompt,
+or open its history in AmICited to read uploaded answers and sources.
 
-Run and watch checks today's prompts now and shows the check while it runs.
-Hiding the window does not stop the check. When an ask fails, Report on GitHub
-opens a prefilled bug report in your browser for you to review and submit. It
-names the AI apps and errors, not your website or prompts.
+**Run and watch** shows today's check as it runs. You can hide the window
+and keep working. If you retry the same check, Desktop keeps successful
+answers and retries missing ones. If an app asks you to sign in, follow the
+link to **AI apps** and verify the connection. For technical failures,
+**Report on GitHub** opens a draft with the apps and errors for you to review.
+Your website and prompts are excluded.
 
 ### Connect the AI apps
 
-Connect the apps one at a time: choose Verify, and AmICited asks the app a
-question in its browser while you watch. The app shows Connected once AmICited
-has read an answer. Gemini and Google AI Overviews are checked separately but
-share one Google sign-in. Google AI Overviews counts as connected even when
-Google shows no overview for the question. Google AI Mode is not offered for
-now. Choose Skip for an app you do not want, and Finish to skip the rest. A
-skipped app can be verified later, and Re-verify repeats a check.
+Choose **Verify** to try a test question without using your daily prompt
+allowance. **Check passed** means the test worked. Gemini and Google AI
+Overviews are checked separately but share one Google sign-in. Google AI
+Overviews passes even when Google shows no overview for the question.
+Choose **Skip** to skip an app's test or **Finish** to skip the remaining
+tests. You can verify a skipped app later.
+
+Google AI Mode runs only in the AmICited cloud. In **AI apps**, use
+**Cloud only** to manage prompts in AmICited or view plan options.
+Your local Google sign-in covers Gemini and Google AI Overviews.
+
+Open **How it works → Manage sign-in alerts** to set up notifications on
+this computer. When a check needs a sign-in or a browser challenge, open
+the alert and choose **Verify**. After you finish, Desktop retries the
+missing checks for that app. Other apps can keep running. If alerts are off, open **AI apps**
+to see which checks need help.
 
 If the app asks you to sign in or solve a CAPTCHA, do it in the browser that
 opens below. The check continues by itself once you are through; Continue

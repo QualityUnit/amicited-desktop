@@ -36,7 +36,7 @@ import {
   type WorkspacePlan,
 } from "./amicitedPlan";
 import { newPrompts, parseCsvPrompts, parsePastedPrompts } from "./promptInput";
-import { engineLabel } from "./trackingPresentation";
+import { engineLabel, uploadNote } from "./trackingPresentation";
 
 export type SaveOutcome =
   | { status: "saved" }
@@ -181,15 +181,18 @@ export function AddPromptsDialog({
   environmentId,
   domain,
   onClose,
+  onStarted,
 }: {
   environmentId: EnvironmentId;
   domain: Domain;
   onClose(): void;
+  onStarted?: (() => void) | undefined;
 }) {
   const { tracking, config, save } = useWebsiteTracking(environmentId, domain);
   const plan = useWorkspacePlan(domain.workspaceId, environmentId);
   const tracked = config.prompts.map((p) => p.text);
   const firstPrompts = config.prompts.length === 0;
+  const mayUseCredits = !plan.name || plan.tier === "paid";
   const [mode, setMode] = useState<Mode>(firstPrompts ? "generate" : "paste");
   const [pasted, setPasted] = useState("");
   const [csv, setCsv] = useState<{ name: string; prompts: string[] } | null>(null);
@@ -247,11 +250,11 @@ export function AddPromptsDialog({
   };
 
   const startOnOpen = useEffectEvent(() => {
-    if (!firstPrompts || autoStarted.current) return;
+    if (!firstPrompts || autoStarted.current || mayUseCredits || fit === 0) return;
     autoStarted.current = true;
     void generate();
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A website's first prompts are generated as soon as the dialog opens; the ref keeps a remount from asking twice.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Generate free suggestions once when a new website’s dialog opens.
   useEffect(() => {
     open.current = true;
     startOnOpen();
@@ -274,7 +277,7 @@ export function AddPromptsDialog({
     setPicked(pickFitting(new Set(), prompts));
   };
 
-  const add = async () => {
+  const add = async (run = false) => {
     setBusy(true);
     setFailure(null);
     const created = new Date().toISOString();
@@ -286,8 +289,20 @@ export function AddPromptsDialog({
       ],
     });
     if (!open.current) return;
+    if (outcome.status === "saved" && run) {
+      const result = await tracking.run({ environmentId, input: { projectId: domain.projectId } });
+      if (!open.current) return;
+      if (result._tag === "Failure") {
+        setBusy(false);
+        setFailure({
+          status: "failed",
+          message: "Prompts saved. Close this dialog and choose Run first check to try again.",
+        });
+        return;
+      }
+    }
     setBusy(false);
-    if (outcome.status === "saved") onClose();
+    if (outcome.status === "saved") (run && onStarted ? onStarted : onClose)();
     else setFailure(outcome);
   };
 
@@ -440,7 +455,17 @@ export function AddPromptsDialog({
               </div>
             )}
 
+          {mayUseCredits && mode === "generate" && (
+            <p className="text-xs text-muted-foreground">
+              Generating suggestions can use workspace credits. We filter out known cloud prompts.
+              Your cloud schedule stays the same.
+            </p>
+          )}
           <TrackingLine config={config} plan={plan} left={left} />
+          <p className="text-xs text-muted-foreground">
+            Keep AmICited Desktop running to check prompts on this computer.{" "}
+            {uploadNote(config.country, config.engines, !!domain.domainId)}
+          </p>
 
           {failure?.status === "failed" && (
             <p role="alert" className="text-sm text-destructive-foreground">
@@ -474,6 +499,7 @@ export function AddPromptsDialog({
             Cancel
           </Button>
           <Button
+            variant={firstPrompts && tracking.canRun ? "outline" : "default"}
             disabled={!selected.length || tooMany || busy || !tracking.canSave}
             onClick={() => void add()}
           >
@@ -481,6 +507,14 @@ export function AddPromptsDialog({
               ? `Add ${selected.length} prompt${selected.length === 1 ? "" : "s"}`
               : "Add prompts"}
           </Button>
+          {firstPrompts && tracking.canRun && config.engines.length > 0 && (
+            <Button
+              disabled={!selected.length || tooMany || busy || !tracking.canSave}
+              onClick={() => void add(true)}
+            >
+              Add and run now
+            </Button>
+          )}
         </DialogFooter>
       </DialogPopup>
     </Dialog>

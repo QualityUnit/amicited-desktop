@@ -68,7 +68,11 @@ import {
   useWebsiteLists,
 } from "./amicited/SetupWebsitePicker";
 import { useAmicitedAccount } from "./amicited/amicitedAccount";
-import { domainCreationBlock, domainCreationMessage } from "@amicited/cloud-client/setup";
+import {
+  canStartOnDesktop,
+  domainCreationBlock,
+  domainCreationMessage,
+} from "@amicited/cloud-client/setup";
 import type { BrandProfile, CloudWebsite } from "@amicited/cloud-client/rpc";
 import { Textarea } from "./components/ui/textarea";
 import { Badge } from "./components/ui/badge";
@@ -448,8 +452,16 @@ function NewDomainForm({
     (!cloud?.domainId || existingDomain.domainId === cloud.domainId)
       ? existingDomain
       : undefined;
+  const desktopOnly =
+    current &&
+    !cloud &&
+    !editing?.domainId &&
+    catalog?.state === "loaded" &&
+    canStartOnDesktop(current, catalog.total);
   const canSubmitSource = Boolean(
-    current && !current.sessionEnded && (editing?.domainId || cloud || creationBlock === null),
+    current &&
+    !current.sessionEnded &&
+    (editing?.domainId || cloud || desktopOnly || creationBlock === null),
   );
   // Older domains saved before detection existed are detected once, too.
   const platformHost = chosenCms ? undefined : hostname;
@@ -504,7 +516,7 @@ function NewDomainForm({
         environmentId,
         input: {
           workspaceId: current.id,
-          mode: editing ? "edit" : "cloud",
+          mode: desktopOnly ? "desktop" : editing ? "edit" : "cloud",
           ...(existing ? { projectId: existing.projectId } : {}),
           ...(cloud?.domainId ? { domainId: cloud.domainId } : {}),
           ...(copiedProject.current ? { copiedProjectId: copiedProject.current } : {}),
@@ -615,7 +627,7 @@ function NewDomainForm({
     ) : (
       current && <LockedDomain workspace={current} />
     );
-  const blockNotice = creationBlock && (
+  const blockNotice = !desktopOnly && creationBlock && (
     <div role="status" className="am-domain-block">
       <p>{domainCreationMessage[creationBlock]}</p>
       <div className="flex flex-wrap gap-2">
@@ -696,6 +708,12 @@ function NewDomainForm({
         </div>
       </div>
       {websiteNotice}
+      {desktopOnly && (
+        <p className="text-sm text-muted-foreground">
+          Start free AI Visibility checks on this computer. Your workspace has no cloud websites. To
+          sync results, add this website in AmICited when your plan allows it.
+        </p>
+      )}
     </>
   );
   const domainPicker =

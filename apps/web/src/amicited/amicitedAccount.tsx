@@ -1,4 +1,5 @@
 import { usePlanOffersHidden } from "~/amicited/usePlanOffersHidden";
+import { VisibilityNotifications } from "./VisibilityNotifications";
 import { WindowDragStrip } from "./WindowDragStrip";
 import { AccountGateScreen, BrowserSignInPreview } from "./AccountGateScreen";
 import { useIssues } from "./siteAuditState";
@@ -234,7 +235,13 @@ export function AmicitedAccountGate({ children }: { children: ReactNode }) {
         </div>
       </main>
     );
-  if (account.state === "signed_in") return <>{children}</>;
+  if (account.state === "signed_in")
+    return (
+      <>
+        <VisibilityNotifications key={accountScope} />
+        {children}
+      </>
+    );
   return <AccountGateScreen account={account} current={current} actions={actions} />;
 }
 

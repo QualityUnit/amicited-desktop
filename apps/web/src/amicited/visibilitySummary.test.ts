@@ -5,7 +5,11 @@ import type {
   TrackingRun,
 } from "@amicited/cloud-client/tracking";
 import { expect, it } from "vite-plus/test";
-import { sidebarWebsiteVisibility, websiteVisibility } from "./visibilitySummary";
+import {
+  sidebarWebsiteVisibility,
+  websiteVisibility,
+  visibilityAttention,
+} from "./visibilitySummary";
 
 const answer = (
   engine: TrackingEngine,
@@ -73,4 +77,50 @@ it("summarises the open chat's website, else the last used, else the first with 
   expect(named("a", "c")).toBeUndefined();
   expect(named("unregistered", "c")).toBe(0);
   expect(named(undefined, undefined)).toBe(1);
+});
+
+it("only asks for help with current enabled checks until verification succeeds", () => {
+  const active = {
+    ...config("a", ["chatgpt", "perplexity"]),
+    prompts: [{ id: "p", text: "p", enabled: true, created: "2026-11-28" }],
+  };
+  const failed = run("a", "2026-11-29", [
+    { ...answer("chatgpt", false, "needs_sign_in"), capturedAt: "2026-11-29T10:00:00Z" },
+    answer("perplexity", false, "blocked"),
+    answer("claude", false, "needs_sign_in"),
+  ]);
+  const snapshot = { configs: [active], runs: [failed] };
+  const rows = [
+    {
+      id: "chatgpt" as const,
+      status: "signed_out" as const,
+      lastChecked: null,
+      lastUsed: null,
+      usedBy: [],
+      signingIn: false,
+      verifications: {
+        chatgpt: {
+          status: "passed" as const,
+          startedAt: "2026-11-29T09:00:00Z",
+          finishedAt: "2026-11-29T09:01:00Z",
+          prompt: "test",
+        },
+      },
+    },
+  ];
+  expect(visibilityAttention(snapshot, rows, "a").map((a) => a.engine)).toEqual([
+    "chatgpt",
+    "perplexity",
+  ]);
+  rows[0]!.verifications.chatgpt.finishedAt = "2026-11-29T10:01:00Z";
+  expect(visibilityAttention(snapshot, rows, "a").map((a) => a.engine)).toEqual(["perplexity"]);
+  expect(visibilityAttention(snapshot, rows, "b")).toEqual([]);
+  expect(
+    visibilityAttention({ ...snapshot, runs: [run("a", "2026-11-30", []), failed] }, rows, "a"),
+  ).toEqual([]);
+  expect(
+    visibilityAttention({ ...snapshot, runs: [{ ...failed, status: "stopped" }] }, rows, "a"),
+  ).toEqual([]);
+  active.prompts[0]!.enabled = false;
+  expect(visibilityAttention(snapshot, rows, "a")).toEqual([]);
 });

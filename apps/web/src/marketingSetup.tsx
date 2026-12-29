@@ -318,11 +318,12 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
       setError("Could not save setup. Please try again.");
       return;
     }
-    setFinished(true);
-    setStep(null);
+    // Mounting Home while the thread route loads opens a draft over the first check.
     if (threadId)
       await navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
     else await navigate({ to: "/home" });
+    setFinished(true);
+    setStep(null);
   };
   const loadSummary = useEffectEvent(summaryRead);
   const summaryProjectId = domain?.projectId;
@@ -461,7 +462,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
             ) : step === "prompts" ? (
               "Start with 10 suggested questions, edit them or add your own."
             ) : (
-              "AmICited asks them your prompts in its built-in browser, signed in as you. Sign in once to each, right here."
+              "Choose which apps Desktop should ask each day. You can start with one and connect more later."
             )}
           </p>
         </header>

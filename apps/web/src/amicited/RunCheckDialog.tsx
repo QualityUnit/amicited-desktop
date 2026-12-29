@@ -6,6 +6,7 @@ import {
   createEnvironmentRpcCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { engineLabel } from "@amicited/cloud-client/tracking";
 import type { Domain } from "@amicited/cloud-client/domains";
 import { MarketingLink } from "@amicited/ui-marketing";
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -169,6 +170,14 @@ export function RunCheckButton({
 
   const done = shown?.answers.length ?? 0;
   const total = shown?.total ?? 0;
+  const finished = !!shown && !shownRunning;
+  const paused = new Map(
+    shown?.answers
+      .filter((a) => a.status === "needs_sign_in" || a.status === "blocked")
+      .map((a) => [a.engine, a.status]),
+  );
+  const needsRecovery = finished && paused.size > 0;
+  const onlyRecovery = needsRecovery && !shown.answers.some((a) => a.status === "failed");
   const liveShown = open && settled;
   // Everything above the live page; its slot re-measures when any of it changes.
   const layoutVersion = [
@@ -200,14 +209,14 @@ export function RunCheckButton({
         <Dialog open={open} onOpenChange={setOpen} onOpenChangeComplete={setSettled}>
           <DialogPopup
             showCloseButton={false}
-            className="h-[min(46rem,calc(100dvh-4rem))] max-w-5xl"
+            className={finished ? "max-w-2xl" : "h-[min(46rem,calc(100dvh-4rem))] max-w-5xl"}
           >
             <DialogHeader>
               <DialogTitle>
                 {!shown || shownRunning ? "Checking" : "Checked"}{" "}
                 <DomainName hostname={domain.hostname} />
               </DialogTitle>
-              <CheckProgressBar done={done} total={total} />
+              {!finished && <CheckProgressBar done={done} total={total} />}
             </DialogHeader>
             <div
               aria-label="Current ask"
@@ -229,7 +238,13 @@ export function RunCheckButton({
                   {alreadyChecked ? (
                     <Badge variant="outline">Already checked today</Badge>
                   ) : shown.status === "complete" ? (
-                    <Badge variant={answered === shown.total ? "success" : "warning"}>Done</Badge>
+                    <Badge variant={answered === shown.total ? "success" : "warning"}>
+                      {needsRecovery
+                        ? "Needs attention"
+                        : answered === shown.total
+                          ? "Done"
+                          : "Partial results"}
+                    </Badge>
                   ) : (
                     <Badge variant="warning">Stopped</Badge>
                   )}
@@ -238,31 +253,60 @@ export function RunCheckButton({
                 <span className="text-sm text-muted-foreground">Not started</span>
               )}
             </div>
-            <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 px-6 pb-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:grid-rows-1">
-              <div
-                role="region"
-                aria-label="Live check browser"
-                className="relative aspect-video self-start overflow-hidden rounded-lg border bg-muted/40"
-              >
-                {usesConnector ? (
-                  <LiveNote>{connectorCheckNote}</LiveNote>
-                ) : !shownRunning ? (
-                  <LiveNote>{waiting ? "Waiting for the browser" : "Browser closed"}</LiveNote>
-                ) : !shown.watched ? (
-                  // Scheduled and catch-up checks ask in hidden windows, so there is no page to show.
-                  <LiveNote>{backgroundCheckNote}</LiveNote>
-                ) : (
-                  <LiveSlot>
-                    <LiveCheckBrowser
-                      environmentId={environmentId}
-                      projectId={projectId}
-                      layoutVersion={layoutVersion}
-                      // The fixed webview is outside the dialog and has to stack above its z-[60].
-                      zIndex={70}
-                    />
-                  </LiveSlot>
-                )}
+            {needsRecovery && (
+              <div className="mx-6 mb-4 flex flex-wrap items-center gap-2 text-sm">
+                {[...paused].map(([engine, status]) => (
+                  <Button
+                    key={engine}
+                    size="sm"
+                    render={
+                      <MarketingLink
+                        href={`/visibility?site=${encodeURIComponent(projectId)}&tab=apps&engine=${engine}`}
+                        onClick={() => setOpen(false)}
+                      />
+                    }
+                  >
+                    {status === "blocked" ? "Verify" : "Sign in to"} {engineLabel(engine)}
+                  </Button>
+                ))}
+                <span className="text-muted-foreground">
+                  Desktop retries missing checks after verification.
+                </span>
               </div>
+            )}
+            <div
+              className={
+                finished
+                  ? "flex min-h-0 flex-col px-6 pb-6"
+                  : "grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 px-6 pb-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:grid-rows-1"
+              }
+            >
+              {!finished && (
+                <div
+                  role="region"
+                  aria-label="Live check browser"
+                  className="relative aspect-video self-start overflow-hidden rounded-lg border bg-muted/40 md:aspect-auto md:self-stretch"
+                >
+                  {usesConnector ? (
+                    <LiveNote>{connectorCheckNote}</LiveNote>
+                  ) : !shownRunning ? (
+                    <LiveNote>Waiting for the browser</LiveNote>
+                  ) : !shown.watched ? (
+                    // Scheduled and catch-up checks ask in hidden windows, so there is no page to show.
+                    <LiveNote>{backgroundCheckNote}</LiveNote>
+                  ) : (
+                    <LiveSlot>
+                      <LiveCheckBrowser
+                        environmentId={environmentId}
+                        projectId={projectId}
+                        layoutVersion={layoutVersion}
+                        // The fixed webview is outside the dialog and has to stack above its z-[60].
+                        zIndex={70}
+                      />
+                    </LiveSlot>
+                  )}
+                </div>
+              )}
               <FinishedAsks
                 answers={shown?.answers ?? []}
                 promptText={promptText}
@@ -275,7 +319,7 @@ export function RunCheckButton({
                   {error || shownIssue?.message}
                 </p>
               )}
-              {shown && (
+              {finished && !onlyRecovery && (
                 // One row for both reports, so a narrow dialog stacks one line less.
                 <div className="flex gap-2 *:flex-1 sm:*:flex-none">
                   {shownIssue?.state === "filed" ? (
@@ -310,7 +354,7 @@ export function RunCheckButton({
                   {stopping ? "Stopping…" : "Stop check"}
                 </Button>
               )}
-              {shown && !shownRunning && (
+              {finished && (!needsRecovery || answered > 0) && (
                 <Button
                   onClick={() => {
                     setOpen(false);

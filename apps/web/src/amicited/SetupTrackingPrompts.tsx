@@ -12,6 +12,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Checkbox } from "../components/ui/checkbox";
+import { uploadNote } from "./trackingPresentation";
 import { BudgetBar, useTracking } from "./amicitedTracking";
 import { AmicitedPlanLink, CountryMenu, useWorkspacePlan } from "./amicitedPlan";
 type SetupTrackingProps = {
@@ -165,6 +166,10 @@ function TrackingPromptsSetupForm({
         {used} of {limit} free prompts a day · One limit for this computer, across workspaces
       </p>
       <BudgetBar used={used} />
+      <p className="am-muted">
+        Keep Desktop running for daily checks.{" "}
+        {uploadNote(state.snapshot.country, engines, !!domain.domainId)}
+      </p>
       <div className="am-prompt-controls">
         <CountryMenu
           country={state.snapshot.country}

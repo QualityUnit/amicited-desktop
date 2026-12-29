@@ -123,6 +123,12 @@ it("opens on the tab the website's setup needs next", async () => {
     setup(c.appsPassed, c.configs);
     await using screen = await render(<AiVisibilityPage />, { router: "/visibility" });
     await expect.element(tab(screen, c.tab)).toHaveAttribute("aria-selected", "true");
+    const apps = tab(screen, "AI apps");
+    if (c.appsPassed) {
+      await expect.element(apps.getByText(`${supportedEngines.length} verified`)).toBeVisible();
+    } else {
+      await expect.element(apps).toHaveTextContent("AI apps");
+    }
   }
 });
 
@@ -130,9 +136,12 @@ it("keeps the website and tab in the URL, and opens old Prompts links on the Pro
   setup(true, [config("a", 2), config("b", 3)]);
   {
     await using screen = await render(<AiVisibilityPage />, {
-      router: "/visibility?site=b&tab=apps",
+      router: "/visibility?site=b&tab=apps&engine=perplexity",
     });
     await expect.element(tab(screen, "AI apps")).toHaveAttribute("aria-selected", "true");
+    await expect
+      .element(screen.getByRole("button", { name: /^Perplexity/ }))
+      .toHaveAttribute("aria-current", "step");
     await tab(screen, "Prompts").click();
     await expect.element(screen.getByTestId("prompts-tab")).toHaveTextContent("contoso.com");
     expect(screen.router?.state.location).toMatchObject({

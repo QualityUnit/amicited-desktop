@@ -27,6 +27,7 @@ const fakeFlowHunt = Effect.acquireRelease(
     const tools: string[] = [];
     let reply: Reply = (s) => ({ outcomes: s.results.map(() => ({ outcome: "created" })) });
     let passRefusals = 0;
+    let visible = false;
     let cloudPrompts: { prompt_id: string; content: string; country: string }[] = [];
     const server = NodeHttp.createServer(async (req, res) => {
       const chunks: Buffer[] = [];
@@ -51,7 +52,18 @@ const fakeFlowHunt = Effect.acquireRelease(
       if (rpc.method === "tools/call") {
         const { name, arguments: args } = rpc.params;
         tools.push(name);
-        if (name === "list_prompts")
+        if (name === "list_prompt_responses")
+          result = text({
+            runs: [
+              {
+                collector: visible ? "desktop" : "cloud",
+                provider: "perplexity",
+                answer: "Answer",
+                run_at: capturedAt,
+              },
+            ],
+          });
+        else if (name === "list_prompts")
           result = text({
             prompts: cloudPrompts.filter((p) =>
               p.content.toLowerCase().includes(String(args.search).toLowerCase()),
@@ -84,8 +96,9 @@ const fakeFlowHunt = Effect.acquireRelease(
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("No port");
+    let connected = true;
     const secrets = {
-      read: async () => JSON.stringify({ apiKey: "test-key" }),
+      read: async () => (connected ? JSON.stringify({ apiKey: "test-key" }) : undefined),
       write: async () => {},
       clear: async () => {},
     };
@@ -128,6 +141,12 @@ const fakeFlowHunt = Effect.acquireRelease(
       cloud,
       uploads,
       tools,
+      publish: () => {
+        visible = true;
+      },
+      setConnected: (value: boolean) => {
+        connected = value;
+      },
       reply: (next: Reply) => {
         reply = next;
       },
@@ -182,6 +201,22 @@ const setup = Effect.gen(function* () {
 });
 const engines = (s: Submission | undefined) => s?.results.map((r) => `${r.engine}:${r.status}`);
 
+it.effect("only confirms an uploaded answer after the matching desktop response appears", () =>
+  Effect.gen(function* () {
+    const { fake, sync } = yield* setup;
+    fake.reply(() => ({ outcomes: [{ outcome: "created", prompt_id: "p1" }] }));
+    yield* sync.enqueue("site", items(answered("a")));
+    yield* sync.drain();
+    assert.isFalse(yield* sync.checkReports());
+    assert.isUndefined((yield* sync.status())[0]?.visibleAnswerAt);
+    fake.publish();
+    assert.isTrue(yield* sync.checkReports());
+    assert.equal((yield* sync.status())[0]?.visibleAnswerAt, capturedAt);
+    assert.isFalse(yield* sync.checkReports());
+    assert.equal(fake.tools.filter((t) => t === "list_prompt_responses").length, 2);
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
 it.effect(
   "uploads each answer once, skips engines the cloud lacks, and resends a failed check once answered",
   () =>
@@ -211,6 +246,23 @@ it.effect(
     }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
+it.effect("reports a missing session and uploads the queued answer after sign-in", () =>
+  Effect.gen(function* () {
+    const { fake, sync } = yield* setup;
+    fake.setConnected(false);
+    yield* sync.enqueue("site", items(answered("a")));
+    yield* sync.drain();
+    const [paused] = yield* sync.status();
+    assert.equal(paused?.state, "signed_out");
+    assert.equal(paused?.pending, 1);
+    fake.setConnected(true);
+    yield* TestClock.adjust("1 minute");
+    yield* sync.drain();
+    assert.equal(fake.uploads.length, 1);
+    assert.equal((yield* sync.status())[0]?.state, "synced");
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
 it.effect("retries conflicts with backoff and waits out retry_after", () =>
   Effect.gen(function* () {
     const { fake, sync } = yield* setup;
@@ -224,6 +276,7 @@ it.effect("retries conflicts with backoff and waits out retry_after", () =>
     yield* sync.drain();
     yield* sync.drain();
     assert.equal(fake.uploads.length, 1);
+    assert.isNull((yield* sync.status())[0]?.lastSyncedAt);
     fake.reply((s) => ({ outcomes: s.results.map(() => ({ outcome: "updated" })) }));
     yield* TestClock.adjust("1 minute");
     yield* sync.drain();
@@ -264,9 +317,10 @@ it.effect("stops on permanent refusals and pauses a domain the cloud refuses out
       status.map((s) => [s.projectId, s.state, s.skipped, s.overLimit]),
       [
         ["local", "not_linked", 0, 0],
-        ["site", "synced", 3, 1],
+        ["site", "error", 3, 1],
       ],
     );
+    assert.isNull(status.find((s) => s.projectId === "site")?.lastSyncedAt);
 
     fake.reply(() => ({ error: "User does not have permission to perform this action" }));
     yield* sync.enqueue("site", items(answered("d")));
@@ -361,10 +415,15 @@ it.effect(
       );
       const [state] = yield* sync.status();
       assert.deepEqual([state?.projectId, state?.state, state?.skipped], ["free", "synced", 2]);
+      assert.equal(state?.lastSyncedAt, "2026-11-19T08:00:00.000Z");
+      yield* TestClock.adjust("1 minute");
+      yield* sync.enqueue("free", items(answered("over", "chatgpt")));
+      yield* sync.drain();
+      assert.equal((yield* sync.status())[0]?.lastSyncedAt, state?.lastSyncedAt);
 
       yield* TestClock.adjust("1 day");
       yield* sync.drain();
-      assert.equal(fake.tools.filter((t) => t !== "list_prompts").length, 5);
+      assert.equal(fake.tools.filter((t) => t !== "list_prompts").length, 6);
     }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 

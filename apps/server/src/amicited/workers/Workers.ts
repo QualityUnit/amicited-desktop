@@ -11,7 +11,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -50,6 +49,10 @@ const unavailableRuntime = new WorkerRuntime({
 });
 
 export class Workers extends Context.Reference<{
+  readonly background?: {
+    readonly sampleHost: Effect.Effect<void>;
+    readonly tick: Effect.Effect<void>;
+  };
   readonly changes: Stream.Stream<WorkerSnapshot>;
   readonly installBrowser: Effect.Effect<WorkerSnapshot, WorkerFailure>;
   readonly update: (settings: WorkerSettings) => Effect.Effect<WorkerSnapshot, WorkerFailure>;
@@ -145,21 +148,16 @@ export const layer = Layer.effect(
       }),
     );
     yield* SubscriptionRef.set(ref, runtime.snapshot());
-    yield* Effect.promise(() => runtime.sampleHost()).pipe(
-      Effect.repeat(Schedule.spaced("1 second")),
-      Effect.forkScoped,
-    );
-    yield* Effect.promise(() => runtime.tick()).pipe(
-      Effect.repeat(Schedule.spaced("1 second")),
-      Effect.forkScoped,
-    );
-
     const request = <A>(message: string, operation: () => Promise<A>) =>
       Effect.tryPromise({
         try: operation,
         catch: () => new WorkerFailure({ message }),
       });
     return Workers.of({
+      background: {
+        sampleHost: Effect.promise(() => runtime.sampleHost()),
+        tick: Effect.promise(() => runtime.tick()),
+      },
       changes: SubscriptionRef.changes(ref),
       installBrowser: previewBrowser.executable.pipe(
         Effect.retry({ while: Schema.is(PreviewBrowserInstallingError) }),

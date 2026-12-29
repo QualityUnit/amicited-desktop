@@ -87,10 +87,7 @@ it("leads with the AmICited dashboard and opens it in the browser", async () => 
   using open = vi.spyOn(window, "open").mockReturnValue(null);
   const url = "https://app.flowhunt.io/amicited/dashboard?ws=w1&domainId=d1";
   await using screen = await render(<AiVisibilityDashboard {...props()} cloud={{ url }} />);
-  await expect
-    .element(screen.getByRole("heading", { name: "See how northwind.io shows up in AI answers" }))
-    .toBeVisible();
-  await screen.getByRole("button", { name: "Open dashboard" }).click();
+  await screen.getByRole("button", { name: "View in AmICited dashboard" }).click();
   expect(open).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
   // The numbers are the dashboard's; this computer only reports what it checked.
   await expect.element(screen.getByText("Share of voice")).not.toBeInTheDocument();
@@ -108,7 +105,12 @@ it("starts one analysis chat for the website, and says when it could not", async
     .fn()
     .mockResolvedValueOnce(null)
     .mockReturnValueOnce(new Promise((r) => (resolve = r)));
-  await using screen = await render(<AiVisibilityDashboard {...props()} />);
+  await using screen = await render(
+    <AiVisibilityDashboard
+      {...props()}
+      cloud={{ url: "https://app.flowhunt.io/amicited/dashboard?ws=w1&domainId=d1" }}
+    />,
+  );
   const analyze = screen.getByRole("button", { name: "Analyze with agent" });
   await analyze.click();
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Could not start the chat");
@@ -156,7 +158,7 @@ it("shows one line for each empty state", async () => {
     .not.toBeInTheDocument();
 });
 
-it("shows live check progress between the cloud dashboard and local results", async () => {
+it("shows live check progress before the dashboard and local results", async () => {
   const answered = answer({ position: null });
   const run: TrackingRun = {
     ...runningRun,
@@ -198,7 +200,7 @@ it("shows live check progress between the cloud dashboard and local results", as
   await expect.element(finished.nth(1).getByText("Named", { exact: true })).toBeVisible();
   const cloudCard = screen.getByRole("region", { name: "AmICited dashboard" });
   const localSummary = screen.getByText(summary, { exact: false });
-  expect(cloudCard.element().compareDocumentPosition(card.element())).toBe(
+  expect(card.element().compareDocumentPosition(cloudCard.element())).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
   expect(card.element().compareDocumentPosition(localSummary.element())).toBe(

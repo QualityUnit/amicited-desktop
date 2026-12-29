@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   configs: [] as TrackingConfig[],
   used: 0,
   plan: "Free",
+  run: vi.fn(),
   save: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
   suggest: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
 }));
@@ -21,6 +22,8 @@ vi.mock("./amicitedTracking", () => ({
   useTracking: () => ({
     loaded: true,
     canSave: true,
+    canRun: true,
+    run: state.run,
     snapshot: {
       country: "CZ",
       configs: state.configs,
@@ -52,7 +55,7 @@ vi.mock("./amicitedAccount", () => ({
     const current = {
       id: "workspace",
       access: state.plan === "Enterprise" ? "full" : "free",
-      plan: state.plan,
+      plan: state.plan || undefined,
     };
     return { account: { state: "signed_in", workspaces: [current] }, current };
   },
@@ -81,6 +84,7 @@ const deferred = () => {
 
 function setup({ configs = [tracked], used = 1, plan = "Free" } = {}) {
   state.configs = configs;
+  state.run.mockReset().mockResolvedValue(success("started"));
   state.used = used;
   state.plan = plan;
   const save = vi.fn(async () => success({ status: "saved" }));
@@ -280,3 +284,32 @@ it("generates a new website's first prompts once on open and drops a result that
   await expect.element(page.getByRole("checkbox", { name: "Fresh prompt" })).toBeChecked();
   await expect.element(page.getByText("Stale prompt")).not.toBeInTheDocument();
 });
+
+it.each(["Enterprise", ""])(
+  "waits for the first save and leaves generation opt-in for plan %j",
+  async (plan) => {
+    const { suggest, save } = setup({ configs: [], used: 0, plan });
+    const pending = deferred();
+    save.mockReturnValueOnce(pending.promise);
+    const started = vi.fn();
+    await using screen = await render(
+      <AddPromptsDialog
+        environmentId={environmentId}
+        domain={domain}
+        onClose={() => {}}
+        onStarted={started}
+      />,
+    );
+    await screen.getByRole("button", { name: /Paste prompts/ }).click();
+    expect(suggest).not.toHaveBeenCalled();
+    await page.getByLabelText("Prompts").fill("Which tools track AI search?");
+    await page.getByRole("button", { name: "Add and run now" }).click();
+    expect(state.run).not.toHaveBeenCalled();
+    pending.resolve(success({ status: "saved" }));
+    await vi.waitFor(() => expect(started).toHaveBeenCalledOnce());
+    expect(state.run).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: { projectId: domain.projectId },
+    });
+  },
+);

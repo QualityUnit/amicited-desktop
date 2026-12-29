@@ -35,8 +35,11 @@ export const perplexitySession = pageScript(
   async (_arg: null): Promise<"signed_in" | "signed_out" | null> => {
     const w = globalThis as unknown as Window;
     try {
-      const response = await w.fetch(new URL("/api/auth/session", w.location.href).href, {
+      const { origin } = new URL(w.location.href);
+      if (origin !== "https://www.perplexity.ai" && origin !== "https://perplexity.ai") return null;
+      const response = await w.fetch(`${origin}/api/auth/session`, {
         credentials: "include",
+        redirect: "error",
         headers: { accept: "application/json" },
       });
       if (!response.ok) return null;

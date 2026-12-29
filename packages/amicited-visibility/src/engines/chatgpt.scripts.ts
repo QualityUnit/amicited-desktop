@@ -2,7 +2,7 @@ import { pageScript } from "../page.ts";
 
 /**
  * Signed-out visitors get a server-rendered page (`li[data-message-role]`, pills are buttons);
- * signed-in accounts get the React app (`[data-message-author-role]`, pills are links).
+ * signed-in accounts use either data-message-author-role or data-chatgpt-assistant-response.
  * Scripts return raw page data; `chatgpt.ts` merges it and ships without an extension release.
  */
 interface ChatNode {
@@ -31,6 +31,7 @@ export interface ChatGptStatus {
   readonly ui: "octane" | "classic" | null;
   /** The prompt shows as a sent message. */
   readonly sent: boolean;
+  readonly prefilled: boolean;
   readonly found: boolean;
   /** Characters of answer text so far. */
   readonly chars: number;
@@ -43,16 +44,38 @@ export interface ChatGptStatus {
   readonly loginPrompt: boolean;
 }
 
+export const chatgptSession = pageScript("chatgptSession", async (_arg: null) => {
+  const w = globalThis as unknown as {
+    location: { origin: string };
+    fetch(url: string, init: object): Promise<{ ok: boolean; json(): Promise<{ user?: unknown }> }>;
+  };
+  if (w.location.origin !== "https://chatgpt.com") return false;
+  const response = await w.fetch("/api/auth/session", {
+    credentials: "include",
+    redirect: "error",
+  });
+  return response.ok && !!(await response.json()).user;
+});
+
 /** Polled while waiting: where the conversation stands. */
 export const chatgptStatus = pageScript(
   "chatgptStatus",
-  (_arg: Record<string, never>): ChatGptStatus => {
+  ({ prompt }: { prompt?: string }): ChatGptStatus => {
     const w = globalThis as unknown as ChatWindow;
     const d = w.document;
     const octane = d.querySelector("[data-message-role], form[data-mobile-composer]") !== null;
-    const classic = !octane && d.querySelector("#prompt-textarea, [data-message-author-role]");
+    const composer = d.querySelector("form[data-chatgpt-composer] [data-composer-markdown]");
+    const classic =
+      !octane &&
+      (composer ||
+        d.querySelector(
+          "#prompt-textarea, [data-message-author-role], [data-chatgpt-assistant-response]",
+        ));
     const role = octane ? "li[data-message-role" : "[data-message-author-role";
-    const node = [...d.querySelectorAll(`${role}="assistant"]`)].at(-1) ?? null;
+    const response = [
+      ...d.querySelectorAll("[data-chatgpt-assistant-response] [data-dil-response]"),
+    ].at(-1);
+    const node = response ?? [...d.querySelectorAll(`${role}="assistant"]`)].at(-1) ?? null;
     const root = node
       ? octane
         ? node.querySelector("[data-assistant-markdown-root]")
@@ -60,7 +83,7 @@ export const chatgptStatus = pageScript(
       : null;
     const chars = (root?.textContent ?? "").trim().length;
     const turn = node
-      ? (node.closest('article, [data-testid^="conversation-turn"]') ?? node)
+      ? (node.closest('[data-turn-key], article, [data-testid^="conversation-turn"]') ?? node)
       : null;
     const stop = d.querySelector(
       '[data-testid="stop-button"], button[aria-label="Stop streaming"], button[data-composer-submit][aria-label="Stop generating"]',
@@ -72,7 +95,9 @@ export const chatgptStatus = pageScript(
         ? node.hasAttribute("data-message-complete") &&
           !node.hasAttribute("data-message-streaming") &&
           (state === null || (state.value ?? "").includes(node.id))
-        : stop === null);
+        : response
+          ? response.closest("[data-final-response]") !== null
+          : stop === null);
     const page = (d.querySelector("main") ?? d.body)?.textContent ?? "";
     const notice =
       chars > 0
@@ -83,7 +108,13 @@ export const chatgptStatus = pageScript(
     const dialogs = [...d.querySelectorAll('dialog[open], [role="dialog"]')];
     return {
       ui: octane ? "octane" : classic ? "classic" : null,
-      sent: d.querySelector(`${role}="user"]`) !== null,
+      sent: !!response || d.querySelector(`${role}="user"], [data-user-message-bubble]`) !== null,
+      prefilled:
+        !!prompt &&
+        composer?.textContent?.trim() === prompt.trim() &&
+        !!d.querySelector(
+          'form[data-chatgpt-composer] button[data-composer-primary-action][type="submit"]:not(:disabled)',
+        ),
       found: node !== null,
       chars,
       complete,
@@ -96,9 +127,23 @@ export const chatgptStatus = pageScript(
   },
 );
 
-/** Closes a dismissible sign-in prompt so the composer takes input again. */
+/** Dismisses the temporary chat introduction or a guest sign-in prompt. */
 export const chatgptDismiss = pageScript("chatgptDismiss", (_arg: Record<string, never>) => {
   const d = (globalThis as unknown as ChatWindow).document;
+  for (const dialog of d.querySelectorAll('dialog[open], [role="dialog"]')) {
+    if (
+      !/temporary chat/i.test(dialog.textContent ?? "") ||
+      !/won.t appear in (your )?history/i.test(dialog.textContent ?? "")
+    )
+      continue;
+    const proceed = [...dialog.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Continue",
+    );
+    if (proceed) {
+      proceed.click();
+      return true;
+    }
+  }
   const sheet = d.querySelector("#mobile-auth-dialog[open]");
   if (sheet) {
     (sheet.querySelector('button[aria-label="Close"]') ?? sheet.querySelector("button"))?.click();
@@ -131,7 +176,9 @@ export const chatgptRead = pageScript("chatgptRead", (_arg: Record<string, never
   const node =
     [
       ...d.querySelectorAll(
-        octane ? 'li[data-message-role="assistant"]' : '[data-message-author-role="assistant"]',
+        octane
+          ? 'li[data-message-role="assistant"]'
+          : '[data-message-author-role="assistant"], [data-chatgpt-assistant-response] [data-dil-response]',
       ),
     ].at(-1) ?? null;
   const empty = { text: "", markdown: null, links: [], citations: 0, sourcesButton: false };
@@ -257,7 +304,8 @@ export const chatgptRead = pageScript("chatgptRead", (_arg: Record<string, never
         // A state the page is still writing is read again on the next attempt.
       }
     }
-  const turn = node.closest('li, article, [data-testid^="conversation-turn"]') ?? node;
+  const turn =
+    node.closest('[data-turn-key], li, article, [data-testid^="conversation-turn"]') ?? node;
   return {
     ui: octane ? "octane" : "classic",
     text,
@@ -291,11 +339,14 @@ export const chatgptCitations = pageScript(
     const node =
       [
         ...d.querySelectorAll(
-          octane ? 'li[data-message-role="assistant"]' : '[data-message-author-role="assistant"]',
+          octane
+            ? 'li[data-message-role="assistant"]'
+            : '[data-message-author-role="assistant"], [data-chatgpt-assistant-response] [data-dil-response]',
         ),
       ].at(-1) ?? null;
     if (!node) return [];
-    const turn = node.closest('li, article, [data-testid^="conversation-turn"]') ?? node;
+    const turn =
+      node.closest('[data-turn-key], li, article, [data-testid^="conversation-turn"]') ?? node;
     const panels =
       '#assistant-sources-dialog[open], [data-assistant-sources-dialog], [data-testid="screen-threadFlyOut"], [data-testid*="sources" i], aside, [role="dialog"]';
     const found = new Map<string, ChatGptCitation>();

@@ -43,6 +43,7 @@ function geminiPage(
   options: {
     readonly stuck?: readonly number[];
     readonly consent?: "late";
+    readonly signedIn?: boolean;
     readonly landing?: "signed_out" | "signed_in";
   } = {},
 ) {
@@ -65,6 +66,11 @@ function geminiPage(
     <rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea>
     <div data-test-id="send-button-container"><div class="send-button"><button>Send</button></div></div>
     <main></main>`;
+  if (options.signedIn) {
+    document.querySelector("rich-textarea")!.outerHTML =
+      '<a href="https://accounts.google.com/SignOutOptions" hidden></a><form><div role="textbox" data-test-id="prompt-input" contenteditable="true"></div><button type="button" data-test-id="send-button">Send</button></form>';
+    document.querySelector('[data-test-id="send-button-container"]')!.remove();
+  }
   const main = document.querySelector("main");
   const reject = document.createElement("button");
   reject.dataset.testId = "reject-button";
@@ -76,9 +82,20 @@ function geminiPage(
   else if (!options.consent) document.body.prepend(reject);
   let lateShown = false;
   document
-    .querySelector('[data-test-id="send-button-container"] button')
+    .querySelector('[data-test-id="send-button-container"] button, [data-test-id="send-button"]')
     ?.addEventListener("click", () => {
       if (reject.isConnected) return;
+      if (options.signedIn && main) {
+        main.innerHTML = `<section data-test-id="model-response" data-turn-status="settled">
+          <div data-testid="chat-thought-card">Thinking</div>
+          <div data-model-response-turn-id="one">
+            <p>Use <a href="https://python.org/">Python</a>.</p>
+            <div data-testid="elicitation"><p>Suggested next steps</p></div>
+          </div>
+          <div data-test-id="chat-response-action-bar">Copy</div>
+        </section>`;
+        return;
+      }
       const answer = new DOMParser().parseFromString(xhtml, "application/xhtml+xml");
       main?.replaceChildren(document.importNode(answer.documentElement, true));
     });
@@ -195,6 +212,24 @@ describe("Gemini", () => {
     expect(result.text).toContain("```\nsudo apt update && sudo apt install python3-venv\n```");
     expect(result.text).toContain("\n4. Activate the virtual environment\n");
     expect(result.text).not.toMatch(/1\.Install|Bash|Download code/);
+  });
+
+  it("asks in the signed-in prompt editor", async () => {
+    const { result } = await ask(
+      "steps",
+      "How do I create a virtual environment?",
+      "Python",
+      "python.org",
+      { signedIn: true },
+    );
+    expect(result).toMatchObject({
+      status: "answered",
+      text: "Use Python.",
+      sources: [{ url: "https://python.org/" }],
+    });
+    expect(document.querySelector('[data-test-id="prompt-input"]')?.textContent).toBe(
+      result.prompt,
+    );
   });
 
   it("waits for the consent dialog Gemini opens after loading before it types", async () => {

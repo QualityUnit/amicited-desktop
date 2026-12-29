@@ -60,6 +60,8 @@ it("completes or cancels sign-in, tracks logout and clears only site cookies", a
   await f.engine.check("chatgpt");
   expect(row().status).toBe("signed_out");
   await f.engine.connect("chatgpt");
+  await f.engine.finishPendingSignIns();
+  expect(row()).toMatchObject({ status: "signed_out", signingIn: true });
   await f.engine.finish("chatgpt");
   expect(row()).toMatchObject({ status: "signed_out", signingIn: false });
   // A site that needs a login keeps its sign-in open until there is one, and flags a lost one.
@@ -385,27 +387,29 @@ it("keeps each app of a shared sign-in its own check, tab and Stop", async () =>
   // A stopped check's open tab does not hold up the next app of its site.
   f.setSite({ state: "logged_out" });
   await (
-    await f.engine.verify(f.run("gemini"))
+    await f.engine.verify(f.run("google_overviews"))
   ).done;
   // Any other app showing no answer has not been verified.
   await (
-    await f.engine.verify(f.run("google", emptyAnswer("google", false)))
+    await f.engine.verify(f.run("gemini", emptyAnswer("gemini", false)))
   ).done;
   expect(f.row("google").verifications).toMatchObject({
-    gemini: { status: "needs_user", reason: "sign_in", tabId: "tab-3" },
-    google: { status: "failed", message: "The answer could not be read.", tabId: "tab-4" },
-    google_overviews: { status: "passed" },
+    google_overviews: { status: "needs_user", reason: "sign_in", tabId: "tab-3" },
+    gemini: {
+      status: "failed",
+      message: "The answer could not be read.",
+      tabId: "tab-4",
+    },
   });
 
   // Stopping one app closes its tab alone.
-  await f.engine.stopVerify("gemini");
+  await f.engine.stopVerify("google_overviews");
   expect(f.closed).toEqual(["tab-1", "tab-2", "tab-3"]);
-  expect(f.check("gemini")).toMatchObject({ status: "passed" });
-  expect(f.check("google")).toMatchObject({ status: "failed", tabId: "tab-4" });
+  expect(f.check("google_overviews")).toMatchObject({ status: "passed" });
+  expect(f.check("gemini")).toMatchObject({ status: "failed", tabId: "tab-4" });
   // Cancelling the site stops all of its checks; disconnecting clears them.
   await f.engine.cancel("google");
   expect(f.closed).toEqual(["tab-1", "tab-2", "tab-3", "tab-4"]);
-  expect(f.check("google")).toBeUndefined();
   expect(f.check("google_overviews")).toMatchObject({ status: "passed" });
   await f.engine.disconnect("google");
   expect(f.row("google")).not.toHaveProperty("verifications");
@@ -445,6 +449,12 @@ it("continues a waiting check by itself once the user has signed in on its page,
     await f.engine.verify(f.run("perplexity"))
   ).done;
   expect(f.check("perplexity")).toMatchObject({ status: "needs_user" });
+  const restarted = fixture();
+  restarted.engine.restore(f.engine.snapshot().connections);
+  expect(restarted.engine.verification("perplexity")?.reason).toBe("sign_in");
+  await restarted.engine.connect("perplexity");
+  await restarted.engine.finishPendingSignIns();
+  expect(restarted.engine.verification("perplexity")).toBeUndefined();
   // Still signed out: the check keeps waiting on its open page.
   await (
     await f.engine.resumeVerifications()
@@ -480,8 +490,11 @@ it("continues a waiting check by itself once the user has signed in on its page,
 it("continues every app of a site once a CAPTCHA is solved on one of their pages", async () => {
   const f = verifying();
   f.setSite({ state: "captcha" });
-  for (const id of ["gemini", "google"] as const) await (await f.engine.verify(f.run(id))).done;
-  expect(f.check("google")).toMatchObject({ status: "needs_user", reason: "captcha" });
+  for (const id of ["gemini", "google_overviews"] as const)
+    await (
+      await f.engine.verify(f.run(id))
+    ).done;
+  expect(f.check("google_overviews")).toMatchObject({ status: "needs_user", reason: "captcha" });
   // Past the challenge the page shows Google signed out, which these apps answer from.
   f.pages[0]!.setSite({ state: "logged_out" });
   f.setSite({ loggedIn: true, answer });
@@ -489,7 +502,7 @@ it("continues every app of a site once a CAPTCHA is solved on one of their pages
     await f.engine.resumeVerifications()
   ).done;
   expect(f.check("gemini")).toMatchObject({ status: "passed" });
-  expect(f.check("google")).toMatchObject({ status: "passed" });
+  expect(f.check("google_overviews")).toMatchObject({ status: "passed" });
 });
 it("stops a running check without letting it finish, and restores one as stopped", async () => {
   const f = verifying();
@@ -538,6 +551,7 @@ it("stops a running check without letting it finish, and restores one as stopped
                   startedAt: "s",
                   tabId: "old",
                 },
+                google: { ...passed, status: "passed" as const },
                 google_overviews: { ...passed, status: "passed" as const },
               },
             }
@@ -555,6 +569,7 @@ it("stops a running check without letting it finish, and restores one as stopped
   restarted.engine.restore(file.connections);
   expect(restarted.check()).toEqual({ status: "passed", ...passed });
   expect(restarted.check("perplexity")).toBeUndefined();
+  expect(restarted.check("google")).toBeUndefined();
   expect(restarted.check("gemini")).toMatchObject({ status: "needs_user" });
   expect(restarted.check("gemini")).not.toHaveProperty("tabId");
   expect(restarted.check("google_overviews")).toMatchObject({ status: "passed" });

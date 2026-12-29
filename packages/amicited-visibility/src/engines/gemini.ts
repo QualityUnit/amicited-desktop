@@ -17,11 +17,13 @@ export class GeminiEngine extends VisibilityEngine {
   readonly site = "google";
   override readonly requiresLogin = false;
   readonly selectors = {
-    input: 'rich-textarea .ql-editor[contenteditable="true"]',
-    submit: '[data-test-id="send-button-container"] .send-button button',
+    input:
+      'rich-textarea .ql-editor[contenteditable="true"], [data-test-id="prompt-input"][contenteditable="true"]',
+    submit:
+      '[data-test-id="send-button-container"] .send-button button, button[data-test-id="send-button"]',
     // The usage-limit banner counts as an answer so the wait ends; `extract` reports it.
     answer:
-      'model-response message-content .markdown, [data-test-id="inline-upgrade-banner-title"]',
+      'model-response message-content .markdown, [data-test-id="model-response"][data-turn-status="settled"] [data-model-response-turn-id], [data-test-id="inline-upgrade-banner-title"]',
     busy: 'model-response .markdown[aria-busy="true"]',
   };
   /** Selectors for the temporary chat switch, and the marker that proves it is on. */

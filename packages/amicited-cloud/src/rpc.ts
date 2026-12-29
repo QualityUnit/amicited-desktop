@@ -78,7 +78,7 @@ export const ConfigureDomain = Schema.Struct({
   projectId: Schema.optionalKey(Schema.String),
   copiedProjectId: Schema.optionalKey(Schema.String),
   domainId: Schema.optionalKey(Schema.String),
-  mode: Schema.Literals(["cloud", "edit"]),
+  mode: Schema.Literals(["cloud", "edit", "desktop"]),
   ...SiteMetadata,
   brandProfile: Schema.optionalKey(BrandProfile),
 });

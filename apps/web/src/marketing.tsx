@@ -112,7 +112,6 @@ import { observeVisibleAnimation } from "./lib/visibleAnimation";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { IssuesSidebarRow } from "./marketingIssues";
 import { Spotlight } from "./amicited/Spotlight";
-import { showAiVisibilityInSidebar } from "./marketingNavigation";
 import { AgentsSidebarRow } from "./amicited/AgentsPage";
 import { MarketerSettingsDialog } from "./amicited/MarketerSettings";
 import { UsagePage } from "./components/usage/UsagePage";
@@ -356,15 +355,13 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   void navigate({ to: "/issues" });
                 }}
               />
-              {showAiVisibilityInSidebar && (
-                <AiVisibilitySidebarRow
-                  active={path.startsWith("/visibility") || path.startsWith("/prompts")}
-                  onOpen={() => {
-                    setArchived(false);
-                    void navigate({ to: "/visibility" });
-                  }}
-                />
-              )}
+              <AiVisibilitySidebarRow
+                active={path.startsWith("/visibility") || path.startsWith("/prompts")}
+                onOpen={() => {
+                  setArchived(false);
+                  void navigate({ to: "/visibility" });
+                }}
+              />
               {isElectron && (
                 <AdLibrarySidebarRow
                   active={page === "/ad-library"}
