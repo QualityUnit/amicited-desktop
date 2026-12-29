@@ -17,8 +17,8 @@ export function defaultDomain<T extends { projectId: string }>(
   return domains.find((d) => d.projectId === lastDomain) ?? domains[0];
 }
 
-export function setupAfterWebsite(access: string | undefined) {
-  return access === "full" ? "cloud" : "apps";
+export function setupAfterWebsite(accountWide: boolean, domainId: string | undefined) {
+  return accountWide && domainId ? "cloud" : "apps";
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -132,3 +132,26 @@ export {
   defaultAgentColor,
   defaultAgentFace,
 } from "./agentTemplates.ts";
+
+export function validSetupPhone(phone: string) {
+  const value = phone.trim();
+  const digits = value.replace(/\D/g, "").length;
+  return (
+    !value || (value.length <= 32 && /^\+?[\d \-()./]+$/.test(value) && digits >= 6 && digits <= 15)
+  );
+}
+
+// Match the markets offered by FlowHunt's AmICited country picker.
+export const setupCountries =
+  "AD AE AF AL AM AO AR AT AU AZ BA BD BE BG BH BJ BN BO BR BS BT BZ CA CF CH CI CL CM CN CO CR CY CZ DE DJ DK DM DO DZ EC EE EG ES ET FI FJ FR GB GE GH GM GR GT HN HR HT HU ID IE IL IN IQ IS IT JM JO JP KE KH KR KW KZ LA LB LI LK LR LT LU LV MA MC MD ME MG MK ML MM MN MR MT MU MV MX MY MZ NA NG NL NO NP NZ OM PA PE PH PK PL PT PY QA RO RS SA SC SE SG SI SK SN TD TG TH TM TN TR TT TZ UA UG US UY UZ VE VN YE ZA ZM ZW".split(
+    " ",
+  );
+export function setupCountry(website: string) {
+  try {
+    const suffix = normalizeDomain(website).hostname.split(".").at(-1)?.toUpperCase();
+    if (suffix === "UK") return "GB";
+    return suffix && setupCountries.includes(suffix) ? suffix : "US";
+  } catch {
+    return "US";
+  }
+}

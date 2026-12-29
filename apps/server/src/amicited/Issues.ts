@@ -745,7 +745,10 @@ const make = Effect.gen(function* () {
       return yield* new IssueFailure({ message: "Connect AmICited to this domain first." });
   });
 
-  const configureAudit = Effect.fn("AmicitedIssues.configureAudit")(function* (input: AuditConfig) {
+  const configureAudit = Effect.fn("AmicitedIssues.configureAudit")(function* (
+    input: AuditConfig,
+    explicitRun = false,
+  ) {
     if (input.enabled) yield* requireConnection(input.projectId);
     const existing = yield* auditRow(input.projectId);
     const byId = yield* tasks;
@@ -758,6 +761,10 @@ const make = Effect.gen(function* () {
     const host = domain?.hostname ?? "this domain";
     const chatProjectId = domain?.chatProjectId ?? input.projectId;
     const audit = yield* auditModel(ProjectId.make(chatProjectId));
+    if (explicitRun && !audit.runnable)
+      return yield* new IssueFailure({
+        message: "No assistant can run the audit. Turn on Claude or Codex in Settings.",
+      });
     const modelSelection = task && !audit.runnable ? task.modelSelection : audit.model;
     const result = yield* sql
       .withTransaction(
@@ -792,8 +799,12 @@ const make = Effect.gen(function* () {
       );
     yield* notify;
     // The first audit runs right away so a new connection is not an empty list until tomorrow.
-    if (task === undefined && input.enabled)
-      yield* scheduled.runNow({ id: result.task.id }).pipe(Effect.ignoreCause({ log: true }));
+    if (task === undefined && input.enabled) {
+      const first = scheduled.runNow({ id: result.task.id });
+      if (explicitRun)
+        yield* first.pipe(Effect.mapError((error) => new IssueFailure({ message: error.message })));
+      else yield* first.pipe(Effect.ignoreCause({ log: true }));
+    }
     return toAudit(
       { project_id: input.projectId, task_id: result.task.id, instructions },
       (yield* tasks).get(result.task.id) ?? result.task,
@@ -803,7 +814,7 @@ const make = Effect.gen(function* () {
   const runAudit = Effect.fn("AmicitedIssues.runAudit")(function* (projectId: string) {
     yield* requireConnection(projectId);
     const row = yield* auditRow(projectId);
-    if (!row) return yield* configureAudit({ projectId, enabled: true });
+    if (!row) return yield* configureAudit({ projectId, enabled: true }, true);
     const task = (yield* tasks).get(row.task_id);
     if (task) {
       const audit = yield* auditModel(task.projectId);

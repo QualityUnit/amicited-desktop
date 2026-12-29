@@ -367,6 +367,8 @@ it.effect("starts one audit for a connected domain and leaves a turned-off audit
   return Effect.gen(function* () {
     const issues = yield* Issues.AmicitedIssues;
     yield* issues.ensureAudit("domain");
+    const unavailable = yield* Effect.flip(issues.runAudit("domain"));
+    assert.include(unavailable.message, "No assistant");
     setup = { finished: true, automaticCloudAudit: false };
     yield* issues.ensureAudit("domain");
     assert.strictEqual(tasks.length, 0);

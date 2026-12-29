@@ -643,7 +643,13 @@ it("uses the active cloud catalog to link by ID and rejects creation at plan cap
   expect(createDomain).not.toHaveBeenCalled();
   listDomains.mockResolvedValueOnce([]);
   await expect(account.resolveCloudDomain("one", "new.example", "Brand")).resolves.toBe("new-id");
-  expect(createDomain).toHaveBeenCalledExactlyOnceWith("token", "one", "new.example", "Brand");
+  expect(createDomain).toHaveBeenCalledExactlyOnceWith(
+    "token",
+    "one",
+    "new.example",
+    "Brand",
+    false,
+  );
 });
 
 it("posts a new domain to the workspace and translates an authoritative quota rejection", async () => {
@@ -655,6 +661,7 @@ it("posts a new domain to the workspace and translates an authoritative quota re
       "one",
       "new.example",
       "Brand",
+      true,
       fetchDomains,
     ),
   ).rejects.toThrow("plan has no room");
@@ -664,6 +671,7 @@ it("posts a new domain to the workspace and translates an authoritative quota re
   expect(JSON.parse(String(options?.body))).toEqual({
     homepage_url: "https://new.example",
     brand_name: "Brand",
+    visibility_only: true,
   });
 });
 

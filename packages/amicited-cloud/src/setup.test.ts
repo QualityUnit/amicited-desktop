@@ -36,12 +36,11 @@ it.each([
 });
 
 it.each([
-  ["new", "free", "apps"],
-  ["existing", "free", "apps"],
-  ["existing", "full", "cloud"],
-  ["older", "free", "apps"],
-] as const)("routes %s websites on %s access", (_kind, access, expected) => {
-  expect(setupAfterWebsite(access)).toBe(expected);
+  [true, "domain", "cloud"],
+  [true, undefined, "apps"],
+  [false, "domain", "apps"],
+] as const)("routes account sign-in %s with domain %s", (accountWide, domainId, expected) => {
+  expect(setupAfterWebsite(accountWide, domainId)).toBe(expected);
 });
 
 it("reads MCP website choices without enriching them with prompts", () => {
