@@ -406,7 +406,7 @@ function NewDomainForm({
     setSiteFiles(path);
     setValidatedPath(path);
     setFramework(result.value.framework);
-    if (result.value.framework) setChosenCms("git");
+    if (result.value.framework && editing && !inline) setChosenCms("git");
     setFolderNote(
       `${result.value.framework ? `Detected ${result.value.framework}. ` : ""}${result.value.git ? "Git folder connected." : "This folder has no Git history. You can still use it, but version history may be unavailable."}`,
     );
@@ -547,7 +547,12 @@ function NewDomainForm({
       )
       .finally(() => setBusy(false));
   };
+  const resetWebsiteFolder = () => {
+    invalidateSource();
+    setFileChoice("skip");
+  };
   const pickCloud = (row: CloudWebsite) => {
+    resetWebsiteFolder();
     setCloudSelection(row);
     setNewOpen(false);
     setWebsite(row.hostname);
@@ -556,6 +561,7 @@ function NewDomainForm({
     setError("");
   };
   const startNew = () => {
+    resetWebsiteFolder();
     setCloudSelection(undefined);
     setNewOpen(!newOpen);
     setWebsite(newOpen ? "" : initialWebsite);
@@ -574,9 +580,15 @@ function NewDomainForm({
         desktopBackend !== null ? { targetEnvironmentId: desktopBackend } : undefined,
       )
       .then((path) => {
-        if (path && version === sourceVersion.current) return chooseFolder(path);
+        if (version !== sourceVersion.current) return;
+        if (path) return chooseFolder(path);
+        if (desktopFolderPicker && !siteFiles) setFileChoice("skip");
       })
-      .catch(() => setSiteFilesError("Could not open the folder picker."));
+      .catch(() => {
+        if (version !== sourceVersion.current) return;
+        if (!siteFiles) setFileChoice("skip");
+        setSiteFilesError("Could not open the folder picker.");
+      });
   };
   const addedFor = (row: CloudWebsite) =>
     registeredDomains.find(
@@ -595,7 +607,7 @@ function NewDomainForm({
           workspaces={workspaces}
           disabled={busy}
           onChange={(workspace) => {
-            if (cloneId) invalidateSource();
+            resetWebsiteFolder();
             setCloudSelection(undefined);
             setNewOpen(false);
             setQuery("");
@@ -673,7 +685,7 @@ function NewDomainForm({
             autoFocus
             value={website}
             onChange={(event) => {
-              if (cloneId) invalidateSource();
+              resetWebsiteFolder();
               setWebsite(event.target.value);
               if (!brandEdited) setBrand(guessBrandName(event.target.value));
             }}
@@ -877,7 +889,13 @@ function NewDomainForm({
         <div className="min-w-0 flex-1">
           <p className="font-medium">Site files</p>
           <p className={cn("truncate text-xs text-muted-foreground", siteFiles && "font-mono")}>
-            {copyingFiles ? "Copying…" : siteFiles ? displayFolder(siteFiles) : "Not connected"}
+            {copyingFiles
+              ? "Copying…"
+              : siteFiles
+                ? displayFolder(siteFiles)
+                : editing && !inline
+                  ? "Not connected"
+                  : "Optional · Select the local folder containing your project files."}
           </p>
         </div>
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={pickFolder}>
@@ -1066,7 +1084,7 @@ function NewDomainForm({
         )}
         {siteFilesError && <p role="alert">{siteFilesError}</p>}
         <div className="flex flex-wrap gap-x-3">
-          {fileChoice !== "clone" && (
+          {editing && !inline && fileChoice !== "clone" && (
             <Button
               type="button"
               variant="link"
@@ -1218,6 +1236,9 @@ function NewDomainForm({
             )}
         {websiteValid && platformLine}
         {platformPicker}
+        {websiteValid && !openOnly && canSubmitSource && (
+          <div className="am-domain-options">{siteFilesRow}</div>
+        )}
       </>
     );
   if (inline) {

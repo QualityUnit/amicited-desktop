@@ -81,7 +81,7 @@ import {
   describeComposerEffort,
 } from "./components/chat/ComposerModelEffort";
 import type { TraitsSelectionInput } from "./components/chat/TraitsPicker";
-import { Link } from "@tanstack/react-router";
+import { Link, Navigate } from "@tanstack/react-router";
 /* oxlint-disable shadcn/no-unknown-classes -- Marketing classes are supplied by @amicited/ui-marketing, independent of the upstream Tailwind theme. */
 import { ConnectionsHub } from "./amicited/amicitedConnections";
 
@@ -116,7 +116,10 @@ import { showAiVisibilityInSidebar } from "./marketingNavigation";
 import { AgentsSidebarRow } from "./amicited/AgentsPage";
 import { MarketerSettingsDialog } from "./amicited/MarketerSettings";
 import { UsagePage } from "./components/usage/UsagePage";
+import { WorkersPage } from "./amicited/workers/WorkersPage";
+import { WorkerSidebar } from "./amicited/workers/WorkerSidebar";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./amicited/AiVisibility";
+import { AdLibraryPage, AdLibrarySidebarRow, useAdLibraryWorkspace } from "./amicited/AdLibrary";
 
 const KitButton = ({
   variant = "outline",
@@ -302,6 +305,7 @@ const marketingUi = {
 export function MarketingBoundary({ children }: { children: ReactNode }) {
   // AmICited extension: one role boundary owns navigation and settings visibility.
   const mode = useWorkspaceMode();
+  const adLibraryWorkspace = useAdLibraryWorkspace();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const backdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
   const [archived, setArchived] = useState(false);
@@ -314,8 +318,14 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
   const settingsOpen = path === "/settings" || path.startsWith("/settings/");
   const usageOpen = path === "/usage";
   const [mainPath, setMainPath] = useState(path);
-  if (!settingsOpen && !usageOpen && mainPath !== path) setMainPath(path);
+  if (!settingsOpen && !usageOpen && mainPath !== path) {
+    setMainPath(path);
+    if (path === "/workers") setArchived(false);
+  }
   const page = settingsOpen || usageOpen ? mainPath : path;
+  if (mode === "marketer" && page === "/ad-library" && !adLibraryWorkspace) {
+    return path === page ? null : <Navigate to="/ad-library" replace />;
+  }
   return mode === "marketer" ? (
     <MarketingUiContext value={marketingUi}>
       <MarketingSetupHost>
@@ -355,6 +365,15 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   }}
                 />
               )}
+              {isElectron && (
+                <AdLibrarySidebarRow
+                  active={page === "/ad-library"}
+                  onOpen={() => {
+                    setArchived(false);
+                    void navigate({ to: "/ad-library" });
+                  }}
+                />
+              )}
               <AgentsSidebarRow
                 active={path === "/agents" || path.startsWith("/agents/")}
                 onOpen={() => {
@@ -364,6 +383,7 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
               />
               <MarketingHistory archived={archived} setArchived={setArchived} />
               <SidebarFooter>
+                <WorkerSidebar />
                 <SidebarUpdateArchitectureWarning />
                 <SidebarMenu className="flex-row items-center">
                   {[
@@ -405,9 +425,13 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   ? "Connections"
                   : page.startsWith("/visibility") || page.startsWith("/prompts")
                     ? "AI Visibility"
-                    : path === "/agents" || path.startsWith("/agents/")
-                      ? "Agents"
-                      : undefined
+                    : page === "/workers"
+                      ? "Background workers"
+                      : page === "/ad-library"
+                        ? "Ad Library"
+                        : path === "/agents" || path.startsWith("/agents/")
+                          ? "Agents"
+                          : undefined
             }
             mode={mode}
             taskView={taskTarget !== null}
@@ -422,6 +446,10 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
               <MarketingArchive />
             ) : page === "/visibility" ? (
               <AiVisibilityPage />
+            ) : page === "/workers" ? (
+              <WorkersPage />
+            ) : page === "/ad-library" ? (
+              <AdLibraryPage />
             ) : page === "/marketing-settings" ? (
               <ConnectionsHub />
             ) : ["/pull-requests", "/source-control"].includes(page) ? (

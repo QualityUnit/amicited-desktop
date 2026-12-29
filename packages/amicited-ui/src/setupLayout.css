@@ -381,6 +381,9 @@
     accent-color: var(--primary);
   }
 }
+.am-website-picker-body:has(> .am-setup-workspace-picker) {
+  max-height: clamp(180px, 100dvh - 320px, 540px);
+}
 [data-setup-step="prompts"] [data-am="am-setup-main"] > div,
 [data-am="am-setup-main"] > div:has(.am-website-picker-body) {
   width: min(100%, 560px);

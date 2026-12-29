@@ -9,5 +9,7 @@ function UsageRoute() {
 }
 
 export const Route = createFileRoute("/_chat/usage")({
+  validateSearch: (search: Record<string, unknown>): { tab?: "workers" } =>
+    search.tab === "workers" ? { tab: "workers" } : {},
   component: UsageRoute,
 });

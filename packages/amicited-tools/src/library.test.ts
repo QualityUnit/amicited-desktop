@@ -14,10 +14,11 @@ import type * as PublicAddress from "./publicAddress.ts";
 vi.mock("./publicAddress.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof PublicAddress>();
   return {
-    publicAddresses: (host: string) =>
-      host === "public.test"
+    ...actual,
+    checkedAddresses: (host: string, signal?: AbortSignal | null) =>
+      host === "public.test" && !signal?.aborted
         ? Promise.resolve([{ address: "127.0.0.1", family: 4 }])
-        : actual.publicAddresses(host),
+        : actual.checkedAddresses(host, signal),
   };
 });
 const fixture = (name: string) =>
@@ -322,7 +323,7 @@ describe("public websites only", () => {
   const localSite = async () => {
     const server = NodeHttp.createServer((request, response) => {
       const hops: Record<string, string> = {
-        "/hop": `http://localhost:${port}/secret`,
+        "/hop": `http://127.0.0.1:${port}/secret`,
         "/go": `http://public.test:${port}/secret`,
       };
       const location = hops[request.url ?? ""];

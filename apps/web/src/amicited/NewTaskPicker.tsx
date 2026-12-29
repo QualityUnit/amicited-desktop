@@ -4,7 +4,8 @@ import { ProjectId } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { Domain } from "@amicited/cloud-client/domains";
 import type { useDomains } from "../marketingDomains";
-import { SidebarHeaderIconButton } from "../components/sidebar/SidebarThreadHeader";
+import { Button } from "../components/ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import {
   Command,
   CommandDialog,
@@ -58,16 +59,19 @@ export function NewTaskPicker({
     : [];
   return (
     <>
-      <SidebarHeaderIconButton
-        label="New task"
-        onClick={() => {
-          setQuery("");
-          setFailed(false);
-          setOpen(true);
-        }}
-      >
-        <SquarePen />
-      </SidebarHeaderIconButton>
+      <Tooltip>
+        <TooltipTrigger
+          render={<Button size="icon-sm" aria-label="New task" />}
+          onClick={() => {
+            setQuery("");
+            setFailed(false);
+            setOpen(true);
+          }}
+        >
+          <SquarePen />
+        </TooltipTrigger>
+        <TooltipPopup side="top">New task</TooltipPopup>
+      </Tooltip>
       <CommandDialog open={open} onOpenChange={setOpen}>
         <CommandDialogPopup aria-label="New task" className="overflow-hidden">
           <Command mode="none" value={query} onValueChange={setQuery}>

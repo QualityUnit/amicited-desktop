@@ -66,6 +66,7 @@ import { TrialOffersRow } from "../rpc/amicitedCloud";
 import { McpTools } from "./McpTools";
 import { McpWarning } from "./McpWarning";
 import { McpApprovalSettings } from "./McpApprovalSettings";
+import { WorkerSettingsSection } from "./workers/WorkerSettings";
 import {
   AccountAvatar,
   AccountSettings,
@@ -266,6 +267,7 @@ function GeneralPanel() {
   const update = useUpdateScopedSettings();
   return (
     <MarketerPage>
+      <WorkerSettingsSection />
       <SettingsSection title="Notifications">
         <NotificationSettings />
         <SettingsRow
