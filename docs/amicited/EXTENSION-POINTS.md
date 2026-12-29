@@ -44,8 +44,9 @@ No patch files are required; this supersedes section 2 of the specification.
 
 New web adapter files (`src/marketing.tsx` and `routes/_chat.{home,tasks,marketing-settings,issues,visibility,prompts,settings.account}.tsx`)
 only bridge upstream environment RPC, routing and task creation to `@amicited/ui-marketing`.
-Home Ask and New task seed the selected assistant and send through the upstream
-composer once it mounts. Fix this with AI opens the same composer for review.
+Home Ask, New task and Fix it send through the upstream composer once it mounts.
+Fix it uses the issue's domain. Custom instructions or an unavailable assistant
+leave a draft for review.
 `marketing.tsx` also mounts the one-time post-setup tour (`amicited/Spotlight.tsx`).
 Marketer mode mounts no command palette. The tour finds its targets by
 `data-spotlight` and the existing `data-sidebar-row` folder attribute, so no
