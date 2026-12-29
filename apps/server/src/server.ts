@@ -1,3 +1,4 @@
+import * as AmicitedWorkers from "./amicited/workers/Workers.ts";
 import * as AmicitedTracking from "./amicited/Tracking.ts";
 import * as AmicitedConnections from "./amicited/Connections.ts";
 import * as AmicitedBrowserBridge from "./amicited/browser/BrowserBridge.ts";
@@ -619,6 +620,7 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerAmicitedCloud),
   Layer.provideMerge(layerUsage),
   Layer.provideMerge(layerBackground),
+  Layer.provideMerge(layerHostPowerMonitor),
   Layer.provideMerge(layerResourceDiagnostics),
   Layer.provideMerge(TraceDiagnostics.layer),
   Layer.provideMerge(TriageService.layer.pipe(Layer.provide(GitVcsDriver.layer))),
@@ -690,6 +692,7 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
   Layer.provide(layerPullRequestService),
+  Layer.provide(AmicitedWorkers.layer),
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(layerConnectionsBrowser),
   Layer.provide(PreviewBrowser.layer),

@@ -12,6 +12,16 @@ import {
 import { detectCountry } from "./tracking.ts";
 import type { CloudClient } from "./index.ts";
 import type { DomainConnections } from "./domains.ts";
+import * as Schema from "effect/Schema";
+import { AccountStatus, cloudRpcs } from "./rpc.ts";
+
+const workspaceSearchRpc = cloudRpcs.find(
+  (rpc) => rpc._tag === "amicited.account.searchWorkspaces",
+)!;
+const encodeWorkspaceSearch = Schema.encodeSync(
+  Schema.toCodecJson(workspaceSearchRpc.successSchema),
+);
+const encodeAccountStatus = Schema.encodeSync(Schema.toCodecJson(AccountStatus));
 
 const workspace = (id: string) => ({
   id,
@@ -145,6 +155,109 @@ it("pages saved workspaces when each workspace signs in on its own", async () =>
   });
 });
 
+it("reads valid owner email metadata only and preserves it over the workspace search RPC", async () => {
+  const rows = [
+    { workspace_id: "one", workspace_name: "Acme", owner_email: " owner@example.com " },
+    { workspace_id: "two", workspace_name: "Missing" },
+    { workspace_id: "three", workspace_name: "Blank", owner_email: " \t" },
+    { workspace_id: "four", workspace_name: "Malformed", owner_email: 42 },
+    { workspace_id: "five", workspace_name: "Invalid address", owner_email: "unknown" },
+  ];
+  const workspaces = await readAccountWorkspaces("token", "https://flowhunt.test", {}, async () =>
+    Response.json(rows),
+  );
+  expect(encodeWorkspaceSearch({ workspaces })).toEqual({
+    workspaces: [
+      { id: "one", name: "Acme", ownerEmail: "owner@example.com" },
+      { id: "two", name: "Missing" },
+      { id: "three", name: "Blank" },
+      { id: "four", name: "Malformed" },
+      { id: "five", name: "Invalid address" },
+    ],
+  });
+});
+
+it("selects an authorized worker workspace without a website and rejects stale lookups after sign-out", async () => {
+  const initial = workspace("one");
+  let saved: import("./account.ts").SavedAccount = {
+    workspaces: [initial],
+    currentWorkspaceId: initial.id,
+  };
+  const pending = Promise.withResolvers<Array<{ id: string; name: string }>>();
+  const lookup = Promise.withResolvers<void>();
+  const catalog = vi.fn(async (_token: string, filter?: { workspaceId?: string }) => {
+    if (filter?.workspaceId === "pending") {
+      lookup.resolve();
+      return pending.promise;
+    }
+    return filter?.workspaceId === "two" ? [{ id: "two", name: "Team" }] : [];
+  });
+  let secret: string | undefined = "credential";
+  const account = new AccountConnections({
+    read: async () => saved,
+    write: async (value) => {
+      saved = value;
+    },
+    secrets: () => ({
+      read: async () => secret,
+      write: async (value) => {
+        secret = value;
+      },
+      clear: async () => {
+        secret = undefined;
+      },
+    }),
+    client: (storage) =>
+      ({
+        status: async () => ({ state: "connected" }),
+        accountAccessToken: async () => "account-token",
+        call: async () => ({ content: [] }),
+        disconnect: async () => {
+          await storage.clear();
+          return { state: "disconnected" };
+        },
+        close: async () => {},
+      }) as unknown as CloudClient,
+    openExternal: async () => {},
+    userinfo: async () => ({ email: initial.email, name: initial.userName }),
+    domains: () => undefined,
+    accountSignIn: {
+      mcpUrl: "https://flowhunt.test/mcp/amicited",
+      workspaces: catalog,
+      listDomains: async () => [],
+      workspacePlan: async () => undefined,
+    },
+  });
+  const updated = vi.fn();
+  const unsubscribe = account.subscribe(updated);
+  try {
+    await expect(account.selectWorkspace("missing")).rejects.toThrow("Workspace not available");
+    expect(saved.currentWorkspaceId).toBe("one");
+    await expect(account.listCloudDomains("two")).resolves.toEqual([]);
+    await expect(account.workerWorkspace()).resolves.toEqual({ id: "one", email: initial.email });
+    updated.mockClear();
+    await expect(account.selectWorkspace("two")).resolves.toMatchObject({
+      currentWorkspaceId: "two",
+    });
+    expect(catalog).toHaveBeenLastCalledWith("account-token", { workspaceId: "two" });
+    expect(saved.currentWorkspaceId).toBe("two");
+    expect(updated).toHaveBeenCalled();
+    await expect(account.workerWorkspace()).resolves.toEqual({ id: "two", email: initial.email });
+
+    const switching = expect(account.selectWorkspace("pending")).rejects.toThrow(
+      "Workspace not available",
+    );
+    await lookup.promise;
+    await expect(account.signOut()).resolves.toMatchObject({ state: "signed_out" });
+    pending.resolve([{ id: "pending", name: "Old account" }]);
+    await switching;
+    expect(saved.workspaces).toEqual([]);
+    await expect(account.workerWorkspace()).resolves.toBeUndefined();
+  } finally {
+    unsubscribe();
+  }
+});
+
 it("reads scoped paid cloud evidence and rejects write tools and free domains", async () => {
   let paid = true;
   let destructive = false;
@@ -213,10 +326,10 @@ it("reads scoped paid cloud evidence and rejects write tools and free domains", 
 });
 it("signs in once for every workspace and keeps that sign-in until sign-out", async () => {
   const catalog = [
-    { workspace_id: "one", workspace_name: "Acme", role: "O" },
+    { workspace_id: "one", workspace_name: "Acme", role: "O", owner_email: "owner@acme.com" },
     { workspace_id: "two", workspace_name: "Side project", role: "G" },
     { workspace_id: "three", workspace_name: "Far client", role: "A" },
-    { workspace_id: "four", workspace_name: "Far away", role: "A" },
+    { workspace_id: "four", workspace_name: "Far away", role: "A", owner_email: "owner@far.test" },
     { workspace_id: "five", workspace_name: "Another member workspace", role: "M" },
     ...Array.from({ length: 9 }, (_, i) => ({
       workspace_id: `far-${i}`,
@@ -244,6 +357,8 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
     workspaceId: "one",
   };
   const fartherWebsite = { ...localWebsite, projectId: "far", workspaceId: "three" };
+  const delayedSearch = Promise.withResolvers<Response>();
+  const searchStarted = Promise.withResolvers<void>();
   let finished!: () => void;
   const signedIn = new Promise<void>((resolve) => (finished = resolve));
   const options: ConstructorParameters<typeof AccountConnections>[0] = {
@@ -307,6 +422,10 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
             pagination?: { sorting_key_value: string; scroll_id: string };
           };
           requests.push(body);
+          if (body.name === "Delayed") {
+            searchStarted.resolve();
+            return delayedSearch.promise;
+          }
           // The first page stops at two here, so "three" and "four" need a lookup or search.
           if (!body.name && !body.workspace_id) return Response.json(catalog.slice(0, 2));
           const key = (w: (typeof catalog)[number]) => `${w.workspace_name}\0${w.workspace_id}`;
@@ -354,8 +473,13 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   expect(status.workspaces.map((w) => w.plan)).toEqual(["Trial", "Starter", "Free"]);
   expect(status.workspaces[0]).toMatchObject({
     id: "one",
+    email: "a@acme.com",
+    ownerEmail: "owner@acme.com",
     websites: ["acme.example"],
     avatarUrl: "https://cdn.test/a.png",
+  });
+  expect(encodeAccountStatus(status)).toMatchObject({
+    workspaces: [{ ownerEmail: "owner@acme.com" }, {}, {}],
   });
   expect(localWebsite.workspaceId).toBe("one");
   expect(await account.listCloudDomains("two")).toEqual([
@@ -386,7 +510,7 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   const farPage = await account.searchWorkspaces(" Far ");
   expect(farPage.workspaces).toHaveLength(10);
   expect(farPage.workspaces.slice(0, 3)).toEqual([
-    { id: "four", name: "Far away", canCreateDomains: true },
+    { id: "four", name: "Far away", canCreateDomains: true, ownerEmail: "owner@far.test" },
     { id: "three", name: "Far client", canCreateDomains: true },
     { id: "far-0", name: "Far team 0", canCreateDomains: false },
   ]);
@@ -401,6 +525,8 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   expect(opened.currentWorkspaceId).toBe("one");
   expect(opened.workspaces.map((w) => w.id)).toEqual(["one", "two", "three", "four"]);
   expect(opened.workspaces.at(-1)).toMatchObject({
+    email: "a@acme.com",
+    ownerEmail: "owner@far.test",
     plan: "Enterprise",
     access: "full",
     avatarUrl: "https://cdn.test/a.png",
@@ -418,6 +544,14 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
     { limit: 10, workspace_id: "four" },
     { limit: 10, workspace_id: "missing" },
   ]);
+  const beforeSearch = saved;
+  catalog[0] = { ...catalog[0]!, owner_email: "new-owner@acme.com" };
+  await expect(account.searchWorkspaces("Acme")).resolves.toEqual({
+    workspaces: [
+      { id: "one", name: "Acme", canCreateDomains: true, ownerEmail: "new-owner@acme.com" },
+    ],
+  });
+  expect(saved).toBe(beforeSearch);
   const reopened = new AccountConnections({
     ...options,
     read: async () => ({
@@ -437,6 +571,7 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   await reopened.status();
   await refreshed;
   expect((await reopened.status()).workspaces.at(-1)?.plan).toBe("Enterprise");
+  expect((await reopened.status()).workspaces.at(-1)?.ownerEmail).toBe("owner@far.test");
   adminPlan = "S";
   await account.listCloudDomains("four", true);
   await account.listCloudDomains("five");
@@ -451,7 +586,11 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
   await account.removeWorkspace("four");
   await account.removeWorkspace("five");
   expect(stored.has("account")).toBe(true);
+  const previousAccountSearch = account.searchWorkspaces("Delayed");
+  await searchStarted.promise;
   expect((await account.removeWorkspace("two")).state).toBe("signed_out");
+  delayedSearch.resolve(Response.json([{ ...catalog[0], workspace_name: "Delayed" }]));
+  await expect(previousAccountSearch).resolves.toEqual({ workspaces: [] });
   expect(stored.has("account")).toBe(false);
   expect(targets.at(-1)).toEqual({ endpoint: "https://flowhunt.test/mcp/amicited", account: true });
 });

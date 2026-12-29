@@ -9,10 +9,16 @@ for (const [network, prefix] of [
   ["10.0.0.0", 8],
   ["100.64.0.0", 10],
   ["127.0.0.0", 8],
+  ["168.63.129.16", 32],
   ["169.254.0.0", 16],
   ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.88.99.0", 24],
   ["192.168.0.0", 16],
   ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
   ["224.0.0.0", 3],
 ] as const) {
   LOCAL_ADDRESSES.addSubnet(network, prefix, "ipv4");
@@ -21,9 +27,13 @@ for (const [network, prefix] of [
 for (const [network, prefix] of [
   ["::", 96],
   ["64:ff9b:1::", 48],
+  ["100::", 64],
   ["2001::", 32],
+  ["2001:2::", 48],
+  ["2001:db8::", 32],
+  ["3fff::", 20],
   ["fc00::", 7],
-  ["fe80::", 10],
+  ["fe80::", 9],
   ["ff00::", 8],
 ] as const) {
   LOCAL_ADDRESSES.addSubnet(network, prefix, "ipv6");
@@ -74,12 +84,45 @@ const isLocal = (address: string, family: number): boolean => {
   return embedded !== undefined && isLocal(embedded, 4);
 };
 
+export function isPublicIpAddress(address: string): boolean {
+  const family = NodeNet.isIP(address);
+  return family !== 0 && !address.includes("%") && !isLocal(address, family);
+}
+
 // Connect only to the returned addresses to prevent DNS rebinding.
 export const publicAddresses = async (host: string) => {
   const addresses = NodeNet.isIP(host)
     ? [{ address: host, family: NodeNet.isIP(host) }]
     : await NodeDnsPromises.lookup(host, { all: true, verbatim: true }).catch(() => []);
   if (addresses.length === 0) return undefined;
-  const local = addresses.some(({ address, family }) => isLocal(address, family));
+  const local = addresses.some(
+    ({ address, family }) => NodeNet.isIP(address) !== family || !isPublicIpAddress(address),
+  );
   return local ? undefined : addresses;
 };
+
+type Addresses = NonNullable<Awaited<ReturnType<typeof publicAddresses>>>;
+
+export const pinnedLookup =
+  (addresses: Addresses): NodeNet.LookupFunction =>
+  (_hostname, options, callback) =>
+    options.all
+      ? callback(null, addresses)
+      : callback(null, addresses[0]!.address, addresses[0]!.family);
+
+// The OS resolver cannot be cancelled, so stop waiting for it on abort.
+export const checkedAddresses = (host: string, signal?: AbortSignal | null) =>
+  new Promise<Addresses>((resolve, reject) => {
+    const abort = () => reject(signal?.reason);
+    if (signal?.aborted) return abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    publicAddresses(host.replace(/^\[|\]$/g, ""))
+      .then(
+        (addresses) =>
+          addresses
+            ? resolve(addresses)
+            : reject(new Error("Only public websites can be checked.")),
+        reject,
+      )
+      .finally(() => signal?.removeEventListener("abort", abort));
+  });

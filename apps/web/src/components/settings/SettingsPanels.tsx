@@ -1,6 +1,7 @@
 import { PRODUCT_NAME } from "@amicited/identity";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
+import { WorkerSettingsSection } from "~/amicited/workers/WorkerSettings";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { CheckIcon } from "lucide-react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -761,6 +762,7 @@ export function GeneralSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <WorkerSettingsSection />
       <SettingsSection id="notifications" title="Notifications">
         <NotificationSettings />
         <SettingsRow

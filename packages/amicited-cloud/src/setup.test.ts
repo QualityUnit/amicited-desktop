@@ -83,8 +83,13 @@ it("pages and searches a workspace's domains on the server", () => {
   const websites = Array.from({ length: 12 }, (_, i) => ({
     workspaceId: "one",
     hostname: `site${i}.example`,
-    ...(i === 11 ? { brand: "Acme" } : {}),
+    ...(i === 11 ? { brand: "Acme", domainId: "linked" } : {}),
   }));
+  const pinned = pageCloudWebsites(websites, { preferredDomainId: "linked" });
+  expect(pinned.websites[0]).toEqual(websites[11]);
+  expect(pageCloudWebsites(websites, { preferredDomainId: "linked", offset: 10 }).websites).toEqual(
+    websites.slice(9, 11),
+  );
   const first = pageCloudWebsites(websites);
   expect(first.websites.map((w) => w.hostname)).toEqual(
     websites.slice(0, 10).map((w) => w.hostname),

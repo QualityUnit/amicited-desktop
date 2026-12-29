@@ -1,37 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off - fetch cannot pin a connection to checked addresses.
 import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
-import type * as NodeNet from "node:net";
 import * as NodeStream from "node:stream";
 import * as NodeZlib from "node:zlib";
 
-import { publicAddresses } from "./publicAddress.ts";
-
-type Addresses = NonNullable<Awaited<ReturnType<typeof publicAddresses>>>;
-
-export const pinnedLookup =
-  (addresses: Addresses): NodeNet.LookupFunction =>
-  (_hostname, options, callback) =>
-    options.all
-      ? callback(null, addresses)
-      : callback(null, addresses[0]!.address, addresses[0]!.family);
-
-// The OS resolver cannot be cancelled, so stop waiting for it on abort.
-export const checkedAddresses = (host: string, signal?: AbortSignal | null) =>
-  new Promise<Addresses>((resolve, reject) => {
-    const abort = () => reject(signal?.reason);
-    if (signal?.aborted) return abort();
-    signal?.addEventListener("abort", abort, { once: true });
-    publicAddresses(host.replace(/^\[|\]$/g, ""))
-      .then(
-        (addresses) =>
-          addresses
-            ? resolve(addresses)
-            : reject(new Error("Only public websites can be checked.")),
-        reject,
-      )
-      .finally(() => signal?.removeEventListener("abort", abort));
-  });
+import { checkedAddresses, pinnedLookup } from "./publicAddress.ts";
 
 const MAX_REDIRECTS = 5;
 const DECODERS: Record<string, () => NodeStream.Transform> = {

@@ -14,6 +14,7 @@ import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as ChatIndexRouteImport } from './routes/_chat.index'
+import { Route as ChatAdLibraryRouteImport } from './routes/_chat.ad-library'
 import { Route as ChatAgentsRouteImport } from './routes/_chat.agents'
 import { Route as ChatHomeRouteImport } from './routes/_chat.home'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
@@ -25,6 +26,7 @@ import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatTasksRouteImport } from './routes/_chat.tasks'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
 import { Route as ChatVisibilityRouteImport } from './routes/_chat.visibility'
+import { Route as ChatWorkersRouteImport } from './routes/_chat.workers'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 import { Route as ChatAgentsAgentIdRouteImport } from './routes/_chat.agents_.$agentId'
@@ -83,6 +85,11 @@ const ChatIndexRoute = ChatIndexRouteImport.update({
   path: '/',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatAdLibraryRoute = ChatAdLibraryRouteImport.update({
+  id: '/ad-library',
+  path: '/ad-library',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatAgentsRoute = ChatAgentsRouteImport.update({
   id: '/agents',
   path: '/agents',
@@ -136,6 +143,11 @@ const ChatUsageRoute = ChatUsageRouteImport.update({
 const ChatVisibilityRoute = ChatVisibilityRouteImport.update({
   id: '/visibility',
   path: '/visibility',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatWorkersRoute = ChatWorkersRouteImport.update({
+  id: '/workers',
+  path: '/workers',
   getParentRoute: () => ChatRoute,
 } as any)
 const ProjectsProjectKeyRoute = ProjectsProjectKeyRouteImport.update({
@@ -315,6 +327,7 @@ export interface FileRoutesByFullPath {
   '/connect-agent': typeof ConnectAgentRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/ad-library': typeof ChatAdLibraryRoute
   '/agents': typeof ChatAgentsRoute
   '/home': typeof ChatHomeRoute
   '/issues': typeof ChatIssuesRoute
@@ -326,6 +339,7 @@ export interface FileRoutesByFullPath {
   '/tasks': typeof ChatTasksRoute
   '/usage': typeof ChatUsageRoute
   '/visibility': typeof ChatVisibilityRoute
+  '/workers': typeof ChatWorkersRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/agents/$agentId': typeof ChatAgentsAgentIdRoute
@@ -364,6 +378,7 @@ export interface FileRoutesByTo {
   '/connect-agent': typeof ConnectAgentRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/ad-library': typeof ChatAdLibraryRoute
   '/agents': typeof ChatAgentsRoute
   '/home': typeof ChatHomeRoute
   '/issues': typeof ChatIssuesRoute
@@ -375,6 +390,7 @@ export interface FileRoutesByTo {
   '/tasks': typeof ChatTasksRoute
   '/usage': typeof ChatUsageRoute
   '/visibility': typeof ChatVisibilityRoute
+  '/workers': typeof ChatWorkersRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
@@ -416,6 +432,7 @@ export interface FileRoutesById {
   '/connect-agent': typeof ConnectAgentRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/_chat/ad-library': typeof ChatAdLibraryRoute
   '/_chat/agents': typeof ChatAgentsRoute
   '/_chat/home': typeof ChatHomeRoute
   '/_chat/issues': typeof ChatIssuesRoute
@@ -427,6 +444,7 @@ export interface FileRoutesById {
   '/_chat/tasks': typeof ChatTasksRoute
   '/_chat/usage': typeof ChatUsageRoute
   '/_chat/visibility': typeof ChatVisibilityRoute
+  '/_chat/workers': typeof ChatWorkersRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
@@ -469,6 +487,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/pair'
     | '/welcome'
+    | '/ad-library'
     | '/agents'
     | '/home'
     | '/issues'
@@ -480,6 +499,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/usage'
     | '/visibility'
+    | '/workers'
     | '/projects/$projectKey'
     | '/$environmentId/$threadId'
     | '/agents/$agentId'
@@ -518,6 +538,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/pair'
     | '/welcome'
+    | '/ad-library'
     | '/agents'
     | '/home'
     | '/issues'
@@ -529,6 +550,7 @@ export interface FileRouteTypes {
     | '/tasks'
     | '/usage'
     | '/visibility'
+    | '/workers'
     | '/projects/$projectKey'
     | '/'
     | '/$environmentId/$threadId'
@@ -569,6 +591,7 @@ export interface FileRouteTypes {
     | '/connect-agent'
     | '/pair'
     | '/welcome'
+    | '/_chat/ad-library'
     | '/_chat/agents'
     | '/_chat/home'
     | '/_chat/issues'
@@ -580,6 +603,7 @@ export interface FileRouteTypes {
     | '/_chat/tasks'
     | '/_chat/usage'
     | '/_chat/visibility'
+    | '/_chat/workers'
     | '/projects/$projectKey'
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
@@ -662,6 +686,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatIndexRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/ad-library': {
+      id: '/_chat/ad-library'
+      path: '/ad-library'
+      fullPath: '/ad-library'
+      preLoaderRoute: typeof ChatAdLibraryRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/agents': {
       id: '/_chat/agents'
       path: '/agents'
@@ -737,6 +768,13 @@ declare module '@tanstack/react-router' {
       path: '/visibility'
       fullPath: '/visibility'
       preLoaderRoute: typeof ChatVisibilityRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/workers': {
+      id: '/_chat/workers'
+      path: '/workers'
+      fullPath: '/workers'
+      preLoaderRoute: typeof ChatWorkersRouteImport
       parentRoute: typeof ChatRoute
     }
     '/projects/$projectKey': {
@@ -1040,6 +1078,7 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
 )
 
 interface ChatRouteChildren {
+  ChatAdLibraryRoute: typeof ChatAdLibraryRoute
   ChatAgentsRoute: typeof ChatAgentsRoute
   ChatHomeRoute: typeof ChatHomeRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
@@ -1051,6 +1090,7 @@ interface ChatRouteChildren {
   ChatTasksRoute: typeof ChatTasksRoute
   ChatUsageRoute: typeof ChatUsageRoute
   ChatVisibilityRoute: typeof ChatVisibilityRoute
+  ChatWorkersRoute: typeof ChatWorkersRoute
   ChatIndexRoute: typeof ChatIndexRoute
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
   ChatAgentsAgentIdRoute: typeof ChatAgentsAgentIdRoute
@@ -1058,6 +1098,7 @@ interface ChatRouteChildren {
 }
 
 const ChatRouteChildren: ChatRouteChildren = {
+  ChatAdLibraryRoute: ChatAdLibraryRoute,
   ChatAgentsRoute: ChatAgentsRoute,
   ChatHomeRoute: ChatHomeRoute,
   ChatIssuesRoute: ChatIssuesRoute,
@@ -1069,6 +1110,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatTasksRoute: ChatTasksRoute,
   ChatUsageRoute: ChatUsageRoute,
   ChatVisibilityRoute: ChatVisibilityRoute,
+  ChatWorkersRoute: ChatWorkersRoute,
   ChatIndexRoute: ChatIndexRoute,
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,
   ChatAgentsAgentIdRoute: ChatAgentsAgentIdRoute,

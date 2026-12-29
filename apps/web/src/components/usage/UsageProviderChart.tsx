@@ -141,7 +141,8 @@ function smoothCurve(points: readonly Point[]): readonly CurveSegment[] {
   return segments;
 }
 
-function curvePath(segments: readonly CurveSegment[]): string {
+export function usageLinePath(points: readonly Point[]): string {
+  const segments = smoothCurve(points);
   const first = segments[0];
   if (first === undefined) return "";
   let path = `M${first.from.x.toFixed(2)},${first.from.y.toFixed(2)}`;
@@ -201,13 +202,11 @@ function buildChart(
   const stepX = periods.length < 2 ? 0 : VIEW_WIDTH / (periods.length - 1);
   const paths = providers.map((provider) => {
     const slot = PROVIDER_ORDER.indexOf(provider);
-    const line = curvePath(
-      smoothCurve(
-        columns.map((column, periodIndex) => ({
-          x: periodIndex * stepX,
-          y: valueToY(column.bands[slot]?.value ?? 0, scale.max),
-        })),
-      ),
+    const line = usageLinePath(
+      columns.map((column, periodIndex) => ({
+        x: periodIndex * stepX,
+        y: valueToY(column.bands[slot]?.value ?? 0, scale.max),
+      })),
     );
     return {
       provider,
