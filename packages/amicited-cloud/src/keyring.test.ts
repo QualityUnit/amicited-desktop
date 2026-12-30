@@ -40,4 +40,9 @@ it("calls a locked keyring one at a time, caches reads and times callers out", a
   await secrets("account").clear();
   expect(await secrets("account").read()).toBeUndefined();
   expect(gets).toBe(1);
+  const member = secrets("member", { cache: false });
+  await member.write("consented");
+  expect(await member.read()).toBe("consented");
+  store.delete("member");
+  expect(await member.read()).toBeUndefined();
 });

@@ -83,7 +83,7 @@ import {
 import type { TraitsSelectionInput } from "./components/chat/TraitsPicker";
 import { Link, Navigate } from "@tanstack/react-router";
 /* oxlint-disable shadcn/no-unknown-classes -- Marketing classes are supplied by @amicited/ui-marketing, independent of the upstream Tailwind theme. */
-import { ConnectionsHub } from "./amicited/amicitedConnections";
+import { ConnectionsHub } from "./amicited/ConnectionsHub";
 
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { ConnectedAgentsStep } from "./components/onboarding/WelcomeWizard";

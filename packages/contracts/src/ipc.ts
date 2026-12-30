@@ -896,6 +896,9 @@ export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
 export interface DesktopBridge {
+  linkedInProfile?: (
+    command: import("@amicited/cloud-client/linkedin").LinkedInProfileCommand,
+  ) => Promise<boolean>;
   getAppBranding: () => DesktopAppBranding | null;
   getPathForFile: (file: File) => string;
   getClientPlatform: () => string;

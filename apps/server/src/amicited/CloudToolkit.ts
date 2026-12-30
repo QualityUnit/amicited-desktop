@@ -1,5 +1,11 @@
 import { Connections } from "./Connections.ts";
 import { ConnectionId } from "@amicited/cloud-client/connectionsRpc";
+import {
+  acceptsDirectoryArguments,
+  isDirectoryTool,
+} from "@amicited/cloud-client/linkedinDirectory";
+import { activePublishingWorkspace } from "./linkedin/Directory.ts";
+import { Publishing } from "./linkedin/Publishing.ts";
 import { jsonToolResult } from "./toolResult.ts";
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -17,6 +23,7 @@ const shared = {
   dependencies: [
     ThreadManagement.ThreadManagementService,
     AmicitedCloud,
+    Publishing,
     Connections,
     McpInvocationContext.McpInvocationContext,
   ],
@@ -25,7 +32,7 @@ export const CloudToolkit = Toolkit.make(
   Tool.make("amicited_connection", {
     ...shared,
     description:
-      "Check browser connection status or show a sign-in card in chat. Never signs in or posts automatically. Gemini and AI Overviews share a Google sign-in. AI Mode is cloud-only. LinkedIn is coming soon and posting will require approval.",
+      "Check browser connections or show a sign-in card. Gemini and AI Overviews share Google. AI Mode is cloud-only. For LinkedIn use amicited_linkedin_list_accounts. Never request credentials.",
     parameters: Schema.Struct({
       action: Schema.Literals(["status", "request"]),
       connectionId: ConnectionId,
@@ -51,14 +58,39 @@ export const CloudToolkit = Toolkit.make(
     }),
   }),
 );
+const scopedClient = Effect.fn("AmicitedCloud.scopedClient")(function* (
+  projectId: string | undefined,
+  mode: "directory" | "project" | "discovery",
+) {
+  const root = yield* AmicitedCloud;
+  return yield* Effect.tryPromise({
+    try: async () => {
+      const localDiscovery =
+        mode === "discovery" &&
+        projectId &&
+        root.account &&
+        (await root.projects?.scoped())?.some((p) => p.projectId === projectId && p.workspaceId);
+      if (mode === "directory" || localDiscovery) {
+        if (!root.account || !projectId) throw new Error("Missing workspace");
+        const scope = await activePublishingWorkspace(root.account, root, projectId);
+        return root.account.client(scope.id);
+      }
+      await root.domains?.list();
+      return root.forProject(projectId);
+    },
+    catch: () =>
+      new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: "Select the signed-in workspace for this project before using its Cloud tools.",
+      }),
+  });
+});
 const call = Effect.fn("AmicitedCloud.proxy")(function* (
   tool: string,
   args: Record<string, unknown>,
 ) {
   const caller = yield* readCaller();
-  const root = yield* AmicitedCloud;
-  yield* Effect.promise(() => root.domains?.list() ?? Promise.resolve([]));
-  const cloud = root.forProject(caller.caller?.projectId);
+  const cloud = yield* scopedClient(caller.caller?.projectId, "discovery");
   const result = yield* Effect.tryPromise({
     try: () => cloud.call(tool, args),
     catch: () =>
@@ -76,9 +108,16 @@ const guardedCall = Effect.fn("AmicitedCloud.guardedCall")(function* (params: {
 }) {
   const caller = yield* readCaller();
   yield* assertLiveCaller(caller);
+  if (!acceptsDirectoryArguments(params.tool, params.arguments))
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "LinkedIn directory tools only accept the documented IDs and settings.",
+    });
   const root = yield* AmicitedCloud;
-  yield* Effect.promise(() => root.domains?.list() ?? Promise.resolve([]));
-  const cloud = root.forProject(caller.caller?.projectId);
+  const cloud = yield* scopedClient(
+    caller.caller?.projectId,
+    isDirectoryTool(params.tool) ? "directory" : "project",
+  );
   if (!caller.scope.thread)
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
@@ -86,6 +125,9 @@ const guardedCall = Effect.fn("AmicitedCloud.guardedCall")(function* (params: {
     });
   if (caller.caller?.projectId)
     root.domains?.bindThread(caller.caller.projectId, caller.scope.thread.threadId);
+  const projectId = caller.caller?.projectId;
+  const run = Effect.runPromiseWith(yield* Effect.context<never>());
+  const publishing = isDirectoryTool(params.tool) && projectId ? yield* Publishing : undefined;
   const result = yield* Effect.tryPromise({
     try: async (signal) => {
       const policy = await cloud.toolPolicy(params.tool);
@@ -106,6 +148,19 @@ const guardedCall = Effect.fn("AmicitedCloud.guardedCall")(function* (params: {
         params.arguments,
         signal,
         caller.limits.runtimeMode,
+        publishing && projectId
+          ? (id) =>
+              run(
+                publishing.display(
+                  projectId,
+                  id,
+                  typeof params.arguments.expected_revision === "number"
+                    ? params.arguments.expected_revision
+                    : undefined,
+                ),
+                { signal },
+              )
+          : undefined,
       );
     },
     catch: () =>

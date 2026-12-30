@@ -1,6 +1,8 @@
 import { Connections } from "./Connections.ts";
 import { BrowserConnections } from "@amicited/cloud-client/connections";
 import { CloudClient } from "@amicited/cloud-client";
+import { AccountConnections } from "@amicited/cloud-client/account";
+import { LocalProjects } from "@amicited/cloud-client/projects";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -9,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { AmicitedCloud } from "./Cloud.ts";
 import { CloudToolkit, layer } from "./CloudToolkit.ts";
+import { Publishing } from "./linkedin/Publishing.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -39,6 +42,7 @@ it.effect("proxies reads while refusing writes from a read-only client", () =>
       return { content: [{ type: "text", text: "workspace data" }] };
     };
     const dependencies = Layer.mergeAll(
+      Layer.mock(Publishing)({}),
       Layer.succeed(Connections, {
         engine: new BrowserConnections({
           open: async () => {
@@ -128,6 +132,7 @@ it.effect("encodes cloud data, refusals and unreadable results at the MCP bounda
       openExternal: async () => {},
     });
     const dependencies = Layer.mergeAll(
+      Layer.mock(Publishing)({}),
       Layer.succeed(Connections, {
         engine: new BrowserConnections({
           open: async () => {
@@ -237,6 +242,44 @@ it.effect("encodes cloud data, refusals and unreadable results at the MCP bounda
         }
       }
     }
+    const workspaceId = "ec5cd81a-6204-42ed-9bcb-21adbfaf567a";
+    let active = workspaceId;
+    const unavailable = async (): Promise<never> => {
+      throw new Error("Unassigned website");
+    };
+    cloud.forProject = () => {
+      throw new Error("Project has no website");
+    };
+    cloud.projects = new LocalProjects({
+      read: async () => [{ projectId: "project:mcp-test", workspaceId, folder: null }],
+      write: unavailable,
+    });
+    cloud.account = new AccountConnections({
+      read: async () => ({ workspaces: [] }),
+      write: unavailable,
+      secrets: () => ({ read: unavailable, write: unavailable, clear: unavailable }),
+      domains: () => undefined,
+      openExternal: unavailable,
+      userinfo: unavailable,
+      client: () => cloud,
+    });
+    cloud.account.workerWorkspace = async () => ({ id: active, email: "admin@example.test" });
+    let reads = 0;
+    cloud.requestCall = async () => {
+      reads++;
+      return { content: [], structuredContent: { items: [] } };
+    };
+    const directory = (args: Record<string, string>) =>
+      toolkit
+        .handle("amicited_cloud_call", { tool: "linkedin_accounts_list", arguments: args })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    expect((yield* directory({})).at(-1)?.result).toMatchObject({
+      result: { structuredContent: { items: [] } },
+    });
+    expect((yield* directory({ access_token: "private" })).at(-1)?.isFailure).toBe(true);
+    active = "a9450345-995c-4c93-b9cd-29f0c537a17f";
+    expect((yield* directory({})).at(-1)?.isFailure).toBe(true);
+    expect(reads).toBe(1);
   }),
 );
 
@@ -267,6 +310,7 @@ it.effect("honors the audit thread’s access mode for cloud calls", () =>
       }
     });
     const dependencies = Layer.mergeAll(
+      Layer.mock(Publishing)({}),
       Layer.mock(Connections)({
         engine: new BrowserConnections({
           open: async () => {

@@ -1,6 +1,7 @@
 import { Workers } from "./amicited/workers/Workers.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as AmicitedTracking from "./amicited/Tracking.ts";
+import { Publishing } from "./amicited/linkedin/Publishing.ts";
 import * as AmicitedConnections from "./amicited/Connections.ts";
 import { detectSitePlatform, inspectSiteFiles } from "@amicited/cloud-client/siteFiles";
 import { configureDomain } from "./amicited/ConfigureDomain.ts";
@@ -1957,6 +1958,7 @@ export const layerWsRpc = (
       const connections = yield* AmicitedConnections.Connections;
       const workers = yield* Workers;
       const tracking = yield* AmicitedTracking.Tracking;
+      const publishing = yield* Publishing;
       const cloud = yield* AmicitedCloud.AmicitedCloud;
       const adLibrary = new AdLibraryClient(
         (yield* AmicitedCloud.flowhuntOverride()) || "https://api.flowhunt.io",
@@ -1986,6 +1988,12 @@ export const layerWsRpc = (
         Effect.provide(MarketingToolsLive.layer),
       );
       const handlers = ServerWsRpcGroup.of({
+        "amicited.linkedin.manage": ({ workspace_id, command }) =>
+          publishing.manage(workspace_id, command),
+        "amicited.linkedin.asset": ({ workspace_id, asset_id }) =>
+          publishing.asset(workspace_id, asset_id),
+        "amicited.linkedin.subscribe": ({ workspace_id, with_members }) =>
+          publishing.changes(workspace_id, with_members),
         "amicited.tracking.detail": ({ runId, threadId }) =>
           tracking.detail(runId ?? threadId ?? ""),
         "amicited.tracking.subscribe": () => tracking.subscribe(),

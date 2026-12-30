@@ -53,8 +53,10 @@ const decodeDomains = Schema.decodeUnknownSync(Schema.Array(DomainRecord));
 const decodeProjects = Schema.decodeUnknownSync(Schema.Array(LocalProjectRecord));
 
 // Release builds ignore these: whoever can set the app's environment would receive its tokens.
-const devOverride = (name: string, channel: ReleaseChannel = ServerConfig.telemetryChannel) =>
-  channel === "dev" ? Config.String(name).pipe(Config.withDefault("")) : Config.succeed("");
+export const devOverride = (
+  name: string,
+  channel: ReleaseChannel = ServerConfig.telemetryChannel,
+) => (channel === "dev" ? Config.String(name).pipe(Config.withDefault("")) : Config.succeed(""));
 
 /** Another FlowHunt, such as a local one, for development; empty in release builds. */
 export const flowhuntOverride = (channel: ReleaseChannel = ServerConfig.telemetryChannel) =>
@@ -140,6 +142,7 @@ export const layer = Layer.effect(
       getConfirmations,
       openExternal,
     });
+    cloud.linkedInVault = (id) => keyring(`${account}:linkedin:${id}`, { cache: false });
     const run = Effect.runPromiseWith(context);
     const setupPath = () =>
       `${config.stateDir}/amicited-setup-${encodeURIComponent(cloud.account?.currentId() ?? "signed-out")}.json`;

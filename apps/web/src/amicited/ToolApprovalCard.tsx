@@ -1,4 +1,6 @@
 import { SignalMark } from "@amicited/ui-marketing";
+import type { LinkedInDisplay } from "@amicited/cloud-client/linkedinDirectory";
+import { MemberAvatar } from "./linkedin/MemberAvatar";
 import { Check, ChevronDown, ChevronRight, Lock } from "lucide-react";
 import { Fragment, useRef, useState } from "react";
 import { Button } from "../components/ui/button";
@@ -16,6 +18,7 @@ import {
 export type ToolApprovalChoice = "accept" | "acceptForSession" | "acceptAlways" | "decline";
 
 export type ToolApprovalPresentation = {
+  linkedin?: LinkedInDisplay;
   app: string;
   title: string;
   subtitle: string;
@@ -128,7 +131,14 @@ export function ToolApprovalCard({
       }}
     >
       <header className="flex items-start gap-2.75 px-3.5 pt-3.25 pb-3">
-        <AppTile app={app} amicited={amicited} />
+        {presentation.linkedin ? (
+          <MemberAvatar
+            name={presentation.linkedin.display_name}
+            photo={presentation.linkedin.avatar_base64}
+          />
+        ) : (
+          <AppTile app={app} amicited={amicited} />
+        )}
         <div className="min-w-0 wrap-anywhere">
           <h3 className="text-sm leading-4.5 font-medium">{title}</h3>
           <div className="mt-px text-body leading-4.25 text-muted-foreground">
@@ -146,22 +156,26 @@ export function ToolApprovalCard({
           ))}
         </dl>
       )}
-      <div className="ms-[49px] me-3.5 text-body">
-        <Collapsible>
-          <CollapsibleTrigger className="group flex h-6 items-center gap-1 text-muted-foreground">
-            <ChevronRight aria-hidden className="size-[13px] group-data-open:rotate-90" />
-            Details
-          </CollapsibleTrigger>
-          <CollapsiblePanel animate={false}>
-            {presentation.consequenceDetail && (
-              <p className="mb-1 text-xs text-muted-foreground">{presentation.consequenceDetail}</p>
-            )}
-            <pre className="max-h-40 overflow-auto rounded-md bg-muted p-2 text-xs break-all whitespace-pre-wrap select-text">
-              {JSON.stringify(args, null, 2)}
-            </pre>
-          </CollapsiblePanel>
-        </Collapsible>
-      </div>
+      {(presentation.consequenceDetail || Object.keys(args).length > 0) && (
+        <div className="ms-[49px] me-3.5 text-body">
+          <Collapsible>
+            <CollapsibleTrigger className="group flex h-6 items-center gap-1 text-muted-foreground">
+              <ChevronRight aria-hidden className="size-[13px] group-data-open:rotate-90" />
+              Details
+            </CollapsibleTrigger>
+            <CollapsiblePanel animate={false}>
+              {presentation.consequenceDetail && (
+                <p className="mb-1 text-xs text-muted-foreground">
+                  {presentation.consequenceDetail}
+                </p>
+              )}
+              <pre className="max-h-40 overflow-auto rounded-md bg-muted p-2 text-xs break-all whitespace-pre-wrap select-text">
+                {JSON.stringify(args, null, 2)}
+              </pre>
+            </CollapsiblePanel>
+          </Collapsible>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-end gap-2 px-3 pt-2.5 pb-3">
         {oneTimeAction && (
           <span className="ms-[41px] me-auto flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -253,7 +267,15 @@ export function AllowedToolApprovalRow({ result }: { result: AllowedToolApproval
   const always = undo === "done" ? undefined : result.always;
   return (
     <aside className="my-2 flex min-h-11 w-full max-w-[560px] flex-wrap items-center gap-2.5 rounded-xl border border-border bg-card py-1 pe-2 ps-3 text-sm">
-      <AppTile app={app} amicited={amicited} compact />
+      {result.presentation.linkedin ? (
+        <MemberAvatar
+          size="compact"
+          name={result.presentation.linkedin.display_name}
+          photo={result.presentation.linkedin.avatar_base64}
+        />
+      ) : (
+        <AppTile app={app} amicited={amicited} compact />
+      )}
       <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
       <div className="ms-auto flex items-center gap-1.5 text-body text-muted-foreground">
         <span className="flex items-center gap-1 text-success-foreground">

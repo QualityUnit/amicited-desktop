@@ -33,6 +33,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   "amicited.connections.finish": AuthSettingsWriteScope,
   "amicited.connections.disconnect": AuthSettingsWriteScope,
   "amicited.connections.useBrowser": AuthSettingsWriteScope,
+  "amicited.linkedin.manage": AuthSettingsWriteScope,
+  "amicited.linkedin.asset": AuthSettingsWriteScope,
   "amicited.connections.verify": AuthSettingsWriteScope,
   "amicited.connections.stopVerify": AuthSettingsWriteScope,
   "amicited.account.reopenSignIn": AuthSettingsWriteScope,

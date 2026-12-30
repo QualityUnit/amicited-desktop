@@ -423,6 +423,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     workspaceMode === "marketer" &&
     (marketingItem?.toolName?.toLowerCase().includes("marketing_tools_run") ||
       workEntry.label.toLowerCase().includes("marketing_tools_run") ||
+      marketingItem?.toolName?.toLowerCase().includes("amicited_linkedin_") ||
+      workEntry.label.toLowerCase().includes("amicited_linkedin_") ||
       marketingItem?.toolName?.toLowerCase().includes("amicited_cloud_") ||
       workEntry.label.toLowerCase().includes("amicited_cloud_"))
   ) {

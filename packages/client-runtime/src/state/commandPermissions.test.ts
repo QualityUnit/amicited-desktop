@@ -165,6 +165,8 @@ describe("command permissions", () => {
     "amicited.connections.disconnect",
     "amicited.connections.check",
     "amicited.connections.useBrowser",
+    "amicited.linkedin.manage",
+    "amicited.linkedin.asset",
     "amicited.connections.verify",
     "amicited.connections.stopVerify",
     "amicited.account.addWorkspace",

@@ -907,6 +907,12 @@ on the changed line only.
 - `server.ts`: shares that connections service between runtime RPC and MCP. `amicited/CloudToolkit.ts` adds the connection status/request tool; its fixtures and advertised-tool budget account for it.
 - `marketing.tsx`, the marketing settings route and `CommandPalette.tsx`: open Connections. `chat/MessagesTimeline.tsx`: mounts pending connection cards through the AmICited RPC adapter.
 
+## LinkedIn publishing
+
+- The existing cloud RPC, authorization, command permissions and subscription hooks carry `amicited.linkedin.*`. `server.ts` shares one local schedule between those handlers, the background tasks and the tools registered in `McpHttpServer.ts`. The MCP tool budget and the evaluation harness include the same tools.
+- `packages/contracts/src/ipc.ts`, the desktop IPC registry and preload expose the member window commands. Each member has a distinct persistent Electron session. Keep those windows outside preview automation and the shared connections profile.
+- The existing Connections page and chat card open the publishing panel. Chat requests member names and thumbnails through the protected subscription only while showing LinkedIn activity. Agent results carry internal account references and omit photos. The account gate closes windows when the workspace changes and processes pending session removals even when the panel is closed.
+
 ## Local visibility tracking
 
 - Existing marketing RPC authorization, instrumentation, subscription and permission extension points carry `amicited.tracking.*`.

@@ -1,4 +1,5 @@
 import { Tracking } from "../amicited/Tracking.ts";
+import { Publishing } from "../amicited/linkedin/Publishing.ts";
 import { BrowserConnections } from "@amicited/cloud-client/connections";
 import { Connections } from "../amicited/Connections.ts";
 import { TerminalManager } from "../terminal/Manager.ts";
@@ -65,6 +66,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(AmicitedAgents)({}),
   Layer.mock(AmicitedIssues)({}),
   Layer.mock(Tracking)({}),
+  Layer.mock(Publishing)({}),
   Layer.mock(AssetSigner)({}),
   Layer.mock(DeviceService)({}),
   Layer.mock(DocumentText)({}),

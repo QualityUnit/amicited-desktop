@@ -185,6 +185,7 @@ it.each([
   ["update_domain", "Confirm"],
   ["delete_domain", "Delete"],
   ["delete_prompts", "Delete"],
+  ["linkedin_accounts_remove", "Delete"],
   ["update_prompts", "Confirm"],
   ["platform_delete_domain_connection", "Delete"],
 ] as const)("requires a one-time decision for %s with the right action", async (tool, label) => {
@@ -196,8 +197,13 @@ it.each([
       tool,
       free: false,
       readOnly: false,
-      arguments: { domain_id: "site" },
-      title: tool,
+      ...(tool === "linkedin_accounts_remove"
+        ? {
+            arguments: { account_id: "hidden-account-id", expected_revision: 1 },
+            linkedin: { display_name: "Sam Lee", avatar_base64: null },
+            title: "Remove Sam Lee from LinkedIn accounts",
+          }
+        : { arguments: { domain_id: "site" }, title: tool }),
       consequence: "Changes your workspace.",
       family: "deletes",
       summaryArguments: tool.endsWith("_prompts") ? { prompts: ["a", "b"] } : {},
@@ -214,6 +220,11 @@ it.each([
   await expect
     .element(screen.getByRole("button", { name: "More approval options" }))
     .not.toBeInTheDocument();
+  if (tool === "linkedin_accounts_remove") {
+    await expect.element(screen.getByRole("img", { name: "Sam Lee" })).toHaveTextContent("SL");
+    expect(screen.container.textContent).not.toContain("hidden-account-id");
+    await expect.element(screen.getByRole("button", { name: "Details" })).not.toBeInTheDocument();
+  }
   if (tool.endsWith("_prompts")) {
     await expect
       .element(

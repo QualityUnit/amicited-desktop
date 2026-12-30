@@ -1,5 +1,6 @@
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { Tracking } from "./amicited/Tracking.ts";
+import { Publishing } from "./amicited/linkedin/Publishing.ts";
 import { Workers } from "./amicited/workers/Workers.ts";
 import { BrowserConnections } from "@amicited/cloud-client/connections";
 import { Connections } from "./amicited/Connections.ts";
@@ -614,6 +615,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(AmicitedAgents)({}),
   Layer.mock(AmicitedIssues)({}),
   Layer.mock(Tracking)({}),
+  Layer.mock(Publishing)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
   Layer.mock(WorkspacePaths.WorkspacePaths)({}),
   Layer.mock(TraceDiagnostics.TraceDiagnostics)({}),

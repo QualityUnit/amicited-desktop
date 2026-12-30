@@ -52,6 +52,7 @@ export type EnvironmentSubscriptionRpcTag =
   | "amicited.workers.subscribe"
   | "amicited.mcp.subscribe"
   | "amicited.connections.subscribe"
+  | "amicited.linkedin.subscribe"
   | "amicited.tracking.subscribe"
   | "amicited.account.subscribe"
   | "amicited.cloud.subscribeApprovals"

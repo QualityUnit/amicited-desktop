@@ -1660,36 +1660,6 @@ button.am-cms-tile:focus-visible {
   }
 }
 
-.am-connections {
-  font-size: 0.75rem;
-  line-height: 1.4;
-  padding-top: 20px;
-}
-.am-connections > p {
-  color: var(--muted-foreground);
-  margin-bottom: 16px;
-}
-.am-connections .am-card {
-  border: 0;
-  padding: 0;
-  margin: 14px 0;
-}
-.am-connections .am-card > h2 {
-  font-size: 0.75rem;
-  margin: 16px 0 6px;
-}
-.am-connections .am-card > div {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px 12px;
-}
-.am-connections .am-card strong {
-  font-weight: 500;
-}
-.am-connections .am-card > p {
-  margin: 6px 0;
-}
-
 .am-prompt-row > .am-brand-avatar {
   flex: 0 0 26px;
 }

@@ -1,4 +1,10 @@
 import type { PendingCloudApproval } from "./rpc.ts";
+import {
+  acceptsDirectoryArguments,
+  directoryApproval,
+  type LinkedInDisplay,
+  isDirectoryTool,
+} from "./linkedinDirectory.ts";
 import type { DomainConnections } from "./domains.ts";
 import { isUsefulResult, marketingTarget } from "@amicited/tools-core";
 import * as NodeHttp from "node:http";
@@ -154,6 +160,7 @@ export function toolFailure(message: string, plan?: string) {
   };
 }
 export class CloudClient {
+  linkedInVault?: (localId: string) => SecretStorage;
   domains?: DomainConnections;
   /** The workspace's plan label; the account sets it for each workspace client. */
   plan?: () => string | undefined;
@@ -234,6 +241,7 @@ export class CloudClient {
       free: boolean;
       readOnly: boolean;
       family: PendingCloudApproval["family"];
+      linkedin?: LinkedInDisplay;
       arguments: Record<string, unknown>;
       resolve: (
         decision: "decline" | "accept" | "acceptForSession" | "timeout" | "cancelled",
@@ -254,9 +262,13 @@ export class CloudClient {
   pendingApprovals(): PendingCloudApproval[] {
     const own = [...this.approvals.entries()].map(([requestId, request]) => {
       const resources = this.resources.get(request.threadId);
-      const title = cloudAction(request.tool, request.arguments, request.readOnly, resources);
+      const directory = directoryApproval(request.tool, request.arguments, request.linkedin);
+      const title =
+        directory?.title ??
+        cloudAction(request.tool, request.arguments, request.readOnly, resources);
       const consequence =
-        request.tool === "activate_domain"
+        directory?.consequence ??
+        (request.tool === "activate_domain"
           ? "Switches the active domain for reports and new prompts in this workspace."
           : request.family === "platformConnections"
             ? "Adds or updates a platform connection. Switching to a different account or property can erase imported history."
@@ -266,7 +278,7 @@ export class CloudClient {
                 ? "Uses a few workspace credits. No paid plan needed; welcome credits cover new accounts."
                 : request.readOnly
                   ? "Uses workspace credits."
-                  : "Changes your workspace and uses workspace credits.";
+                  : "Changes your workspace and uses workspace credits.");
       const summaryArguments = { ...record(request.arguments.request ?? request.arguments) };
       for (const key of ["domain_id", "prompt_id"]) {
         const id = summaryArguments[key];
@@ -286,7 +298,8 @@ export class CloudClient {
         free: request.free,
         readOnly: request.readOnly,
         arguments: request.arguments,
-        summaryArguments,
+        summaryArguments: directory ? {} : summaryArguments,
+        ...(request.linkedin ? { linkedin: request.linkedin } : {}),
         message: `${title} with AmICited? ${consequence}`,
       };
     });
@@ -317,8 +330,11 @@ export class CloudClient {
       | "approval-required"
       | "auto"
       | "auto-accept-edits" = "approval-required",
+    resolveMember?: (accountId: string) => Promise<LinkedInDisplay>,
   ) {
     const generation = this.generation;
+    if (!acceptsDirectoryArguments(tool, args))
+      return toolFailure("Use only account configuration fields for LinkedIn directory requests.");
     if (
       !tool.startsWith("free_") &&
       this.current.state === "connected" &&
@@ -359,6 +375,11 @@ export class CloudClient {
         return this.approvalFailure("cancelled");
       if (confirmations[family] === "allow") return this.threadCall(threadId, tool, args);
     }
+    const linkedin =
+      isDirectoryTool(tool) && typeof args.account_id === "string"
+        ? await resolveMember?.(args.account_id)
+        : undefined;
+    if (signal?.aborted || generation !== this.generation) return this.approvalFailure("cancelled");
     const id = NodeCrypto.randomUUID();
     const decision = await new Promise<
       "decline" | "accept" | "acceptForSession" | "timeout" | "cancelled"
@@ -381,6 +402,7 @@ export class CloudClient {
         readOnly,
         family,
         arguments: args,
+        ...(linkedin ? { linkedin } : {}),
         resolve: finish,
       });
       signal?.addEventListener("abort", cancel, { once: true });
@@ -947,6 +969,8 @@ export class CloudClient {
     });
   }
   async call(name: string, args: Record<string, unknown> = {}) {
+    if (!acceptsDirectoryArguments(name, args))
+      return toolFailure("Use only account configuration fields for LinkedIn directory requests.");
     return this.serial(async () => {
       try {
         const credential = await this.credential();

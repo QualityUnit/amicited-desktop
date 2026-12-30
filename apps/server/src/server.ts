@@ -1,6 +1,9 @@
 import * as AmicitedBackgroundTasks from "./amicited/BackgroundTasks.ts";
 import * as AmicitedWorkers from "./amicited/workers/Workers.ts";
 import * as AmicitedTracking from "./amicited/Tracking.ts";
+import * as LinkedInPublishing from "./amicited/linkedin/Publishing.ts";
+import * as LinkedInDirectory from "./amicited/linkedin/Directory.ts";
+import * as LinkedInMember from "./amicited/linkedin/MemberApi.ts";
 import * as AmicitedConnections from "./amicited/Connections.ts";
 import * as AmicitedBrowserBridge from "./amicited/browser/BrowserBridge.ts";
 import * as AmicitedBrowserSessions from "./amicited/browser/BrowserSessions.ts";
@@ -760,6 +763,12 @@ const layerMakeServer = Layer.unwrap(
       ).pipe(Effect.asVoid),
     }).pipe(
       Layer.provideMerge(AmicitedBackgroundTasks.layer),
+      Layer.provideMerge(
+        LinkedInPublishing.layer.pipe(
+          Layer.provide(LinkedInDirectory.layer),
+          Layer.provide(LinkedInMember.layer.pipe(Layer.provide(ExternalLauncher.layer))),
+        ),
+      ),
       Layer.provideMerge(AmicitedWorkers.layer.pipe(Layer.provide(PreviewBrowser.layer))),
       Layer.provideMerge(AmicitedTracking.layer),
       Layer.provide(
