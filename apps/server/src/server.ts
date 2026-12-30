@@ -1,3 +1,4 @@
+import * as AmicitedBackgroundTasks from "./amicited/BackgroundTasks.ts";
 import * as AmicitedWorkers from "./amicited/workers/Workers.ts";
 import * as AmicitedTracking from "./amicited/Tracking.ts";
 import * as AmicitedConnections from "./amicited/Connections.ts";
@@ -692,7 +693,6 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
   Layer.provide(layerPullRequestService),
-  Layer.provide(AmicitedWorkers.layer),
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(layerConnectionsBrowser),
   Layer.provide(PreviewBrowser.layer),
@@ -759,7 +759,8 @@ const layerMakeServer = Layer.unwrap(
         { concurrency: "unbounded" },
       ).pipe(Effect.asVoid),
     }).pipe(
-      Layer.provideMerge(AmicitedTracking.layerWorker),
+      Layer.provideMerge(AmicitedBackgroundTasks.layer),
+      Layer.provideMerge(AmicitedWorkers.layer.pipe(Layer.provide(PreviewBrowser.layer))),
       Layer.provideMerge(AmicitedTracking.layer),
       Layer.provide(
         AmicitedIssues.layerSettlementWorker.pipe(Layer.provide(RuntimeLayer.layerEventSink)),

@@ -79,7 +79,9 @@ export const openGeminiSources = pageScript(
   "openGeminiSources",
   async (arg: { readonly openMs: number }): Promise<GeminiLink[][]> => {
     const w = globalThis as unknown as GeminiWindow;
-    const root = [...w.document.querySelectorAll("model-response")].at(-1);
+    const root = [
+      ...w.document.querySelectorAll('model-response, [data-test-id="model-response"]'),
+    ].at(-1);
     if (!root) return [];
     const cards = (scope: GeminiNode) =>
       [...scope.querySelectorAll("inline-source-card a[href]")].map((a) => ({
@@ -139,8 +141,10 @@ export const readGeminiAnswer = pageScript(
     const w = globalThis as unknown as GeminiWindow;
     const banner = w.document.querySelector('[data-test-id="inline-upgrade-banner-title"]');
     const notice = banner?.textContent?.trim() || null;
-    const root = [...w.document.querySelectorAll("model-response")].at(-1);
-    const panel = root?.querySelector("message-content .markdown") ?? null;
+    const root = [
+      ...w.document.querySelectorAll('model-response, [data-test-id="model-response"]'),
+    ].at(-1);
+    const panel = root?.querySelector("message-content .markdown, [data-model-response-turn-id]");
     if (!root || !panel) return { found: false, text: "", links: [], notice };
 
     const links: GeminiLink[] = [];
@@ -152,7 +156,7 @@ export const readGeminiAnswer = pageScript(
     const skipped =
       "sup, button, mat-icon, gem-icon, svg, img, script, style, .cdk-visually-hidden, " +
       "[hide-from-message-actions], .hide-from-message-actions, [only-show-to-message-actions], " +
-      ".code-block-decoration";
+      '.code-block-decoration, [data-testid="elicitation"], [data-testid="chat-thought-card"]';
     let chip = 0;
     let out = "";
     /** Where the current list item's text starts; a first paragraph joins its marker. */

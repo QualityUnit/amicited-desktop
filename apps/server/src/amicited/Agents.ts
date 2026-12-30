@@ -252,7 +252,7 @@ const make = Effect.gen(function* () {
                 input.modelSelection === undefined
                   ? (existing?.modelSelection ?? defaultModel)
                   : (input.modelSelection ?? defaultModel),
-              runtimeMode: "approval-required",
+              runtimeMode: existing?.runtimeMode ?? effective.defaultRuntimeMode,
               interactionMode: "default",
               workspaceStrategy: { type: "root" },
               threadMode: "new_thread",

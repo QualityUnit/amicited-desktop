@@ -16,8 +16,15 @@ import {
   type ProbeResult,
   type SiteId,
 } from "@amicited/visibility/sites";
+import { isSupportedEngine } from "./tracking.ts";
 
 export { classifyProbe, sites, type ProbeResult };
+export const cloudApps = [
+  { id: "google_ai_mode", label: "Google AI Mode" },
+  { id: "meta_muse", label: "Meta Muse" },
+  { id: "grok", label: "Grok" },
+  { id: "deepseek", label: "DeepSeek" },
+] as const;
 export const connectionCatalogue = [
   ...Object.values(sites).map((a) => ({
     id: a.id,
@@ -29,9 +36,8 @@ export const connectionCatalogue = [
         ? "Agents may post with your approval"
         : "Agents may ask your prompts and read the answers",
   })),
-  ...(["meta_muse", "grok", "deepseek"] as const).map((id) => ({
-    id,
-    label: { meta_muse: "Meta Muse", grok: "Grok", deepseek: "DeepSeek" }[id],
+  ...cloudApps.map((app) => ({
+    ...app,
     group: "cloud",
     availability: "locked",
     permissions: "Available with AmICited",
@@ -145,6 +151,8 @@ export class BrowserConnections {
       const { tabId: _tab, threadId: _thread, verifications, ...rest } = row;
       const kept: Verifications = {};
       for (const [engine, v] of Object.entries(verifications ?? {}) as [EngineId, Verification][]) {
+        if (!isSupportedEngine(engine) || (row.status === "connected" && v?.reason === "sign_in"))
+          continue;
         // A check that was running when the app stopped did not finish, and its tab is gone.
         const restored = v?.status === "running" ? stopped(v) : v;
         if (!restored) continue;
@@ -189,9 +197,18 @@ export class BrowserConnections {
     return this.snapshot().connections.find((r) => r.id === id)!;
   }
   private update(id: ConnectionId, patch: Partial<Row>) {
-    const row = this.row(id);
+    const { verifications, ...row } = this.row(id);
+    const kept: Verifications = { ...verifications };
+    if (patch.status === "connected" && verifications) {
+      // A restored check has no page to resume. A live one still needs its automatic retry.
+      for (const engine of this.enginesOf(id)) {
+        if (kept[engine]?.reason === "sign_in" && !this.verifications.has(engine))
+          delete kept[engine];
+      }
+    }
     this.rows.set(id, {
       ...row,
+      ...(Object.keys(kept).length ? { verifications: kept } : {}),
       ...patch,
       ...(patch.status === "connected" && row.status !== "connected"
         ? { reconnectedAt: new Date().toISOString() }
@@ -241,6 +258,8 @@ export class BrowserConnections {
    */
   async verify(run: VerificationRun, resumed = false) {
     const engine = run.engine.id;
+    if (!isSupportedEngine(engine))
+      throw new Error(`${run.engine.label} runs only in the AmICited cloud.`);
     const key = this.adapter(run.engine.site);
     if (engines[engine].site !== key) throw new Error("This engine does not use this connection.");
     await this.stopVerification(engine);
@@ -418,9 +437,9 @@ export class BrowserConnections {
     });
   }
   async finishPendingSignIns() {
-    for (const id of this.pending.keys()) await this.finish(id);
+    for (const id of this.pending.keys()) await this.finish(id, "automatic");
   }
-  finish(id: ConnectionId) {
+  finish(id: ConnectionId, mode: "manual" | "automatic" = "manual") {
     return this.serial(id, async () => {
       const tab = this.pending.get(id);
       if (!tab) return this.snapshot();
@@ -430,8 +449,8 @@ export class BrowserConnections {
         return this.snapshot();
       }
       const result = await probePage(this.adapter(id), tab.page);
-      // The page's cookies and consent already live in the saved profile; finishing keeps them.
-      if (result === "logged_in" || signInIsOptional(id)) {
+      // Only the user can choose to finish as a guest. Polling must leave the login page open.
+      if (result === "logged_in" || (mode === "manual" && signInIsOptional(id))) {
         await tab.close();
         this.pending.delete(id);
         this.update(id, {

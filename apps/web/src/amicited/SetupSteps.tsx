@@ -6,6 +6,7 @@ const LABELS = {
   prompts: "Prompts",
 };
 export type SetupStep = keyof typeof LABELS;
+const LOCAL: readonly SetupStep[] = ["apps", "prompts"];
 const FREE: readonly SetupStep[] = ["account", "website", "apps", "prompts"];
 const CLOUD: readonly SetupStep[] = ["account", "website", "prompts"];
 const PROFILE: readonly SetupStep[] = [...CLOUD, "profile"];
@@ -13,13 +14,15 @@ const PROFILE: readonly SetupStep[] = [...CLOUD, "profile"];
 export function SetupSteps({
   step,
   cloud,
+  localSetup,
   needsProfile,
 }: {
   step: SetupStep;
   cloud: boolean;
+  localSetup: boolean;
   needsProfile: boolean;
 }) {
-  const flow = cloud ? (needsProfile ? PROFILE : CLOUD) : FREE;
+  const flow = localSetup ? LOCAL : cloud ? (needsProfile ? PROFILE : CLOUD) : FREE;
   const position = flow.indexOf(step) + 1;
   return (
     <span

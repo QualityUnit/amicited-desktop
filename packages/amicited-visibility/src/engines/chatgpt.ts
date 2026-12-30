@@ -1,5 +1,5 @@
 import { EngineStop, VisibilityEngine, defaultTiming, type EngineContext } from "../engine.ts";
-import type { EnginePage } from "../page.ts";
+import { inspect, type EnginePage } from "../page.ts";
 import { uniqueQueries, type RawAnswer } from "../result.ts";
 import {
   chatgptCitations,
@@ -7,6 +7,7 @@ import {
   chatgptRead,
   chatgptSearchMetadata,
   chatgptStatus,
+  chatgptSession,
   type ChatGptCitation,
   type ChatGptRead,
   type ChatGptStatus,
@@ -80,15 +81,13 @@ export function chatgptSearchQueries(metadata: readonly unknown[]) {
 }
 
 /**
- * chatgpt.com, signed in or not. `?q=` opens a fresh chat and sends the prompt without
- * synthetic typing; `temporary-chat=true` keeps it out of a signed-in user's history.
+ * ChatGPT either submits `?q=` or prefills the composer. Temporary chats stay out of history.
  * ChatGPT decides whether to search the web, as it does for the user.
  */
 export class ChatGptEngine extends VisibilityEngine {
   readonly id = "chatgpt";
   readonly label = "ChatGPT";
   readonly site = "chatgpt";
-  override readonly requiresLogin = false;
   // Reasoning models think before they write, and searching adds more.
   override readonly timing = {
     ...defaultTiming,
@@ -96,16 +95,26 @@ export class ChatGptEngine extends VisibilityEngine {
     settleTimeoutMs: 240_000,
   };
   readonly selectors = {
-    input: '#prompt-textarea, textarea[name="prompt"]',
+    input:
+      '#prompt-textarea, textarea[name="prompt"], [data-composer-markdown][contenteditable="true"]',
     submit:
-      'button[data-composer-submit], #composer-submit-button, button[data-testid="send-button"]',
-    answer: '[data-assistant-markdown-root], [data-message-author-role="assistant"]',
+      'button[data-composer-submit], #composer-submit-button, button[data-testid="send-button"], form[data-chatgpt-composer] button[data-composer-primary-action][type="submit"]',
+    answer:
+      '[data-assistant-markdown-root], [data-message-author-role="assistant"], [data-chatgpt-assistant-response] [data-dil-response]',
     busy: '[data-message-streaming], [data-testid="stop-button"]',
     blocked: ['iframe[src*="arkoselabs"]', 'iframe[title*="challenge" i]'],
   };
   /** Pages whose answer showed the "Searching the web" phase. */
   private readonly searched = new WeakSet<EnginePage>();
   private readonly failures = new WeakMap<EnginePage, number>();
+
+  override async probe(page: EnginePage) {
+    const seen = await super.probe(page);
+    if (seen !== "unknown") return seen;
+    return (await page.run(chatgptSession, null).catch(() => false)) === true
+      ? ("logged_in" as const)
+      : seen;
+  }
 
   override entryUrl(prompt: string) {
     const url = new URL("https://chatgpt.com/");
@@ -116,10 +125,18 @@ export class ChatGptEngine extends VisibilityEngine {
 
   protected async ask(page: EnginePage, prompt: string, ctx: EngineContext) {
     this.searched.delete(page);
-    if (prompt.length <= maxUrlPrompt && (await this.untilSent(page, ctx, 20_000))) return;
+    if (prompt.length <= maxUrlPrompt && (await this.untilSent(page, ctx, 20_000, prompt))) return;
+    await this.checkLoginRedirect(page);
     // The page did not take the prompt from the URL: type it, as a user would.
     await page.run(chatgptDismiss, {});
-    await this.typeAndSubmit(page, prompt, ctx);
+    try {
+      await this.typeAndSubmit(page, prompt, ctx);
+    } catch (error) {
+      ctx.signal.throwIfAborted();
+      await this.checkLoginRedirect(page);
+      if ((await this.status(page, ctx))?.loginPrompt) throw signInStop();
+      throw error;
+    }
     if (!(await this.untilSent(page, ctx, 15_000)))
       throw new Error("ChatGPT did not take the prompt.");
   }
@@ -128,9 +145,13 @@ export class ChatGptEngine extends VisibilityEngine {
    * The signed-out page replaces itself when it sends (`/?q=` becomes `/uc/<id>`), and a
    * script that lands mid-navigation fails; null means "ask again", until it keeps failing.
    */
-  private async status(page: EnginePage, ctx: EngineContext): Promise<ChatGptStatus | null> {
+  private async status(
+    page: EnginePage,
+    ctx: EngineContext,
+    prompt?: string,
+  ): Promise<ChatGptStatus | null> {
     try {
-      const status = await page.run(chatgptStatus, {});
+      const status = await page.run(chatgptStatus, prompt ? { prompt } : {});
       this.failures.delete(page);
       return status;
     } catch (error) {
@@ -142,11 +163,31 @@ export class ChatGptEngine extends VisibilityEngine {
     }
   }
 
-  private async untilSent(page: EnginePage, ctx: EngineContext, timeoutMs: number) {
+  private async checkLoginRedirect(page: EnginePage) {
+    const state = await page.run(inspect, { selectors: [] }).catch(() => null);
+    if (state && /^https:\/\/chatgpt\.com\/auth\/login(?:[/?#]|$)/i.test(state.url))
+      throw signInStop();
+  }
+
+  private async untilSent(
+    page: EnginePage,
+    ctx: EngineContext,
+    timeoutMs: number,
+    prompt?: string,
+  ) {
     const until = ctx.now().getTime() + timeoutMs;
     for (;;) {
       ctx.signal.throwIfAborted();
-      if ((await this.status(page, ctx))?.sent) return true;
+      const status = await this.status(page, ctx, prompt);
+      if (status?.sent) return true;
+      if (status?.prefilled && prompt) {
+        await page.run(chatgptDismiss, {});
+        await page.click(this.selectors.submit);
+        if (!(await this.untilSent(page, ctx, 15_000)))
+          throw new Error("ChatGPT did not take the prefilled prompt.");
+        return true;
+      }
+      if (status?.ui === null) await this.checkLoginRedirect(page);
       if (ctx.now().getTime() >= until) return false;
       await ctx.sleep(1_000);
     }
@@ -167,7 +208,7 @@ export class ChatGptEngine extends VisibilityEngine {
         continue;
       }
       if (s.searching) this.searched.add(page);
-      if (poll % 5 === 4 && (await this.probe(page).catch(() => "unknown")) === "captcha")
+      if (poll % 5 === 4 && (await super.probe(page).catch(() => "unknown")) === "captcha")
         throw blockedStop();
       if (s.chars > 0) {
         settleBy ??= ctx.now().getTime() + t.settleTimeoutMs;
@@ -181,8 +222,7 @@ export class ChatGptEngine extends VisibilityEngine {
         notices = s.notice ? notices + 1 : 0;
         if (notices >= 3 || (s.notice && s.complete)) throw noticeStop(s);
         if (ctx.now().getTime() >= appearBy) {
-          if (s.loginPrompt)
-            throw new EngineStop("logged_out", "ChatGPT asks you to sign in before it answers.");
+          if (s.loginPrompt) throw signInStop();
           throw new Error(`ChatGPT showed no answer within ${t.answerTimeoutMs / 1000}s.`);
         }
       }
@@ -203,6 +243,10 @@ export class ChatGptEngine extends VisibilityEngine {
     const metadata = await page.run(chatgptSearchMetadata, {}).catch(() => []);
     return { ...answer, searchQueries: chatgptSearchQueries(metadata) };
   }
+}
+
+function signInStop() {
+  return new EngineStop("logged_out", "ChatGPT asks you to sign in before it answers.");
 }
 
 function blockedStop() {

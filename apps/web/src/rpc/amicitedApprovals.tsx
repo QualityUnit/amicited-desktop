@@ -59,90 +59,101 @@ export function useCloudApprovals(
   );
   return Option.getOrElse(AsyncResult.value(value), () => emptyPending);
 }
-type CloudCallAnchor = { id: string; tool: unknown; arguments: unknown; active: boolean };
 
-export function CloudPendingApprovals({
-  threadRef,
-  tool,
-  arguments: args,
-  fallback,
-  unclaimed,
-  anchor,
-  active = true,
-}: {
-  threadRef: ScopedThreadRef | null;
-  fallback?: React.ReactNode;
-  unclaimed?: readonly CloudCallAnchor[];
-  tool?: unknown;
-  arguments?: unknown;
-  anchor?: string | undefined;
-  active?: boolean;
-}) {
+function useCloudCalls(threadRef: ScopedThreadRef | null) {
+  const visible = useThreadVisibleTurnItems(threadRef);
+  const marketer = useWorkspaceMode() === "marketer";
+  if (!marketer) return [];
+  return visible.flatMap(({ item }) => {
+    if (item.type !== "dynamic_tool" || !item.toolName?.includes("amicited_cloud_call")) return [];
+    const input = item.input as { tool?: unknown; arguments?: unknown } | undefined;
+    return input?.tool
+      ? [
+          {
+            tool: input.tool,
+            arguments: input.arguments,
+            id: item.id,
+            active: item.status !== "completed" && item.status !== "failed",
+          },
+        ]
+      : [];
+  });
+}
+
+// A projected tool can be folded, scrolled away or unmounted. Only the composer owns decisions.
+export function CloudPendingApprovals({ threadRef }: { threadRef: ScopedThreadRef | null }) {
   const requests = useCloudApprovals(threadRef?.environmentId);
   const resolved = useResolvedToolApprovals(threadRef);
-  const matching = !active
-    ? []
-    : requests.filter(
-        (request) =>
-          request.threadId === threadRef?.threadId &&
-          !resolved.has(request.requestId) &&
-          (unclaimed
-            ? !unclaimed.some(
-                (call) => call.active && matchesCloudApproval(request, call.tool, call.arguments),
-              )
-            : tool === undefined || matchesCloudApproval(request, tool, args)),
-      );
-  const allowed = [...resolved.values()].filter(
-    (result) =>
-      result.source === "cloud" &&
-      (unclaimed ? !unclaimed.some((call) => call.id === result.anchor) : result.anchor === anchor),
+  const pending = requests.filter(
+    (request) => request.threadId === threadRef?.threadId && !resolved.has(request.requestId),
   );
-  const content = (
-    <>
-      {allowed.map((result) => (
-        <AllowedToolApprovalRow key={result.id} result={result} />
-      ))}
-      {matching.length && threadRef
-        ? matching.map((request) => (
-            <CloudApproval
-              key={request.requestId}
-              request={request}
-              threadRef={threadRef}
-              anchor={anchor}
-            />
-          ))
-        : fallback}
-    </>
-  );
-  if (!unclaimed || (allowed.length === 0 && matching.length === 0)) return content;
+  const calls = useCloudCalls(pending.length ? threadRef : null);
+  if (!threadRef || !pending.length) return null;
   return (
-    <div className="messages-timeline-row-frame">
-      <div className="chat-content-lane">{content}</div>
+    <div
+      role="group"
+      aria-label="AmICited approvals"
+      className="max-h-[40dvh] overflow-y-auto overscroll-contain"
+    >
+      {pending.map((request) => (
+        <CloudApproval
+          key={request.requestId}
+          request={request}
+          threadRef={threadRef}
+          anchor={
+            calls.find(
+              (call) => call.active && matchesCloudApproval(request, call.tool, call.arguments),
+            )?.id
+          }
+        />
+      ))}
     </div>
   );
 }
 
-export function CloudUnclaimedApprovals({ threadRef }: { threadRef: ScopedThreadRef | null }) {
-  const visible = useThreadVisibleTurnItems(threadRef);
-  const marketer = useWorkspaceMode() === "marketer";
-  const claimed = marketer
-    ? visible.flatMap(({ item }) => {
-        if (item.type !== "dynamic_tool" || !item.toolName?.includes("amicited_cloud_call"))
-          return [];
-        const input = item.input as { tool?: unknown; arguments?: unknown } | undefined;
-        return input?.tool
-          ? [
-              {
-                tool: input.tool,
-                arguments: input.arguments,
-                id: item.id,
-                active: item.status !== "completed" && item.status !== "failed",
-              },
-            ]
-          : [];
-      })
-    : [];
-  return <CloudPendingApprovals threadRef={threadRef} unclaimed={claimed} />;
+export function CloudApprovalHistory({
+  threadRef,
+  anchor,
+  fallback,
+  tool,
+  arguments: args,
+  active,
+}: {
+  threadRef: ScopedThreadRef | null;
+  anchor?: string;
+  fallback?: React.ReactNode;
+  tool?: unknown;
+  arguments?: unknown;
+  active?: boolean;
+}) {
+  const resolved = useResolvedToolApprovals(threadRef);
+  const calls = useCloudCalls(anchor ? null : threadRef);
+  const requests = useCloudApprovals(active ? threadRef?.environmentId : null);
+  const waiting = requests.some(
+    (request) =>
+      request.threadId === threadRef?.threadId &&
+      !resolved.has(request.requestId) &&
+      matchesCloudApproval(request, tool, args),
+  );
+  const allowed = [...resolved.values()].filter(
+    (result) =>
+      result.source === "cloud" &&
+      (anchor ? result.anchor === anchor : !calls.some((call) => call.id === result.anchor)),
+  );
+  const rows = allowed.map((result) => <AllowedToolApprovalRow key={result.id} result={result} />);
+  if (anchor)
+    return (
+      <>
+        {rows}
+        {!waiting && fallback}
+      </>
+    );
+  if (!rows.length) return null;
+  return (
+    <div className="messages-timeline-row-frame">
+      <div className="chat-content-lane">{rows}</div>
+    </div>
+  );
 }
 
 function matchesCloudApproval(request: PendingCloudApproval, tool: unknown, args: unknown) {

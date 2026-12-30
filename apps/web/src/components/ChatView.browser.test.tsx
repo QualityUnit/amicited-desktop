@@ -336,6 +336,7 @@ it.each([
   ["developer", "resume"],
   ["developer", "queue"],
 ] as const)("dispatches the effective saved access mode in %s mode via %s", async (mode, path) => {
+  await page.viewport(1344, 1016);
   const previous = localStorage.getItem("amicited.developer-surface");
   const tourSeen = localStorage.getItem("amicited:spotlight-seen");
   localStorage.setItem("amicited.developer-surface", mode);

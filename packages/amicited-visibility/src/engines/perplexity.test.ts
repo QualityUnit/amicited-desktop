@@ -12,7 +12,11 @@ import {
   perplexityAnswer,
   stripCitationMarkers,
 } from "./perplexity.ts";
-import { readPerplexityAnswer, type PerplexityPageAnswer } from "./perplexity.scripts.ts";
+import {
+  perplexitySession,
+  readPerplexityAnswer,
+  type PerplexityPageAnswer,
+} from "./perplexity.scripts.ts";
 
 // Captured signed out on 2026-11-19, when Perplexity answered with its sign-up gate.
 const wall: PerplexityPageAnswer["thread"] = wallThread;
@@ -34,6 +38,25 @@ async function readPage(html: string) {
 }
 
 describe("reading Perplexity's page", () => {
+  it("only checks the Perplexity session after returning from an external sign-in page", async () => {
+    const probe = new Function(
+      "globalThis",
+      `return (${perplexitySession.fn.toString()})(null)`,
+    ) as (page: unknown) => Promise<unknown>;
+    const requests: string[] = [];
+    const check = (href: string) =>
+      probe({
+        location: { href },
+        fetch: async (url: string) => {
+          requests.push(url);
+          return { ok: true, json: async () => ({ user: {} }) };
+        },
+      });
+    expect(await check("https://accounts.example.org/login")).toBeNull();
+    expect(await check("https://www.perplexity.ai/")).toBe("signed_in");
+    expect(requests).toEqual(["https://www.perplexity.ai/api/auth/session"]);
+  });
+
   // Captured signed out on 2026-11-19: Perplexity answered with its sign-up gate.
   it("reads the sign-up wall a signed-out ask gets", async () => {
     expect(await readPage(page("perplexity-wall.html"))).toMatchObject({

@@ -117,6 +117,20 @@ export function domainCreationBlock(
   return null;
 }
 
+export type DomainCreation = "cloud" | "visibility" | "desktop";
+
+export function canStartOnDesktop(
+  workspace: Parameters<typeof domainCreationBlock>[0],
+  count: number,
+) {
+  return (
+    count === 0 &&
+    workspace.plan.toLowerCase() === "free" &&
+    workspace.access === "free" &&
+    domainCreationBlock(workspace, count) === "limit"
+  );
+}
+
 export const domainCreationMessage = {
   session: "Sign in again to add a domain.",
   role: "Ask a workspace owner or admin to add a domain.",

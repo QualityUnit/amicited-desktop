@@ -111,8 +111,6 @@ import { cn } from "./lib/utils";
 import { observeVisibleAnimation } from "./lib/visibleAnimation";
 import { useNewThreadHandler } from "./hooks/useHandleNewThread";
 import { IssuesSidebarRow } from "./marketingIssues";
-import { Spotlight } from "./amicited/Spotlight";
-import { showAiVisibilityInSidebar } from "./marketingNavigation";
 import { AgentsSidebarRow } from "./amicited/AgentsPage";
 import { MarketerSettingsDialog } from "./amicited/MarketerSettings";
 import { UsagePage } from "./components/usage/UsagePage";
@@ -356,15 +354,13 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
                   void navigate({ to: "/issues" });
                 }}
               />
-              {showAiVisibilityInSidebar && (
-                <AiVisibilitySidebarRow
-                  active={path.startsWith("/visibility") || path.startsWith("/prompts")}
-                  onOpen={() => {
-                    setArchived(false);
-                    void navigate({ to: "/visibility" });
-                  }}
-                />
-              )}
+              <AiVisibilitySidebarRow
+                active={path.startsWith("/visibility") || path.startsWith("/prompts")}
+                onOpen={() => {
+                  setArchived(false);
+                  void navigate({ to: "/visibility" });
+                }}
+              />
               {isElectron && (
                 <AdLibrarySidebarRow
                   active={page === "/ad-library"}
@@ -412,7 +408,6 @@ export function MarketingBoundary({ children }: { children: ReactNode }) {
           }
         >
           <DomainMigration />
-          <Spotlight />
           {settingsOpen && <MarketerSettingsDialog path={path} />}
           {usageOpen && <UsagePage />}
           <MarketerShell
@@ -558,6 +553,7 @@ export function useMarketingTask() {
 }
 export function MarketingSubscriptions({
   usageLink = true,
+  confirmDefault = false,
   onSelected,
   onReadyChange,
   initialDriver,
@@ -565,6 +561,7 @@ export function MarketingSubscriptions({
 }: {
   destination?: import("@t3tools/contracts").EnvironmentId | null | undefined;
   usageLink?: boolean;
+  confirmDefault?: boolean;
   initialDriver?: "claudeAgent" | "codex";
   showIntro?: boolean;
   onReadyChange?: (ready: boolean) => void;
@@ -597,6 +594,7 @@ export function MarketingSubscriptions({
     : null;
   const update = useAtomCommand(serverEnvironment.updateSettings);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   const entries = deriveProviderInstanceEntries(providers);
   const reportReady = useEffectEvent((value: boolean) => onReadyChange?.(value));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The setup shell gates Continue on the provider selected inside this shared dialog body.
@@ -621,7 +619,7 @@ export function MarketingSubscriptions({
   };
   const saveConnectedChoice = useEffectEvent(
     async (choice: string | null, isReady: boolean, instanceId: string | undefined) => {
-      if (choice && isReady && selection && effective?.instanceId !== instanceId)
+      if (!confirmDefault && choice && isReady && selection && effective?.instanceId !== instanceId)
         await choose(selection);
     },
   );
@@ -660,7 +658,11 @@ export function MarketingSubscriptions({
       </div>
       <header>
         <h1>{ready ? `${label} is ready` : `Connect ${label}`}</h1>
-        <p className="text-sm text-muted-foreground">Your subscription. No API key.</p>
+        <p className="text-sm text-muted-foreground">
+          {confirmDefault
+            ? "Choose your default for chats and website audits."
+            : "Your subscription. No API key."}
+        </p>
       </header>
       <div className="am-assistant-switch" role="radiogroup" aria-label="Assistant">
         {(["claudeAgent", "codex"] as const).map((choice) => (
@@ -669,20 +671,23 @@ export function MarketingSubscriptions({
             role="radio"
             aria-label={choice === "codex" ? "ChatGPT" : "Claude"}
             aria-checked={choice === driver}
+            tabIndex={choice === driver ? 0 : -1}
+            disabled={saving}
             key={choice}
             onKeyDown={(event) => {
               if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
                 event.preventDefault();
-                event.currentTarget.parentElement
-                  ?.querySelector<HTMLButtonElement>(`[aria-checked="false"]`)
-                  ?.click();
-                event.currentTarget.parentElement
-                  ?.querySelector<HTMLButtonElement>(`[aria-checked="true"]`)
-                  ?.focus();
+                const next =
+                  event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
+                    '[aria-checked="false"]',
+                  );
+                next?.focus();
+                next?.click();
               }
             }}
             onClick={() => {
               setDriverChoice(choice);
+              if (confirmDefault) return;
               const next = providers.find(
                 (p) => p.driver === choice && getOnboardingProviderState(p) === "ready",
               );
@@ -699,10 +704,21 @@ export function MarketingSubscriptions({
               displayName={choice === "codex" ? "ChatGPT" : "Claude"}
               iconClassName="size-6"
             />
+            {confirmDefault && (choice === "codex" ? "ChatGPT" : "Claude")}
           </button>
         ))}
       </div>
-      {ready && selection ? (
+      {ready && selection && confirmDefault ? (
+        <Button
+          disabled={saving}
+          onClick={() => {
+            setSaving(true);
+            void choose(selection).finally(() => setSaving(false));
+          }}
+        >
+          {saving ? "Saving…" : `Use ${label}`}
+        </Button>
+      ) : ready && selection ? (
         <div className="am-assistant-preview" aria-label="Chat preview">
           <span className="text-muted-foreground">Ask anything…</span>
           <div className="am-assistant-preview-controls">

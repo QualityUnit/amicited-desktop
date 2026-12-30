@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   configs: [] as TrackingConfig[],
   runs: [] as TrackingRun[],
   plan: "Free",
+  used: 3,
   save: (async () => ({}) as Result) as (...args: never[]) => Promise<Result>,
 }));
 vi.mock("./siteAuditState", () => ({
@@ -45,7 +46,7 @@ vi.mock("./amicitedTracking", () => ({
       country: "CZ",
       configs: state.configs,
       runs: state.runs,
-      usage: { used: 3, limit: 20, domains: [] },
+      usage: { used: state.used, limit: 20, domains: [] },
     },
     detail: async () => ({ _tag: "Success", value: state.runs[0] }),
     save: state.save,
@@ -115,6 +116,7 @@ function setup({ configs = [config], runs = [checked], plan = "Free" } = {}) {
   state.configs = configs;
   state.runs = runs;
   state.plan = plan;
+  state.used = 3;
   const save = vi.fn(async () => ({
     _tag: "Success" as const,
     value: { status: "saved" } as unknown,
@@ -208,14 +210,14 @@ it.each([
     url: "https://app.flowhunt.io/amicited/subscription?ws=workspace",
   },
   { plan: "Enterprise", link: "Open AmICited", url: "https://app.flowhunt.io/amicited" },
-])("links to $link from the prompts tab and its limit notice", async ({ plan, link, url }) => {
+])("links to $link only after the computer reaches its limit", async ({ plan, link, url }) => {
   const { save } = setup({ plan });
   save.mockResolvedValueOnce({
     _tag: "Success",
     value: { status: "limit_reached", usage: { used: 20, limit: 20, domains: [] } },
   });
   await using screen = await renderTab(() => {});
-  await expect.element(screen.getByRole("link", { name: link })).toHaveAttribute("href", url);
+  await expect.element(screen.getByRole("link", { name: link })).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Paused, resume CRM with an API" }).click();
   const notice = screen.getByRole("alert");
   await expect.element(notice).toMatchTextContent(/^No free prompts left today/);
@@ -242,14 +244,24 @@ it.each([
   expect(savedPrompts(save).find((p) => p.id === "p3")?.enabled).toBe(true);
 });
 
-it("offers a paid workspace the plan that fits once its prompts near the cap", async () => {
+it("keeps trial offers hidden until the shared local limit is reached", async () => {
   const prompt = (id: string) => ({ id, text: id, enabled: true, created: "2026-11-01" });
   setup({
     plan: "Trial",
     configs: [{ ...config, prompts: [...config.prompts, prompt("p4"), prompt("p5")] }],
   });
   await using screen = await renderTab(() => {});
-  await expect.element(screen.getByText(/Pro tracks up to 800 prompts per website/)).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: /Upgrade/ })).not.toBeInTheDocument();
+  state.used = 20;
+  await screen.rerender(
+    <AiVisibilityPrompts
+      environmentId={environmentId}
+      domain={domain}
+      adding={false}
+      onAddingChange={() => {}}
+      onCloseEvidence={() => {}}
+    />,
+  );
   await expect
     .element(screen.getByRole("link", { name: "Upgrade to Pro" }))
     .toHaveAttribute("href", "https://app.flowhunt.io/amicited/subscription?ws=workspace");
@@ -258,7 +270,7 @@ it("offers a paid workspace the plan that fits once its prompts near the cap", a
 it("offers adding prompts on an empty website", async () => {
   const { onAddingChange } = setup({ configs: [], runs: [] });
   await using screen = await renderTab(onAddingChange);
-  await expect.element(screen.getByText("No prompts yet")).toBeVisible();
+  await expect.element(screen.getByText("No local prompts yet")).toBeVisible();
   await screen.getByRole("button", { name: "Add prompts" }).click();
   expect(onAddingChange).toHaveBeenCalledWith(true);
 });

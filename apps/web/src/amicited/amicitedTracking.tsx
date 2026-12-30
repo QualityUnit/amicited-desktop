@@ -1,3 +1,4 @@
+import { isCloudEngine } from "@amicited/cloud-client/localResults";
 import { usePlanOffersHidden } from "~/amicited/usePlanOffersHidden";
 import { useRef } from "react";
 import { readDomain } from "../marketingDomainStore";
@@ -27,7 +28,8 @@ import {
 } from "@amicited/cloud-client/tracking";
 import { useRelativeTimeState } from "../hooks/useRelativeTimeState";
 import type { Domain } from "@amicited/cloud-client/domains";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, type ServerSettings } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -101,10 +103,12 @@ export function useTracking(destination?: EnvironmentId) {
 }
 /** How one ask ended; the answer itself, with its sources, is read in AmICited. */
 export function AnswerDialog({
+  projectId,
   answer,
   cloudUrl,
   onClose,
 }: {
+  projectId: string;
   answer: TrackingAnswer | null;
   /** The prompt's answers in AmICited; missing until the website is in a workspace. */
   cloudUrl?: string | undefined;
@@ -137,13 +141,17 @@ export function AnswerDialog({
           ) : (
             <p className="whitespace-pre-wrap">{answer?.reason ?? "No answer was collected."}</p>
           )}
-          {answered && cloudUrl && (
+          {answered && isCloudEngine(answer.engine) && cloudUrl && (
             <MarketingLink href={cloudUrl}>
               Read the answer and its sources in AmICited
             </MarketingLink>
           )}
-          {answer?.status === "needs_sign_in" && (
-            <MarketingLink href="/marketing-settings">Sign in again in Connections</MarketingLink>
+          {(answer?.status === "needs_sign_in" || answer?.status === "blocked") && (
+            <MarketingLink
+              href={`/visibility?site=${encodeURIComponent(projectId)}&tab=dashboard&engine=${answer.engine}`}
+            >
+              Verify {engineLabel(answer.engine)}
+            </MarketingLink>
           )}
         </DialogPanel>
       </DialogPopup>
@@ -154,18 +162,14 @@ export function AnswerDialog({
 export function SyncStatus({
   sync,
   upgradeUrl,
-  onOpenDashboard,
 }: {
   sync: TrackingSync | undefined;
   upgradeUrl: string;
-  /** Opens the synced answers in the AmICited dashboard; missing until the website is in one. */
-  onOpenDashboard?: (() => void) | undefined;
 }) {
   const hidden = usePlanOffersHidden();
   const synced = useRelativeTimeState(sync?.lastSyncedAt ?? null);
   if (!sync) return null;
   const overLimit = sync.overLimit ?? 0;
-  const otherSkipped = overLimit ? 0 : sync.skipped;
   const ago =
     synced.status === "relative"
       ? synced.suffix
@@ -174,33 +178,30 @@ export function SyncStatus({
       : null;
   return (
     <>
-      <p className="am-muted">
+      <p role="status" className="text-xs text-muted-foreground">
         {sync.state === "synced" && sync.lastSyncedAt ? (
-          <>Synced to AmICited{ago ? ` · ${ago}` : ""}</>
+          <>
+            {sync.visibleAnswerAt ? "Answer available in AmICited" : "Uploaded"}
+            {ago ? ` · ${ago}` : ` · ${new Date(sync.lastSyncedAt).toLocaleString()}`}
+          </>
         ) : (
           <>
             {sync.message}
-            {ago ? ` · last synced ${ago}` : ""}
+            {ago ? ` · last successful upload ${ago}` : ""}
           </>
         )}
-        {otherSkipped ? ` · ${otherSkipped} answers not accepted by AmICited` : ""}
-        {onOpenDashboard && sync.lastSyncedAt && (
-          <>
+        {sync.skipped > 0 && (
+          <span className="text-warning-foreground">
             {" · "}
-            <button
-              type="button"
-              className="underline underline-offset-4"
-              onClick={onOpenDashboard}
-            >
-              View in AmICited
-            </button>
-          </>
+            {sync.skipped} {sync.skipped === 1 ? "result" : "results"} not uploaded
+          </span>
         )}
       </p>
       {overLimit > 0 && (
         <p>
-          {overLimit === 1 ? "1 prompt isn't" : `${overLimit} prompts aren't`} in your AmICited
-          dashboard: your plan's prompt limit is reached. They still run here.{" "}
+          Your workspace reached its prompt limit.{" "}
+          {overLimit === 1 ? "One prompt still runs" : `${overLimit} prompts still run`} here
+          without appearing in the dashboard.{" "}
           {!hidden && (
             <a href={upgradeUrl} target="_blank" rel="noreferrer">
               Upgrade plan
@@ -231,8 +232,12 @@ function TrackingChatCard({
       run={run}
       canRun={state.canRun}
       engineIds={
-        state.snapshot.configs.find((c) => c.projectId === domain.projectId)?.engines ?? []
+        run.engines ??
+        state.snapshot.configs.find((c) => c.projectId === domain.projectId)?.engines ??
+        []
       }
+      config={state.snapshot.configs.find((c) => c.projectId === domain.projectId)}
+      sync={state.snapshot.sync?.find((s) => s.projectId === domain.projectId)}
       onRetry={() => {
         void state.run({
           environmentId: destination,
@@ -275,7 +280,7 @@ export function TrackingThreadCard({
   ) : null;
 }
 
-export function useFirstCheckChat() {
+export function useFirstCheckChat(settings: ServerSettings) {
   const environmentId = usePrimaryEnvironmentId();
   const create = useOrchestrationCommand(threadEnvironment.create);
   const run = useAtomCommand(runCommand);
@@ -286,14 +291,17 @@ export function useFirstCheckChat() {
   ) => {
     if (!environmentId) return null;
     const threadId = newThreadId();
+    const chatProjectId = ProjectId.make(
+      readDomain(environmentId, projectId)?.chatProjectId ?? projectId,
+    );
     const result = await create({
       environmentId,
       input: {
         threadId,
-        projectId: ProjectId.make(readDomain(environmentId, projectId)?.chatProjectId ?? projectId),
+        projectId: chatProjectId,
         title: "First AI visibility check",
         modelSelection,
-        runtimeMode: "approval-required",
+        runtimeMode: resolveProjectSettings(settings, chatProjectId).settings.defaultRuntimeMode,
         interactionMode: "default",
         branch: null,
         worktreePath: null,

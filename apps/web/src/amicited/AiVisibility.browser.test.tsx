@@ -5,10 +5,11 @@ import {
   type TrackingConfig,
 } from "@amicited/cloud-client/tracking";
 import { render } from "../../test/render";
-import { AiVisibilityPage } from "./AiVisibility";
+import { AiVisibilityPage, AiVisibilitySidebarRow } from "./AiVisibility";
 
 const state = vi.hoisted(() => ({
   appsPassed: false,
+  act: vi.fn(),
   configs: [] as TrackingConfig[],
   runs: [] as { projectId: string; status: string; answers: unknown[] }[],
 }));
@@ -30,14 +31,27 @@ function setup(
   runs: { projectId: string; status: string; answers: unknown[] }[] = [],
 ) {
   localStorage.removeItem("amicited.ai-apps-skipped");
+  state.act.mockReset();
   state.appsPassed = appsPassed;
   state.configs = configs;
   state.runs = runs;
 }
 
+vi.mock("../components/ui/sidebar", () => ({
+  SidebarMenuButton: ({ children }: { children: React.ReactNode }) => (
+    <button type="button">{children}</button>
+  ),
+}));
+vi.mock("../hooks/useThreadRouteTarget", () => ({
+  useThreadRouteRef: () => null,
+  useThreadRouteTarget: () => null,
+}));
 vi.mock("./amicitedConnections", () => ({
   ConnectionBrowserPage: () => null,
+  ConnectionSignIn: () => null,
   useConnections: () => ({
+    allowed: true,
+    act: state.act,
     snapshot: {
       connections: [...new Set(supportedEngines.map(engineConnection))].map((id) => ({
         id,
@@ -57,9 +71,6 @@ vi.mock("./amicitedConnections", () => ({
 }));
 vi.mock("./amicitedAccount", () => ({
   useAmicitedAccount: () => ({ account: { state: "signed_in" } }),
-}));
-vi.mock("./CloudDashboard", () => ({
-  CloudDashboard: ({ url }: { url: string }) => <a href={url}>AmICited dashboard</a>,
 }));
 vi.mock("../components/preview/usePreviewSession", () => ({ usePreviewSession: () => {} }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "fixture" }));
@@ -85,7 +96,13 @@ vi.mock("./amicitedTracking", () => ({
     loaded: true,
     failed: false,
     retry: () => {},
-    snapshot: { country: "CZ", configs: state.configs, runs: state.runs, sync: [] },
+    snapshot: {
+      usage: { used: 2, limit: 20 },
+      country: "CZ",
+      configs: state.configs,
+      runs: state.runs,
+      sync: [],
+    },
     canSave: true,
     canRun: true,
   }),
@@ -113,27 +130,56 @@ vi.mock("./RunCheckDialog", () => ({
 const tab = (screen: Awaited<ReturnType<typeof render>>, name: string) =>
   screen.getByRole("tab", { name: new RegExp(`^${name}`) });
 
-it("opens on the tab the website's setup needs next", async () => {
-  const cases = [
-    { appsPassed: false, configs: [], tab: "AI apps" },
-    { appsPassed: true, configs: [], tab: "Prompts" },
-    { appsPassed: false, configs: [config("a", 2)], tab: "Dashboard" },
-  ];
-  for (const c of cases) {
-    setup(c.appsPassed, c.configs);
+it("starts on Dashboard with or without local monitoring and opens provider checks inline", async () => {
+  for (const configs of [[], [config("a", 2)]]) {
+    setup(false, configs);
     await using screen = await render(<AiVisibilityPage />, { router: "/visibility" });
-    await expect.element(tab(screen, c.tab)).toHaveAttribute("aria-selected", "true");
+    await expect.element(tab(screen, "Dashboard")).toHaveAttribute("aria-selected", "true");
+    await expect.element(tab(screen, "AI apps")).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Manage AI apps" }).click();
+    await expect.element(screen.getByRole("button", { name: /^Perplexity/ })).toBeVisible();
   }
+});
+
+it("offers sign-in for a failed daily check even after an earlier successful verification", async () => {
+  setup(
+    true,
+    [config("a", 2)],
+    [
+      {
+        projectId: "a",
+        status: "complete",
+        answers: [
+          { engine: "chatgpt", status: "needs_sign_in", promptId: "a-0", prompt: "prompt 0" },
+        ],
+      },
+    ],
+  );
+  await using screen = await render(
+    <>
+      <AiVisibilitySidebarRow active onOpen={() => {}} />
+      <AiVisibilityPage />
+    </>,
+    { router: "/visibility" },
+  );
+  expect(screen.getByRole("button", { name: /AI Visibility/ }).element().textContent).toContain(
+    "Needs you",
+  );
+  await screen.getByRole("button", { name: "Sign in to ChatGPT" }).click();
+  expect(state.act).toHaveBeenCalledWith("connect", "chatgpt");
 });
 
 it("keeps the website and tab in the URL, and opens old Prompts links on the Prompts tab", async () => {
   setup(true, [config("a", 2), config("b", 3)]);
   {
     await using screen = await render(<AiVisibilityPage />, {
-      router: "/visibility?site=b&tab=apps",
+      router: "/visibility?site=b&tab=apps&engine=perplexity",
     });
-    await expect.element(tab(screen, "AI apps")).toHaveAttribute("aria-selected", "true");
-    await tab(screen, "Prompts").click();
+    await expect.element(tab(screen, "Dashboard")).toHaveAttribute("aria-selected", "true");
+    await expect
+      .element(screen.getByRole("button", { name: /^Perplexity/ }))
+      .toHaveAttribute("aria-current", "step");
+    await tab(screen, "Local prompts").click();
     await expect.element(screen.getByTestId("prompts-tab")).toHaveTextContent("contoso.com");
     expect(screen.router?.state.location).toMatchObject({
       pathname: "/visibility",
@@ -144,7 +190,7 @@ it("keeps the website and tab in the URL, and opens old Prompts links on the Pro
     await using screen = await render(<AiVisibilityPage />, {
       router: "/prompts?site=b&run=r1&issue=finding",
     });
-    await expect.element(tab(screen, "Prompts")).toHaveAttribute("aria-selected", "true");
+    await expect.element(tab(screen, "Local prompts")).toHaveAttribute("aria-selected", "true");
     await expect
       .element(screen.getByTestId("prompts-tab"))
       .toHaveTextContent("contoso.com r1/finding");

@@ -27,7 +27,7 @@ import {
   marketingApprovalInput,
 } from "./marketingContext";
 import { useProject, useThreadVisibleTurnItems, useThreadShell } from "./state/entities";
-import { CloudPendingApprovals, openCloudSubscription } from "./rpc/amicitedCloud";
+import { CloudApprovalHistory, openCloudSubscription } from "./rpc/amicitedCloud";
 import { CloudFooter } from "./rpc/amicitedCloud";
 import type { ScopedThreadRef, RunId } from "@t3tools/contracts";
 import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
@@ -344,7 +344,7 @@ export function MarketingTranscriptCard({
     return body;
   }
   return (
-    <CloudPendingApprovals
+    <CloudApprovalHistory
       tool={input.tool}
       arguments={input.arguments}
       anchor={projectedItem.item.id}

@@ -186,7 +186,8 @@ it("steps through the apps, and Finish skips the rest", async () => {
       projectId="project"
     />,
   );
-  const step = (name: string) => screen.getByRole("button", { name, exact: false });
+  const apps = screen.getByRole("list", { name: "AI apps" });
+  const step = (name: string) => apps.getByRole("button", { name, exact: false });
   await expect.element(step("ChatGPT").getByText("Connected")).toBeVisible();
   await screen.rerender(
     <AiAppsWorkbench
@@ -210,4 +211,23 @@ it("steps through the apps, and Finish skips the rest", async () => {
   await step("Perplexity").click();
   await screen.getByRole("button", { name: "Verify", exact: true }).click();
   await vi.waitFor(() => expect(state.verify).toHaveBeenCalledWith(verifyCall("perplexity")));
+  setup(
+    {
+      chatgpt: { status: "needs_user", reason: "captcha" },
+      perplexity: {
+        status: "needs_user",
+        reason: "sign_in",
+        startedAt: "2026-11-29T10:02:00.000Z",
+      },
+    },
+    true,
+  );
+  await screen.rerender(
+    <AiAppsWorkbench
+      environmentId={environmentId}
+      connections={connections()}
+      projectId="project"
+    />,
+  );
+  await expect.element(screen.getByRole("region", { name: "Perplexity browser" })).toBeVisible();
 });

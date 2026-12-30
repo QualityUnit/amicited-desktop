@@ -7,7 +7,9 @@ export class ClaudeEngine extends VisibilityEngine {
   readonly site = "claude";
   readonly selectors = {
     input: '[contenteditable="true"]',
-    answer: "[data-is-streaming], .font-claude-response",
+    // The accessible heading repeats the first sentence. Keep all Markdown blocks in the body.
+    answer:
+      '[data-testid="assistant-message"] > div:has(.standard-markdown), [data-is-streaming]:not([data-testid="assistant-message"]), .font-claude-response',
     busy: '[data-is-streaming="true"]',
   };
   protected ask(page: EnginePage, prompt: string, ctx: EngineContext) {

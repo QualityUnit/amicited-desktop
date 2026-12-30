@@ -1,3 +1,4 @@
+import type { DomainCreation } from "./setup.ts";
 import * as NodeCrypto from "node:crypto";
 import type { ConfigureDomain, DomainRecord } from "./rpc.ts";
 import type { CloudClient, SecretStorage } from "./index.ts";
@@ -41,8 +42,8 @@ export class DomainConnections {
         hostname: string,
         brand: string,
         domainId?: string,
-        visibilityOnly?: boolean,
-      ): Promise<string>;
+        creation?: DomainCreation,
+      ): Promise<string | undefined>;
       currentId(): string | undefined;
       workspaceIds(): readonly string[];
       client(id: string): CloudClient;
@@ -116,6 +117,7 @@ export class DomainConnections {
       row.brand,
       row.workspaceId ? row.domainId : undefined,
     );
+    if (!domainId) throw new CloudDomainError("Could not link this website to AmICited.");
     return this.serial(async () => {
       const rows = (this.rows ??= await this.options.read());
       const current = rows.find((r) => r.projectId === projectId);
@@ -129,20 +131,19 @@ export class DomainConnections {
       return updated;
     });
   }
-  /** Every website is an AmICited domain, so saving one creates or links it in the cloud first. */
   private cloudDomainId(
     workspaceId: string,
     hostname: string,
     brand: string,
     domainId?: string,
-    visibilityOnly = false,
+    creation: DomainCreation = "cloud",
   ) {
     return this.options.account!.resolveCloudDomain(
       workspaceId,
       hostname,
       brand || guessBrandName(hostname),
       domainId,
-      visibilityOnly,
+      creation,
     );
   }
   list() {
@@ -270,7 +271,11 @@ export class DomainConnections {
               hostname,
               brand,
               input.mode === "cloud" ? input.domainId : undefined,
-              input.visibilityOnly,
+              input.mode === "desktop" && !existing?.domainId
+                ? "desktop"
+                : input.visibilityOnly
+                  ? "visibility"
+                  : "cloud",
             );
       // Signing out while the cloud call ran must not leave a local project behind.
       this.targetWorkspace(input.workspaceId);
@@ -305,7 +310,7 @@ export class DomainConnections {
         cms: input.cms ?? "unknown",
         siteFiles: project.siteFiles,
         framework: siteProject.framework,
-        domainId,
+        ...(domainId ? { domainId } : {}),
         ...(existing && (existing.chatProjects || project.projectId !== projectId)
           ? {
               chatProjectId: project.projectId,

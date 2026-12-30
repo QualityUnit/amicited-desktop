@@ -5,14 +5,14 @@ import type { EngineContext } from "../engine.ts";
 import type { EnginePage, PageScript } from "../page.ts";
 import { answeredResult } from "../result.ts";
 import { ChatGptEngine, chatgptAnswer, chatgptSearchQueries, cleanUrl } from "./chatgpt.ts";
-import { chatgptCitations, chatgptRead, chatgptStatus } from "./chatgpt.scripts.ts";
+import { chatgptCitations, chatgptDismiss, chatgptRead, chatgptStatus } from "./chatgpt.scripts.ts";
 
 // Signed-out answers saved from chatgpt.com (classes, icons and ids stripped).
 const fixture = (name: string) =>
   NodeFS.readFileSync(NodePath.join(import.meta.dirname, "fixtures", `${name}.html`), "utf8");
 // The package type-checks without DOM types; the test environment provides jsdom.
 const dom = globalThis as unknown as {
-  document: { body: { innerHTML: string } };
+  document: { body: { innerHTML: string }; querySelector(s: string): unknown };
   Element: { prototype: { getBoundingClientRect(): unknown } };
 };
 const show = (html: string) => {
@@ -26,7 +26,7 @@ const base = {
 };
 
 /** Runs page scripts against whatever `document` holds, as the extension would in a tab. */
-function domPage(html: string): EnginePage & { log: string[] } {
+function domPage(html: string, redirect?: string): EnginePage & { log: string[] } {
   const log: string[] = [];
   return {
     driver: "fake",
@@ -36,7 +36,10 @@ function domPage(html: string): EnginePage & { log: string[] } {
       log.push(`goto ${url}`);
       show(html);
     },
-    run: <A, R>(script: PageScript<A, R>, arg: A) => Promise.resolve(script.fn(arg)),
+    run: async <A, R>(script: PageScript<A, R>, arg: A) => {
+      const result = await script.fn(arg);
+      return redirect && script.name === "inspect" ? { ...result, url: redirect } : result;
+    },
     type: async (selector, text) => {
       log.push(`type ${selector} ${text}`);
     },
@@ -61,6 +64,14 @@ const context = (): EngineContext => {
 };
 
 describe("ChatGPT page scripts", () => {
+  it("only continues through the temporary chat introduction", async () => {
+    show('<section role="dialog">Log in or sign up<button>Continue</button></section>');
+    expect(await chatgptDismiss.fn({})).toBe(false);
+    show(`<section role="dialog"><h2>Temporary chat</h2>
+      <p>This chat won't appear in your history.</p><button>Continue</button></section>`);
+    expect(await chatgptDismiss.fn({})).toBe(true);
+  });
+
   it("read a searched answer with its tables, lists and inline citations", async () => {
     show(fixture("chatgpt-search"));
     expect(await chatgptStatus.fn({})).toMatchObject({
@@ -201,6 +212,28 @@ describe("ChatGPT engine", () => {
     expect(result.domain.citedAt).toEqual([1]);
   });
 
+  it("submits a prefilled temporary chat once and reads only the finished response", async () => {
+    const page = domPage(`<form data-chatgpt-composer>
+      <div data-composer-markdown contenteditable="true"><p>Best tools?</p></div>
+      <button data-composer-primary-action type="submit">Send</button></form>`);
+    const send = vi.spyOn(page, "click").mockImplementation(async (selector) => {
+      expect((await chatgptStatus.fn({ prompt: "A different question" })).prefilled).toBe(false);
+      expect(dom.document.querySelector(selector)).not.toBeNull();
+      show(`<main data-turn-key><div data-user-message-bubble>Best tools?</div>
+        <div data-chatgpt-assistant-response data-final-response>
+          <div data-dil-response><p>Try <a href="https://asana.com/">Asana</a>.</p></div>
+          <button>Copy</button>
+        </div></main>`);
+    });
+    expect(await engine.run(page, query, context())).toMatchObject({
+      status: "answered",
+      text: "Try Asana.",
+      sources: [expect.objectContaining({ domain: "asana.com" })],
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(page.log.some((entry) => entry.startsWith("type "))).toBe(false);
+  });
+
   it("types prompts too long for the URL", async () => {
     // jsdom has no layout, and typing waits for a visible prompt box.
     using _layout = vi
@@ -212,7 +245,7 @@ describe("ChatGPT engine", () => {
     await engine.run(page, { ...query, prompt }, context());
     expect(page.log.slice(0, 2)).toEqual([
       "goto https://chatgpt.com/?temporary-chat=true",
-      `type #prompt-textarea, textarea[name="prompt"] ${prompt}`,
+      `type ${engine.selectors.input} ${prompt}`,
     ]);
   });
 
@@ -254,5 +287,9 @@ describe("ChatGPT engine", () => {
       context(),
     );
     expect(wall).toMatchObject({ status: "logged_out" });
+    const beforeAsk = domPage('<main><div role="dialog">Log in or sign up</div></main>');
+    expect(await engine.run(beforeAsk, query, context())).toMatchObject({ status: "logged_out" });
+    const login = domPage("<main>Log in</main>", "https://chatgpt.com/auth/login?next=%2F");
+    expect(await engine.run(login, query, context())).toMatchObject({ status: "logged_out" });
   });
 });

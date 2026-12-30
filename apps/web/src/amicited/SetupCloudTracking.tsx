@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -56,19 +56,19 @@ function failureMessage(cause: Cause.Cause<unknown>, fallback: string) {
 
 export function SetupCloudTracking({
   domain,
+  assistant,
   environmentId,
   back,
-  local,
   finish,
   saveError,
   country,
   suggest,
 }: {
   domain: Domain;
+  assistant: { ready: boolean; control: ReactNode };
   environmentId: EnvironmentId;
   back(): void;
-  local(prompts: readonly string[]): void;
-  finish(): Promise<void>;
+  finish(prompts: readonly string[]): Promise<void>;
   saveError: string;
   country: string;
   suggest: boolean;
@@ -179,9 +179,9 @@ export function SetupCloudTracking({
           setError(failureMessage(result.cause, "Could not start cloud checks."));
           return;
         }
-        setStage("audit");
+        setStage(assistant.ready ? "audit" : "finish");
       }
-      if (stage !== "finish") {
+      if (stage === "audit" || (stage === "review" && assistant.ready)) {
         const result = await audit({ environmentId, input: { projectId } });
         if (result._tag !== "Success") {
           setError(failureMessage(result.cause, "Could not start the agent audit."));
@@ -189,7 +189,7 @@ export function SetupCloudTracking({
         }
         setStage("finish");
       }
-      await finish();
+      await finish(selected);
     } catch {
       setError("Could not complete setup. Try again.");
     }
@@ -311,10 +311,18 @@ export function SetupCloudTracking({
                 )}
               </div>
             ))}
+          {!nextProfile && stage !== "finish" && (
+            <fieldset disabled={busy} className="min-w-0">
+              {assistant.control}
+            </fieldset>
+          )}
           {stage === "review" && !nextProfile && (
             <p className="text-sm text-muted-foreground">
               Run {selected.length} {selected.length === 1 ? "prompt" : "prompts"} once in the
-              cloud, then start daily agent audits. Cloud credits may apply.
+              cloud. Cloud credits may apply.{" "}
+              {assistant.ready
+                ? "Your assistant will also start daily website audits."
+                : "Choose an assistant to include daily website audits."}
             </p>
           )}
           {review.activationRequired && stage === "review" && (
@@ -351,24 +359,21 @@ export function SetupCloudTracking({
                     ? "Retry audit"
                     : nextProfile
                       ? "Continue"
-                      : "Start checks and audit"}{" "}
+                      : assistant.ready
+                        ? "Start checks and audit"
+                        : "Start cloud checks"}{" "}
                 <ArrowRight aria-hidden="true" />
               </>
             )}
           </Button>
           {stage === "audit" && !busy && (
-            <Button variant="ghost" onClick={() => void finish()}>
+            <Button variant="ghost" onClick={() => void finish(selected)}>
               Finish without an audit
             </Button>
           )}
         </>
       )}
       {(error || saveError) && <p role="alert">{error || saveError}</p>}
-      {stage === "review" && !profile && (
-        <Button variant="ghost" disabled={busy} onClick={() => local(selected.filter(Boolean))}>
-          Use free local tracking
-        </Button>
-      )}
     </SetupLayout>
   );
 }

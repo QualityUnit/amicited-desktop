@@ -7,10 +7,9 @@ import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { AmicitedCloud } from "./Cloud.ts";
-import { AmicitedIssues } from "./Issues.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
-import { readCaller, assertLiveCaller, type Caller } from "../mcp/threadAccess.ts";
+import { readCaller, assertLiveCaller } from "../mcp/threadAccess.ts";
 const shared = {
   success: Schema.Unknown,
   failure: OrchestratorMcpFailure,
@@ -18,7 +17,6 @@ const shared = {
   dependencies: [
     ThreadManagement.ThreadManagementService,
     AmicitedCloud,
-    AmicitedIssues,
     Connections,
     McpInvocationContext.McpInvocationContext,
   ],
@@ -27,7 +25,7 @@ export const CloudToolkit = Toolkit.make(
   Tool.make("amicited_connection", {
     ...shared,
     description:
-      "Check browser connection status or request that the user sign in through an inline chat card. This never signs in or posts automatically. LinkedIn is coming soon; posting will require approval. Use one Google connection for AI Overviews and AI Mode.",
+      "Check browser connection status or show a sign-in card in chat. Never signs in or posts automatically. Gemini and AI Overviews share a Google sign-in. AI Mode is cloud-only. LinkedIn is coming soon and posting will require approval.",
     parameters: Schema.Struct({
       action: Schema.Literals(["status", "request"]),
       connectionId: ConnectionId,
@@ -71,21 +69,6 @@ const call = Effect.fn("AmicitedCloud.proxy")(function* (
   });
   return { kind: "amicited-cloud-result", tool, result };
 });
-// The scheduled task behind the caller's active run, which only the server sets.
-const runScheduledTask = Effect.fn("AmicitedCloud.runScheduledTask")(function* (caller: Caller) {
-  const runId = caller.caller?.activeRunId;
-  if (!caller.caller || !runId) return undefined;
-  const { runs } = yield* caller.threads.getThreadRecords(caller.caller.id, ["runs"], {
-    runIds: [runId],
-  });
-  const run = runs.find((candidate) => candidate.id === runId);
-  if (!run) return undefined;
-  const { messages } = yield* caller.threads.getThreadRecords(caller.caller.id, ["messages"], {
-    messageIds: [run.userMessageId],
-  });
-  const message = messages.find((candidate) => candidate.id === run.userMessageId);
-  return message?.scheduledTaskId;
-});
 const guardedCall = Effect.fn("AmicitedCloud.guardedCall")(function* (params: {
   tool: string;
   arguments: Record<string, unknown>;
@@ -103,12 +86,6 @@ const guardedCall = Effect.fn("AmicitedCloud.guardedCall")(function* (params: {
     });
   if (caller.caller?.projectId)
     root.domains?.bindThread(caller.caller.projectId, caller.scope.thread.threadId);
-  const issues = yield* AmicitedIssues;
-  const audit = yield* runScheduledTask(caller).pipe(
-    Effect.flatMap((taskId) => (taskId ? issues.isAuditRun(taskId) : Effect.succeed(false))),
-    Effect.orElseSucceed(() => true),
-  );
-  const runtimeMode = audit ? "approval-required" : caller.limits.runtimeMode;
   const result = yield* Effect.tryPromise({
     try: async (signal) => {
       const policy = await cloud.toolPolicy(params.tool);
@@ -128,7 +105,7 @@ const guardedCall = Effect.fn("AmicitedCloud.guardedCall")(function* (params: {
         params.tool,
         params.arguments,
         signal,
-        runtimeMode,
+        caller.limits.runtimeMode,
       );
     },
     catch: () =>

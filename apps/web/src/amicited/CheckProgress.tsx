@@ -33,7 +33,15 @@ const stepText = { done: "", current: "font-medium", pending: "text-muted-foregr
 
 function resultBadge(answer: TrackingAnswer) {
   if (answer.status !== "answered")
-    return <Badge variant="error">{failureLabels[answer.status]}</Badge>;
+    return (
+      <Badge
+        variant={
+          answer.status === "needs_sign_in" || answer.status === "blocked" ? "warning" : "error"
+        }
+      >
+        {failureLabels[answer.status]}
+      </Badge>
+    );
   if (!answerNamesBrand(answer)) return <Badge variant="outline">Not named</Badge>;
   return (
     <Badge variant="success">{answer.position === null ? "Named" : `#${answer.position}`}</Badge>

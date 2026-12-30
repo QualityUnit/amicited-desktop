@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   limit: 20,
   save: vi.fn(),
   run: vi.fn(),
+  suggest: vi.fn(),
 }));
 vi.mock("./amicitedAccount", () => ({
   useAmicitedAccount: () => ({ account: null, current: undefined }),
@@ -43,7 +44,7 @@ vi.mock("./amicitedTracking", () => ({
     canRun: true,
     save: state.save,
     run: state.run,
-    suggest: vi.fn(),
+    suggest: state.suggest,
   }),
 }));
 function setup({ loaded = true, usedElsewhere = 0, limit = 20 } = {}) {
@@ -52,6 +53,7 @@ function setup({ loaded = true, usedElsewhere = 0, limit = 20 } = {}) {
   state.limit = limit;
   state.save.mockReset().mockResolvedValue({ _tag: "Success", value: { status: "saved" } });
   state.run.mockReset();
+  state.suggest.mockReset().mockResolvedValue({ _tag: "Success", value: [] });
   return {
     domain: {
       projectId: "project",
@@ -61,7 +63,7 @@ function setup({ loaded = true, usedElsewhere = 0, limit = 20 } = {}) {
     },
     destination: EnvironmentId.make("fixture"),
     engines: ["chatgpt"] as const,
-    initialPrompts: [],
+    cloudPrompts: [],
     onComplete: vi.fn().mockResolvedValue(undefined),
   };
 }
@@ -90,6 +92,10 @@ it("adds a prompt as a text field that counts once written, and schedules withou
 
   await prompt.fill("How do I choose an analytics tool?");
   await expect.element(screen.getByText(/2 of 20 free prompts a day/)).toBeVisible();
+  await screen.getByRole("button", { name: "2 daily checks" }).click();
+  await expect.element(page.getByText("2 prompts × ChatGPT")).toBeVisible();
+  await expect.element(page.getByText(/once you link this website/)).toBeVisible();
+  await userEvent.keyboard("{Escape}");
   await schedule.click();
   await vi.waitFor(() => expect(props.onComplete).toHaveBeenCalledWith(undefined));
   expect(state.run).not.toHaveBeenCalled();
@@ -112,20 +118,34 @@ it("stops adding at the shared limit and says why finishing is blocked", async (
     .toBeVisible();
 });
 
-it("selects only the prompts that fit alongside other websites", async () => {
+it("excludes cloud checks and saves only selected local suggestions within the shared limit", async () => {
   const props = setup({ usedElsewhere: 18 });
+  state.suggest.mockResolvedValue({
+    _tag: "Success",
+    value: ["Cloud   question", "First question", "Second question"],
+  });
   await using screen = await render(
     <SetupTrackingPrompts
       {...props}
       domain={{ ...props.domain, projectId: "another" }}
-      initialPrompts={["First question", "Second question"]}
+      cloudPrompts={["Cloud question"]}
     />,
   );
+  expect(state.suggest).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Suggest new prompts" }).click();
+  await expect
+    .element(screen.getByRole("checkbox", { name: /Cloud question/i }))
+    .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("checkbox", { name: /Second question/ })).not.toBeChecked();
   await screen.getByRole("checkbox", { name: "Clear all" }).click();
   await screen.getByText("Select all").click();
   await expect.element(screen.getByRole("checkbox", { name: /First question/ })).toBeChecked();
   await expect.element(screen.getByRole("checkbox", { name: /Second question/ })).not.toBeChecked();
-  await expect.element(screen.getByRole("button", { name: "Run first check" })).toBeEnabled();
+  await screen.getByRole("button", { name: "Run first check" }).click();
+  await vi.waitFor(() => expect(state.save).toHaveBeenCalledOnce());
+  expect(state.save.mock.lastCall?.[0].input.config.prompts).toEqual([
+    expect.objectContaining({ text: "First question", enabled: true }),
+  ]);
 });
 
 it("updates the country menu as selections fill or free the shared allowance", async () => {

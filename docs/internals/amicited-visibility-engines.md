@@ -101,10 +101,10 @@ reports that as `logged_out` rather than scoring it.
 ## Verified apps
 
 An AI app is verified on this computer once its engine has run a test prompt in a visible
-tab and read an answer. Google AI Mode is not offered: `supportedEngines` in
-`@amicited/cloud-client/tracking` leaves it out of both the AI apps list and tracking, since
-its engine cannot ask on Google's changed page. Checks are keyed by engine, not by
-connection: Gemini, Google AI Mode and Google AI Overviews share the `google` sign-in but are three apps with three engines, so
+tab and read an answer. Google AI Mode runs only in the cloud (`google_ai_mode`).
+The legacy engine id `google` remains readable in past results. The local connection
+with that same id still serves Gemini and Google AI Overviews, so keep it when
+filtering out the legacy engine. The two apps share a sign-in and
 each has its own check (`Connection.verifications[engine]` on its site's row, started by
 `amicited.connections.verify` and stopped by `stopVerify`) and its own tab
 (`ConnectionVerification.tabId`; the row's `tabId` is Connect's). That is stricter than

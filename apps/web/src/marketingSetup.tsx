@@ -5,6 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { availableEngines, supportedEngines } from "@amicited/cloud-client/tracking";
 import { ConnectAiAppsGrid, useConnections } from "./amicited/amicitedConnections";
 import { useFirstCheckChat } from "./amicited/amicitedTracking";
+import { Spotlight } from "./amicited/Spotlight";
 import { SetupCloudTracking } from "./amicited/SetupCloudTracking";
 import { SetupLayout } from "./amicited/SetupLayout";
 import { SetupTrackingPrompts } from "./amicited/SetupTrackingPrompts";
@@ -29,7 +30,8 @@ import { useThreadRouteTarget } from "./hooks/useThreadRouteTarget";
 import { useThreadShell } from "./state/entities";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { useEffect, useEffectEvent, useState } from "react";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
 import { ArrowRight } from "lucide-react";
 import { Input } from "./components/ui/input";
 import type { ModelSelection } from "@t3tools/contracts";
@@ -59,6 +61,7 @@ import {
   DialogPanel,
 } from "./components/ui/dialog";
 import { Button } from "./components/ui/button";
+import { ProviderInstanceIcon } from "./components/chat/ProviderInstanceIcon";
 const configureDomain = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.domains.configure",
   label: "setup:configure-domain",
@@ -79,16 +82,21 @@ export function AssistantSetupDialog({
   open,
   onOpenChange,
   onSelected,
+  confirmDefault = false,
   destination,
 }: {
   destination?: import("@t3tools/contracts").EnvironmentId | null | undefined;
   open: boolean;
+  confirmDefault?: boolean;
   onOpenChange(value: boolean): void;
   onSelected?: (selection: ModelSelection) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="max-w-2xl">
+      <DialogPopup
+        className="max-w-2xl"
+        data-am={confirmDefault ? "am-setup-assistant" : undefined}
+      >
         <DialogHeader className="sr-only">
           <DialogTitle>Choose your assistant</DialogTitle>
           <DialogDescription>Connect the subscription you already use.</DialogDescription>
@@ -97,6 +105,7 @@ export function AssistantSetupDialog({
           <MarketingSubscriptions
             destination={destination}
             usageLink={false}
+            confirmDefault={confirmDefault}
             {...(onSelected ? { onSelected } : {})}
           />
         </DialogPanel>
@@ -104,12 +113,32 @@ export function AssistantSetupDialog({
     </Dialog>
   );
 }
+// Navigating from /welcome to the workspace can remount setup. Keep prompt text in memory only.
+const pendingChecks = Atom.family((_scope: string) =>
+  Atom.make<{
+    projectId: string;
+    country: string;
+    prompts: readonly string[];
+  } | null>(null).pipe(Atom.setIdleTTL(60_000)),
+);
+
 export function MarketingSetupHost({ children }: { children?: import("react").ReactNode }) {
   const { account, current, environmentId } = useAmicitedAccount();
-  const scope = account?.accountWide ? current?.email : current?.id;
-  return <WorkspaceSetup key={`${environmentId}:${scope}`}>{children}</WorkspaceSetup>;
+  const scope = `${environmentId}:${account?.accountWide ? current?.email : current?.id}`;
+  return (
+    <WorkspaceSetup key={scope} scope={scope}>
+      {children}
+    </WorkspaceSetup>
+  );
 }
-function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) {
+function WorkspaceSetup({
+  children,
+  scope,
+}: {
+  children?: import("react").ReactNode;
+  scope: string;
+}) {
+  const [checked, setChecked] = useAtom(pendingChecks(scope));
   const domains = useDomains();
   const { account, current } = useAmicitedAccount();
   const connections = useConnections();
@@ -123,21 +152,20 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
   const [selectingWorkspace, setSelectingWorkspace] = useState(false);
   const [websiteQuery, setWebsiteQuery] = useState("");
   const [olderCount, setOlderCount] = useState<number | null>(null);
-  const [initialPrompts, setInitialPrompts] = useState<readonly string[]>([]);
+  const [cloudPrompts, setCloudPrompts] = useState<readonly string[]>([]);
+  const [localSetup, setLocalSetup] = useState(false);
   const [excludedEngines, setExcludedEngines] = useState<string[]>([]);
   const environmentId = usePrimaryEnvironmentId();
   const { canSelect, selectWorkspace: chooseWorkspace } = useSelectAmicitedWorkspace(environmentId);
   const canRegister = useAtomValue(configureDomain.permissionAtom(environmentId));
   const providers = useEnvironmentProviders();
   const settings = usePrimarySettings();
-  const setupModel = effectiveMarketingAssistant(
-    settings,
-    environmentId ? (providers.get(environmentId) ?? []) : [],
-  );
+  const availableProviders = environmentId ? (providers.get(environmentId) ?? []) : [];
+  const setupModel = effectiveMarketingAssistant(settings, availableProviders);
   const phase = useEnvironment(environmentId)?.connection.phase;
   const load = useAtomCommand(readSetup);
   const save = useAtomCommand(writeSetup);
-  const createThread = useFirstCheckChat();
+  const createThread = useFirstCheckChat(settings);
   const navigate = useNavigate();
   const [step, setStep] = useState<"website" | "cloud" | "apps" | "prompts" | null>(null);
   const [dismissed, setDismissed] = useState(false);
@@ -268,7 +296,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     const website = selectedWebsite;
     setSelectedWebsite(undefined);
     setAddingWebsite(null);
-    setInitialPrompts([]);
+    setCloudPrompts([]);
     setSetupDomainId(projectId);
     const cloudId =
       savedDomainId ?? website?.domainId ?? domainByProject(domains.rows, projectId)?.domainId;
@@ -292,17 +320,29 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
         input: { workspaceId: website.workspaceId, domainId: website.domainId },
       })
         .then((result) => {
-          if (result._tag === "Success") setInitialPrompts(result.value);
+          if (result._tag === "Success") setCloudPrompts(result.value);
         })
         .catch(() => {});
     }
   };
-  const finish = async (config?: import("@amicited/cloud-client/tracking").TrackingConfig) => {
+  const finish = async (
+    config?: import("@amicited/cloud-client/tracking").TrackingConfig,
+    cloudPrompts?: readonly string[],
+  ) => {
     if (!environmentId || !domain || !domainWorkspace || domainWorkspace.sessionEnded) return;
     const threadModel = setupModel ?? settings.textGenerationModelSelection;
     const threadId = config ? await createThread(domain.projectId, threadModel, config) : null;
     if (config && !threadId) {
       setError("Could not open your first check chat. Please try again.");
+      return;
+    }
+    if (localSetup) {
+      if (threadId)
+        await navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
+      else
+        await navigate({ to: "/visibility", search: { site: domain.projectId, tab: "dashboard" } });
+      setLocalSetup(false);
+      setStep(null);
       return;
     }
     const result = await save({
@@ -318,15 +358,26 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
       setError("Could not save setup. Please try again.");
       return;
     }
-    setFinished(true);
-    setStep(null);
+    if (cloudPrompts) {
+      setChecked({
+        projectId: domain.projectId,
+        country: country ?? setupCountry(domain.hostname),
+        prompts: cloudPrompts,
+      });
+    }
+    // Mounting Home while the thread route loads opens a draft over the first check.
     if (threadId)
       await navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
     else await navigate({ to: "/home" });
+    setFinished(true);
+    setStep(null);
   };
   const back = () => {
     setError("");
-    if (step !== "website") {
+    if (step === "apps" && localSetup) {
+      setLocalSetup(false);
+      setStep(null);
+    } else if (step !== "website") {
       setStep(step === "prompts" ? "apps" : "website");
     } else if (selectedWebsite || addingWebsite) {
       setSelectedWebsite(undefined);
@@ -374,13 +425,35 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
         <AmICitedLoader label="Loading your workspace…" />
       </main>
     );
-  if (!step)
+  if (!step) {
     return (
       <>
         {children}
+        {children && environmentId && finished !== null && (
+          <Spotlight
+            check={
+              checked
+                ? {
+                    projectId: checked.projectId,
+                    country: checked.country,
+                    count: checked.prompts.length,
+                    dismiss: () => setChecked(null),
+                    start: () => {
+                      setSetupDomainId(checked.projectId);
+                      setCloudPrompts(checked.prompts);
+                      setExcludedEngines([]);
+                      setLocalSetup(true);
+                      setStep("apps");
+                    },
+                  }
+                : undefined
+            }
+          />
+        )}
         <AssistantSetupDialog open={assistant} onOpenChange={setAssistant} />
       </>
     );
+  }
   if (step === "website" && current && showAddWebsite && !selectedWebsite) {
     return (
       <WebsiteMatchContext.Provider
@@ -420,6 +493,41 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
       </WebsiteMatchContext.Provider>
     );
   }
+  const provider = availableProviders.find((p) => p.instanceId === setupModel?.instanceId);
+  const label =
+    provider?.driver === "codex"
+      ? "ChatGPT"
+      : provider?.driver === "claudeAgent"
+        ? "Claude"
+        : (provider?.displayName ?? provider?.driver);
+  const assistantChoice = (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3">
+      <div>
+        <p className="text-sm font-medium">Default assistant</p>
+        <p className="text-sm text-muted-foreground">For chats and website audits</p>
+      </div>
+      <Button variant="outline" type="button" onClick={() => setAssistant(true)}>
+        {provider && label ? (
+          <>
+            <ProviderInstanceIcon
+              driverKind={provider.driver}
+              displayName={label}
+              iconClassName="size-4"
+            />
+            {label} · Change
+          </>
+        ) : (
+          "Choose assistant"
+        )}
+      </Button>
+      <AssistantSetupDialog
+        open={assistant}
+        confirmDefault
+        onOpenChange={setAssistant}
+        onSelected={() => setAssistant(false)}
+      />
+    </div>
+  );
   if (step === "cloud" && domain && environmentId) {
     return (
       <SetupCloudTracking
@@ -428,14 +536,10 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
         environmentId={environmentId}
         back={back}
         saveError={error}
+        assistant={{ ready: !!setupModel, control: assistantChoice }}
         country={country ?? setupCountry(domain.hostname)}
         suggest={domain.projectId === suggestFor}
-        finish={() => finish()}
-        local={(prompts) => {
-          setError("");
-          setInitialPrompts(prompts);
-          setStep("apps");
-        }}
+        finish={(prompts) => finish(undefined, prompts)}
       />
     );
   }
@@ -456,16 +560,16 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
     ) : (
       "Pick a website"
     ),
-    apps: "Connect your AI apps",
-    prompts: "Review your prompts",
+    apps: localSetup ? "Choose AI apps for daily checks" : "Connect your AI apps",
+    prompts: localSetup ? "Daily checks on this computer" : "Review your prompts",
   };
   const summaries = {
     website:
       !showAddWebsite && selectedWorkspace
         ? `${selectedWorkspace.name} · ${selectedWorkspace.plan}`
         : undefined,
-    apps: "Your sign-ins stay on this computer.",
-    prompts: "Choose what to check in AI answers.",
+    apps: "These apps use separate browser sign-ins from your default assistant. You can also use Gemini and AI Overviews as a guest.",
+    prompts: undefined,
   };
   const engines = availableEngines(connections.snapshot.connections).filter(
     (engine) => !excludedEngines.includes(engine),
@@ -473,11 +577,13 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
   return (
     <SetupLayout
       step={step}
+      localSetup={localSetup}
       cloud={step === "website" && account?.accountWide === true}
       title={titles[step]}
       back={back}
       backLabel={
-        step === "website" && !selectedWebsite && !addingWebsite && !selectedWorkspaceId
+        (localSetup && step === "apps") ||
+        (step === "website" && !selectedWebsite && !addingWebsite && !selectedWorkspaceId)
           ? "Back to app"
           : "Back"
       }
@@ -554,10 +660,10 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
           )}
         </div>
       )}
+      {step === "apps" && !localSetup && assistantChoice}
       {step === "apps" && (
         <ConnectAiAppsGrid
           excluded={excludedEngines}
-          workspaceId={domain?.workspaceId}
           onToggle={(engine) =>
             setExcludedEngines((rows) =>
               rows.includes(engine) ? rows.filter((row) => row !== engine) : [...rows, engine],
@@ -571,7 +677,7 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
           domain={domain}
           destination={environmentId}
           engines={engines}
-          initialPrompts={initialPrompts}
+          cloudPrompts={cloudPrompts}
           onComplete={finish}
         />
       )}
@@ -583,14 +689,18 @@ function WorkspaceSetup({ children }: { children?: import("react").ReactNode }) 
       )}
       {step === "apps" && (
         <footer data-am="am-setup-submit">
-          <Button size="xl" disabled={engines.length === 0} onClick={() => setStep("prompts")}>
+          <Button
+            size="xl"
+            disabled={!connections.loaded || engines.length === 0}
+            onClick={() => setStep("prompts")}
+          >
             Continue <ArrowRight aria-hidden="true" />
           </Button>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm text-muted-foreground">
-              {engines.length} of {supportedEngines.length} available
+              {engines.length} of {supportedEngines.length} selected
             </span>
-            <Button variant="ghost" onClick={() => void finish()}>
+            <Button variant="ghost" onClick={localSetup ? back : () => void finish()}>
               Set up tracking later
             </Button>
           </div>

@@ -111,13 +111,13 @@ it("summarizes provider results and query fan-out without inventing failed measu
   );
   expect(
     cloudSummary({
-      providers: ["chatgpt", "gemini", "deepseek"].map((provider) => ({
+      providers: ["chatgpt", "gemini", "deepseek", "google_ai_mode"].map((provider) => ({
         provider,
         status: "success",
         mentioned: true,
       })),
     }),
-  ).toBe("Mentioned by ChatGPT, Gemini and DeepSeek");
+  ).toBe("Mentioned by ChatGPT, Gemini, DeepSeek and Google AI Mode");
   expect(cloudSummary({ status: "failure", queries: [] })).toBeUndefined();
   expect(cloudSummary({ status: "pending", queries: [] })).toBeUndefined();
   expect(cloudSummary({ queries: [{ query_text: "best CRM", category: "comparison" }] })).toBe(

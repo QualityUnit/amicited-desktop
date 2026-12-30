@@ -760,7 +760,7 @@ function DomainAuditSetup({
   const configure = useAtomCommand(configureCommand);
   const connected = connection?.state === "connected";
   return (
-    <section className="rounded-lg border bg-card p-4">
+    <section data-spotlight="audit" className="rounded-lg border bg-card p-4">
       <h2 className="text-sm font-semibold">
         Daily AmICited audit for <DomainName hostname={domain.hostname} />
       </h2>

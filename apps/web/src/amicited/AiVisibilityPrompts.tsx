@@ -174,6 +174,7 @@ export function AiVisibilityPrompts({
   domain,
   adding,
   onAddingChange,
+  onStarted,
   evidenceRunId,
   evidenceIssueId,
   onCloseEvidence,
@@ -182,6 +183,7 @@ export function AiVisibilityPrompts({
   domain: Domain;
   adding: boolean;
   onAddingChange(open: boolean): void;
+  onStarted?: (() => void) | undefined;
   /** A saved check to list, from an Issue's or the Dashboard's link. */
   evidenceRunId?: string | undefined;
   evidenceIssueId?: string | undefined;
@@ -192,10 +194,6 @@ export function AiVisibilityPrompts({
     environmentId,
     domain,
   );
-  // A paid plan nearing its per-website prompt cap is offered the plan that fits.
-  const offer =
-    !plan.offersHidden && plan.tier === "paid" ? planOffer(plan.name, config.prompts.length) : null;
-  const upgrade = offer?.kind === "upgrade" ? offer : null;
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [answer, setAnswer] = useState<TrackingAnswer | null>(null);
@@ -214,6 +212,10 @@ export function AiVisibilityPrompts({
   const query = search.trim().toLowerCase();
   const rows = config.prompts.filter((p) => !query || p.text.toLowerCase().includes(query));
   const { used, limit } = tracking.snapshot.usage;
+  const full = used >= limit;
+  const offer =
+    full && !plan.offersHidden && plan.tier === "paid" ? planOffer(plan.name, used) : null;
+  const upgrade = offer?.kind === "upgrade" ? offer : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -233,7 +235,10 @@ export function AiVisibilityPrompts({
         <div className="rounded-xl border">
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>No prompts yet</EmptyTitle>
+              <EmptyTitle>No local prompts yet</EmptyTitle>
+              <p className="text-sm text-muted-foreground">
+                Add questions for this computer to check daily. Cloud checks stay in AmICited.
+              </p>
             </EmptyHeader>
             <EmptyContent>
               <Button onClick={() => onAddingChange(true)}>
@@ -246,7 +251,7 @@ export function AiVisibilityPrompts({
       ) : (
         <section aria-label="Prompts" className="overflow-hidden rounded-xl border bg-card">
           <div className="flex flex-wrap items-center gap-3 border-b p-3">
-            <InputGroup className="max-w-xs">
+            <InputGroup className="min-w-36 flex-1">
               <InputGroupAddon>
                 <SearchIcon aria-hidden />
               </InputGroupAddon>
@@ -259,7 +264,7 @@ export function AiVisibilityPrompts({
             </InputGroup>
             <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
               <span>
-                <strong className="text-foreground">{used}</strong> of {limit} free prompts a day
+                <strong className="text-foreground">{used}</strong> of {limit} free on this computer
               </span>
               <BudgetBar used={used} />
             </span>
@@ -393,38 +398,42 @@ export function AiVisibilityPrompts({
           </Table>
         </section>
       )}
-      {(!plan.offersHidden || plan.tier === "paid") && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs text-muted-foreground">
-          {(plan.tier !== "paid" || upgrade) && <LockIcon aria-hidden className="size-3.5" />}
-          <span>
-            <strong className="text-foreground">AmICited</strong> ·{" "}
-            {upgrade
-              ? upgrade.text
-              : `More than 20 prompts · Other countries${plan.tier === "paid" ? ` · Included in your ${plan.name} plan` : ""}`}
-          </span>
-          <span className="ml-auto">
-            {upgrade ? (
-              <Button
-                variant="outline"
-                size="sm"
-                render={<a href={plan.subscriptionUrl} target="_blank" rel="noreferrer" />}
-              >
-                {upgrade.label}
-              </Button>
-            ) : (
-              <AmicitedPlanLink plan={plan} asButton />
-            )}
-          </span>
-        </div>
-      )}
+      {full &&
+        notice?.status !== "limit_reached" &&
+        (!plan.offersHidden || plan.tier === "paid") && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs text-muted-foreground">
+            {(plan.tier !== "paid" || upgrade) && <LockIcon aria-hidden className="size-3.5" />}
+            <span>
+              <strong className="text-foreground">All {limit} free prompts are in use.</strong>{" "}
+              {upgrade
+                ? upgrade.text
+                : `Monitor more prompts in the cloud${plan.tier === "paid" ? ` · Included in your ${plan.name} plan` : ""}`}
+            </span>
+            <span className="ml-auto">
+              {upgrade ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  render={<a href={plan.subscriptionUrl} target="_blank" rel="noreferrer" />}
+                >
+                  {upgrade.label}
+                </Button>
+              ) : (
+                <AmicitedPlanLink plan={plan} asButton />
+              )}
+            </span>
+          </div>
+        )}
       {adding && (
         <AddPromptsDialog
           environmentId={environmentId}
           domain={domain}
           onClose={() => onAddingChange(false)}
+          onStarted={onStarted}
         />
       )}
       <AnswerDialog
+        projectId={domain.projectId}
         answer={answer}
         cloudUrl={cloudUrl(config.prompts.find((p) => p.id === answer?.promptId)?.cloudId)}
         onClose={() => setAnswer(null)}

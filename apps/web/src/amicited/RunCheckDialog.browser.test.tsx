@@ -18,6 +18,7 @@ const domain = {
 const state = vi.hoisted(() => ({
   runs: [] as unknown[],
   connector: false,
+  connect: vi.fn(),
   listeners: new Set<() => void>(),
   run: (async () => ({})) as (...args: unknown[]) => Promise<unknown>,
   reportIssue: (async () => ({})) as (...args: unknown[]) => Promise<unknown>,
@@ -57,6 +58,8 @@ vi.mock("./amicitedTracking", async () => {
 vi.mock("./amicitedConnections", () => ({
   ConnectionBrowserPage: () => <div data-testid="live-page" />,
   useConnections: () => ({
+    allowed: true,
+    act: state.connect,
     snapshot: { connections: [], browser: state.connector ? { use: "connector" } : undefined },
   }),
 }));
@@ -74,6 +77,7 @@ vi.mock("@effect/atom-react", async (original) => ({
 function setup(runs: TrackingRun[] = [], connector = false) {
   state.runs = runs;
   state.connector = connector;
+  state.connect.mockReset();
   state.listeners = new Set();
   state.run = vi.fn(async (...args: unknown[]) => {
     const input = (args[0] as { input: { stop?: boolean } }).input;
@@ -154,7 +158,7 @@ const cases: {
       i < index ? "done" : i === index ? "current" : "pending",
     ),
     live: true,
-    buttons: ["File an issue", "Stop check", "Hide"],
+    buttons: ["Stop check", "Hide"],
   })),
   {
     name: "running between asks",
@@ -164,7 +168,7 @@ const cases: {
     shows: ["Next ask", "2 of 4", "Named", "#2"],
     steps: ["pending", "pending", "pending"],
     live: true,
-    buttons: ["File an issue", "Stop check", "Hide"],
+    buttons: ["Stop check", "Hide"],
   },
   {
     name: "running after its last ask",
@@ -174,17 +178,17 @@ const cases: {
     shows: ["Finishing", "4 of 4"],
     steps: ["pending", "pending", "pending"],
     live: true,
-    buttons: ["File an issue", "Report on GitHub", "Stop check", "Hide"],
+    buttons: ["Stop check", "Hide"],
   },
   {
     name: "running in the background",
-    runs: [{ ...ask("read"), watched: false }],
-    label: "Checking 1 of 4",
+    runs: [{ ...ask("read"), watched: false, answers: [all[0]!, all[3]!] }],
+    label: "Checking 2 of 4",
     starts: false,
-    shows: ["Running in the background", "Cheapest help desk", "#2"],
+    shows: ["Running in the background", "Sign in to Perplexity", "#2"],
     steps: ["done", "done", "current"],
     live: false,
-    buttons: ["File an issue", "Stop check", "Hide"],
+    buttons: ["Stop check", "Hide"],
   },
   {
     name: "finished ok",
@@ -198,7 +202,7 @@ const cases: {
     ],
     label: "Run and watch",
     starts: true,
-    shows: ["Checked northwind.io", "2 of 2 answered", "Already checked today", "Browser closed"],
+    shows: ["Checked northwind.io", "2 of 2 answered", "Already checked today"],
     live: false,
     buttons: ["File an issue", "View results", "Hide"],
   },
@@ -209,14 +213,31 @@ const cases: {
     starts: true,
     shows: [
       "3 of 4 answered",
-      "Done",
+      "Needs attention",
+      "Sign in to Perplexity",
       "Signed out",
       "Perplexity asked to sign in.",
       "Not named",
       "#2",
     ],
     live: false,
-    buttons: ["File an issue", "Report on GitHub", "View results", "Hide"],
+    buttons: ["View results", "Hide"],
+  },
+  {
+    name: "ChatGPT needs sign-in before the first answer",
+    runs: [
+      run({
+        status: "complete",
+        outcome: "failed",
+        total: 1,
+        answers: [answer("p1", "chatgpt", { status: "needs_sign_in" })],
+      }),
+    ],
+    label: "Run and watch",
+    starts: true,
+    shows: ["0 of 1 answered", "Sign in to ChatGPT"],
+    live: false,
+    buttons: ["Hide"],
   },
   {
     name: "stopped",
@@ -244,7 +265,7 @@ const cases: {
     starts: false,
     shows: ["Watch the check in the browser connected through AmICited Connector."],
     live: false,
-    buttons: ["File an issue", "Stop check", "Hide"],
+    buttons: ["Stop check", "Hide"],
   },
 ];
 
@@ -269,12 +290,26 @@ it.each(cases)("shows the check when $name", async (row) => {
     if (row.buttons.includes(name)) await expect.element(button).toBeVisible();
     else await expect.element(button).not.toBeInTheDocument();
   }
+  if (row.runs[0]?.status === "complete") {
+    await expect
+      .element(dialog.getByRole("region", { name: "Live check browser" }))
+      .not.toBeInTheDocument();
+  }
   if (row.starts)
     expect(state.run).toHaveBeenCalledExactlyOnceWith({
       environmentId,
       input: { projectId: "project", watch: true },
     });
   else expect(state.run).not.toHaveBeenCalled();
+  if (
+    row.runs[0]?.status === "running" &&
+    row.runs[0].answers.some((a) => a.status === "needs_sign_in")
+  ) {
+    await dialog.getByRole("button", { name: "Sign in to Perplexity" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(state.connect).toHaveBeenCalledExactlyOnceWith("connect", "perplexity");
+    expect(state.run).not.toHaveBeenCalled();
+  }
 });
 
 it("starts once, keeps running when hidden, and a second button only reopens it", async () => {
@@ -350,7 +385,16 @@ it("files one issue per run, also after the run ended, and shows a failure", asy
 });
 
 it("reports a failing check on GitHub without the website or prompts", async () => {
-  setup([run({ status: "complete", outcome: "partial", answers: all })]);
+  setup([
+    run({
+      status: "complete",
+      outcome: "partial",
+      answers: [
+        ...all.slice(0, 3),
+        answer("p2", "perplexity", { status: "failed", reason: "Perplexity did not respond." }),
+      ],
+    }),
+  ]);
   await using screen = await render(
     <RunCheckButton environmentId={environmentId} domain={domain} onViewResults={() => {}} />,
   );
@@ -362,7 +406,7 @@ it("reports a failing check on GitHub without the website or prompts", async () 
   expect(url.pathname).toBe("/QualityUnit/amicited-desktop/issues/new");
   expect(url.searchParams.get("title")).toBe("AI visibility check failed: Perplexity");
   const body = url.searchParams.get("body") ?? "";
-  expect(body).toContain("Perplexity: needs_sign_in · Perplexity asked to sign in.");
+  expect(body).toContain("Perplexity: failed · Perplexity did not respond.");
   for (const hidden of ["northwind", "best crm for small teams", "cheapest help desk"])
     expect(`${url.searchParams.get("title")}\n${body}`.toLowerCase()).not.toContain(hidden);
   expect(state.reportIssue).not.toHaveBeenCalled();

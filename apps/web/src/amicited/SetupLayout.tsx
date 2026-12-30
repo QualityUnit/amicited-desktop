@@ -87,6 +87,7 @@ function SetupPortrait({ step, pose }: { step: SetupStep; pose: Pose }) {
 export function SetupLayout({
   step,
   cloud = false,
+  localSetup = false,
   needsProfile = false,
   pose = poses[step],
   title,
@@ -99,6 +100,7 @@ export function SetupLayout({
 }: {
   step: SetupStep;
   cloud?: boolean;
+  localSetup?: boolean;
   needsProfile?: boolean;
   pose?: Pose;
   title: ReactNode;
@@ -136,7 +138,12 @@ export function SetupLayout({
         <div data-am="am-setup-main">
           <div>
             <header>
-              <SetupSteps step={step} cloud={cloud} needsProfile={needsProfile} />
+              <SetupSteps
+                localSetup={localSetup}
+                step={step}
+                cloud={cloud}
+                needsProfile={needsProfile}
+              />
               <h1>{title}</h1>
               {summary && <p>{summary}</p>}
             </header>

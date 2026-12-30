@@ -3,7 +3,7 @@ import { engines } from "@amicited/visibility/engines";
 import { EngineId, engineIds, type VisibilityResult } from "@amicited/visibility/result";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
-import { VerificationStep } from "./connectionsRpc.ts";
+import { type ConnectionsSnapshot, VerificationStep } from "./connectionsRpc.ts";
 import type { ExtractedBrand } from "./localResults.ts";
 export const TrackingEngine = EngineId;
 export type TrackingEngine = typeof TrackingEngine.Type;
@@ -20,7 +20,7 @@ export function engineConnection(engine: TrackingEngine) {
 export function engineNeedsConnect(engine: TrackingEngine) {
   return engines[engine].requiresLogin;
 }
-/** Google AI Mode's page changed and its engine cannot ask there yet. */
+/** Keep the legacy Google AI Mode id readable in history. New checks run only in the cloud. */
 const unsupportedEngines: readonly TrackingEngine[] = ["google"];
 /** The AI apps AmICited offers and tracks, in order; saved configs drop the rest when read. */
 export const supportedEngines: readonly TrackingEngine[] = engineIds.filter(
@@ -92,6 +92,19 @@ export const TrackingAnswer = Schema.Struct({
   browser: Schema.optionalKey(Schema.String),
 });
 export type TrackingAnswer = typeof TrackingAnswer.Type;
+/** Passing a verification can clear a challenge even when the app works signed out. */
+export function recoveryToken(answer: TrackingAnswer, rows: ConnectionsSnapshot["connections"]) {
+  const site = engineConnection(answer.engine);
+  const row = rows.find((r) => r.id === site);
+  const check = row?.verifications?.[answer.engine];
+  const verified = check?.status === "passed" ? check.finishedAt : undefined;
+  const connected = row?.status === "connected" ? row.reconnectedAt : undefined;
+  const stamp = verified && (!connected || verified > connected) ? verified : connected;
+  return stamp && (!answer.capturedAt || stamp > answer.capturedAt)
+    ? `${site}:${stamp}`
+    : undefined;
+}
+
 /** The ask a running check is on. Live only: never persisted, absent between asks. */
 export const TrackingCurrentAsk = Schema.Struct({
   promptId: Schema.String,
@@ -157,6 +170,7 @@ export const TrackingSync = Schema.Struct({
     "error",
   ]),
   message: Schema.String,
+  visibleAnswerAt: Schema.optionalKey(Schema.String),
   lastSyncedAt: Schema.NullOr(Schema.String),
   pending: Schema.Number,
   /** Answers the cloud refused for good, such as a prompt over the plan's cap. */

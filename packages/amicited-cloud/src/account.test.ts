@@ -379,6 +379,7 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
           await secrets.write(JSON.stringify({ tokens: { access_token: "token" } }));
           return { state: "connected" };
         },
+        connectionSnapshot: () => ({ state: "connected", access: "full" }),
         status: async () => ({ state: "connected" }),
         accountAccessToken: async () => JSON.parse((await secrets.read())!).tokens.access_token,
         call: async (tool: string) => {
@@ -579,6 +580,16 @@ it("signs in once for every workspace and keeps that sign-in until sign-out", as
     { id: "four", plan: "Starter", access: "free" },
     { id: "five", plan: "Pro", access: "full" },
   ]);
+  account.client("two");
+  const changed = Promise.withResolvers<void>();
+  const off = account.subscribe(() => changed.resolve());
+  account.changed();
+  await changed.promise;
+  off();
+  expect((await account.status()).workspaces.find((w) => w.id === "two")).toMatchObject({
+    plan: "Starter",
+    access: "free",
+  });
   await account.removeWorkspace("one");
   expect(stored.has("account")).toBe(true);
   expect((await account.status()).currentWorkspaceId).toBe("two");
@@ -605,7 +616,7 @@ it("uses the active cloud catalog to link by ID and rejects creation at plan cap
     domain_name: "new.example",
     domain_id: "new-id",
   }));
-  const account = new AccountConnections({
+  const opts: ConstructorParameters<typeof AccountConnections>[0] = {
     read: async () => ({ workspaces: [ws], currentWorkspaceId: ws.id }),
     write: async () => {},
     secrets: () => ({
@@ -629,7 +640,8 @@ it("uses the active cloud catalog to link by ID and rejects creation at plan cap
       createDomain,
       workspacePlan: async () => undefined,
     },
-  });
+  };
+  const account = new AccountConnections(opts);
   await account.status();
   await expect(
     account.resolveCloudDomain("one", "existing.example", "Brand", "existing-id"),
@@ -650,6 +662,22 @@ it("uses the active cloud catalog to link by ID and rejects creation at plan cap
     "Brand",
     false,
   );
+  const free = new AccountConnections({
+    ...opts,
+    read: async () => ({
+      workspaces: [{ ...ws, plan: "Free", access: "free" }],
+      currentWorkspaceId: ws.id,
+    }),
+  });
+  await free.status();
+  listDomains.mockResolvedValueOnce([]);
+  await expect(
+    free.resolveCloudDomain("one", "first.example", "First", undefined, "desktop"),
+  ).resolves.toBeUndefined();
+  await expect(
+    free.resolveCloudDomain("one", "second.example", "Second", undefined, "desktop"),
+  ).rejects.toThrow("plan has no room");
+  expect(createDomain).toHaveBeenCalledTimes(1);
 });
 
 it("posts a new domain to the workspace and translates an authoritative quota rejection", async () => {

@@ -353,7 +353,13 @@ it("creates every website in AmICited before saving it, including older local on
       provision,
     ),
   ).toMatchObject({ domainId: "cloud-old.example" });
-  expect(resolveCloudDomain).toHaveBeenLastCalledWith("w", "old.example", "Old", undefined, false);
+  expect(resolveCloudDomain).toHaveBeenLastCalledWith(
+    "w",
+    "old.example",
+    "Old",
+    undefined,
+    "cloud",
+  );
 });
 
 it("keeps the domain and its original chat project when switching site folders", async () => {

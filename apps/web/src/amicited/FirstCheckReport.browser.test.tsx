@@ -4,6 +4,8 @@ import { FirstCheckReport } from "./FirstCheckReport";
 import type { Domain } from "@amicited/cloud-client/domains";
 import type { TrackingRun } from "@amicited/cloud-client/tracking";
 const domain: Domain = {
+  workspaceId: "w",
+  domainId: "d",
   connectionRef: "workspace",
   projectId: "project",
   hostname: "northwind.io",
@@ -24,11 +26,18 @@ const run: TrackingRun = {
   visibility: null,
 };
 it("shows and stops a check without any chat messages, including after restoration", async () => {
+  using open = vi.spyOn(window, "open").mockReturnValue(null);
   const stop = vi.fn();
   await using screen = await render(
     <FirstCheckReport domain={domain} run={run} canRun onStop={stop} onFix={() => {}} />,
   );
   await expect.element(screen.getByText("Checking your prompts", { exact: false })).toBeVisible();
+  await screen.getByRole("button", { name: "View in AmICited dashboard" }).click();
+  expect(open).toHaveBeenCalledWith(
+    "https://app.flowhunt.io/amicited/dashboard?ws=w&domainId=d",
+    "_blank",
+    "noopener,noreferrer",
+  );
   await screen.getByRole("button", { name: "Stop check" }).click();
   expect(stop).toHaveBeenCalledOnce();
   await screen.rerender(

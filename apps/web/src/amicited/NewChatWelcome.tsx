@@ -1,17 +1,17 @@
+import { useNavigate } from "@tanstack/react-router";
 import { MarketingIcon } from "@amicited/ui-marketing";
 import type { ComponentProps } from "react";
 import { cn } from "~/lib/utils";
 import mascotPeekUrl from "./mascot-peek.webp";
 
-const SUGGESTIONS: readonly {
+const SUGGESTIONS: readonly ({
   label: string;
-  prompt: string;
   icon: ComponentProps<typeof MarketingIcon>["name"];
-}[] = [
+} & ({ prompt: string } | { to: "/visibility" }))[] = [
   { label: "Run an audit", prompt: "Audit my website for AI search", icon: "seo.site.audit" },
   {
-    label: "Check AI visibility",
-    prompt: "Check whether ChatGPT and Claude mention my brand",
+    label: "Monitor AI visibility",
+    to: "/visibility",
     icon: "ai.visibility.check",
   },
   { label: "Write content", prompt: "Write or repurpose a LinkedIn post", icon: "content.write" },
@@ -46,6 +46,7 @@ export function NewChatSuggestions({
   hasDraft: boolean;
   onPick: (prompt: string) => void;
 }) {
+  const navigate = useNavigate();
   return (
     <ul
       aria-label="Suggestions"
@@ -57,7 +58,9 @@ export function NewChatSuggestions({
           <button
             type="button"
             className="flex h-8.5 cursor-pointer items-center gap-2 rounded-full border bg-card px-3.5 text-sm font-medium text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            onClick={() => onPick(suggestion.prompt)}
+            onClick={() =>
+              "to" in suggestion ? void navigate({ to: suggestion.to }) : onPick(suggestion.prompt)
+            }
           >
             <span aria-hidden="true" className="flex shrink-0 text-primary [&_svg]:size-4">
               <MarketingIcon name={suggestion.icon} />

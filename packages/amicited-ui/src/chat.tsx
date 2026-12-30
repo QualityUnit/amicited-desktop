@@ -401,13 +401,19 @@ const providerList = (names: string[]) =>
     .format(names)
     .replace(/, and /, " and ");
 
+const cloudProviderLabels: Readonly<Record<string, string>> = {
+  chatgpt: "ChatGPT",
+  perplexity: "Perplexity",
+  gemini: "Gemini",
+  deepseek: "DeepSeek",
+  google_ai_mode: "Google AI Mode",
+};
+
 export function cloudSummary(data: Record<string, unknown>) {
   if (Array.isArray(data.providers)) {
     const rows = data.providers.map(record);
     const name = (row: Record<string, unknown>) =>
-      ({ chatgpt: "ChatGPT", perplexity: "Perplexity", gemini: "Gemini", deepseek: "DeepSeek" })[
-        String(row.provider).toLowerCase() as "chatgpt"
-      ] ?? String(row.provider);
+      cloudProviderLabels[String(row.provider).toLowerCase()] ?? String(row.provider);
     const mentioned = rows
       .filter((row) => row.status === "success" && row.mentioned === true)
       .map(name);
