@@ -432,11 +432,13 @@ describe("OrchestratorMcpService", () => {
         const waiting = yield* service.waitForThread(scope, { threadId: childThreadId });
         assert.isTrue(waiting.timedOut);
         assert.equal(waiting.next, ORCHESTRATOR_MCP_RUNNING_TASK_NEXT);
+        assert.notProperty(waiting, "needsUser");
 
         // A child waiting on a question or approval needs an answer, not a wake.
         pendingRequest = true;
         const asking = yield* service.waitForThread(scope, { threadId: childThreadId });
         assert.isTrue(asking.timedOut);
+        assert.isTrue(asking.needsUser);
         assert.notProperty(asking, "next");
         pendingRequest = false;
 

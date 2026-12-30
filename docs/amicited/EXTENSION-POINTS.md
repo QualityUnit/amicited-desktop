@@ -253,7 +253,7 @@ and a quiet connection link after a persisted first win otherwise.
 
 Issues replace the Tools page. Each connected domain gets one upstream scheduled
 task, the daily audit, that walks every AmICited report and keeps that domain's
-issues current through three MCP tools. Its first run, recognised by an empty
+issues current through the issue MCP tools. Its first run, recognised by an empty
 issue list, also starts the free checks and up to five tracked prompts. New
 audits and agents inherit the project’s default permission mode. `CloudToolkit`
 uses the calling thread’s mode for scheduled and interactive work alike.
@@ -270,7 +270,8 @@ a recorded migration id whose name differs from its own.
 - `packages/contracts/src/{rpc,clientRpcPermissions}.ts`, `apps/server/src/auth/RpcAuthorization.ts`, `apps/server/src/observability/RpcInstrumentation.ts`, `packages/client-runtime/src/rpc/client.ts`: register `amicited.issues.*`.
 - `apps/server/src/ws.ts`: thin issue handlers; connecting or disconnecting a domain turns its daily audit on or off. Saving, adopting or reading the status of a connected domain without an audit starts one, because websites joined through the account never pass the per-domain connect; an audit the user turned off stays off.
 - `apps/server/src/server.ts`: provides the issues service and starts its settlement worker on the shared orchestration event sink. Explicit settlement completes linked open issues, while automatic settlement can move inactive threads out of the sidebar without completing their issues.
-- `apps/server/src/mcp/McpHttpServer.ts`: registers `issues_list`, `issue_upsert` and `issue_set_status`; `agentContextBudget.json` records them.
+- `apps/server/src/mcp/McpHttpServer.ts`: registers `issues_list`, `issue_upsert`, `issue_link_thread` and `issue_set_status`; `agentContextBudget.json` records them.
+- `packages/contracts/src/orchestratorMcp.ts` and `apps/server/src/mcp/OrchestratorMcpService.ts`: `t3_thread_wait` returns `needsUser` when it times out on a pending question or approval, so the Fix all chat can report it.
 - `apps/web/src/components/chat/ChatComposer.tsx`: mounts four suggestions that fill the composer of an empty new chat, and the issue strip in an issue's thread.
 - `apps/web/src/components/CommandPalette.tsx`: Open issues replaces Open Tools.
 - `packages/contracts/src/ipc.ts`, `apps/desktop/src/{preload.ts,ipc/channels.ts,ipc/DesktopIpcHandlers.ts}`: optional open-at-login bridge so a missed audit runs at startup (XDG autostart on Linux).

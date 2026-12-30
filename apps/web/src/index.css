@@ -1733,6 +1733,10 @@ body {
   :where(svg.lucide[stroke-width="2"]) {
     stroke-width: 1.75;
   }
+
+  :where(button, [role="button"], summary):not(:disabled, [aria-disabled="true"]) {
+    cursor: pointer;
+  }
 }
 
 html,

@@ -7,6 +7,49 @@ export const cache =
   (import.meta.hot?.data.domainCache as Map<string, readonly Domain[]> | undefined) ??
   new Map<string, readonly Domain[]>();
 export const lastDomains = new Map<string, string>();
+const activeDomainKey = (environmentId: string) => "amicited.active-domain." + environmentId;
+const activeDomains = new Map<string, string>();
+/** The website picked in Issues or AI Visibility, shared by both; null means all domains. */
+export function readActiveDomain(environmentId: string): string | null {
+  const picked = activeDomains.get(environmentId);
+  if (picked !== undefined) return picked || null;
+  try {
+    return localStorage.getItem(activeDomainKey(environmentId)) || null;
+  } catch {
+    return null;
+  }
+}
+export function setActiveDomain(environmentId: string, projectId: string | null) {
+  activeDomains.set(environmentId, projectId ?? "");
+  try {
+    localStorage.setItem(activeDomainKey(environmentId), projectId ?? "");
+  } catch {
+    /* The choice still lasts until the app closes when storage is blocked. */
+  }
+  listeners.forEach((listener) => listener());
+}
+export function useActiveDomain(environmentId: string | null | undefined) {
+  return useSyncExternalStore(subscribe, () =>
+    environmentId ? readActiveDomain(environmentId) : null,
+  );
+}
+const fixAllThreadKey = (environmentId: string, projectId: string) =>
+  `amicited.fix-all.${environmentId}.${projectId}`;
+/** The website's last "Fix all" chat, so Issues does not offer a second one while it runs. */
+export function readFixAllThread(environmentId: string, projectId: string): string | null {
+  try {
+    return localStorage.getItem(fixAllThreadKey(environmentId, projectId));
+  } catch {
+    return null;
+  }
+}
+export function setFixAllThread(environmentId: string, projectId: string, threadId: string) {
+  try {
+    localStorage.setItem(fixAllThreadKey(environmentId, projectId), threadId);
+  } catch {
+    /* Without storage, Fix all stays available while its chat runs. */
+  }
+}
 export function readDefaultDomain(environmentId: string) {
   const rows = cache.get(environmentId) ?? [];
   return defaultDomain(rows, lastDomains.get(environmentId));

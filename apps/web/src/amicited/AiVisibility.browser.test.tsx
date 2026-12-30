@@ -1,10 +1,12 @@
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import {
   engineConnection,
   supportedEngines,
   type TrackingConfig,
 } from "@amicited/cloud-client/tracking";
 import { render } from "../../test/render";
+import { readActiveDomain, setActiveDomain } from "../marketingDomainStore";
 import { AiVisibilityPage, AiVisibilitySidebarRow } from "./AiVisibility";
 
 const state = vi.hoisted(() => ({
@@ -31,6 +33,7 @@ function setup(
   runs: { projectId: string; status: string; answers: unknown[] }[] = [],
 ) {
   localStorage.removeItem("amicited.ai-apps-skipped");
+  setActiveDomain("fixture", null);
   state.act.mockReset();
   state.appsPassed = appsPassed;
   state.configs = configs;
@@ -195,6 +198,16 @@ it("keeps the website and tab in the URL, and opens old Prompts links on the Pro
       .element(screen.getByTestId("prompts-tab"))
       .toHaveTextContent("contoso.com r1/finding");
   }
+});
+
+it("opens on the website picked in Issues and shares its own pick back", async () => {
+  setup(true, [config("a", 2), config("b", 3)]);
+  setActiveDomain("fixture", "b");
+  await using screen = await render(<AiVisibilityPage />, { router: "/visibility" });
+  await screen.getByRole("button", { name: "contoso.com" }).click();
+  await page.getByRole("menuitem", { name: "northwind.io" }).click();
+  await expect.element(screen.getByRole("button", { name: "northwind.io" })).toBeVisible();
+  expect(readActiveDomain("fixture")).toBe("a");
 });
 
 it("opens Add prompts from the Dashboard's empty state", async () => {

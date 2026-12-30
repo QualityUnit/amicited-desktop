@@ -26,6 +26,7 @@ export const AMICITED_COUNTED_TOOLS: ReadonlySet<string> = new Set([
   "amicited_tracking",
   "issues_list",
   "issue_upsert",
+  "issue_link_thread",
   "issue_set_status",
   "site_preview_start",
   "site_preview_stop",

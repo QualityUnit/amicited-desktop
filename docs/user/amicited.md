@@ -136,11 +136,22 @@ The drawer’s **Issue actions** menu includes **Mark as done** and **Dismiss**.
 **Fix it** starts a new chat for the issue’s website and sends the finding to
 your assistant. If no assistant is ready, choose one and send the draft.
 Open an issue and choose **Fix with instructions** to review the request and
-add your own directions before sending. For a disconnected report, choose
+add your own directions before sending. Once the assistant has replied, **Open
+chat** takes you to its answer. For a disconnected report, choose
 **Domain settings** to connect it in your browser. Review changes shows what
 visitors would see, along with available preview and file changes. Marking an
 issue done or settling its chat records the decision. Use Dismiss to hide a
 finding and Restore to bring it back.
+
+**Fix all** starts one chat that fixes every open issue of a website. The
+assistant groups similar issues, starts a chat for each group with at most
+three running at once, and follows them until they finish. With site files
+connected, each group is fixed in its own worktree and opens a pull request;
+otherwise you get copy and CMS steps. It ends with a page that lists the
+changes in the order to merge or apply them. Nothing is merged for you, and
+connections stay for you to set up.
+
+Issues and AI Visibility share the website you pick and remember it.
 
 ## Partner link scans
 

@@ -1,5 +1,5 @@
 import { IssueEffort, IssueKind, IssuePriority, IssueStatus } from "@amicited/cloud-client/issues";
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
@@ -42,6 +42,14 @@ export const IssuesToolkit = Toolkit.make(
       report: Schema.String.annotate({ description: "AmICited report it came from." }),
       priority: IssuePriority,
       effort: Schema.optionalKey(IssueEffort),
+    }),
+  }),
+  Tool.make("issue_link_thread", {
+    ...shared,
+    description: "Link website issues to the thread that fixes them, so Issues shows its progress.",
+    parameters: Schema.Struct({
+      issueIds: Schema.Array(Schema.String).check(Schema.isMinLength(1)),
+      threadId: ThreadId,
     }),
   }),
   Tool.make("issue_set_status", {
@@ -89,6 +97,24 @@ const upsert = Effect.fn("AmicitedIssues.mcpUpsert")(function* (params: IssueUps
   return yield* asFailure((yield* AmicitedIssues).upsert(projectId, params));
 });
 
+const linkThread = Effect.fn("AmicitedIssues.mcpLinkThread")(function* (params: {
+  issueIds: ReadonlyArray<string>;
+  threadId: ThreadId;
+}) {
+  const { projectId } = yield* callerProject();
+  const issues = yield* AmicitedIssues;
+  const own = new Set((yield* asFailure(issues.list(projectId, "all"))).map((row) => row.id));
+  const unknown = params.issueIds.filter((id) => !own.has(id));
+  if (unknown.length > 0)
+    return yield* failure(`No such issue for this domain: ${unknown.join(", ")}.`);
+  yield* Effect.forEach(
+    params.issueIds,
+    (id) => asFailure(issues.updateScoped({ id, threadId: params.threadId })),
+    { discard: true },
+  );
+  return { linked: params.issueIds.length };
+});
+
 const setStatus = Effect.fn("AmicitedIssues.mcpSetStatus")(function* (params: {
   issueId?: string;
   status: IssueStatus;
@@ -96,13 +122,15 @@ const setStatus = Effect.fn("AmicitedIssues.mcpSetStatus")(function* (params: {
 }) {
   const { projectId, threadId } = yield* callerProject();
   const issues = yield* AmicitedIssues;
-  const issue =
+  const matches = (yield* asFailure(issues.list(projectId, "all"))).filter((row) =>
     params.issueId !== undefined
-      ? (yield* asFailure(issues.list(projectId, "all"))).find((row) => row.id === params.issueId)
-      : threadId
-        ? yield* asFailure(issues.forThread(threadId))
-        : null;
-  if (!issue || issue.projectId !== projectId)
+      ? row.id === params.issueId
+      : threadId !== undefined && row.threadId === threadId,
+  );
+  if (matches.length > 1)
+    return yield* failure("This thread works on several issues. Pass issueId from issues_list.");
+  const issue = matches[0];
+  if (!issue)
     return yield* failure("No such issue for this domain. Pass issueId from issues_list.");
   return yield* asFailure(
     issues.update({
@@ -119,6 +147,9 @@ export const layer = McpToolAccess.toLayer(IssuesToolkit, {
   ),
   issue_upsert: McpToolAccess.writes((params) =>
     upsert(params).pipe(Effect.flatMap(jsonToolResult)),
+  ),
+  issue_link_thread: McpToolAccess.writes((params) =>
+    linkThread(params).pipe(Effect.flatMap(jsonToolResult)),
   ),
   issue_set_status: McpToolAccess.writes((params) =>
     setStatus(params).pipe(Effect.flatMap(jsonToolResult)),

@@ -5,6 +5,7 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
   EventId,
   type ModelSelection,
   ProjectId,
@@ -24,8 +25,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
+import { McpInvocationContext } from "../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../mcp/McpToolAccess.ts";
+import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as OrchestrationRuntime from "../orchestration-v2/runtimeLayer.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { ProjectService } from "../project/ProjectService.ts";
 import { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.ts";
@@ -34,6 +39,7 @@ import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts"
 import { ServerSettingsService } from "../serverSettings.ts";
 import { AmicitedCloud } from "./Cloud.ts";
 import * as Issues from "./Issues.ts";
+import { IssuesToolkit, layer as issuesHandlers } from "./IssuesToolkit.ts";
 
 const secrets = { read: async () => undefined, write: async () => {}, clear: async () => {} };
 const issueTestLayer = (cloud = new CloudClient({ secrets, openExternal: async () => {} })) =>
@@ -300,6 +306,81 @@ it.effect("links one thread to an issue and finds the issue from that thread", (
     assert.strictEqual(closed.resolution, "audit");
     assert.strictEqual(closed.threadId, "thread-1");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("links several issues to the thread that fixes them, and only this website's", () =>
+  Effect.gen(function* () {
+    const cloud = new CloudClient({ secrets, openExternal: async () => {} });
+    const website = (projectId: string): Domain => ({
+      projectId,
+      workspaceId: "workspace",
+      hostname: `${projectId}.example`,
+      brand: projectId,
+      connectionRef: projectId,
+    });
+    cloud.domains = new DomainConnections({
+      read: async () => [website("acme"), website("other")],
+      write: async () => {},
+      client: () => cloud,
+      changed: () => {},
+      legacy: secrets,
+      secrets: () => secrets,
+    });
+    const fixThread = ThreadId.make("fix-thread");
+    const dependencies = Layer.mergeAll(
+      issueTestLayer(cloud),
+      Layer.mock(ThreadManagementService)({
+        getThreadShell: (threadId) =>
+          Effect.succeed({ ...liveThreadShell(threadId), projectId: ProjectId.make("acme") }),
+      }),
+      Layer.succeed(McpInvocationContext, {
+        environmentId: EnvironmentId.make("issues-test"),
+        requestNamespace: "issues-test",
+        thread: {
+          threadId: fixThread,
+          providerSessionId: "issues-test",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration" as const]),
+        issuedAt: 0,
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const issues = yield* Issues.AmicitedIssues;
+      const toolkit = yield* IssuesToolkit;
+      const link = (issueIds: string[]) =>
+        toolkit.handle("issue_link_thread", { issueIds, threadId: fixThread }).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.map((parts) => parts.at(-1)?.result),
+        );
+      const first = yield* issues.upsert("acme", problem);
+      const second = yield* issues.upsert("acme", { ...problem, fingerprint: "second" });
+      const foreign = yield* issues.upsert("other", problem);
+
+      assert.include(yield* link([first.id, foreign.id]), { code: "invalid_request" });
+      assert.deepEqual(
+        (yield* issues.list("acme", "all")).map((issue) => issue.threadId),
+        [null, null],
+      );
+      assert.deepEqual(yield* link([first.id, second.id]), { linked: 2 });
+      assert.deepEqual(
+        (yield* issues.list("acme", "all")).map((issue) => issue.threadId),
+        [fixThread, fixThread],
+      );
+
+      const ambiguous = yield* toolkit
+        .handle("issue_set_status", { status: "done" })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      assert.include(ambiguous.at(-1)?.result, { code: "invalid_request" });
+      assert.lengthOf(yield* issues.list("acme", "open"), 2);
+    }).pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(issuesHandlers).pipe(Layer.provideMerge(dependencies)),
+      ),
+    );
+  }),
 );
 
 it.effect("refuses to start an audit for a domain that is not connected to AmICited", () =>

@@ -3064,18 +3064,20 @@ const make = Effect.gen(function* () {
             task.completionDelivery?.state !== "disposed",
         );
       // A child waiting on a question or approval needs an answer, not a wake.
-      const childRequests = ownedTask
-        ? (yield* threadManagement
-            .getThreadRecords(input.threadId, ["runtimeRequests"])
-            .pipe(Effect.mapError(threadManagementFailure))).runtimeRequests
-        : [];
-      const wakesCaller =
-        ownedTask && !childRequests.some((request) => request.status === "pending");
+      const needsUser =
+        result.timedOut &&
+        (yield* threadManagement
+          .getThreadRecords(input.threadId, ["runtimeRequests"])
+          .pipe(Effect.mapError(threadManagementFailure))).runtimeRequests.some(
+          (request) => request.status === "pending",
+        );
+      const wakesCaller = ownedTask && !needsUser;
       return {
         threadId: input.threadId,
         runId: result.run?.id ?? null,
         status,
         timedOut: result.timedOut,
+        ...(needsUser ? { needsUser } : {}),
         ...(wakesCaller ? { next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } : {}),
         ...(result.resultRun === undefined
           ? {}

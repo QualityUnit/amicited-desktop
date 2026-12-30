@@ -2,7 +2,10 @@
 import { MCP_SERVER_KEY } from "@amicited/identity";
 import { TrackingToolkit } from "../../apps/server/src/amicited/TrackingToolkit.ts";
 import { IssuesToolkit } from "../../apps/server/src/amicited/IssuesToolkit.ts";
-import { analyzeVisibilityPrompt } from "../../packages/amicited-cloud/src/issues.ts";
+import {
+  analyzeVisibilityPrompt,
+  fixAllIssuesPrompt,
+} from "../../packages/amicited-cloud/src/issues.ts";
 import { SitePreviewToolkit } from "../../apps/server/src/amicited/SitePreview.ts";
 import { domainInstruction } from "../../packages/amicited-cloud/src/domainModel.ts";
 import { CloudToolkit } from "../../apps/server/src/amicited/CloudToolkit.ts";
@@ -326,7 +329,7 @@ export const McpToolUseCase = Schema.Struct({
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
   prompt: Schema.String,
   /** Replaces `prompt` with a first message the app writes, read from source. */
-  promptFrom: Schema.optional(Schema.Literals(["ai-visibility-analysis"])),
+  promptFrom: Schema.optional(Schema.Literals(["ai-visibility-analysis", "fix-all-issues"])),
   /** Records for the context chips `prompt` links, projected as T3 sends them. */
   promptContext: Schema.optional(Schema.Struct({ records: Schema.Array(ComposerContextRecord) })),
   expect: McpToolUseExpect,
@@ -2336,7 +2339,14 @@ const main = Effect.gen(function* () {
       .filter((name) => name.endsWith(".ndjson"))
       .toSorted()
       .map((name) => path.join(casesDir, name));
-  const sourcePrompts = { "ai-visibility-analysis": analyzeVisibilityPrompt("example.com") };
+  const sourcePrompts = {
+    "ai-visibility-analysis": analyzeVisibilityPrompt("example.com"),
+    "fix-all-issues": fixAllIssuesPrompt({
+      hostname: "example.com",
+      issueIds: ["i1", "i2", "i3", "i4", "i5", "i6"],
+      siteFiles: true,
+    }),
+  };
   const cases = (yield* Effect.forEach(caseFiles, (file) => readNdjson(file, decodeCase)))
     .flat()
     .map((c) => (c.promptFrom ? { ...c, prompt: sourcePrompts[c.promptFrom] } : c));
