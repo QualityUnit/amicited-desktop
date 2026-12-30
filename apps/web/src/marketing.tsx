@@ -28,7 +28,7 @@ import { ToggleGroup, Toggle } from "./components/ui/toggle-group";
 import { SettingsGroup } from "./components/settings/SettingsGroup";
 import { SettingsRow } from "./components/settings/settingsLayout";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "./components/ui/collapsible";
-import { ChartNoAxesColumnIcon, ChevronRight, PlugZap } from "lucide-react";
+import { ArrowRight, ChartNoAxesColumnIcon, ChevronRight, PlugZap } from "lucide-react";
 import { ActivityShimmerOverlay } from "./components/chat/TimelineRowParts";
 import {
   WorkspaceBreadcrumb,
@@ -553,7 +553,7 @@ export function useMarketingTask() {
 }
 export function MarketingSubscriptions({
   usageLink = true,
-  confirmDefault = false,
+  setup = false,
   onSelected,
   onReadyChange,
   initialDriver,
@@ -561,7 +561,8 @@ export function MarketingSubscriptions({
 }: {
   destination?: import("@t3tools/contracts").EnvironmentId | null | undefined;
   usageLink?: boolean;
-  confirmDefault?: boolean;
+  /** The onboarding step: nothing is saved until Continue, which needs a connected assistant. */
+  setup?: boolean;
   initialDriver?: "claudeAgent" | "codex";
   showIntro?: boolean;
   onReadyChange?: (ready: boolean) => void;
@@ -619,7 +620,7 @@ export function MarketingSubscriptions({
   };
   const saveConnectedChoice = useEffectEvent(
     async (choice: string | null, isReady: boolean, instanceId: string | undefined) => {
-      if (!confirmDefault && choice && isReady && selection && effective?.instanceId !== instanceId)
+      if (!setup && choice && isReady && selection && effective?.instanceId !== instanceId)
         await choose(selection);
     },
   );
@@ -642,6 +643,96 @@ export function MarketingSubscriptions({
       : null;
   const effort = describeComposerEffort(traits, "label", "sm");
   const label = driver === "codex" ? "ChatGPT" : "Claude";
+  const connectionLabel = (choice: "claudeAgent" | "codex") => {
+    const states = providers
+      .filter((p) => p.driver === choice)
+      .map((p) => getOnboardingProviderState(p));
+    return states.includes("ready")
+      ? "Connected"
+      : states.includes("checking")
+        ? "Checking…"
+        : "Not connected";
+  };
+  const choices = (
+    <div className="am-assistant-switch" role="radiogroup" aria-label="Assistant">
+      {(["claudeAgent", "codex"] as const).map((choice) => (
+        <button
+          type="button"
+          role="radio"
+          aria-label={choice === "codex" ? "ChatGPT" : "Claude"}
+          aria-checked={choice === driver}
+          tabIndex={choice === driver ? 0 : -1}
+          disabled={saving}
+          key={choice}
+          onKeyDown={(event) => {
+            if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
+              event.preventDefault();
+              const next =
+                event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
+                  '[aria-checked="false"]',
+                );
+              next?.focus();
+              next?.click();
+            }
+          }}
+          onClick={() => {
+            setDriverChoice(choice);
+            if (setup) return;
+            const next = providers.find(
+              (p) => p.driver === choice && getOnboardingProviderState(p) === "ready",
+            );
+            if (next)
+              void choose(
+                effective?.instanceId === next.instanceId
+                  ? effective
+                  : recommendedMarketingAssistant(next),
+              );
+          }}
+        >
+          <ProviderInstanceIcon
+            driverKind={ProviderDriverKind.make(choice)}
+            displayName={choice === "codex" ? "ChatGPT" : "Claude"}
+            iconClassName="size-6"
+          />
+          {setup && (
+            <span>
+              {choice === "codex" ? "ChatGPT" : "Claude"}
+              <small>{connectionLabel(choice)}</small>
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+  const connect = environmentId ? (
+    <ConnectedAgentsStep
+      environmentId={environmentId}
+      machineLabel={label}
+      marketingDriver={driver}
+    />
+  ) : (
+    <p>Connecting to this computer…</p>
+  );
+  if (setup)
+    return (
+      <section data-am="am-assistant-setup" aria-label="Assistant setup">
+        {choices}
+        {!ready && connect}
+        {error && <p role="alert">{error}</p>}
+        <Button
+          size="xl"
+          disabled={!ready || !selection || saving}
+          onClick={() => {
+            if (!selection) return;
+            setSaving(true);
+            void choose(selection).finally(() => setSaving(false));
+          }}
+        >
+          {saving ? "Saving…" : ready ? `Continue with ${label}` : "Continue"}{" "}
+          <ArrowRight aria-hidden="true" />
+        </Button>
+      </section>
+    );
   return (
     <section className="am-assistant-hero" aria-label="Assistant setup">
       <div className="am-assistant-logo">
@@ -658,67 +749,10 @@ export function MarketingSubscriptions({
       </div>
       <header>
         <h1>{ready ? `${label} is ready` : `Connect ${label}`}</h1>
-        <p className="text-sm text-muted-foreground">
-          {confirmDefault
-            ? "Choose your default for chats and website audits."
-            : "Your subscription. No API key."}
-        </p>
+        <p className="text-sm text-muted-foreground">Your subscription. No API key.</p>
       </header>
-      <div className="am-assistant-switch" role="radiogroup" aria-label="Assistant">
-        {(["claudeAgent", "codex"] as const).map((choice) => (
-          <button
-            type="button"
-            role="radio"
-            aria-label={choice === "codex" ? "ChatGPT" : "Claude"}
-            aria-checked={choice === driver}
-            tabIndex={choice === driver ? 0 : -1}
-            disabled={saving}
-            key={choice}
-            onKeyDown={(event) => {
-              if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
-                event.preventDefault();
-                const next =
-                  event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(
-                    '[aria-checked="false"]',
-                  );
-                next?.focus();
-                next?.click();
-              }
-            }}
-            onClick={() => {
-              setDriverChoice(choice);
-              if (confirmDefault) return;
-              const next = providers.find(
-                (p) => p.driver === choice && getOnboardingProviderState(p) === "ready",
-              );
-              if (next)
-                void choose(
-                  effective?.instanceId === next.instanceId
-                    ? effective
-                    : recommendedMarketingAssistant(next),
-                );
-            }}
-          >
-            <ProviderInstanceIcon
-              driverKind={ProviderDriverKind.make(choice)}
-              displayName={choice === "codex" ? "ChatGPT" : "Claude"}
-              iconClassName="size-6"
-            />
-            {confirmDefault && (choice === "codex" ? "ChatGPT" : "Claude")}
-          </button>
-        ))}
-      </div>
-      {ready && selection && confirmDefault ? (
-        <Button
-          disabled={saving}
-          onClick={() => {
-            setSaving(true);
-            void choose(selection).finally(() => setSaving(false));
-          }}
-        >
-          {saving ? "Saving…" : `Use ${label}`}
-        </Button>
-      ) : ready && selection ? (
+      {choices}
+      {ready && selection ? (
         <div className="am-assistant-preview" aria-label="Chat preview">
           <span className="text-muted-foreground">Ask anything…</span>
           <div className="am-assistant-preview-controls">
@@ -748,14 +782,8 @@ export function MarketingSubscriptions({
             <span className="am-assistant-hint">← change any time</span>
           </div>
         </div>
-      ) : environmentId ? (
-        <ConnectedAgentsStep
-          environmentId={environmentId}
-          machineLabel={label}
-          marketingDriver={driver}
-        />
       ) : (
-        <p>Connecting to this computer…</p>
+        connect
       )}
       {error && <p role="alert">{error}</p>}
       {usageLink && <Link to="/usage">View AI plan usage →</Link>}

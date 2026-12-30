@@ -680,7 +680,8 @@ Wave 39 site-file corrections:
 - `packages/contracts/src/clientRpcPermissions.ts`, `apps/server/src/auth/RpcAuthorization.ts`, and `apps/server/src/observability/RpcInstrumentation.ts`: setup read scopes and guarded settings writes.
 - `packages/client-runtime/src/state/commandPermissions.test.ts`: includes setup writes in destination permission checks.
 
-`marketingSetup.tsx` owns first-run and repeat setup, and `marketingDomains.tsx`
+`marketingSetup.tsx` owns first-run and repeat setup, including the assistant
+step that first-run setup can't pass without a saved default, and `marketingDomains.tsx`
 shares the same domain editor across setup, New domain and Edit domain.
 
 - `apps/web/src/components/settings/CodexSetupSection.tsx`: optional marketer presentation names ChatGPT, explains setup state and omits CLI choices while preserving the managed install and browser sign-in path.

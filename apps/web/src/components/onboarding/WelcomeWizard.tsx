@@ -624,7 +624,8 @@ export function ConnectedAgentsStep({
           ),
         )}
       </div>
-      {chatGptAllowed &&
+      {!marketingDriver &&
+      chatGptAllowed &&
       providers?.some(
         (provider) =>
           provider.driver === "codex" && getOnboardingProviderState(provider) === "ready",
@@ -794,9 +795,11 @@ function AgentCard({
               ? provider?.installed
                 ? "Waiting for sign-in…"
                 : "Installing…"
-              : provider?.installed
-                ? "Sign-in needed"
-                : "Not installed"}
+              : providerState === "checking"
+                ? "Checking…"
+                : provider?.installed
+                  ? "Sign-in needed"
+                  : "Not installed"}
           </span>
         </div>
         <p>
@@ -811,7 +814,7 @@ function AgentCard({
         <div data-am="am-assistant-action">
           <Button
             size="sm"
-            disabled={terminalOpen || !terminalAvailable}
+            disabled={terminalOpen || !terminalAvailable || providerState === "checking"}
             onClick={() => void onOpenTerminal()}
           >
             {terminalOpen && <Spinner aria-hidden="true" />}

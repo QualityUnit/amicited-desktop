@@ -11,6 +11,7 @@ import { SetupLayout } from "./amicited/SetupLayout";
 import { SetupTrackingPrompts } from "./amicited/SetupTrackingPrompts";
 import {
   OlderWebsites,
+  SetupAccountSwitch,
   useAmicitedAccount,
   useSelectAmicitedWorkspace,
 } from "./amicited/amicitedAccount";
@@ -21,7 +22,7 @@ import {
   WorkspacePicker,
   useWebsiteLists,
 } from "./amicited/SetupWebsitePicker";
-import { effectiveMarketingAssistant } from "./marketingAssistant";
+import { effectiveMarketingAssistant, hasSavedMarketingAssistant } from "./marketingAssistant";
 import { AmICitedLoader } from "@amicited/ui-marketing";
 import { WindowDragStrip } from "./amicited/WindowDragStrip";
 import { usePrimarySettings } from "./hooks/useSettings";
@@ -61,7 +62,6 @@ import {
   DialogPanel,
 } from "./components/ui/dialog";
 import { Button } from "./components/ui/button";
-import { ProviderInstanceIcon } from "./components/chat/ProviderInstanceIcon";
 const configureDomain = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.domains.configure",
   label: "setup:configure-domain",
@@ -82,21 +82,16 @@ export function AssistantSetupDialog({
   open,
   onOpenChange,
   onSelected,
-  confirmDefault = false,
   destination,
 }: {
   destination?: import("@t3tools/contracts").EnvironmentId | null | undefined;
   open: boolean;
-  confirmDefault?: boolean;
   onOpenChange(value: boolean): void;
   onSelected?: (selection: ModelSelection) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup
-        className="max-w-2xl"
-        data-am={confirmDefault ? "am-setup-assistant" : undefined}
-      >
+      <DialogPopup className="max-w-2xl">
         <DialogHeader className="sr-only">
           <DialogTitle>Choose your assistant</DialogTitle>
           <DialogDescription>Connect the subscription you already use.</DialogDescription>
@@ -105,7 +100,6 @@ export function AssistantSetupDialog({
           <MarketingSubscriptions
             destination={destination}
             usageLink={false}
-            confirmDefault={confirmDefault}
             {...(onSelected ? { onSelected } : {})}
           />
         </DialogPanel>
@@ -162,12 +156,16 @@ function WorkspaceSetup({
   const settings = usePrimarySettings();
   const availableProviders = environmentId ? (providers.get(environmentId) ?? []) : [];
   const setupModel = effectiveMarketingAssistant(settings, availableProviders);
+  const assistantSaved = hasSavedMarketingAssistant(settings, availableProviders);
   const phase = useEnvironment(environmentId)?.connection.phase;
   const load = useAtomCommand(readSetup);
   const save = useAtomCommand(writeSetup);
   const createThread = useFirstCheckChat(settings);
   const navigate = useNavigate();
-  const [step, setStep] = useState<"website" | "cloud" | "apps" | "prompts" | null>(null);
+  const [step, setStep] = useState<"assistant" | "website" | "cloud" | "apps" | "prompts" | null>(
+    null,
+  );
+  const [afterAssistant, setAfterAssistant] = useState<"website" | "cloud" | "apps">("website");
   const [dismissed, setDismissed] = useState(false);
   const [finished, setFinished] = useState<boolean | null>(null);
   const route = useThreadRouteTarget();
@@ -190,11 +188,17 @@ function WorkspaceSetup({
     return setupAfterWebsite(account?.accountWide === true, site?.domainId);
   };
   const initialStep = useEffectEvent(stepAfterWebsite);
+  // First-run setup is only entered through here, so every later step has a saved assistant.
+  const firstStep = useEffectEvent((next: "website" | "cloud" | "apps") =>
+    assistantSaved ? next : "assistant",
+  );
   const runAgain = useEffectEvent(() => {
     setDismissed(false);
     const selected = environmentId && lastDomains.get(environmentId);
     setSetupDomainId(selected || null);
-    setStep(selected ? stepAfterWebsite(selected) : "website");
+    const next = selected ? stepAfterWebsite(selected) : "website";
+    setAfterAssistant(next);
+    setStep(firstStep(next));
   });
   const saveSetup = useEffectEvent(save);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist the last viewed domain in the environment so New chat survives client profile resets.
@@ -283,7 +287,9 @@ function WorkspaceSetup({
           )
         ) {
           const next = domains.rows.length ? initialStep(result.value.lastDomain) : "website";
-          setStep((current) => current ?? next);
+          const first = firstStep(next);
+          setAfterAssistant(next);
+          setStep((current) => current ?? first);
         }
       }
     });
@@ -372,10 +378,15 @@ function WorkspaceSetup({
     setFinished(true);
     setStep(null);
   };
+  const canLeaveSetup = assistantSaved || finished === true;
   const back = () => {
+    if (step === "assistant" && !canLeaveSetup) return;
     setError("");
     if (step === "apps" && localSetup) {
       setLocalSetup(false);
+      setStep(null);
+    } else if (step === "assistant") {
+      setDismissed(true);
       setStep(null);
     } else if (step !== "website") {
       setStep(step === "prompts" ? "apps" : "website");
@@ -387,8 +398,8 @@ function WorkspaceSetup({
       setSelectedWorkspaceId(null);
       setWebsiteQuery("");
     } else {
-      setDismissed(true);
-      setStep(null);
+      setAfterAssistant("website");
+      setStep("assistant");
     }
   };
   const escape = useEffectEvent((event: KeyboardEvent) => {
@@ -468,7 +479,7 @@ function WorkspaceSetup({
           websiteSetup={{
             back,
             ...(account?.accountWide ? { market: { country, setCountry } } : {}),
-            backLabel: addingWebsite || selectedWorkspaceId ? "Back" : "Back to app",
+            backLabel: "Back",
             extra: (
               <>
                 {error && <p role="alert">{error}</p>}
@@ -493,41 +504,6 @@ function WorkspaceSetup({
       </WebsiteMatchContext.Provider>
     );
   }
-  const provider = availableProviders.find((p) => p.instanceId === setupModel?.instanceId);
-  const label =
-    provider?.driver === "codex"
-      ? "ChatGPT"
-      : provider?.driver === "claudeAgent"
-        ? "Claude"
-        : (provider?.displayName ?? provider?.driver);
-  const assistantChoice = (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3">
-      <div>
-        <p className="text-sm font-medium">Default assistant</p>
-        <p className="text-sm text-muted-foreground">For chats and website audits</p>
-      </div>
-      <Button variant="outline" type="button" onClick={() => setAssistant(true)}>
-        {provider && label ? (
-          <>
-            <ProviderInstanceIcon
-              driverKind={provider.driver}
-              displayName={label}
-              iconClassName="size-4"
-            />
-            {label} · Change
-          </>
-        ) : (
-          "Choose assistant"
-        )}
-      </Button>
-      <AssistantSetupDialog
-        open={assistant}
-        confirmDefault
-        onOpenChange={setAssistant}
-        onSelected={() => setAssistant(false)}
-      />
-    </div>
-  );
   if (step === "cloud" && domain && environmentId) {
     return (
       <SetupCloudTracking
@@ -536,7 +512,6 @@ function WorkspaceSetup({
         environmentId={environmentId}
         back={back}
         saveError={error}
-        assistant={{ ready: !!setupModel, control: assistantChoice }}
         country={country ?? setupCountry(domain.hostname)}
         suggest={domain.projectId === suggestFor}
         finish={(prompts) => finish(undefined, prompts)}
@@ -551,6 +526,7 @@ function WorkspaceSetup({
       </main>
     );
   const titles = {
+    assistant: "Choose your AI assistant",
     website: selectedWebsite ? (
       <>
         Set up <DomainName hostname={selectedWebsite.hostname} />
@@ -564,6 +540,8 @@ function WorkspaceSetup({
     prompts: localSetup ? "Daily checks on this computer" : "Review your prompts",
   };
   const summaries = {
+    assistant:
+      "Your chats and website audits run on your own Claude or ChatGPT subscription. Connect one to continue.",
     website:
       !showAddWebsite && selectedWorkspace
         ? `${selectedWorkspace.name} · ${selectedWorkspace.plan}`
@@ -578,17 +556,23 @@ function WorkspaceSetup({
     <SetupLayout
       step={step}
       localSetup={localSetup}
-      cloud={step === "website" && account?.accountWide === true}
+      cloud={(step === "assistant" || step === "website") && account?.accountWide === true}
+      needsProfile
       title={titles[step]}
-      back={back}
-      backLabel={
-        (localSetup && step === "apps") ||
-        (step === "website" && !selectedWebsite && !addingWebsite && !selectedWorkspaceId)
-          ? "Back to app"
-          : "Back"
-      }
+      {...(step !== "assistant" || canLeaveSetup ? { back } : {})}
+      backLabel={step === "assistant" || (localSetup && step === "apps") ? "Back to app" : "Back"}
       summary={summaries[step]}
     >
+      {step === "assistant" && (
+        <>
+          <MarketingSubscriptions
+            setup
+            usageLink={false}
+            onSelected={() => setStep(afterAssistant)}
+          />
+          <SetupAccountSwitch disabled={false} />
+        </>
+      )}
       {step === "website" && current && (
         <div className="am-website-picker-body">
           {showWorkspacePicker && (
@@ -660,7 +644,6 @@ function WorkspaceSetup({
           )}
         </div>
       )}
-      {step === "apps" && !localSetup && assistantChoice}
       {step === "apps" && (
         <ConnectAiAppsGrid
           excluded={excludedEngines}

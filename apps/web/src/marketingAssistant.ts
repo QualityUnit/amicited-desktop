@@ -32,6 +32,15 @@ export function recommendedMarketingAssistant(provider: ServerProvider): ModelSe
   };
 }
 
+/** Setup may only be left once the default is saved, not just inferred from a connected provider. */
+export function hasSavedMarketingAssistant(
+  settings: Pick<UnifiedSettings, "defaultModelSelection" | "textGenerationModelSelection">,
+  providers: ReadonlyArray<ServerProvider>,
+) {
+  const stored = settings.defaultModelSelection;
+  return !!stored && effectiveMarketingAssistant(settings, providers) === stored;
+}
+
 export function effectiveMarketingAssistant(
   settings: Pick<UnifiedSettings, "defaultModelSelection" | "textGenerationModelSelection">,
   providers: ReadonlyArray<ServerProvider>,

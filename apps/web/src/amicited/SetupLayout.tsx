@@ -16,6 +16,7 @@ const copyrightYear = new Date().getFullYear();
 type Pose = ComponentProps<typeof SetupMascot>["pose"];
 const poses = {
   account: "wave",
+  assistant: "work",
   website: "wave",
   apps: "work",
   prompts: "write",
@@ -28,6 +29,11 @@ const brandPortrait = [
 ];
 const portraits = {
   account: brandPortrait,
+  assistant: [
+    "One assistant for",
+    "all your work.",
+    "It answers your chats, audits your website and helps fix what it finds.",
+  ],
   website: brandPortrait,
   apps: [
     "Compare answers",

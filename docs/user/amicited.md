@@ -23,21 +23,23 @@ supervise a chat. Existing chats and schedules keep their saved permissions.
 
 ## Run your first checks
 
-During setup, choose a website and review the prompts you want to check. You
+Setup starts by asking for your AI assistant. Install or sign in to Claude or
+ChatGPT, then continue. AmICited runs chats and website audits on that
+subscription, so setup can't continue until one is connected. It becomes your
+default assistant; you can change it later in **Settings → AI assistant**. This
+choice doesn't affect which AI apps you monitor.
+
+Next, choose a website and review the prompts you want to check. You
 can edit suggestions or add your own. If AmICited asks how you found us,
 choose an answer. Your phone number is optional.
 
-Under **Default assistant**, choose ChatGPT or Claude for chats and website
-audits. You can change it later in **Settings → AI assistant**. This choice
-doesn't affect which AI apps you monitor.
-
 **Start checks and audit** runs your prompts once in the cloud, then starts
-a website audit and schedules daily audits for a new website. If you haven't
-connected an assistant, **Start cloud checks** runs just the prompts. Both
-options can use workspace credits for the cloud checks.
+a website audit and schedules daily audits for a new website. The cloud checks
+can use workspace credits.
 
 Manage the audit schedule in **Issues → Audits**. If the agent can't start,
-you can change assistants and **Retry audit** without repeating the cloud checks.
+you can **Retry audit** without repeating the cloud checks, or finish setup
+without an audit.
 
 After the one-time cloud check is scheduled, the AI Visibility tour offers
 **Set up free monitoring**. Sign in to ChatGPT, Perplexity or Claude to

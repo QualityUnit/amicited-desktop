@@ -8,7 +8,11 @@ import {
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelectionOverride } from "./lib/chatThreadActions";
-import { effectiveMarketingAssistant, recommendedMarketingAssistant } from "./marketingAssistant";
+import {
+  effectiveMarketingAssistant,
+  hasSavedMarketingAssistant,
+  recommendedMarketingAssistant,
+} from "./marketingAssistant";
 
 function provider(driver: "claudeAgent" | "codex", slugs: string[]): ServerProvider {
   return {
@@ -110,5 +114,9 @@ describe("marketing assistant defaults", () => {
       ),
     ).toEqual(domain);
     expect(effectiveMarketingAssistant(DEFAULT_UNIFIED_SETTINGS, [])).toBeNull();
+    // A connected provider is not a saved default, and neither is one that signed out.
+    expect(hasSavedMarketingAssistant(DEFAULT_UNIFIED_SETTINGS, providers)).toBe(false);
+    expect(hasSavedMarketingAssistant(settings, [providers[1]!])).toBe(false);
+    expect(hasSavedMarketingAssistant(settings, providers)).toBe(true);
   });
 });

@@ -72,7 +72,7 @@ const state = vi.hoisted(() => ({
   firstCheckCalls: [] as string[],
   submitted: [] as unknown[],
   auditFailure: false,
-  assistantReady: false,
+  assistantReady: true,
   folderPath: "/fixture/site",
   inspectPath: null as
     | null
@@ -209,6 +209,9 @@ vi.mock("./hooks/useSettings", async (original) => ({
   ...(await original<typeof import("./hooks/useSettings")>()),
   usePrimarySettings: () => ({
     textGenerationModelSelection: { instanceId: "codex", model: "gpt-6-luna" },
+    defaultModelSelection: state.assistantReady
+      ? { instanceId: "codex", model: "gpt-6.1-sol" }
+      : null,
   }),
 }));
 vi.mock("./hooks/useHandleNewThread", () => ({
@@ -816,7 +819,7 @@ it.each(["new", "existing"])(
           .element(screen.getByRole("button", { name: "Use free local tracking" }))
           .not.toBeInTheDocument();
         await expect
-          .element(screen.getByRole("button", { name: "Start cloud checks" }))
+          .element(screen.getByRole("button", { name: "Start checks and audit" }))
           .toBeVisible();
         return;
       }
@@ -879,11 +882,9 @@ it("starts selected cloud checks before the agent and retries the audit without 
     await screen.getByRole("checkbox", { name: "Track Alternatives?" }).click();
     await screen.getByRole("button", { name: "Continue", exact: true }).click();
     await expect.element(screen.getByRole("heading", { name: "A bit about you" })).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Start cloud checks" })).toBeDisabled();
-    await screen.getByRole("radio", { name: "Google" }).click();
-    await screen.getByRole("button", { name: "Choose assistant" }).click();
-    await page.getByRole("button", { name: "Use ChatGPT" }).click();
     const start = screen.getByRole("button", { name: "Start checks and audit" });
+    await expect.element(start).toBeDisabled();
+    await screen.getByRole("radio", { name: "Google" }).click();
     expect(state.submitted).toEqual([]);
     await start.click();
     await expect.element(screen.getByRole("button", { name: "Retry audit" })).toBeVisible();
@@ -902,7 +903,6 @@ it("starts selected cloud checks before the agent and retries the audit without 
   } finally {
     state.access = "free";
     state.auditFailure = false;
-    state.assistantReady = false;
     cache.clear();
   }
 });
@@ -924,6 +924,7 @@ function setupWebsitePicker() {
   return {
     [Symbol.dispose]() {
       state.emptyDomains = false;
+      state.assistantReady = true;
       state.workspaces = [];
       state.workspacePage = null;
       state.currentWorkspaceId = "test";
@@ -954,16 +955,49 @@ it("leaves empty workspace setup without completing it and lets the user reopen 
       <section>Workspace home</section>
     </MarketingSetupHost>,
   );
-  const leave = screen.getByRole("button", { name: "Back to app" });
-  await expect.element(leave).toBeVisible();
-  await leave.click();
+  const back = screen.getByRole("button", { name: "Back", exact: true });
+  await back.click();
+  await screen.getByRole("button", { name: "Back to app" }).click();
   await expect.element(screen.getByText("Workspace home")).toBeVisible();
   window.dispatchEvent(new Event("amicited-run-setup"));
-  await expect.element(leave).toBeVisible();
+  await expect.element(back).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(screen.getByRole("button", { name: "Back to app" })).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(screen.getByText("Workspace home")).toBeVisible();
   expect(state.requests.some((r) => r.label === "setup:write")).toBe(false);
 });
+
+it.each(["website", "AI apps"])(
+  "cannot leave first-run setup without a default assistant, then continues to the %s step",
+  async (next) => {
+    using _fixture = setupWebsitePicker();
+    const { cache } = await import("./marketingDomainStore");
+    const { MarketingSetupHost } = await import("./marketingSetup");
+    cache.clear();
+    state.emptyDomains = next === "website";
+    state.assistantReady = false;
+    await using screen = await render(
+      <MarketingSetupHost>
+        <section>Workspace home</section>
+      </MarketingSetupHost>,
+    );
+    const step = screen.getByRole("heading", { name: "Choose your AI assistant" });
+    await expect.element(step).toBeVisible();
+    expect(screen.getByRole("button", { name: /Back|Skip|later/ }).query()).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(step).toBeVisible();
+    expect(screen.getByText("Workspace home").query()).toBeNull();
+    await screen.getByRole("button", { name: "Use ChatGPT" }).click();
+    await expect
+      .element(
+        screen.getByRole("heading", {
+          name: next === "website" ? "What’s your website?" : "Connect your AI apps",
+        }),
+      )
+      .toBeVisible();
+  },
+);
 
 it("finds websites added to an empty workspace when onboarding regains focus", async () => {
   using _fixture = setupWebsitePicker();
@@ -1366,11 +1400,10 @@ it.each([false, true])(
       },
       { label: "setup:prepare", projectId: "created-domain" },
     ]);
-    await expect.element(screen.getByRole("button", { name: "Start cloud checks" })).toBeVisible();
     await screen.getByRole("checkbox", { name: "Track Another question?" }).click();
-    await screen.getByRole("button", { name: "Start cloud checks" }).click();
+    await screen.getByRole("button", { name: "Start checks and audit" }).click();
     await expect.element(page.getByText(/one-time cloud check/)).toBeVisible();
-    expect(state.requests.some(({ label }) => label === "setup:audit")).toBe(false);
+    expect(state.requests.some(({ label }) => label === "setup:audit")).toBe(true);
     await expect.element(page.getByText(/from Slovakia/)).toBeVisible();
     await expect
       .element(page.getByRole("link", { name: "View results in AmICited" }))
