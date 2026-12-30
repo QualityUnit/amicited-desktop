@@ -160,7 +160,7 @@ it("replaces dependencies by identity, removes them, and resolves chat requests 
   expect(engine.snapshot().requests).toEqual([]);
   await expect(
     engine.withSiteSession("linkedin", async () => ({ value: null, probe: null })),
-  ).rejects.toThrow("coming soon");
+  ).rejects.toThrow("Manage LinkedIn accounts");
 });
 
 it("restores metadata without reviving an abandoned sign-in tab", async () => {

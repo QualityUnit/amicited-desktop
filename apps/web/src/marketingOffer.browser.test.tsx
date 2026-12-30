@@ -126,6 +126,48 @@ it.each([
   },
 );
 
+it.each(["linkedin_accounts_get", "amicited_linkedin_list_accounts"])(
+  "shows a member avatar and name without exposing raw tool IDs for %s",
+  async (tool) => {
+    const member = { account_id: "8c139160-4881-4c0f-b7a1-59ac9d3ca0c9", display_name: "Lee Chen" };
+    const cloud = tool === "linkedin_accounts_get";
+    const output = cloud
+      ? { kind: "amicited-cloud-result", tool, result: { structuredContent: member } }
+      : { items: [{ account_id: member.account_id, local_label: member.display_name }], total: 1 };
+    const projected = {
+      sourceThreadId: threadRef.threadId,
+      sourceItemId: "member",
+      item: {
+        id: "member",
+        type: "dynamic_tool",
+        runId: "member-run",
+        ordinal: 0,
+        updatedAt: DateTime.makeUnsafe(0),
+        toolName: cloud ? "amicited_cloud_call" : tool,
+        status: "completed",
+        input: cloud ? { tool, arguments: { account_id: member.account_id } } : {},
+        inputOmitted: false,
+        outputOmitted: false,
+        output,
+      },
+    } as unknown as OrchestrationV2ProjectedTurnItem;
+    state.items = [projected];
+    await using screen = await render(
+      <MarketingTranscriptCard
+        projectedItem={projected}
+        environmentId={threadRef.environmentId}
+        output={output}
+      />,
+    );
+    await expect.element(screen.getByRole("img", { name: "Lee Chen" })).toHaveTextContent("LC");
+    await expect.element(screen.getByText("Lee Chen")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("8c139160");
+    await expect
+      .element(screen.getByRole("link", { name: "Open LinkedIn publishing" }))
+      .toHaveAttribute("href", expect.stringContaining("connect=linkedin"));
+  },
+);
+
 it.each([false, true])(
   "merges a start and poll with omitted outputs, including failure %s",
   async (failed) => {

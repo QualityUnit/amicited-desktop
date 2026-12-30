@@ -1,8 +1,8 @@
 import { DomainName } from "~/amicited/DomainLogo";
 import { useState, type ReactNode } from "react";
-import { ChevronDown, CircleHelp, ScanEye, TriangleAlert } from "lucide-react";
+import { ChevronDown, CircleHelp, ScanEye, Settings2, TriangleAlert } from "lucide-react";
 import { Tabs } from "@base-ui/react/tabs";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   engineConnection,
   engineLabel,
@@ -211,6 +211,16 @@ export function AiVisibilityPage() {
   const [newDomainOpen, setNewDomainOpen] = useState(false);
   const [watchedProjectId, setWatchedProjectId] = useState<string | null>(null);
   const heading = <h1 className="text-xl font-semibold">AI Visibility</h1>;
+  const settings = (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label="AI Visibility settings"
+      render={<Link to="/marketing-settings" search={{ connect: "ai-visibility" }} />}
+    >
+      <Settings2 /> Settings
+    </Button>
+  );
   if (domains.readFailed || tracking.failed)
     return (
       <div className="mx-auto flex max-w-5xl flex-col gap-4">
@@ -243,9 +253,12 @@ export function AiVisibilityPage() {
     return (
       <div className="mx-auto flex max-w-5xl flex-col items-start gap-4">
         {heading}
-        <Button size="sm" onClick={() => setNewDomainOpen(true)}>
-          Add website
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => setNewDomainOpen(true)}>
+            Add website
+          </Button>
+          {settings}
+        </div>
         <NewDomainDialog
           destination={environmentId}
           open={newDomainOpen}
@@ -375,6 +388,7 @@ export function AiVisibilityPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {settings}
           {runButton}
           {tab === "prompts" && cloudDashboard && (
             <DashboardButton url={cloudDashboard} action="View in AmICited dashboard" />

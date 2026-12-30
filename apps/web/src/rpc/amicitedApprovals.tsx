@@ -1,4 +1,5 @@
 import type { PendingCloudApproval } from "@amicited/cloud-client/rpc";
+import { isDirectoryTool } from "@amicited/cloud-client/linkedinDirectory";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import {
   AllowedToolApprovalRow,
@@ -184,7 +185,8 @@ const confirmationLabels = {
 
 function oneTimeAction(tool: string): NonNullable<ToolApprovalPresentation["oneTimeAction"]> {
   if (tool === "activate_domain") return "Activate domain";
-  if (/(^|_)delete(_|$)|^remove_/.test(tool)) return "Delete";
+  if (/(^|_)delete(_|$)|^remove_/.test(tool) || tool === "linkedin_accounts_remove")
+    return "Delete";
   return "Confirm";
 }
 
@@ -212,7 +214,8 @@ function CloudApproval({
     amicited: true,
     title: request.title,
     subtitle: request.consequence,
-    arguments: request.arguments,
+    arguments: isDirectoryTool(request.tool) ? {} : request.arguments,
+    ...(request.linkedin ? { linkedin: request.linkedin } : {}),
     summaryArguments: request.summaryArguments,
     ...(requiresConfirmation ? { oneTimeAction: oneTimeAction(request.tool) } : {}),
   };

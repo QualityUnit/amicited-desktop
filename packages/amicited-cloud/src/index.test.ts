@@ -117,6 +117,11 @@ async function fixture(clientSecret?: string) {
       result = {
         tools: [
           {
+            name: "linkedin_accounts_list",
+            inputSchema: { type: "object" },
+            annotations: { readOnlyHint: true, destructiveHint: false },
+          },
+          {
             name: "free_site_health_get",
             inputSchema: { type: "object" },
             annotations: { readOnlyHint: true, destructiveHint: false },
@@ -323,6 +328,24 @@ it("initializes MCP, validates keys, keeps them out of status, restores and clea
   expect(fake.stored).toContain("test-key");
   fake.refuse("");
   await cloud.call("list_workspaces");
+  await cloud.requestCall(
+    "thread",
+    "linkedin_accounts_list",
+    { limit: 5 },
+    undefined,
+    "full-access",
+  );
+  expect(fake.argumentsByTool.linkedin_accounts_list).toEqual({ limit: 5 });
+  for (const tool of ["linkedin_accounts_list_future", "linkedin_create_post"]) {
+    expect(await cloud.requestCall("thread", tool, {}, undefined, "full-access")).toMatchObject({
+      isError: true,
+    });
+    expect(fake.calls).not.toContain(tool);
+  }
+  for (const args of [{ text: "private draft" }, { workspace_id: "other" }, { limit: "10" }]) {
+    expect(await cloud.call("linkedin_accounts_list", args)).toMatchObject({ isError: true });
+  }
+  expect(fake.calls.filter((name) => name === "linkedin_accounts_list")).toHaveLength(1);
   expect(await cloud.status()).toMatchObject({ state: "connected", access: "free" });
   await cloud.call("list_domains");
   expect(await cloud.status()).toMatchObject({ state: "connected", access: "full" });
@@ -754,6 +777,32 @@ it("names paid actions and resolves resources learned in the same chat", async (
     consequence: "Switches the active domain for reports and new prompts in this workspace.",
     family: "deletes",
   });
+  waiting = Promise.withResolvers<void>();
+  const remove = cloud.requestCall(
+    "thread",
+    "linkedin_accounts_remove",
+    {
+      account_id: "8c139160-4881-4c0f-b7a1-59ac9d3ca0c9",
+      expected_revision: 2,
+    },
+    undefined,
+    "full-access",
+    async () => ({ display_name: "Sam Lee", avatar_base64: null }),
+  );
+  await waiting.promise;
+  const approval = cloud.pendingApprovals()[0]!;
+  await cloud.answerApproval(approval.requestId, "decline");
+  await remove;
+  expect(approval).toMatchObject({
+    title: "Remove Sam Lee from LinkedIn accounts",
+    linkedin: { display_name: "Sam Lee", avatar_base64: null },
+    summaryArguments: {},
+    family: "deletes",
+  });
+  expect(approval.consequence).toContain("already scheduled on LinkedIn");
+  expect(approval.summaryArguments).toEqual({});
+  expect(approval.message).not.toContain("8c139160");
+  expect(fake.calls).not.toContain("linkedin_accounts_remove");
   expect(cloudAction("list_domains", {})).toBe("View domains");
   expect(cloudAction("get_brand_report", {})).toBe("View brand report");
   expect(cloudAction("create_prompts", {}, false)).toBe("Change prompts");

@@ -49,6 +49,10 @@ Google AI Overviews can run as guests or share one Google sign-in.
 If a session expires, choose **Sign in** on the AI Visibility dashboard.
 Desktop retries the missing checks after you reconnect.
 
+Open **Connections → AI Visibility settings** to manage sign-ins, check which
+websites use each app or change the browser that runs your checks. You can
+also open these settings from the AI Visibility dashboard.
+
 Review the apps and prompts you want to monitor daily. Desktop uses this
 computer’s location, which can differ from your cloud target country. Keep Desktop open to run checks and upload
 answers to the same AmICited dashboard. You can also set this up later from
@@ -65,6 +69,46 @@ check the server’s configuration before retrying.
 A server under **Not checked** has no live status yet. Start a chat with that
 assistant in the project that uses the server. Opening Settings alone does
 not start programs from your projects.
+
+## Schedule a LinkedIn post or article
+
+In Desktop, open **Connections** using the plug icon next to **Settings** at the
+bottom of the sidebar. Choose **LinkedIn** to manage accounts and schedules.
+
+An owner or administrator can also reserve accounts under **Content → LinkedIn
+accounts** in AmICited Cloud. The person who reserved the account must finish
+setup in Desktop within 15 minutes or reserve it again. Trial includes one
+account and Starter includes 20 across the subscription’s workspaces.
+
+Have each member sign in to their own window and confirm their identity and
+consent. Desktop keeps the sessions separate. The web client opens the active
+browser session, so check the signed-in profile every time. Keep passwords,
+cookies and sign-in codes out of chat.
+
+Confirm the member’s LinkedIn name and profile photo. For assisted accounts,
+enter the name and choose a photo. An authorized sign-in offers the name and
+photo LinkedIn returns. You can use initials instead. Cloud keeps the confirmed
+name and a small thumbnail so you can recognize the member when Desktop is
+offline. Use **Reconnect** to update a photo or confirm an older account.
+
+Choose **New post** beside the author, or ask your project’s agent to prepare
+a post for a named member, date and time zone. Review the content, author and
+time in Desktop. The agent can propose changes and request review. Every
+change needs your approval.
+
+For assisted publishing, approve the handoff while the member is available.
+Check the profile on LinkedIn, paste the content, add any images and use
+LinkedIn’s clock to set the time. For a native article, choose **Write
+article**. Verify the draft or schedule on LinkedIn and record the result in
+Desktop. A scheduled item stays on LinkedIn if you close Desktop or pause the
+account. Change or cancel it on LinkedIn.
+
+If an authorized app offers automatic delivery for feed posts, keep Desktop
+awake and signed in to that workspace at the scheduled time. Cloud checks the
+account and activity limits before issuing a task. If the result is uncertain,
+check LinkedIn before retrying. Desktop keeps the publishing queue,
+article images and member sign-ins local. Anything you type in chat also goes to your chosen
+AI provider.
 
 ## Work with many domains
 

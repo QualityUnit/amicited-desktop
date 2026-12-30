@@ -6,6 +6,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { TrackingFailure } from "@amicited/cloud-client/tracking";
 import { layer } from "./BackgroundTasks.ts";
 import { Tracking } from "./Tracking.ts";
+import { Publishing } from "./linkedin/Publishing.ts";
 import { Workers } from "./workers/Workers.ts";
 
 it.effect("continues monitoring after a failed tick while an assignment is still running", () =>
@@ -14,7 +15,8 @@ it.effect("continues monitoring after a failed tick while an assignment is still
     const checked = yield* Deferred.make<void>();
     let checks = 0;
     let assignments = 0;
-    const services = Layer.merge(
+    const services = Layer.mergeAll(
+      Layer.mock(Publishing)({ tick: Effect.void, reconcile: Effect.void }),
       Layer.mock(Tracking)({
         tick: Effect.suspend(() => {
           checks++;

@@ -1,14 +1,10 @@
-import { DomainName } from "~/amicited/DomainLogo";
-import { OpenAI, ClaudeAI } from "../components/Icons";
 import { aiAppIcons } from "./aiAppIcons";
-import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../state/server";
-import { getProviderSummary } from "../components/settings/providerStatus";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited marketing styles. */
 import { WorkLogRow } from "../components/chat/WorkLog";
 import { PlugZap } from "lucide-react";
-import { useState, useEffect, useEffectEvent } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
-import { useLocation } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
@@ -31,7 +27,6 @@ import {
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
 import { usePrimaryEnvironmentId } from "../state/environments";
-import { useAmicitedAccount } from "./amicitedAccount";
 import { ServerBrowserSurface } from "../browser/ServerBrowserSurface";
 import { BrowserSurfaceSlot } from "../browser/BrowserSurfaceSlot";
 import { previewRuntimeTabId } from "../browser/previewRuntimeTabId";
@@ -39,14 +34,8 @@ import { isElectron } from "../env";
 import { useThreadPreviewState } from "../previewStateStore";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts";
-import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../components/ui/collapsible";
-import { MarketingLink } from "@amicited/ui-marketing";
-import { CloudAiApps } from "./CloudAiApps";
-import { BudgetBar } from "./amicitedTracking";
-import { AmicitedPlanLink, useWorkspacePlan } from "./amicitedPlan";
-import { engineLabel, connectionLabels as labels } from "./trackingPresentation";
+import { engineLabel } from "./trackingPresentation";
 import { Checkbox } from "../components/ui/checkbox";
-import { useDomains } from "../marketingDomains";
 import {
   Dialog,
   DialogPopup,
@@ -66,7 +55,6 @@ const empty = Atom.make(
   AsyncResult.success<ConnectionsSnapshot>({ connections: [], requests: [], usage: null }),
 );
 const unavailable = Atom.make(false);
-const noProviders = Atom.make(EMPTY_SERVER_PROVIDERS);
 const connect = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: "amicited.connections.connect",
   label: "connections:connect",
@@ -248,270 +236,6 @@ export function ConnectAiAppsGrid({
     </section>
   );
 }
-export function ConnectionsHub({ onboarding = false }: { onboarding?: boolean }) {
-  const state = useConnections();
-  const domains = useDomains();
-  const { current } = useAmicitedAccount();
-  const plan = useWorkspacePlan();
-  const paid = plan.tier === "paid";
-  const providers =
-    useAtomValue(
-      state.environmentId ? serverEnvironment.providersValueAtom(state.environmentId) : noProviders,
-    ) ?? EMPTY_SERVER_PROVIDERS;
-  const [selected, select] = useState<ConnectionId | null | undefined>(undefined);
-  const query = useLocation({ select: (location) => location.searchStr });
-  const requested = new URLSearchParams(query).get("connect");
-  const connectRequested = useEffectEvent((id: ConnectionId) => {
-    void state.act("connect", id);
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- An Issue's reconnect destination opens the matching sign-in flow after navigation.
-  useEffect(() => {
-    const connection = connectionCatalogue.find(
-      (c) => c.id === requested && c.availability === "local",
-    );
-    if (connection) connectRequested(connection.id);
-  }, [requested]);
-  const row = state.snapshot.connections.find(
-    (r) => r.id === (selected === undefined ? requested : selected),
-  );
-  const detail = connectionCatalogue.find(
-    (c) => c.id === (selected === undefined ? requested : selected),
-  );
-  return (
-    <div className="am-page am-connections">
-      <h1 className="sr-only">{onboarding ? "Connect your AI apps" : "Connections"}</h1>
-      <p>
-        Sign in here for apps that need an account on this computer. AmICited manages cloud-only
-        checks separately.
-      </p>
-      {row && detail?.availability === "local" ? (
-        <section className="am-card">
-          <Button variant="ghost" onClick={() => select(null)}>
-            Back to Connections
-          </Button>
-          <h2>{detail.label}</h2>
-          <p>{labels[row.status]}</p>
-          <p>
-            Last checked:{" "}
-            {row.lastChecked ? new Date(row.lastChecked).toLocaleString() : "Not checked yet"}
-          </p>
-          <p>
-            Last used: {row.lastUsed ? new Date(row.lastUsed).toLocaleString() : "Not used yet"}
-          </p>
-          <h3>What uses it</h3>
-          {row.usedBy.length ? (
-            row.usedBy.map((d) => (
-              <p key={d.id}>
-                {d.label} ·{" "}
-                <MarketingLink href={`/prompts?site=${encodeURIComponent(d.id)}`}>
-                  Open prompts
-                </MarketingLink>
-              </p>
-            ))
-          ) : (
-            <p>Not used yet</p>
-          )}
-          {state.snapshot.usage && (
-            <>
-              <p>
-                {state.snapshot.usage.used} of {state.snapshot.usage.limit} free prompts a day used
-              </p>
-              <BudgetBar used={state.snapshot.usage.used} />
-            </>
-          )}
-          <h3>Recent activity</h3>
-          <p>
-            {row.lastUsed
-              ? `Last used ${new Date(row.lastUsed).toLocaleString()}`
-              : "No activity yet"}
-          </p>
-          <h3>What agents may do</h3>
-          <p>{detail.permissions}</p>
-          <p>Changing your settings, chats or memory is not allowed.</p>
-          <Button disabled={!state.allowed} onClick={() => void state.act("connect", row.id)}>
-            Sign in again
-          </Button>
-          <Button
-            variant="outline"
-            disabled={!state.allowed}
-            onClick={() => void state.act("disconnect", row.id)}
-          >
-            Disconnect
-          </Button>
-          <Button
-            variant="ghost"
-            disabled={!state.allowed}
-            onClick={() => void state.act("check", row.id)}
-          >
-            Check sign-in
-          </Button>
-        </section>
-      ) : (
-        [
-          "tracking",
-          ...(paid || !plan.offersHidden ? ["cloud"] : []),
-          ...(!onboarding ? ["social"] : []),
-        ].map((group) =>
-          group === "cloud" ? (
-            <CloudAiApps key={group} plan={plan} workspaceId={current?.id} />
-          ) : (
-            <section key={group} className="am-card">
-              <h2>
-                {
-                  {
-                    tracking: "AI apps for tracking",
-                    cloud: "Available with AmICited",
-                    social: "Social",
-                  }[group]
-                }
-              </h2>
-              {connectionCatalogue
-                .filter(
-                  (c) =>
-                    c.group === group &&
-                    (paid || !plan.offersHidden || c.availability !== "locked"),
-                )
-                .map((c) => {
-                  const r = state.snapshot.connections.find((r) => r.id === c.id);
-                  return (
-                    <div
-                      key={c.id}
-                      className="flex items-center justify-between gap-4 border-b py-4"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="am-engine-logo">
-                          {c.id === "chatgpt" ? (
-                            <OpenAI />
-                          ) : c.id === "claude" ? (
-                            <ClaudeAI />
-                          ) : (
-                            <span className="am-brand-avatar">
-                              {c.id === "google" ? "G" : c.label.slice(0, 2)}
-                            </span>
-                          )}
-                        </span>
-                        <div>
-                          <strong>{c.label}</strong>
-                          <p>{r?.usedBy.map((d) => d.label).join(" · ") || "Not used yet"}</p>
-                          <p className="am-muted">{c.permissions}</p>
-                          {c.availability === "locked" && paid && (
-                            <p className="am-muted">Included in your {plan.name} plan</p>
-                          )}
-                        </div>
-                      </div>
-                      {c.availability === "locked" ? (
-                        <AmicitedPlanLink plan={plan} trialLabel="AmICited · Start 7-day trial" />
-                      ) : c.availability === "coming_soon" ? (
-                        <span>Coming soon</span>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <span className="am-muted">{r ? labels[r.status] : "Loading…"}</span>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!state.allowed}
-                            onClick={() =>
-                              r?.status === "connected"
-                                ? select(c.id)
-                                : void state.act("connect", c.id)
-                            }
-                          >
-                            {r?.status === "connected" ? "Connection details" : "Connect"}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="Details"
-                            onClick={() => select(c.id)}
-                          >
-                            ⋯
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-            </section>
-          ),
-        )
-      )}
-      {!onboarding && !(row && detail) && <BrowserChoiceCard state={state} />}
-      {!onboarding && (
-        <>
-          <section className="am-card">
-            <h2>Your AI assistant</h2>
-            {providers
-              .filter((p) => p.driver === "codex" || p.driver === "claudeAgent")
-              .map((p) => (
-                <p key={p.instanceId}>
-                  {p.displayName ?? p.driver} · {getProviderSummary(p).headline}
-                </p>
-              ))}
-            <Button
-              variant="outline"
-              onClick={() => window.dispatchEvent(new Event("amicited-assistant-setup"))}
-            >
-              Change assistant and view sign-in status
-            </Button>
-          </section>
-          <section className="am-card">
-            <h2>AmICited account</h2>
-            <p>{current?.email}</p>
-            <MarketingLink href="/settings/account">Account</MarketingLink>
-          </section>
-        </>
-      )}
-      {!onboarding && (
-        <section className="am-card">
-          <h2>Website and CMS</h2>
-          {domains.rows.map((d) => (
-            <p key={d.projectId}>
-              <DomainName hostname={d.hostname} /> ·{" "}
-              {d.siteFiles ? "Site files connected" : "Site files not connected"} ·{" "}
-              <MarketingLink href="/marketing-settings">Connection details</MarketingLink>
-            </p>
-          ))}
-        </section>
-      )}
-      <ConnectionSignIn state={state} />
-    </div>
-  );
-}
-function BrowserChoiceCard({ state }: { state: ReturnType<typeof useConnections> }) {
-  const browser = state.snapshot.browser;
-  if (!browser) return null;
-  const own = browser.use === "connector";
-  return (
-    <section className="am-card">
-      <h2>Browser</h2>
-      <p>
-        {own
-          ? `Sign-ins and checks use your own browser, through the AmICited Connector. ${
-              browser.connector ? `Connected in ${browser.connector}.` : browser.connectorSetup
-            }`
-          : "Sign-ins and checks use AmICited's built-in browser. Your sign-ins stay in it, on this computer."}
-      </p>
-      <Collapsible defaultOpen={own}>
-        <CollapsibleTrigger>› Advanced</CollapsibleTrigger>
-        <CollapsiblePanel>
-          <p className="am-muted">
-            {own
-              ? "Switch back to sign in to each site again inside AmICited."
-              : "If a site refuses to sign you in here, AmICited can use your own browser instead, through the AmICited Connector extension. You then sign in to each site there."}
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!state.allowed}
-            onClick={() => void state.chooseBrowser(own ? "app" : "connector")}
-          >
-            {own ? "Use AmICited's browser" : "Use my own browser"}
-          </Button>
-        </CollapsiblePanel>
-      </Collapsible>
-    </section>
-  );
-}
 /** The desktop app shows its own tab; elsewhere the server streams the page. */
 export function ConnectionBrowserPage({
   environmentId,
@@ -679,12 +403,18 @@ export function ConnectionChatCards({
             <p>
               Your sign-in stays on this computer. Agents only do what is listed in Connections.
             </p>
-            <Button
-              disabled={!state.allowed}
-              onClick={() => void state.act("connect", r.connectionId)}
-            >
-              {r.connectionId === "linkedin" ? "Connect LinkedIn" : "Sign in again"}
-            </Button>
+            {r.connectionId === "linkedin" ? (
+              <Link to="/marketing-settings" search={{ connect: "linkedin" }}>
+                Review LinkedIn accounts and schedule
+              </Link>
+            ) : (
+              <Button
+                disabled={!state.allowed}
+                onClick={() => void state.act("connect", r.connectionId)}
+              >
+                Sign in again
+              </Button>
+            )}
             <Button
               variant="ghost"
               onClick={() => setDismissed((rows) => [...rows, r.connectionId])}

@@ -14,7 +14,9 @@ import { useDomains, NewDomainDialog, DomainConnection } from "./marketingDomain
 import { WorkLogRow } from "./components/chat/WorkLog";
 import { ComposerPendingApprovalActions } from "./components/chat/ComposerPendingApprovalActions";
 import { Folder, Globe } from "lucide-react";
-import { useLocalProject } from "./marketingDomainStore";
+import { readDomain, useLocalProject } from "./marketingDomainStore";
+import { isDirectoryTool } from "@amicited/cloud-client/linkedinDirectory";
+import { LinkedInActivity } from "./amicited/linkedin/LinkedInActivity";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { whatYouAreMissing } from "@amicited/cloud-client/upsell";
 import { createMarketingResend } from "./marketingRecovery";
@@ -214,6 +216,7 @@ export function MarketingTranscriptCard({
       ? { environmentId, threadId: projectedItem.sourceThreadId }
       : null,
   );
+  const localProject = useLocalProject(environmentId, shell?.projectId);
   const { startTask } = useMarketingTask();
   const fetched = detail.data?.item;
   const result = marketingToolResult(fetched?.type === "dynamic_tool" ? fetched.output : output);
@@ -297,6 +300,21 @@ export function MarketingTranscriptCard({
     const displayedCloud = polled
       ? { ...polled, ...(cloud?.target ? { target: cloud.target } : {}) }
       : cloud;
+    const operation = displayedCloud?.tool ?? input?.tool;
+    const localTool = current?.toolName?.match(/amicited_linkedin_([a-z_]+)$/)?.[1];
+    if (localTool || (operation && isDirectoryTool(operation))) {
+      const domain =
+        environmentId && shell ? readDomain(environmentId, shell.projectId) : undefined;
+      return (
+        <LinkedInActivity
+          tool={localTool ?? operation ?? ""}
+          payload={displayedCloud?.result ?? current?.output ?? output}
+          status={current?.status ?? status}
+          environmentId={environmentId}
+          workspaceId={localProject?.workspaceId ?? domain?.workspaceId}
+        />
+      );
+    }
     if (displayedCloud)
       return (
         <CloudToolResultCard

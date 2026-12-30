@@ -1,4 +1,5 @@
 import { TrackingToolkit, layer as trackingHandlers } from "../amicited/TrackingToolkit.ts";
+import { LinkedInToolkit, layer as linkedInHandlers } from "../amicited/linkedin/Toolkit.ts";
 import { PRODUCT_NAME } from "@amicited/identity";
 import {
   SitePreviewToolkit,
@@ -1203,6 +1204,7 @@ export const layerTools = Layer.mergeAll(
   toolkitRegistration(IssuesToolkit, issuesHandlers),
   toolkitRegistration(AgentsToolkit.toolkit, AgentsToolkit.layer),
   toolkitRegistration(TrackingToolkit, trackingHandlers),
+  toolkitRegistration(LinkedInToolkit, linkedInHandlers),
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,

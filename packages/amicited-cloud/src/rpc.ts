@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
+import { LinkedInDisplay } from "./linkedinDirectory.ts";
 export const CloudConnection = Schema.Union([
   Schema.Struct({ state: Schema.Literal("disconnected") }),
   Schema.Struct({ state: Schema.Literal("connecting") }),
@@ -24,6 +25,7 @@ export class CloudApprovalExpired extends Schema.TaggedError<CloudApprovalExpire
   { message: Schema.String },
 ) {}
 export const PendingCloudApproval = Schema.Struct({
+  linkedin: Schema.optionalKey(LinkedInDisplay),
   requestId: Schema.String,
   threadId: Schema.String,
   tool: Schema.String,
@@ -172,9 +174,11 @@ export const AccountStatus = Schema.Struct({
 });
 import { AdLibraryPoll, AdLibraryResponse, AdLibrarySearch } from "./adLibrary.ts";
 import { connectionRpcs } from "./connectionsRpc.ts";
+import { linkedInRpcs } from "./linkedin.ts";
 import { workerRpcs } from "./workers.ts";
 export const cloudRpcs = [
   ...connectionRpcs,
+  ...linkedInRpcs,
   ...workerRpcs,
   Rpc.make("amicited.adLibrary.start", {
     payload: AdLibrarySearch,

@@ -30,10 +30,10 @@ export const connectionCatalogue = [
     id: a.id,
     label: a.label,
     group: a.id === "linkedin" ? "social" : "tracking",
-    availability: a.id === "linkedin" ? "coming_soon" : "local",
+    availability: a.id === "linkedin" ? "publishing" : "local",
     permissions:
       a.id === "linkedin"
-        ? "Agents may post with your approval"
+        ? "Review and schedule posts and articles for multiple members"
         : "Agents may ask your prompts and read the answers",
   })),
   ...cloudApps.map((app) => ({
@@ -392,6 +392,7 @@ export class BrowserConnections {
     return next;
   }
   private adapter(id: ConnectionId) {
+    if (id === "linkedin") throw new Error("Manage LinkedIn accounts in Connections.");
     if (!(id in sites)) throw new Error("This connection is not available for automation yet.");
     return id as SiteId;
   }
@@ -529,7 +530,6 @@ export class BrowserConnections {
     visibleThread?: string,
   ): Promise<T> {
     return this.serial(id, async () => {
-      if (id === "linkedin") throw new Error("LinkedIn automation is coming soon.");
       signal?.throwIfAborted();
       const tab = await this.browser.open(this.adapter(id), visibleThread);
       const abort = () => {

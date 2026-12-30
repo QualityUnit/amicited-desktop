@@ -1,5 +1,6 @@
 import { usePlanOffersHidden } from "~/amicited/usePlanOffersHidden";
 import { VisibilityNotifications } from "./VisibilityNotifications";
+import { LinkedInSessionCleanup } from "./linkedin/usePublishing";
 import { WindowDragStrip } from "./WindowDragStrip";
 import { AccountGateScreen } from "./AccountGateScreen";
 import { useIssues } from "./siteAuditState";
@@ -162,6 +163,13 @@ export function AmicitedAccountGate({ children }: { children: ReactNode }) {
       ? JSON.stringify([environmentId, account.accountWide ? current.email : current.id])
       : undefined;
   const needsWorkspaceEntry = pathname === "/ad-library" && (!current || current.sessionEnded);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- An open member window must not survive signing out or switching workspaces.
+  useEffect(() => {
+    if (!accountScope || !currentId || current?.sessionEnded) return;
+    return () => {
+      void window.desktopBridge?.linkedInProfile?.({ action: "close" }).catch(() => {});
+    };
+  }, [accountScope, currentId, current?.sessionEnded]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Drop the environment's authorized domain cache when the account scope exits.
   useEffect(() => {
     if (!environmentId || !accountScope) return;
@@ -210,6 +218,16 @@ export function AmicitedAccountGate({ children }: { children: ReactNode }) {
     return (
       <>
         <VisibilityNotifications key={accountScope} />
+        {environmentId &&
+          currentId &&
+          !current?.sessionEnded &&
+          window.desktopBridge?.linkedInProfile && (
+            <LinkedInSessionCleanup
+              key={currentId}
+              environmentId={environmentId}
+              workspaceId={currentId}
+            />
+          )}
         {children}
       </>
     );

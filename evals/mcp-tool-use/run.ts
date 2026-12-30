@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { MCP_SERVER_KEY } from "@amicited/identity";
 import { TrackingToolkit } from "../../apps/server/src/amicited/TrackingToolkit.ts";
+import { LinkedInToolkit } from "../../apps/server/src/amicited/linkedin/Toolkit.ts";
 import { IssuesToolkit } from "../../apps/server/src/amicited/IssuesToolkit.ts";
 import {
   analyzeVisibilityPrompt,
@@ -452,6 +453,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   SitePreviewToolkit,
   CloudToolkit,
   TrackingToolkit,
+  LinkedInToolkit,
   IssuesToolkit,
   PullRequestsToolkit,
   PreviewToolkit,

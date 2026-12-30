@@ -30,25 +30,27 @@ export function keyringSecrets(backend: KeyringBackend, timeoutMs = 15_000) {
     });
     return Promise.race([result, timeout]).finally(() => clearTimeout(timer));
   };
-  return (reference: string): SecretStorage => ({
+  return (reference: string, options = { cache: true }): SecretStorage => ({
     read: async () =>
-      cache.has(reference)
+      options.cache && cache.has(reference)
         ? cache.get(reference)
         : run(async () => {
-            if (cache.has(reference)) return cache.get(reference);
+            if (options.cache && cache.has(reference)) return cache.get(reference);
             const value = await backend.get(reference);
-            cache.set(reference, value);
+            if (options.cache) cache.set(reference, value);
             return value;
           }),
     write: (value) =>
       run(async () => {
         await backend.set(reference, value);
-        cache.set(reference, value);
+        if (options.cache) cache.set(reference, value);
+        else cache.delete(reference);
       }),
     clear: () =>
       run(async () => {
         await backend.delete(reference);
-        cache.set(reference, undefined);
+        if (options.cache) cache.set(reference, undefined);
+        else cache.delete(reference);
       }),
   });
 }
