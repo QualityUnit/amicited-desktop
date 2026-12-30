@@ -78,14 +78,14 @@ export function useWebsiteTracking(environmentId: EnvironmentId, domain: Domain)
 /** The free prompts left on this computer, shared by every workspace and website. */
 export function LimitNotice({
   fit,
-  workspaceId,
+  domain,
   environmentId,
 }: {
   fit: number;
-  workspaceId: string | undefined;
+  domain: Domain;
   environmentId: EnvironmentId;
 }) {
-  const plan = useWorkspacePlan(workspaceId, environmentId);
+  const plan = useWorkspacePlan(domain, environmentId);
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
       <span>{fit > 0 ? `Only ${fit} more fit in 20 a day` : "No free prompts left today"}</span>
@@ -181,7 +181,7 @@ export function AddPromptsDialog({
   onStarted?: (() => void) | undefined;
 }) {
   const { tracking, config, save } = useWebsiteTracking(environmentId, domain);
-  const plan = useWorkspacePlan(domain.workspaceId, environmentId);
+  const plan = useWorkspacePlan(domain, environmentId);
   const tracked = config.prompts.map((p) => p.text);
   const firstPrompts = config.prompts.length === 0;
   const mayUseCredits = !plan.name || plan.tier === "paid";
@@ -465,21 +465,13 @@ export function AddPromptsDialog({
             </p>
           )}
           {failure?.status === "limit_reached" && (
-            <LimitNotice
-              fit={left}
-              workspaceId={domain.workspaceId}
-              environmentId={environmentId}
-            />
+            <LimitNotice fit={left} domain={domain} environmentId={environmentId} />
           )}
         </DialogPanel>
         <DialogFooter className="items-center">
           {tooMany && failure?.status !== "limit_reached" ? (
             <div className="sm:mr-auto">
-              <LimitNotice
-                fit={fit}
-                workspaceId={domain.workspaceId}
-                environmentId={environmentId}
-              />
+              <LimitNotice fit={fit} domain={domain} environmentId={environmentId} />
             </div>
           ) : (
             <span className="text-sm text-muted-foreground sm:mr-auto">

@@ -138,7 +138,7 @@ export function CloudFooter({
   const [gate] = useState(() => createUpsellGate(localStorage, sessionStorage));
   const [claimed] = useState(() => gate.claim(result, Date.now()));
   const plan = useWorkspacePlan(
-    projectId ? domainByProject(domains.rows, projectId)?.workspaceId : undefined,
+    projectId ? domainByProject(domains.rows, projectId) : undefined,
     environmentId,
   );
   const showTrial = claimed && !plan.offersHidden;

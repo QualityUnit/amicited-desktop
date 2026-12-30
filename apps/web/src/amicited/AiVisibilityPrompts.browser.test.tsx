@@ -209,7 +209,11 @@ it.each([
     link: "Upgrade plan",
     url: "https://app.flowhunt.io/amicited/subscription?ws=workspace",
   },
-  { plan: "Enterprise", link: "Open AmICited", url: "https://app.flowhunt.io/amicited" },
+  {
+    plan: "Enterprise",
+    link: "Open AmICited",
+    url: "https://app.flowhunt.io/amicited/prompts?ws=workspace&domainId=domain",
+  },
 ])("links to $link only after the computer reaches its limit", async ({ plan, link, url }) => {
   const { save } = setup({ plan });
   save.mockResolvedValueOnce({

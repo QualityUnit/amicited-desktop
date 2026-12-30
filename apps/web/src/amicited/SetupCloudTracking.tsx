@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -56,7 +56,6 @@ function failureMessage(cause: Cause.Cause<unknown>, fallback: string) {
 
 export function SetupCloudTracking({
   domain,
-  assistant,
   environmentId,
   back,
   finish,
@@ -65,7 +64,6 @@ export function SetupCloudTracking({
   suggest,
 }: {
   domain: Domain;
-  assistant: { ready: boolean; control: ReactNode };
   environmentId: EnvironmentId;
   back(): void;
   finish(prompts: readonly string[]): Promise<void>;
@@ -179,9 +177,9 @@ export function SetupCloudTracking({
           setError(failureMessage(result.cause, "Could not start cloud checks."));
           return;
         }
-        setStage(assistant.ready ? "audit" : "finish");
+        setStage("audit");
       }
-      if (stage === "audit" || (stage === "review" && assistant.ready)) {
+      if (stage !== "finish") {
         const result = await audit({ environmentId, input: { projectId } });
         if (result._tag !== "Success") {
           setError(failureMessage(result.cause, "Could not start the agent audit."));
@@ -311,18 +309,10 @@ export function SetupCloudTracking({
                 )}
               </div>
             ))}
-          {!nextProfile && stage !== "finish" && (
-            <fieldset disabled={busy} className="min-w-0">
-              {assistant.control}
-            </fieldset>
-          )}
           {stage === "review" && !nextProfile && (
             <p className="text-sm text-muted-foreground">
               Run {selected.length} {selected.length === 1 ? "prompt" : "prompts"} once in the
-              cloud. Cloud credits may apply.{" "}
-              {assistant.ready
-                ? "Your assistant will also start daily website audits."
-                : "Choose an assistant to include daily website audits."}
+              cloud. Cloud credits may apply. Your assistant will also start daily website audits.
             </p>
           )}
           {review.activationRequired && stage === "review" && (
@@ -359,9 +349,7 @@ export function SetupCloudTracking({
                     ? "Retry audit"
                     : nextProfile
                       ? "Continue"
-                      : assistant.ready
-                        ? "Start checks and audit"
-                        : "Start cloud checks"}{" "}
+                      : "Start checks and audit"}{" "}
                 <ArrowRight aria-hidden="true" />
               </>
             )}

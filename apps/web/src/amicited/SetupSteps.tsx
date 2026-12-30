@@ -1,5 +1,6 @@
 const LABELS = {
   account: "Account",
+  assistant: "AI assistant",
   website: "Website",
   profile: "Profile",
   apps: "AI apps",
@@ -7,8 +8,8 @@ const LABELS = {
 };
 export type SetupStep = keyof typeof LABELS;
 const LOCAL: readonly SetupStep[] = ["apps", "prompts"];
-const FREE: readonly SetupStep[] = ["account", "website", "apps", "prompts"];
-const CLOUD: readonly SetupStep[] = ["account", "website", "prompts"];
+const FREE: readonly SetupStep[] = ["account", "assistant", "website", "apps", "prompts"];
+const CLOUD: readonly SetupStep[] = ["account", "assistant", "website", "prompts"];
 const PROFILE: readonly SetupStep[] = [...CLOUD, "profile"];
 
 export function SetupSteps({

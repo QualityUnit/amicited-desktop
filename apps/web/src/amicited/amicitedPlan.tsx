@@ -2,6 +2,7 @@ import { usePlanOffersHidden } from "~/amicited/usePlanOffersHidden";
 import type { ReactElement, ReactNode } from "react";
 import { CheckIcon, LockIcon } from "lucide-react";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { cloudPageUrl } from "@amicited/cloud-client/model";
 import { Button } from "../components/ui/button";
 import {
   Menu,
@@ -14,28 +15,22 @@ import {
 } from "../components/ui/menu";
 import { useAmicitedAccount } from "./amicitedAccount";
 
-const amicitedAppUrl = "https://app.flowhunt.io/amicited";
-
-/** FlowHunt opens the subscription of the workspace named by `ws`. */
-function subscriptionUrl(workspaceId?: string) {
-  const url = new URL("https://app.flowhunt.io/amicited/subscription");
-  if (workspaceId) url.searchParams.set("ws", workspaceId);
-  return url.href;
-}
-
 export type WorkspacePlan = {
   /** paid includes the cloud; Starter and a cancelled plan upgrade; everyone else can start a trial. */
   offersHidden: boolean;
   tier: "paid" | "upgrade" | "trial";
   name: string | undefined;
   subscriptionUrl: string;
+  /** The website's cloud Prompts page, where countries and larger prompt sets are tracked. */
+  promptsUrl: string;
 };
 
-/** The plan of a website's workspace; without an id, of the current workspace. */
+/** The plan of a website's workspace; without a workspace, of the current one. */
 export function useWorkspacePlan(
-  workspaceId?: string,
+  website: { workspaceId?: string | undefined; domainId?: string | undefined } = {},
   environmentId?: EnvironmentId | null,
 ): WorkspacePlan {
+  const { workspaceId, domainId } = website;
   const { account, current } = useAmicitedAccount(environmentId);
   const workspace =
     account?.state === "signed_out"
@@ -53,12 +48,16 @@ export function useWorkspacePlan(
     offersHidden: usePlanOffersHidden(),
     tier,
     name: workspace?.plan,
-    subscriptionUrl: subscriptionUrl(workspace?.id ?? workspaceId),
+    subscriptionUrl: cloudPageUrl("subscription", { workspaceId: workspace?.id ?? workspaceId }),
+    promptsUrl: cloudPageUrl("prompts", {
+      workspaceId: workspace?.id ?? workspaceId,
+      domainId: workspaceId && domainId,
+    }),
   };
 }
 
 const planHref = (plan: WorkspacePlan) =>
-  plan.tier === "paid" ? amicitedAppUrl : plan.subscriptionUrl;
+  plan.tier === "paid" ? plan.promptsUrl : plan.subscriptionUrl;
 
 /** A paid plan already includes the cloud, so it opens AmICited instead of selling a plan. */
 export function AmicitedPlanLink({
@@ -96,13 +95,23 @@ const offer = (plan: WorkspacePlan) =>
         : "Upgrade plan"
       : "Start 7-day trial";
 
-function OfferItem({ plan, label }: { plan: WorkspacePlan; label: string }) {
+function OfferItem({
+  plan,
+  label,
+  href = planHref(plan),
+  note = offer(plan),
+}: {
+  plan: WorkspacePlan;
+  label: string;
+  href?: string;
+  note?: string;
+}) {
   return (
-    <MenuItem onClick={() => window.open(planHref(plan), "_blank", "noopener,noreferrer")}>
+    <MenuItem onClick={() => window.open(href, "_blank", "noopener,noreferrer")}>
       {plan.tier === "paid" ? <span aria-hidden className="size-4" /> : <LockIcon aria-hidden />}
       <span className="flex flex-col">
         <span>{label}</span>
-        <span className="text-xs text-muted-foreground">{offer(plan)}</span>
+        <span className="text-xs text-muted-foreground">{note}</span>
       </span>
     </MenuItem>
   );
@@ -181,7 +190,13 @@ export function CountryMenu({
         {showCloud && (
           <>
             <MenuSeparator />
-            <OfferItem plan={plan} label="Other countries" />
+            {/* Not the subscription page: FlowHunt sends members who don't own the workspace from it to AI Studio. */}
+            <OfferItem
+              plan={plan}
+              label="Other countries"
+              href={plan.promptsUrl}
+              {...(plan.tier === "paid" ? {} : { note: "On paid plans · Open AmICited" })}
+            />
           </>
         )}
       </MenuPopup>

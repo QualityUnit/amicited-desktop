@@ -206,7 +206,7 @@ export function AiVisibilityPage() {
     domains.rows,
     search.site ?? (environmentId ? lastDomains.get(environmentId) : undefined),
   );
-  const plan = useWorkspacePlan(domain?.workspaceId, environmentId);
+  const plan = useWorkspacePlan(domain, environmentId);
   const [newDomainOpen, setNewDomainOpen] = useState(false);
   const [watchedProjectId, setWatchedProjectId] = useState<string | null>(null);
   const heading = <h1 className="text-xl font-semibold">AI Visibility</h1>;

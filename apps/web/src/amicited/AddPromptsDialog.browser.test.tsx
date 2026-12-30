@@ -67,7 +67,10 @@ const domain = {
   hostname: "northwind.io",
   brand: "Northwind",
   connectionRef: "workspace",
+  workspaceId: "workspace",
+  domainId: "domain",
 };
+const promptsUrl = "https://app.flowhunt.io/amicited/prompts?ws=workspace&domainId=domain";
 const tracked: TrackingConfig = {
   projectId: "project",
   country: "CZ",
@@ -205,37 +208,42 @@ it.each([
     link: "Upgrade plan",
     url: "https://app.flowhunt.io/amicited/subscription?ws=workspace",
   },
-  { plan: "Enterprise", link: "Open AmICited", url: "https://app.flowhunt.io/amicited" },
-])("shows $link at the daily prompt limit and for other countries", async ({ plan, link, url }) => {
-  const { save } = setup({ used: 19, plan });
-  await using _ = await render(
-    <AddPromptsDialog environmentId={environmentId} domain={domain} onClose={() => {}} />,
-  );
-  await page.getByLabelText("Prompts").fill("One\nTwo");
-  await expect.element(page.getByRole("alert")).toMatchTextContent(/^Only 1 more fit in 20 a day/);
-  await expect.element(page.getByRole("link", { name: link })).toHaveAttribute("href", url);
-  if (plan !== "Free")
+  { plan: "Enterprise", link: "Open AmICited", url: promptsUrl },
+])(
+  "shows $link at the daily prompt limit and opens cloud prompts for other countries",
+  async ({ plan, link, url }) => {
+    const { save } = setup({ used: 19, plan });
+    await using _ = await render(
+      <AddPromptsDialog environmentId={environmentId} domain={domain} onClose={() => {}} />,
+    );
+    await page.getByLabelText("Prompts").fill("One\nTwo");
     await expect
-      .element(page.getByRole("link", { name: /Start 7-day trial/ }))
-      .not.toBeInTheDocument();
-  await expect.element(page.getByRole("button", { name: "Add 2 prompts" })).toBeDisabled();
+      .element(page.getByRole("alert"))
+      .toMatchTextContent(/^Only 1 more fit in 20 a day/);
+    await expect.element(page.getByRole("link", { name: link })).toHaveAttribute("href", url);
+    if (plan !== "Free")
+      await expect
+        .element(page.getByRole("link", { name: /Start 7-day trial/ }))
+        .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Add 2 prompts" })).toBeDisabled();
 
-  await page.getByLabelText("Prompts").fill("One");
-  save.mockResolvedValueOnce(
-    success({ status: "limit_reached", usage: { used: 20, limit: 20, domains: [] } }),
-  );
-  await page.getByRole("button", { name: "Add 1 prompt" }).click();
-  await expect.element(page.getByRole("alert")).toMatchTextContent(/^No free prompts left today/);
-  await expect.element(page.getByRole("link", { name: link })).toHaveAttribute("href", url);
+    await page.getByLabelText("Prompts").fill("One");
+    save.mockResolvedValueOnce(
+      success({ status: "limit_reached", usage: { used: 20, limit: 20, domains: [] } }),
+    );
+    await page.getByRole("button", { name: "Add 1 prompt" }).click();
+    await expect.element(page.getByRole("alert")).toMatchTextContent(/^No free prompts left today/);
+    await expect.element(page.getByRole("link", { name: link })).toHaveAttribute("href", url);
 
-  using open = vi.spyOn(window, "open").mockReturnValue(null);
-  await page.getByRole("button", { name: "Asked from Czechia" }).click();
-  await expect
-    .element(page.getByRole("menuitem", { name: /^Czechia \(this computer\)/ }))
-    .toMatchTextContent(/No free prompts left today/);
-  await page.getByRole("menuitem", { name: /^Other countries/ }).click();
-  expect(open).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
-});
+    using open = vi.spyOn(window, "open").mockReturnValue(null);
+    await page.getByRole("button", { name: "Asked from Czechia" }).click();
+    await expect
+      .element(page.getByRole("menuitem", { name: /^Czechia \(this computer\)/ }))
+      .toMatchTextContent(/No free prompts left today/);
+    await page.getByRole("menuitem", { name: /^Other countries.*Open AmICited$/ }).click();
+    expect(open).toHaveBeenCalledWith(promptsUrl, "_blank", "noopener,noreferrer");
+  },
+);
 
 function Reopenable() {
   const [open, setOpen] = useState(true);
