@@ -5,6 +5,7 @@ import { EnvironmentId } from "@t3tools/contracts";
 import type { Issue } from "@amicited/cloud-client/issues";
 import { render } from "../test/render";
 import { DraftId, useComposerDraftStore } from "./composerDraftStore";
+import { setActiveDomain, setFixAllThread } from "./marketingDomainStore";
 import { IssuesPage } from "./marketingIssues";
 
 const state = vi.hoisted(() => ({
@@ -13,11 +14,15 @@ const state = vi.hoisted(() => ({
   update: vi.fn(async (_request: unknown) => ({ _tag: "Success" })),
   ready: true,
   newThread: vi.fn(
-    async (_project: unknown, _options: { prompt: string; sendImmediately: boolean }) => ({
+    async (
+      _project: unknown,
+      _options: { prompt: string; sendImmediately: boolean; envMode?: string },
+    ) => ({
       threadId: "new-fix",
     }),
   ),
   finding: null as Issue | null,
+  more: [] as Issue[],
   threadId: null as string | null,
   completed: false,
   awaitingApproval: false,
@@ -44,7 +49,7 @@ vi.mock("./state/entities", () => ({
             id: "audit",
             environmentId: "fixture",
             latestRun: { status: state.auditStatus },
-            runtime: null,
+            runtime: state.auditStatus === "running" ? { status: "running" } : null,
           },
         ]
       : state.completed
@@ -94,7 +99,7 @@ vi.mock("./marketingDomains", () => ({
         workspaceId: "workspace",
         domainId: "domain",
       },
-      { projectId: "second", hostname: "second.example" },
+      { projectId: "second", hostname: "second.example", siteFiles: "/sites/second" },
     ],
   }),
 }));
@@ -106,6 +111,7 @@ vi.mock("./amicited/siteAuditState", () => ({
         kind: state.completed ? "fix" : "connect",
         threadId: state.threadId,
       },
+      ...state.more,
       { ...searchConsole, id: "dismissed", title: "Old finding", status: "dismissed" },
       ...(state.completed
         ? [{ ...searchConsole, id: "next", projectId: "second", title: "Connect Analytics" }]
@@ -145,6 +151,8 @@ const searchConsole: Issue = {
 };
 
 function setup(hasDraft: boolean) {
+  setActiveDomain("fixture", null);
+  state.more = [];
   state.openExternal.mockClear();
   state.newThread.mockClear();
   state.update.mockClear();
@@ -202,6 +210,68 @@ it.each([true, false])(
   },
 );
 
+it("fixes every open issue of the website picked under Fix all, and leaves connections out", async () => {
+  using _draft = setup(false);
+  const fix = { ...searchConsole, kind: "fix" as const };
+  state.more = [
+    { ...fix, id: "title", projectId: "second" },
+    { ...fix, id: "schema", projectId: "second" },
+    { ...fix, id: "solved", projectId: "second", status: "done" },
+    { ...searchConsole, id: "analytics", projectId: "second" },
+    { ...fix, id: "other", projectId: "project" },
+  ];
+  await using screen = await render(<IssuesPage />, { router: "/issues" });
+  await userEvent.click(screen.getByRole("button", { name: "Fix all" }));
+  await expect.element(page.getByRole("menuitem", { name: "northwind.io 1" })).toBeVisible();
+  await userEvent.click(page.getByRole("menuitem", { name: "second.example 2" }));
+  const [project, options] = state.newThread.mock.calls[0]!;
+  expect(project).toEqual({ environmentId: "fixture", projectId: "second" });
+  expect(options).toMatchObject({ sendImmediately: true, envMode: "local" });
+  expect(options.prompt).toMatch(/Issue IDs: title, schema$/);
+  expect(options.prompt).toContain("workspaceStrategy type worktree");
+  // The threads that fix the issues are linked by the assistant, never this one.
+  expect(state.update).not.toHaveBeenCalled();
+});
+
+it.each([
+  { status: "running", offered: false },
+  { status: "completed", offered: true },
+])("offers Fix all again only once its chat is $status", async ({ status, offered }) => {
+  using _draft = setup(false);
+  state.more = [{ ...searchConsole, kind: "fix", id: "title", projectId: "second" }];
+  // The mocked thread list names its only thread "audit".
+  state.auditStatus = status;
+  setFixAllThread("fixture", "second", "audit");
+  try {
+    await using screen = await render(<IssuesPage />, { router: "/issues" });
+    await expect.element(screen.getByRole("button", { name: /Switch domain/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Fix all/ }).query() !== null).toBe(offered);
+  } finally {
+    state.auditStatus = null;
+  }
+});
+
+it("keeps the picked website after leaving Issues, until a link names another", async () => {
+  using _draft = setup(false);
+  {
+    await using screen = await render(<IssuesPage />, { router: "/issues" });
+    await userEvent.click(screen.getByRole("button", { name: /Switch domain/ }));
+    await userEvent.click(page.getByRole("menuitemradio", { name: /second.example/ }));
+  }
+  {
+    await using screen = await render(<IssuesPage />, { router: "/issues" });
+    await expect
+      .element(screen.getByRole("button", { name: /second.example.*Switch domain/ }))
+      .toBeVisible();
+  }
+  await using screen = await render(<IssuesPage site="project" />, { router: "/issues" });
+  await userEvent.click(screen.getByRole("button", { name: /northwind.io.*Switch domain/ }));
+  await userEvent.click(page.getByRole("menuitemradio", { name: /All domains/ }));
+  await expect
+    .element(screen.getByRole("button", { name: /All domains.*Switch domain/ }))
+    .toBeVisible();
+});
+
 it.each([
   { hasDraft: false, action: "Domain settings" },
   { hasDraft: true, action: "Open chat" },
@@ -256,11 +326,9 @@ it("opens copy from the completed fix and gives a file diff precedence", async (
     await expect.element(next.getByText("second.example")).toBeVisible();
     await expect.element(next.getByRole("button", { name: "Next issue" })).toBeDisabled();
     await userEvent.click(next.getByRole("button", { name: "Previous issue" }));
-    await userEvent.click(drawer.getByRole("button", { name: "Fix it" }));
-    expect(state.update).toHaveBeenCalledWith({
-      environmentId: "fixture",
-      input: { id: "issue", threadId: "new-fix" },
-    });
+    await userEvent.click(drawer.getByRole("button", { name: "Open chat" }));
+    expect(screen.router?.state.location.pathname).toBe("/fixture/thread");
+    expect(state.newThread).not.toHaveBeenCalled();
   } finally {
     state.completed = false;
     state.changed = false;

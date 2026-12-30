@@ -38,7 +38,7 @@ import { defaultDomain } from "@amicited/cloud-client/setup";
 import { useThreadRouteRef, useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useThreadShell } from "../state/entities";
-import { lastDomains } from "../marketingDomainStore";
+import { lastDomains, setActiveDomain, useActiveDomain } from "../marketingDomainStore";
 import { engineLevel, sidebarWebsiteVisibility, visibilityAppStatus } from "./visibilitySummary";
 
 const configured = (tracking: ReturnType<typeof useTracking>, projectId: string) =>
@@ -93,10 +93,10 @@ export function AiVisibilitySidebarRow({
   const tracking = useTracking(environmentId ?? undefined);
   const domains = useDomains(environmentId);
   const connections = useConnections(environmentId ?? undefined);
-  const website = defaultDomain(
-    domains.rows,
-    environmentId ? lastDomains.get(environmentId) : undefined,
-  );
+  const activeDomain = useActiveDomain(environmentId);
+  const preferredDomain =
+    activeDomain ?? (environmentId ? lastDomains.get(environmentId) : undefined);
+  const website = defaultDomain(domains.rows, preferredDomain);
   const apps = visibilityAppStatus(
     tracking.snapshot,
     connections.snapshot.connections,
@@ -126,7 +126,7 @@ export function AiVisibilitySidebarRow({
             : routeRef?.environmentId === environmentId
               ? routeThread?.projectId
               : undefined,
-          lastDomains.get(environmentId),
+          preferredDomain,
         )
       : undefined;
   return (
@@ -202,9 +202,10 @@ export function AiVisibilityPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const search = parseVisibilitySearch(location.search as Record<string, unknown>);
+  const activeDomain = useActiveDomain(environmentId);
   const domain = defaultDomain(
     domains.rows,
-    search.site ?? (environmentId ? lastDomains.get(environmentId) : undefined),
+    search.site ?? activeDomain ?? (environmentId ? lastDomains.get(environmentId) : undefined),
   );
   const plan = useWorkspacePlan(domain, environmentId);
   const [newDomainOpen, setNewDomainOpen] = useState(false);
@@ -332,6 +333,7 @@ export function AiVisibilityPage() {
                       key={d.projectId}
                       onClick={() => {
                         setWatchedProjectId(null);
+                        setActiveDomain(environmentId, d.projectId);
                         go({ site: d.projectId, ...(search.tab ? { tab: search.tab } : {}) });
                       }}
                     >

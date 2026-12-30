@@ -1,6 +1,7 @@
 import { DomainLogo, DomainName } from "~/amicited/DomainLogo";
 import {
   compareIssues,
+  fixAllIssuesPrompt,
   issuePrompt,
   withInstructions,
   type Issue,
@@ -31,6 +32,7 @@ import {
   ListChecks,
   Loader,
   Plug,
+  Sparkles,
   X,
 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -90,6 +92,12 @@ import { cloudPageUrl } from "@amicited/cloud-client/model";
 import { useIssues } from "./amicited/siteAuditState";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { hasReadyMarketingAssistant } from "./marketingContext";
+import {
+  readFixAllThread,
+  setActiveDomain,
+  setFixAllThread,
+  useActiveDomain,
+} from "./marketingDomainStore";
 import { sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
 import { createLocalApi } from "./localApi";
 
@@ -230,6 +238,44 @@ function useIssueActions(
       toastManager.add({ type: "error", title: "Could not link this chat to the issue." });
     if (!ready) toastManager.add({ type: "info", title: "Choose an assistant to start this fix." });
   };
+  const startFixAll = async (
+    domain: { projectId: string; hostname: string; siteFiles?: string | null | undefined },
+    issues: readonly Issue[],
+  ) => {
+    if (!environmentId || starting) return;
+    const ready = hasReadyMarketingAssistant(providers.get(environmentId) ?? []);
+    setStarting(true);
+    const draft = await newThread(
+      scopeProjectRef(environmentId, ProjectId.make(domain.projectId)),
+      {
+        prompt: fixAllIssuesPrompt({
+          hostname: domain.hostname,
+          issueIds: issues.map((issue) => issue.id),
+          siteFiles: Boolean(domain.siteFiles),
+        }),
+        sendImmediately: ready,
+        // It only coordinates; each fix gets its own worktree.
+        envMode: "local",
+      },
+    )
+      .catch(() => null)
+      .finally(() => setStarting(false));
+    if (!draft) {
+      toastManager.add({ type: "error", title: "Could not open a thread for these issues." });
+      return;
+    }
+    setFixAllThread(environmentId, domain.projectId, draft.threadId);
+    if (!ready)
+      toastManager.add({ type: "info", title: "Choose an assistant to start these fixes." });
+  };
+  const fixingAll = (projectId: string) => {
+    const id = environmentId && readFixAllThread(environmentId, projectId);
+    const thread = id ? threads.get(id) : undefined;
+    return (
+      thread !== undefined &&
+      (isThreadWorking(thread) || thread.hasPendingApprovals || thread.hasPendingUserInput)
+    );
+  };
   const hasChat = (issue: Issue) =>
     Boolean(issue.threadId && (threads.has(issue.threadId) || draftFor(issue)));
   const canFix = (issue: Issue, stage: IssueStage) =>
@@ -237,7 +283,7 @@ function useIssueActions(
     (stage === "review" || stage === "failed" || (stage === "todo" && !hasChat(issue)));
   const primary = (issue: Issue, stage: IssueStage) => {
     if (issue.status !== "open") return null;
-    if (canFix(issue, stage))
+    if (stage !== "review" && canFix(issue, stage))
       return { label: "Fix it", run: () => startFix(issue), disabled: starting };
     if (issue.kind === "connect" && (!isCloudConnect(issue) || !hasChat(issue))) {
       return {
@@ -252,7 +298,18 @@ function useIssueActions(
       disabled: false,
     };
   };
-  return { primary, canFix, startFix, openLinkedChat, setStatus, threads, domains };
+  return {
+    primary,
+    canFix,
+    startFix,
+    startFixAll,
+    fixingAll,
+    starting,
+    openLinkedChat,
+    setStatus,
+    threads,
+    domains,
+  };
 }
 
 function priorityBadge(issue: Issue): ReactNode {
@@ -499,7 +556,7 @@ function IssueDetail({
           <p className="text-xs text-muted-foreground">{issueProgress(issue, stage)}</p>
         ) : null}
 
-        {thread && actions.canFix(issue, stage) ? (
+        {thread && stage !== "review" && actions.canFix(issue, stage) ? (
           <div>
             <Button variant="outline" size="sm" onClick={() => void actions.openLinkedChat(issue)}>
               Open previous chat
@@ -543,6 +600,51 @@ function IssueDetail({
         )}
       </footer>
     </>
+  );
+}
+
+/** One chat fixes one website, so with several websites in view the user picks one. */
+function FixAllButton({
+  fixable,
+  actions,
+}: {
+  fixable: readonly {
+    domain: ReturnType<typeof useDomains>["rows"][number];
+    issues: readonly Issue[];
+  }[];
+  actions: ReturnType<typeof useIssueActions>;
+}) {
+  const [only] = fixable;
+  if (!only) return null;
+  if (fixable.length === 1)
+    return (
+      <Button
+        size="sm"
+        disabled={actions.starting}
+        onClick={() => void actions.startFixAll(only.domain, only.issues)}
+      >
+        <Sparkles />
+        Fix all {only.issues.length}
+      </Button>
+    );
+  return (
+    <Menu>
+      <MenuTrigger render={<Button size="sm" disabled={actions.starting} />}>
+        <Sparkles />
+        Fix all
+        <ChevronDown />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {fixable.map(({ domain, issues }) => (
+          <MenuItem key={domain.projectId} onClick={() => void actions.startFixAll(domain, issues)}>
+            <DomainOption hostname={domain.hostname} />
+            <span className="ml-auto pl-4 text-xs text-muted-foreground tabular-nums">
+              {issues.length}
+            </span>
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
   );
 }
 
@@ -969,7 +1071,9 @@ export function IssuesPage({
     environmentId,
     domains.rows.map((domain) => domain.projectId),
   );
-  const [selectedDomain, setDomainFilter] = useState<string | null>(site ?? null);
+  // A link names its website until the user picks another one.
+  const [followLink, setFollowLink] = useState(true);
+  const activeDomain = useActiveDomain(environmentId);
   const pageRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<"list" | "board">("list");
   const [selectedId, setSelectedId] = useState<string | null>(issueId ?? null);
@@ -991,6 +1095,10 @@ export function IssuesPage({
       </div>
     );
   const hostnames = new Map(domains.rows.map((row) => [row.projectId, row.hostname]));
+  const linkedDomain = followLink
+    ? (site ?? snapshot.issues.find((issue) => issue.id === issueId)?.projectId)
+    : undefined;
+  const selectedDomain = linkedDomain ?? activeDomain;
   const domainFilter = selectedDomain && hostnames.has(selectedDomain) ? selectedDomain : null;
   const shown = domains.rows.filter(
     (row) => domainFilter === null || row.projectId === domainFilter,
@@ -1030,6 +1138,18 @@ export function IssuesPage({
         : staged;
   const index = drawerItems.findIndex(({ issue }) => issue.id === selectedId);
   const selected = drawerItems[index];
+  const fixable = shown.flatMap((domain) => {
+    if (actions.fixingAll(domain.projectId)) return [];
+    const issues = staged
+      .filter(
+        ({ issue, stage }) =>
+          issue.projectId === domain.projectId &&
+          stage !== "review" &&
+          actions.canFix(issue, stage),
+      )
+      .map(({ issue }) => issue);
+    return issues.length > 0 ? [{ domain, issues }] : [];
+  });
   const needsSetup = shown.filter((domain) => {
     const link = links.get(domain.projectId);
     return link === "locked" || (link === "linked" && !auditFor.get(domain.projectId)?.enabled);
@@ -1138,7 +1258,8 @@ export function IssuesPage({
             <MenuRadioGroup
               value={currentHost ? shown[0]?.projectId : ""}
               onValueChange={(value) => {
-                setDomainFilter(value === "" ? null : String(value));
+                setFollowLink(false);
+                setActiveDomain(environmentId, value === "" ? null : String(value));
                 setSelectedId(null);
                 setFilter("open");
                 setDoneOpen(false);
@@ -1206,6 +1327,7 @@ export function IssuesPage({
             </Toggle>
           </ToggleGroup>
         ) : null}
+        <FixAllButton fixable={fixable} actions={actions} />
       </div>
 
       {view === "list" && staged.length > 0 && (
@@ -1378,9 +1500,11 @@ function BoardCard({
                 <Ellipsis />
               </MenuTrigger>
               <MenuPopup align="end">
-                <MenuItem onClick={() => void actions.openLinkedChat(issue)}>
-                  Open previous chat
-                </MenuItem>
+                {stage === "failed" ? (
+                  <MenuItem onClick={() => void actions.openLinkedChat(issue)}>
+                    Open previous chat
+                  </MenuItem>
+                ) : null}
                 <MenuItem onClick={() => void actions.setStatus(issue, "done")}>
                   Mark as done
                 </MenuItem>
@@ -1449,49 +1573,52 @@ export function MarketingIssueStrip({ threadRef }: { threadRef: ScopedThreadRef 
   const snapshot = useIssues(threadRef?.environmentId);
   const actions = useIssueActions(threadRef?.environmentId ?? null);
   const navigate = useNavigate();
-  const issue = snapshot.issues.find((row) => row.threadId === threadRef?.threadId);
+  const linked = snapshot.issues.filter((row) => row.threadId === threadRef?.threadId);
+  const open = linked.filter((row) => row.status === "open");
+  const issue = open[0] ?? linked[0];
   const links = useDomainLinks(threadRef?.environmentId, issue ? [issue.projectId] : []);
   if (!issue || !threadRef || (!isLocalIssue(issue) && links.get(issue.projectId) !== "linked"))
     return null;
   const stage = issueStage(issue, actions.threads.get(issue.threadId!));
+  const setAll = async (issues: readonly Issue[], status: Issue["status"]) => {
+    for (const row of issues) if (!(await actions.setStatus(row, status))) return;
+  };
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-2xl border bg-card px-4 py-3 text-sm [--control-radius:9999px]">
       <ListChecks className="size-3.5 text-muted-foreground" aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate">
         Issue: <span className="font-medium">{issue.title}</span>
+        {linked.length > 1 && ` and ${linked.length - 1} more`}
       </span>
       <Badge variant="outline">{stageLabel[stage]}</Badge>
       {issue.status === "open" ? (
         <>
-          <Button size="xs" variant="outline" onClick={() => void actions.setStatus(issue, "done")}>
-            Mark as done
+          <Button size="xs" variant="outline" onClick={() => void setAll(open, "done")}>
+            {open.length > 1 ? "Mark all as done" : "Mark as done"}
           </Button>
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={() => void actions.setStatus(issue, "dismissed")}
-          >
-            Dismiss
+          <Button size="xs" variant="ghost" onClick={() => void setAll(open, "dismissed")}>
+            {open.length > 1 ? "Dismiss all" : "Dismiss"}
           </Button>
         </>
       ) : (
-        <Button size="xs" variant="ghost" onClick={() => void actions.setStatus(issue, "open")}>
-          Reopen
+        <Button size="xs" variant="ghost" onClick={() => void setAll(linked, "open")}>
+          {linked.length > 1 ? "Reopen all" : "Reopen"}
         </Button>
       )}
       <Button
         size="xs"
         variant="ghost"
-        onClick={() =>
+        onClick={() => {
+          setActiveDomain(threadRef.environmentId, issue.projectId);
           void navigate({
             to: "/issues",
             search: {
               environment: threadRef.environmentId,
               site: issue.projectId,
-              issue: issue.id,
+              ...(linked.length === 1 ? { issue: issue.id } : {}),
             },
-          })
-        }
+          });
+        }}
       >
         All issues
       </Button>
