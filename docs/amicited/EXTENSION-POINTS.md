@@ -816,6 +816,7 @@ Names come from `@amicited/identity` (`index.ts`) and `@amicited/identity/cli` (
 - `scripts/install.sh`, `scripts/install.ps1`: our repository, `AMICITED_*` variables, `~/.amicited` and the `amicited` link.
 - `apps/desktop/src/app/DesktopCliShim.ts`, `DesktopCliCommand.ts`: the launcher is `amicited` with its own marker, so the app never claims or removes T3 Code's `t3`.
 - `apps/desktop/src/wsl/DesktopWslEnvironment.ts`, `apps/desktop/src/backend/DesktopBackendConfiguration.ts`: the WSL runtime executable name.
+- `apps/web/src/appInit.tsx` starts `apps/web/src/components/DesktopUpdateAvailableToast.tsx`, the startup offer to update in one click. `downloadLocalUpdate` and `installLocalUpdate` moved from `SidebarUpdatePill.tsx` to `desktopUpdate.toast.tsx` so startup does not load the sidebar.
 - `apps/desktop/src/app/DesktopStartupRecovery.ts`, `apps/web/src/components/desktopUpdate.logic.ts`, `apps/web/vite.config.ts`: release links fall back to our repository and download page; the restart prompt and Apple Silicon warning name the product.
 - `apps/server/src/provider/ModelManifest.ts`: only the bundled manifest, unless `AMICITED_MODEL_MANIFEST_URL` names one to poll.
 - `apps/server/src/provider/providerCompatibility.ts`: advisories match `UPSTREAM_T3_CODE_VERSION`, the T3 Code release this build is merged from. Update it with each weekly merge.
