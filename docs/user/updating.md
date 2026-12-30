@@ -5,6 +5,16 @@ or the [background service](./background-service.md).
 When a server is behind your web or desktop app, the update button at the bottom
 of the sidebar and **Settings → Environments** offer to update it.
 
+## Update the desktop app
+
+When a new version is out, a notification appears at the top right shortly after
+the desktop app starts. Choose **Update now** to download it, install it, and
+restart. If a thread is running when the download finishes, AmICited Desktop asks
+before it restarts. Close the progress notification to keep working and restart
+later from the update button.
+
+A version you dismiss is offered again the next time the app starts.
+
 ## Update everything at once
 
 The update button at the bottom of the sidebar updates every connected environment
