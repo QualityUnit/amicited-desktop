@@ -328,15 +328,11 @@ it("initializes MCP, validates keys, keeps them out of status, restores and clea
   expect(fake.stored).toContain("test-key");
   fake.refuse("");
   await cloud.call("list_workspaces");
-  await cloud.requestCall(
-    "thread",
+  for (const tool of [
     "linkedin_accounts_list",
-    { limit: 5 },
-    undefined,
-    "full-access",
-  );
-  expect(fake.argumentsByTool.linkedin_accounts_list).toEqual({ limit: 5 });
-  for (const tool of ["linkedin_accounts_list_future", "linkedin_create_post"]) {
+    "linkedin_accounts_list_future",
+    "linkedin_create_post",
+  ]) {
     expect(await cloud.requestCall("thread", tool, {}, undefined, "full-access")).toMatchObject({
       isError: true,
     });
@@ -345,9 +341,10 @@ it("initializes MCP, validates keys, keeps them out of status, restores and clea
   for (const args of [{ text: "private draft" }, { workspace_id: "other" }, { limit: "10" }]) {
     expect(await cloud.call("linkedin_accounts_list", args)).toMatchObject({ isError: true });
   }
-  expect(fake.calls.filter((name) => name === "linkedin_accounts_list")).toHaveLength(1);
+  expect(fake.calls).not.toContain("linkedin_accounts_list");
   expect(await cloud.status()).toMatchObject({ state: "connected", access: "free" });
-  await cloud.call("list_domains");
+  await cloud.call("linkedin_accounts_list", { limit: 5 });
+  expect(fake.argumentsByTool.linkedin_accounts_list).toEqual({ limit: 5 });
   expect(await cloud.status()).toMatchObject({ state: "connected", access: "full" });
   expect(await cloud.disconnect()).toEqual({ state: "disconnected" });
   expect(fake.stored).toBeUndefined();

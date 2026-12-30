@@ -337,7 +337,6 @@ export class CloudClient {
       return toolFailure("Use only account configuration fields for LinkedIn directory requests.");
     if (
       !tool.startsWith("free_") &&
-      !isDirectoryTool(tool) &&
       this.current.state === "connected" &&
       this.current.access === "free"
     )
@@ -990,7 +989,6 @@ export class CloudClient {
         }
         if (
           !name.startsWith("free_") &&
-          !isDirectoryTool(name) &&
           !["list_toolsets", "search_tools", "describe_tool", "list_workspaces"].includes(name) &&
           this.current.state === "connected"
         )

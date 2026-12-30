@@ -80,6 +80,11 @@ accounts** in AmICited Cloud. The person who reserved the account must finish
 setup in Desktop within 15 minutes or reserve it again. Trial includes one
 account and Starter includes 20 across the subscription’s workspaces.
 
+On Starter, manage accounts in Connections or the Cloud dashboard and use
+Desktop’s local agent to prepare and schedule posts. Cloud MCP directory tools
+use workspace credits. They’re available during a trial and on Pro and higher
+plans.
+
 Have each member sign in to their own window and confirm their identity and
 consent. Desktop keeps the sessions separate. The web client opens the active
 browser session, so check the signed-in profile every time. Keep passwords,
