@@ -30,20 +30,34 @@ interface UpdateFailure {
   readonly description: string;
 }
 
-/** Resolves once no check is running: the updater refuses downloads during one. */
-function readCheckedUpdateState(): Promise<DesktopUpdateState> {
+const isUpdaterBusy = (state: DesktopUpdateState | null) =>
+  state === null || state.status === "checking" || state.status === "downloading";
+
+function waitForIdleUpdaterEvent(): Promise<void> {
   return new Promise((resolve) => {
     const unsubscribe = appAtomRegistry.subscribe(
       desktopUpdateStateAtom,
       (result) => {
-        const state = AsyncResult.getOrElse(result, () => null);
-        if (state === null || state.status === "checking") return;
+        if (isUpdaterBusy(AsyncResult.getOrElse(result, () => null))) return;
         queueMicrotask(() => unsubscribe());
-        resolve(state);
+        resolve();
       },
       { immediate: true },
     );
   });
+}
+
+/**
+ * The updater's own state once it is neither checking nor downloading. Replies can arrive before
+ * the events they caused, so the pushed state alone may still be the previous one.
+ */
+async function readIdleUpdateState(bridge: DesktopBridge): Promise<DesktopUpdateState> {
+  let state = await bridge.getUpdateState();
+  while (isUpdaterBusy(state)) {
+    await waitForIdleUpdaterEvent();
+    state = await bridge.getUpdateState();
+  }
+  return state;
 }
 
 /** Offers each new desktop version once per launch; one click downloads, installs and restarts. */
@@ -119,10 +133,10 @@ export function startDesktopUpdateAvailableToast(bridge: DesktopBridge): () => v
     showProgress("Preparing update…");
 
     try {
-      let state = await readCheckedUpdateState();
+      let state = await readIdleUpdateState(bridge);
       if (resolveDesktopUpdateButtonAction(state) === "none") {
         await bridge.checkForUpdate();
-        state = await readCheckedUpdateState();
+        state = await readIdleUpdateState(bridge);
       }
       const action = resolveDesktopUpdateButtonAction(state);
       if (action === "none") {
@@ -136,11 +150,19 @@ export function startDesktopUpdateAvailableToast(bridge: DesktopBridge): () => v
         return;
       }
       if (action === "download") {
-        if (!(await downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError }))) {
-          offer(await bridge.getUpdateState(), failure);
+        const download = () =>
+          downloadLocalUpdate(bridge, { notifyDownloaded: false, reportError });
+        let completed = await download();
+        if (!completed && failure === null) {
+          // A check that had not quite finished refuses the download without an error.
+          await readIdleUpdateState(bridge);
+          completed = await download();
+        }
+        state = await readIdleUpdateState(bridge);
+        if (!completed || resolveDesktopUpdateButtonAction(state) !== "install") {
+          offer(state, failure);
           return;
         }
-        state = await bridge.getUpdateState();
       }
 
       // Dismissing the progress keeps the download but takes back the restart.
@@ -166,10 +188,9 @@ export function startDesktopUpdateAvailableToast(bridge: DesktopBridge): () => v
         failures: [],
         restarting: [],
       });
-      if (await installLocalUpdate(bridge, reportError, version ?? undefined)) {
-        phase = "restarting";
-        return;
-      }
+      // Set before the call: an install failure can be pushed ahead of the reply.
+      phase = "restarting";
+      if (await installLocalUpdate(bridge, reportError, version ?? undefined)) return;
       clearSavedUpdateEverythingResult();
       offer(await bridge.getUpdateState(), failure);
     } catch (error) {

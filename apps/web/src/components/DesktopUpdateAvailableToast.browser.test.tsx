@@ -131,6 +131,41 @@ describe("startDesktopUpdateAvailableToast", () => {
     await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
+  it("retries a download refused while a background check finishes", async () => {
+    await using _screen = await render(<ToastProvider>{null}</ToastProvider>);
+    using app = setup();
+    app.bridge.downloadUpdate.mockResolvedValueOnce({
+      accepted: false,
+      completed: false,
+      state: AVAILABLE,
+    });
+    app.finishDownload();
+
+    await userEvent.click(updateNow());
+    await vi.waitFor(() => expect(app.bridge.installUpdate).toHaveBeenCalledWith("0.1.21"));
+  });
+
+  it("installs only once the updater has recorded the download", async () => {
+    await using _screen = await render(<ToastProvider>{null}</ToastProvider>);
+    using app = setup();
+    app.bridge.downloadUpdate.mockImplementationOnce(async () => {
+      const state: DesktopUpdateState = {
+        ...AVAILABLE,
+        status: "downloading",
+        downloadPercent: 100,
+      };
+      app.publish(state);
+      return { accepted: true, completed: true, state };
+    });
+
+    await userEvent.click(updateNow());
+    await expect.element(page.getByText("Downloading update… 100%")).toBeVisible();
+    expect(app.bridge.installUpdate).not.toHaveBeenCalled();
+
+    app.publish(DOWNLOADED);
+    await vi.waitFor(() => expect(app.bridge.installUpdate).toHaveBeenCalledWith("0.1.21"));
+  });
+
   it("asks before interrupting a running thread and keeps the update when declined", async () => {
     await using _screen = await render(<ToastProvider>{null}</ToastProvider>);
     using app = setup({ threads: [RUNNING_THREAD] });
