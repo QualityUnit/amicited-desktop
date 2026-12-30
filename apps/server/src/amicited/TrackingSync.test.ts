@@ -352,6 +352,29 @@ it.effect("stops on permanent refusals and pauses a domain the cloud refuses out
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
+it.effect("retries within the hour, without the free pass, when the hourly limit is used up", () =>
+  Effect.gen(function* () {
+    const { fake, sync } = yield* setup;
+    fake.reply(() => ({
+      error:
+        "This workspace has used its 120 AmICited MCP requests (tool calls, tool listings and resource reads) for the hour. The limit resets in 41s. Upgrade to a higher plan for AmICited to increase this limit.",
+    }));
+    yield* sync.enqueue("site", items(answered("a")));
+    yield* sync.drain();
+    assert.equal((yield* sync.status())[0]?.state, "rate_limited");
+    assert.notInclude(fake.tools, "issue_local_results_pass");
+    for (let refusal = 0; refusal < 10; refusal++) {
+      yield* TestClock.adjust("1 hour");
+      yield* sync.drain();
+    }
+    assert.equal(fake.uploads.length, 11);
+    fake.reply((s) => ({ outcomes: s.results.map(() => ({ outcome: "created" })) }));
+    yield* TestClock.adjust("1 hour");
+    yield* sync.drain();
+    assert.equal((yield* sync.status())[0]?.state, "synced");
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
 it.effect("sends a refused batch one by one and drops only the answer refused alone", () =>
   Effect.gen(function* () {
     const { fake, sync } = yield* setup;

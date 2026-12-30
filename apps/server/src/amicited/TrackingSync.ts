@@ -246,7 +246,7 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (
         },
       );
       if (response.problem) {
-        if (response.problem !== "offline" && response.problem !== "error") report.attempts = 15;
+        if (!["offline", "rate_limited", "error"].includes(response.problem)) report.attempts = 15;
         continue;
       }
       const runs = (toolData(response.result) as { runs?: unknown } | null)?.runs;
@@ -357,7 +357,9 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (
       problem === "error" ||
       problem === "pass_invalid"
         ? syncBackoff(attempts)
-        : BLOCKED_RETRY;
+        : problem === "rate_limited"
+          ? Math.min(HOUR, syncBackoff(attempts))
+          : BLOCKED_RETRY;
     yield* setProblem(projectId, problem, now + wait, attempts + 1);
     return true;
   });

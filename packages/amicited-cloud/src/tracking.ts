@@ -166,6 +166,7 @@ export const TrackingSync = Schema.Struct({
     "no_edit_rights",
     "domain_missing",
     "unsupported",
+    "rate_limited",
     "offline",
     "error",
   ]),

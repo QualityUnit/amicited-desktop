@@ -12,6 +12,9 @@ import * as NodeHttp from "node:http";
 import * as NodeCrypto from "node:crypto";
 import { expect, it, vi } from "vite-plus/test";
 import { MCP_URL, CloudClient, errorState, cloudAction } from "./index.ts";
+/** FlowHunt's refusal once a workspace has used its hourly MCP requests. */
+const HOURLY_LIMIT =
+  "This workspace has used its 120 AmICited MCP requests (tool calls, tool listings and resource reads) for the hour. The limit resets in 41s. Upgrade to a higher plan for AmICited to increase this limit. Until then, reuse what you already read rather than re-reading it.";
 async function fixture(clientSecret?: string) {
   let token = "oauth-token";
   let stored: string | undefined;
@@ -309,7 +312,7 @@ it("initializes MCP, validates keys, keeps them out of status, restores and clea
     expect(await cloud.toolPolicy(name)).toMatchObject({ needsApproval: true });
   expect(fake.listings).toBe(1);
   expect(fake.initializations).toBe(2); // One restored client and the original reused session.
-  expect(fake.calls.filter((name) => name === "list_toolsets")).toHaveLength(2);
+  expect(fake.calls.filter((name) => name === "list_toolsets")).toHaveLength(1);
   expect(fake.calls).not.toContain("list_domains");
   fake.refuse("requires a Pro plan or above");
   expect(await cloud.call("list_domains")).toMatchObject({
@@ -347,7 +350,16 @@ it("reports a connection change only when the connection actually changes", asyn
   using _later = vi.spyOn(Date, "now").mockReturnValue(4_102_444_800_000);
   await cloud.status();
   expect(changes).toBe(afterConnect);
-  expect(fake.calls.filter((name) => name === "list_toolsets")).toHaveLength(2);
+});
+it("rechecks the connection without spending the workspace's hourly tool calls", async () => {
+  await using fake = await fixture();
+  const cloud = fake.make();
+  await cloud.connectApiKey("test-key");
+  const spent = fake.calls.length;
+  using _later = vi.spyOn(Date, "now").mockReturnValue(4_102_444_800_000);
+  fake.refuse(HOURLY_LIMIT);
+  expect(await cloud.status()).toMatchObject({ state: "connected" });
+  expect(fake.calls).toHaveLength(spent);
 });
 it("discovers OAuth, uses state and PKCE, persists and refreshes without exposing tokens", async () => {
   await using fake = await fixture("fixture-secret");
@@ -407,6 +419,7 @@ it("maps refused tools to honest actionable states without saving rejected keys"
     ["requires a Pro plan or above", "plan_required"],
     ["zero credit balance", "no_credits"],
     ["429 rate limited", "rate_limited"],
+    [HOURLY_LIMIT, "rate_limited"],
     ["401 unauthorized", "auth"],
   ]) {
     fake.refuse(message!);
@@ -444,6 +457,7 @@ it("preserves the connection and original tool failures, then runs free tools", 
   for (const [message, code] of [
     ["Invalid arguments: url is required", "invalid_request"],
     ["Hourly rate limit exceeded", "rate_limited"],
+    [HOURLY_LIMIT, "rate_limited"],
     ["Insufficient credits", "no_credits"],
     ["Missing scope amicited:write. Re-authenticate with this scope", "scope_missing"],
     ["Domain not found", "not_found"],

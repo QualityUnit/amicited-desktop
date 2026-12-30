@@ -57,6 +57,8 @@ class OAuthCallbackError extends Error {
     this.description = description;
   }
 }
+/** FlowHunt's hourly refusal also suggests an upgrade, so it is matched before plan refusals. */
+const hourlyLimit = /\blimit resets in \d+/i;
 export const errorState = (error: unknown): Extract<Connection, { state: "error" }> => {
   if (error instanceof OAuthCallbackError) {
     const messages: Record<string, string> = {
@@ -87,15 +89,17 @@ export const errorState = (error: unknown): Extract<Connection, { state: "error"
     };
   }
   const text = String(error);
-  const kind: ErrorKind = /Pro plan|plan.*required|upgrade/i.test(text)
-    ? "plan_required"
-    : /credit|balance/i.test(text)
-      ? "no_credits"
-      : /429|rate.limit/i.test(text)
-        ? "rate_limited"
-        : /401|403|unauthor|invalid.grant|auth|denied|state|cancel|registration/i.test(text)
-          ? "auth"
-          : "network";
+  const kind: ErrorKind = hourlyLimit.test(text)
+    ? "rate_limited"
+    : /Pro plan|plan.*required|upgrade/i.test(text)
+      ? "plan_required"
+      : /credit|balance/i.test(text)
+        ? "no_credits"
+        : /429|rate.limit/i.test(text)
+          ? "rate_limited"
+          : /401|403|unauthor|invalid.grant|auth|denied|state|cancel|registration/i.test(text)
+            ? "auth"
+            : "network";
   const messages: Record<ErrorKind, string> = {
     auth: "We could not sign you in. Connect again or check your workspace key.",
     plan_required:
@@ -121,17 +125,19 @@ export function toolFailure(message: string, plan?: string) {
   // FlowHunt refuses at a plan's cap with "Allowed limit of AmICited Prompt reached. Please upgrade your plan."
   const code: ToolFailureCode = /\blimit of\b[^.]*\breached/i.test(message)
     ? "plan_limit"
-    : /Pro plan|plan.*required|upgrade/i.test(message)
-      ? "plan_required"
-      : /scope|amicited:(?:read|write|spending)/i.test(message)
-        ? "scope_missing"
-        : /credit|balance/i.test(message)
-          ? "no_credits"
-          : /429|rate.limit|hourly.*limit/i.test(message)
-            ? "rate_limited"
-            : /not.found|does not exist|unknown (?:tool|domain)/i.test(message)
-              ? "not_found"
-              : "invalid_request";
+    : hourlyLimit.test(message)
+      ? "rate_limited"
+      : /Pro plan|plan.*required|upgrade/i.test(message)
+        ? "plan_required"
+        : /scope|amicited:(?:read|write|spending)/i.test(message)
+          ? "scope_missing"
+          : /credit|balance/i.test(message)
+            ? "no_credits"
+            : /429|rate.limit|hourly.*limit/i.test(message)
+              ? "rate_limited"
+              : /not.found|does not exist|unknown (?:tool|domain)/i.test(message)
+                ? "not_found"
+                : "invalid_request";
   const offer = code === "plan_required" || code === "plan_limit" ? planOffer(plan, 0, true) : null;
   return {
     isError: true,
@@ -600,7 +606,7 @@ export class CloudClient {
       const credential = await this.credential();
       if (!this.options.account || !credential?.tokens) throw new Error("Sign in to continue.");
       if (credential.expiresAt && credential.expiresAt <= Date.now()) {
-        await this.validate(credential);
+        await this.recheck(credential);
       }
       return credential.tokens.access_token;
     });
@@ -697,6 +703,14 @@ export class CloudClient {
       attempt,
     );
     if (result.isError) throw new Error(JSON.stringify(result.content));
+    return this.connected(credential);
+  }
+  /** Rechecks the sign-in with a ping: tool calls count against the workspace's hourly limit. */
+  private async recheck(credential: Credential) {
+    await this.withClient(credential, (client) => client.ping());
+    return this.connected(credential);
+  }
+  private connected(credential: Credential) {
     this.checkedAt = Date.now();
     return {
       state: "connected",
@@ -731,7 +745,7 @@ export class CloudClient {
     return this.serial(async () => {
       try {
         const credential = await this.credential();
-        this.current = credential ? await this.validate(credential) : { state: "disconnected" };
+        this.current = credential ? await this.recheck(credential) : { state: "disconnected" };
       } catch (error) {
         if (sessionRejected(error)) this.options.onSessionRejected?.();
         this.current = errorState(error);

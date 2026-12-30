@@ -255,6 +255,7 @@ export type SyncProblem =
   | "unsupported"
   | "malformed"
   | "pass_invalid"
+  | "rate_limited"
   | "offline"
   | "error";
 
@@ -269,6 +270,8 @@ export const syncMessages: Record<SyncProblem | "not_linked", string> = {
   unsupported: "Not synced: AmICited doesn't accept desktop results yet.",
   malformed: "Some answers could not be synced.",
   pass_invalid: "Not synced: AmICited refused today's sync pass. Retrying.",
+  rate_limited:
+    "Not synced yet: this workspace used its AmICited requests for the hour. Retrying within the hour.",
   offline: "Not synced: AmICited can't be reached. Retrying.",
   error: "Not synced: AmICited refused the upload. Retrying.",
 };
@@ -293,7 +296,7 @@ export function syncProblem(failure: unknown): SyncProblem {
     case "not_found":
       return "domain_missing";
     case "rate_limited":
-      return "error";
+      return "rate_limited";
   }
   if (/permission|not authorized|forbidden/i.test(message)) return "no_edit_rights";
   if (/validation|field required|invalid|unprocessable|extra (?:inputs|fields)/i.test(message))
