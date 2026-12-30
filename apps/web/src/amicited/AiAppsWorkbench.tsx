@@ -60,22 +60,6 @@ function appState(rows: Rows, skipped: readonly string[], id: TrackingEngine): A
   }
 }
 
-/** Setup is finished once every app is verified or skipped and at least one is verified. */
-export function useAiAppsFinished(rows: Rows) {
-  const [skipped] = useSkippedApps();
-  const states = aiApps.map((id) => appState(rows, skipped, id));
-  return states.includes("verified") && states.every((s) => s === "verified" || s === "skipped");
-}
-
-/** The sidebar label for a check that is running or needs the user. */
-export function aiAppsAttention(rows: Rows) {
-  const statuses = aiApps.map((id) => verificationOf(rows, id)?.status);
-  if (statuses.includes("needs_user")) return "Needs you";
-  if (statuses.includes("failed")) return "Failed";
-  if (statuses.includes("running")) return "Checking";
-  return null;
-}
-
 function AppIcon({ id }: { id: TrackingEngine }) {
   const Icon = aiAppIcons[id];
   return (
@@ -131,12 +115,14 @@ function stoppedLine(v: ConnectionVerification, label: string, hasTab: boolean) 
 
 export function AiAppsWorkbench({
   initialEngine,
+  onClose,
   needsHelp = [],
   environmentId,
   connections,
   projectId,
 }: {
   environmentId: EnvironmentId;
+  onClose?(): void;
   initialEngine?: TrackingEngine | undefined;
   needsHelp?: readonly { engine: TrackingEngine; blocked: boolean }[];
   connections: ReturnType<typeof useConnections>;
@@ -216,11 +202,17 @@ export function AiAppsWorkbench({
         <h2 id="ai-apps-title" className="text-base font-semibold">
           AI apps
         </h2>
-        {account?.state === "signed_in" && (
-          <Badge variant="success">
-            <Check />
-            AmICited account connected
-          </Badge>
+        {onClose ? (
+          <Button variant="outline" size="sm" onClick={onClose}>
+            Close AI apps
+          </Button>
+        ) : (
+          account?.state === "signed_in" && (
+            <Badge variant="success">
+              <Check />
+              AmICited account connected
+            </Badge>
+          )
         )}
       </header>
       <p className="text-sm text-muted-foreground">
@@ -246,7 +238,15 @@ export function AiAppsWorkbench({
                   {appLabel(id)}
                   {!((attention || state === "attention") && row?.status === "needs_attention") && (
                     <span className="block text-xs text-muted-foreground">
-                      {row ? connectionLabels[row.status] : "Loading…"}
+                      {row &&
+                      !engineNeedsConnect(id) &&
+                      row.status !== "connected" &&
+                      !attention &&
+                      state !== "attention"
+                        ? "Guest access"
+                        : row
+                          ? connectionLabels[row.status]
+                          : "Loading…"}
                     </span>
                   )}
                 </span>
@@ -259,6 +259,19 @@ export function AiAppsWorkbench({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-sm font-medium">{label}</span>
         <div className="flex flex-wrap gap-2">
+          {!checking &&
+            (!stopped || (stopped.reason === "sign_in" && !tab)) &&
+            !help?.blocked &&
+            connection &&
+            (connection.status !== "connected" || help || stopped?.reason === "sign_in") && (
+              <Button
+                variant="outline"
+                disabled={starting || !connections.allowed || connection.signingIn}
+                onClick={() => void connections.act("connect", connection.id)}
+              >
+                Sign in to {connection.id === "google" ? "Google" : label}
+              </Button>
+            )}
           {!busy && todo.length > 0 && aiApps.some((id) => stateOf(id) === "verified") && (
             <Button variant="ghost" onClick={() => skip(todo)}>
               Finish
@@ -294,19 +307,17 @@ export function AiAppsWorkbench({
         <p className="text-sm text-muted-foreground">
           {help.blocked
             ? `Choose Verify and complete the browser check in ${label}.`
-            : `Choose Verify and sign in to ${label} here.`}{" "}
-          Desktop retries missed checks after verification.
+            : `Sign in to ${label} to resume missing checks.`}{" "}
+          {help.blocked && "Desktop retries missed checks after verification."}
         </p>
       )}
-      {!help &&
-        !stopped &&
-        (connection?.status === "signed_out" || connection?.status === "needs_attention") && (
-          <p className="text-sm text-muted-foreground">
-            {engineNeedsConnect(current)
-              ? "Sign in from Connections to run checks."
-              : "Checks can run signed out. To use your account, sign in from Connections."}
-          </p>
-        )}
+      {!help && !stopped && !checking && connection && connection.status !== "connected" && (
+        <p className="text-sm text-muted-foreground">
+          {engineNeedsConnect(current)
+            ? "Sign in here, then choose Verify to include this app in daily checks."
+            : "You can verify as a guest. Gemini and AI Overviews share a Google sign-in."}
+        </p>
+      )}
       {v && v.status !== "passed" && (
         <ol aria-label="Steps" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           {steps.map((step, index) => {

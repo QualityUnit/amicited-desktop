@@ -1,7 +1,6 @@
-import { DomainName } from "~/amicited/DomainLogo";
-import { ArrowRight, ChevronDown } from "lucide-react";
+import { ArrowRight, ChevronDown, Info, Sparkles } from "lucide-react";
 /* oxlint-disable shadcn/no-unknown-classes -- AmICited owns the setup layout. */
-import { useState, useEffect, useEffectEvent } from "react";
+import { useState } from "react";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import type { TrackingConfig } from "@amicited/cloud-client/tracking";
@@ -11,7 +10,10 @@ import { newMessageId } from "../lib/utils";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
-import { uploadNote } from "./trackingPresentation";
+import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
+import { isCloudEngine } from "@amicited/cloud-client/localResults";
+import { engineLabel, uploadNote } from "./trackingPresentation";
+import { newPrompts } from "./promptInput";
 import { SetupPromptReview } from "./SetupPromptReview";
 import { BudgetBar, useTracking } from "./amicitedTracking";
 import { AmicitedPlanLink, CountryMenu, useWorkspacePlan } from "./amicitedPlan";
@@ -19,7 +21,7 @@ type SetupTrackingProps = {
   domain: Domain;
   destination: EnvironmentId;
   engines: readonly import("@amicited/cloud-client/tracking").TrackingEngine[];
-  initialPrompts: readonly string[];
+  cloudPrompts: readonly string[];
   onComplete(config?: TrackingConfig): Promise<void>;
 };
 export function SetupTrackingPrompts(props: SetupTrackingProps) {
@@ -34,67 +36,57 @@ function TrackingPromptsSetupForm({
   domain,
   destination,
   engines,
-  initialPrompts,
+  cloudPrompts,
   onComplete,
   state,
 }: SetupTrackingProps & { state: ReturnType<typeof useTracking> }) {
   const plan = useWorkspacePlan(domain.workspaceId, destination);
   const saved = state.snapshot.configs.find((c) => c.projectId === domain.projectId);
-  const [prompts, setPrompts] = useState<TrackingConfig["prompts"]>(
-    () =>
-      saved?.prompts ??
-      initialPrompts.map((text) => ({
-        id: newMessageId(),
-        text,
-        enabled: true,
-        created: new Date().toISOString(),
-      })),
-  );
-  const [time, setTime] = useState(saved?.time ?? "09:00");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [suggestionAttempt, setSuggestionAttempt] = useState(0);
-  const [suggestedAttempt, setSuggestedAttempt] = useState(-1);
-  const wantsSuggestions = !((saved || initialPrompts.length) && suggestionAttempt === 0);
-  const suggesting = wantsSuggestions && suggestedAttempt !== suggestionAttempt;
-  const suggest = useEffectEvent(state.suggest);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Suggestions come from the environment service once on entering setup.
-  useEffect(() => {
-    if (!wantsSuggestions) return;
-    let active = true;
-    const attempt = suggestionAttempt;
-    void suggest({
-      environmentId: destination,
-      input: { projectId: domain.projectId, category: "" },
-    }).then((r) => {
-      if (!active) return;
-      setSuggestedAttempt(attempt);
-      const failure =
-        r._tag === "Failure" ? Option.getOrNull(Cause.findErrorOption(r.cause)) : null;
-      const suggestions = r._tag === "Success" ? r.value : [];
-      if (r._tag === "Failure")
-        setError(
-          failure && "message" in failure
-            ? failure.message
-            : `Couldn't suggest prompts for ${domain.hostname}. Add your own, or try again.`,
-        );
-      const suggested = suggestions.map((text) => ({
-        id: newMessageId(),
-        text,
-        enabled: true,
-        created: new Date().toISOString(),
-      }));
-      setPrompts((current) => (current.length ? current : suggested));
-    });
-    return () => {
-      active = false;
-    };
-  }, [destination, domain.projectId, domain.hostname, wantsSuggestions, suggestionAttempt]);
+  const [prompts, setPrompts] = useState<TrackingConfig["prompts"]>(saved?.prompts ?? []);
   const { limit } = state.snapshot.usage;
   const usedElsewhere =
     state.snapshot.usage.used - (saved?.prompts.filter((p) => p.enabled).length ?? 0);
-  const selected = prompts.filter((p) => p.enabled && p.text.trim()).length;
   const capacity = Math.max(0, limit - usedElsewhere);
+  const [time, setTime] = useState(saved?.time ?? "09:00");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  const suggest = async () => {
+    setError("");
+    setSuggesting(true);
+    const result = await state.suggest({
+      environmentId: destination,
+      input: { projectId: domain.projectId, category: "", avoid: cloudPrompts },
+    });
+    setSuggesting(false);
+    if (result._tag === "Failure") {
+      const failure = Option.getOrNull(Cause.findErrorOption(result.cause));
+      setError(
+        failure && "message" in failure
+          ? failure.message
+          : "Couldn’t suggest prompts. Add your own or try again.",
+      );
+      return;
+    }
+    const fresh = newPrompts(result.value, cloudPrompts);
+    if (!fresh.length) {
+      setError("No new suggestions. Add your own prompt or try again.");
+      return;
+    }
+    setPrompts(
+      fresh.map((text, index) => ({
+        id: newMessageId(),
+        text,
+        enabled: index < capacity,
+        created: new Date().toISOString(),
+      })),
+    );
+  };
+  const selected = prompts.filter((p) => p.enabled && p.text.trim()).length;
+  const checks = selected * engines.length;
+  const canUpload =
+    state.snapshot.country !== "ZZ" && !!domain.domainId && engines.some(isCloudEngine);
+  const localOnly = engines.filter((id) => !isCloudEngine(id));
   const used = usedElsewhere + selected;
   const over = used - limit;
   const hasBlank = prompts.some((p) => !p.text.trim());
@@ -115,7 +107,7 @@ function TrackingPromptsSetupForm({
         country: state.snapshot.country,
         time,
         engines,
-        prompts,
+        prompts: prompts.filter((p) => p.enabled || saved?.prompts.some((old) => old.id === p.id)),
       };
       const result = await state.save({ environmentId: destination, input: { config } });
       if (result._tag !== "Success") {
@@ -138,29 +130,51 @@ function TrackingPromptsSetupForm({
   };
   return (
     <section className="am-prompt-setup">
-      {initialPrompts.length ? (
-        <p className="am-muted">
-          Saved prompts for <DomainName hostname={domain.hostname} />
-        </p>
-      ) : suggesting ? (
-        <p className="am-muted">
-          Drafting prompts for <DomainName hostname={domain.hostname} />…
-        </p>
-      ) : null}
+      {prompts.length === 0 && capacity > 0 && (
+        <>
+          <p className="am-muted">
+            Add keywords or questions.
+            {cloudPrompts.length > 0 && " Your cloud checks stay separate."}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" disabled={suggesting || busy} onClick={() => void suggest()}>
+              <Sparkles aria-hidden /> {suggesting ? "Suggesting…" : "Suggest new prompts"}
+            </Button>
+            {(!plan.name || plan.tier === "paid") && (
+              <span className="am-muted">Suggestions can use workspace credits.</span>
+            )}
+          </div>
+        </>
+      )}
       <SetupPromptReview
         prompts={prompts}
         setPrompts={setPrompts}
-        busy={busy}
+        busy={busy || suggesting}
         capacity={capacity}
       />
-      <p className="am-muted">
-        {used} of {limit} free prompts a day · Shared on this computer
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <span className="am-muted">
+          {used} of {limit} free prompts a day
+        </span>
+        {checks > 0 && (
+          <Popover>
+            <PopoverTrigger render={<Button variant="ghost-muted" size="xs" />}>
+              {checks} daily {checks === 1 ? "check" : "checks"} <Info aria-hidden />
+            </PopoverTrigger>
+            <PopoverPopup align="end" width="md">
+              <div className="space-y-2 text-sm">
+                <p>
+                  {selected} {selected === 1 ? "prompt" : "prompts"} ×{" "}
+                  {new Intl.ListFormat("en").format(engines.map(engineLabel))}
+                </p>
+                <p>{uploadNote(state.snapshot.country, engines, !!domain.domainId)}</p>
+                <p>The {limit} free prompts are shared across workspaces on this computer.</p>
+              </div>
+            </PopoverPopup>
+          </Popover>
+        )}
+      </div>
       <BudgetBar used={used} />
-      <p className="am-muted">
-        Keep Desktop running for daily checks.{" "}
-        {uploadNote(state.snapshot.country, engines, !!domain.domainId)}
-      </p>
       <div className="am-prompt-controls">
         <CountryMenu
           country={state.snapshot.country}
@@ -168,36 +182,45 @@ function TrackingPromptsSetupForm({
           plan={plan}
           left={Math.max(0, limit - used)}
           limit={limit}
-          trigger={<Button variant="outline" size="sm" />}
+          trigger={
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`Asked from ${countryName(state.snapshot.country)}`}
+            />
+          }
         >
-          Asked from {countryName(state.snapshot.country)} <ChevronDown aria-hidden="true" />
+          {countryName(state.snapshot.country)} <ChevronDown aria-hidden="true" />
         </CountryMenu>
         <Label>
           Daily at
           <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
         </Label>
       </div>
-      {(!plan.offersHidden || plan.tier === "paid") && (
+      {checks > 0 && (
         <p className="am-muted">
-          More prompts and countries in the cloud. <AmicitedPlanLink plan={plan} />
+          Keep Desktop open.{" "}
+          {canUpload ? (
+            <>
+              Results sync to AmICited.
+              {localOnly.length > 0 && ` ${localOnly.map(engineLabel).join(", ")} stays local.`}
+            </>
+          ) : state.snapshot.country === "ZZ" ? (
+            "Location unknown. Uploads are off."
+          ) : (
+            "Results stay on this computer."
+          )}
+        </p>
+      )}
+      {used >= limit && (!plan.offersHidden || plan.tier === "paid") && (
+        <p className="am-muted">
+          You’ve reached the daily limit on this computer. Track more prompts in the cloud.{" "}
+          <AmicitedPlanLink plan={plan} />
         </p>
       )}
       {engines.length === 0 && <p role="status">Choose at least one AI app to track.</p>}
-      {promptProblem && <p role="status">{promptProblem}</p>}
-      {error && (
-        <p role="alert">
-          {error}{" "}
-          <Button
-            variant="link"
-            onClick={() => {
-              setError("");
-              setSuggestionAttempt((n) => n + 1);
-            }}
-          >
-            Try again
-          </Button>
-        </p>
-      )}
+      {prompts.length > 0 && promptProblem && <p role="status">{promptProblem}</p>}
+      {error && <p role="alert">{error}</p>}
       <footer data-am="am-setup-submit">
         <Button size="xl" disabled={!canFinish || !state.canRun} onClick={() => void finish(true)}>
           Run first check <ArrowRight aria-hidden="true" />

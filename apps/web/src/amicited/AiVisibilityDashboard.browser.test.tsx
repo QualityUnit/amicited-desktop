@@ -80,6 +80,8 @@ const props = () => ({
   trackedPromptIds: ["p1", "p2"],
   running: false,
   onAddPrompts: vi.fn(),
+  onManagePrompts: vi.fn(),
+  usage: { used: 2, limit: 20 },
   onOpenRun: vi.fn(),
 });
 
@@ -87,7 +89,7 @@ it("leads with the AmICited dashboard and opens it in the browser", async () => 
   using open = vi.spyOn(window, "open").mockReturnValue(null);
   const url = "https://app.flowhunt.io/amicited/dashboard?ws=w1&domainId=d1";
   await using screen = await render(<AiVisibilityDashboard {...props()} cloud={{ url }} />);
-  await screen.getByRole("button", { name: "View in AmICited dashboard" }).click();
+  await screen.getByRole("button", { name: "Open AmICited dashboard" }).click();
   expect(open).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
   // The numbers are the dashboard's; this computer only reports what it checked.
   await expect.element(screen.getByText("Share of voice")).not.toBeInTheDocument();
@@ -158,7 +160,7 @@ it("shows one line for each empty state", async () => {
     .not.toBeInTheDocument();
 });
 
-it("shows live check progress before the dashboard and local results", async () => {
+it("shows the dashboard before live check progress and local results", async () => {
   const answered = answer({ position: null });
   const run: TrackingRun = {
     ...runningRun,
@@ -200,7 +202,7 @@ it("shows live check progress before the dashboard and local results", async () 
   await expect.element(finished.nth(1).getByText("Named", { exact: true })).toBeVisible();
   const cloudCard = screen.getByRole("region", { name: "AmICited dashboard" });
   const localSummary = screen.getByText(summary, { exact: false });
-  expect(card.element().compareDocumentPosition(cloudCard.element())).toBe(
+  expect(cloudCard.element().compareDocumentPosition(card.element())).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
   expect(card.element().compareDocumentPosition(localSummary.element())).toBe(

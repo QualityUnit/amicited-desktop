@@ -69,18 +69,42 @@ vi.mock("./localApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./localApi")>()),
   createLocalApi: () => ({ shell: { openExternal: async () => {} } }),
 }));
-vi.mock("./state/entities", () => ({ useThreadVisibleTurnItems: () => [] }));
+vi.mock(import("@amicited/ui-marketing"), async (original) => ({
+  ...(await original()),
+  useWorkspaceMode: () => "marketer" as const,
+}));
+vi.mock("./state/entities", () => ({
+  useThreadVisibleTurnItems: () => [
+    {
+      item: {
+        id: "site-health",
+        type: "dynamic_tool",
+        status: "running",
+        toolName: "amicited_cloud_call",
+        input: {
+          tool: "free_site_health_start",
+          arguments: { request: { target: "example.com", depth: 1 } },
+        },
+      },
+    },
+  ],
+}));
 const threadRef = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("chat") };
 it("matches streamed approvals independent of key order and replaces the waiting work row", async () => {
   state.approvals = [];
-  const { CloudPendingApprovals } = await import("./rpc/amicitedApprovals");
+  const { CloudPendingApprovals, CloudApprovalHistory } = await import("./rpc/amicitedApprovals");
   await using screen = await render(
-    <CloudPendingApprovals
-      threadRef={threadRef}
-      tool="free_site_health_start"
-      arguments={{ request: { target: "example.com", depth: 1 } }}
-      fallback={<p>Running site health</p>}
-    />,
+    <>
+      <CloudPendingApprovals threadRef={threadRef} />
+      <CloudApprovalHistory
+        threadRef={threadRef}
+        anchor="site-health"
+        active
+        tool="free_site_health_start"
+        arguments={{ request: { target: "example.com", depth: 1 } }}
+        fallback={<p>Running site health</p>}
+      />
+    </>,
   );
   await expect.element(screen.getByText("Running site health")).toBeVisible();
   await act(() => {
@@ -132,8 +156,13 @@ it("allows a platform connection change and can persist or undo approval for its
       message: "Run platform upsert domain connection on example.com",
     },
   ];
-  const { CloudPendingApprovals } = await import("./rpc/amicitedApprovals");
-  await using screen = await render(<CloudPendingApprovals threadRef={platformThreadRef} />);
+  const { CloudPendingApprovals, CloudApprovalHistory } = await import("./rpc/amicitedApprovals");
+  await using screen = await render(
+    <>
+      <CloudPendingApprovals threadRef={platformThreadRef} />
+      <CloudApprovalHistory threadRef={platformThreadRef} />
+    </>,
+  );
   await expect.element(screen.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Delete", exact: true }))
@@ -175,8 +204,13 @@ it.each([
       message: tool,
     },
   ];
-  const { CloudPendingApprovals } = await import("./rpc/amicitedApprovals");
-  await using screen = await render(<CloudPendingApprovals threadRef={ref} />);
+  const { CloudPendingApprovals, CloudApprovalHistory } = await import("./rpc/amicitedApprovals");
+  await using screen = await render(
+    <>
+      <CloudPendingApprovals threadRef={ref} />
+      <CloudApprovalHistory threadRef={ref} />
+    </>,
+  );
   await expect
     .element(screen.getByRole("button", { name: "More approval options" }))
     .not.toBeInTheDocument();

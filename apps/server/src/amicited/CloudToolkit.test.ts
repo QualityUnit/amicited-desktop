@@ -9,12 +9,10 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { AmicitedCloud } from "./Cloud.ts";
 import { CloudToolkit, layer } from "./CloudToolkit.ts";
-import { AmicitedIssues } from "./Issues.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
-const noAudits = Layer.mock(AmicitedIssues)({ isAuditRun: () => Effect.succeed(false) });
 const liveThreadsLayer = Layer.mock(ThreadManagement.ThreadManagementService)({
   getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
   getThreadRecords: () => Effect.succeed({ runs: [], messages: [] } as never),
@@ -54,7 +52,6 @@ it.effect("proxies reads while refusing writes from a read-only client", () =>
         run: () => Effect.die("unused"),
       }),
       Layer.succeed(AmicitedCloud, cloud),
-      noAudits,
       liveThreadsLayer,
       Layer.succeed(McpInvocationContext.McpInvocationContext, {
         environmentId: EnvironmentId.make("cloud-test"),
@@ -144,7 +141,6 @@ it.effect("encodes cloud data, refusals and unreadable results at the MCP bounda
         run: () => Effect.die("unused"),
       }),
       Layer.succeed(AmicitedCloud, cloud),
-      noAudits,
       liveThreadsLayer,
       Layer.succeed(McpInvocationContext.McpInvocationContext, {
         environmentId: EnvironmentId.make("cloud-test"),
@@ -244,7 +240,7 @@ it.effect("encodes cloud data, refusals and unreadable results at the MCP bounda
   }),
 );
 
-it.effect("uses the user’s AmICited confirmations for daily audits", () =>
+it.effect("honors the audit thread’s access mode for cloud calls", () =>
   Effect.gen(function* () {
     let allowChecks = false;
     const cloud = new CloudClient({
@@ -261,7 +257,7 @@ it.effect("uses the user’s AmICited confirmations for daily audits", () =>
       calls.push(name);
       return { content: [{ type: "text", text: "done" }] };
     };
-    let audit = false;
+    let fullAccess = false;
     let pending: unknown;
     const unsubscribe = cloud.subscribeApprovals(() => {
       const request = cloud.pendingApprovals()[0];
@@ -280,19 +276,17 @@ it.effect("uses the user’s AmICited confirmations for daily audits", () =>
         }),
       }),
       Layer.succeed(AmicitedCloud, cloud),
-      Layer.mock(AmicitedIssues)({
-        isAuditRun: (taskId) => Effect.succeed(taskId === "audit-task"),
-      }),
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: (id) =>
           Effect.succeed(
-            liveThreadShell(id, { runtimeMode: audit ? "full-access" : "approval-required" }),
+            liveThreadShell(id, {
+              runtimeMode: fullAccess ? "full-access" : "approval-required",
+            }),
           ),
-        // Whatever thread the audit task is bound to, only a run it started is the audit.
         getThreadRecords: () =>
           Effect.succeed({
             runs: [{ id: "run:mcp-test", userMessageId: "message" }],
-            messages: [{ id: "message", ...(audit ? { scheduledTaskId: "audit-task" } : {}) }],
+            messages: [{ id: "message", scheduledTaskId: "audit-task" }],
           } as never),
       }),
       Layer.succeed(McpInvocationContext.McpInvocationContext, {
@@ -324,26 +318,11 @@ it.effect("uses the user’s AmICited confirmations for daily audits", () =>
       });
       expect(calls).toEqual([]);
 
-      audit = true;
-      for (const tool of [
-        "paid_read",
-        "paid_write",
-        "free_site_health_start",
-        "delete_prompt",
-        "platform_upsert_domain_connection",
-      ]) {
-        pending = undefined;
-        yield* toolkit
-          .handle("amicited_cloud_call", { tool, arguments: {} })
-          .pipe(Stream.unwrap, Stream.runCollect);
-        expect(pending).toMatchObject({ tool, threadId: "cloud-test" });
-      }
-      expect(calls).toEqual([]);
-      pending = undefined;
       const call = (tool: string) =>
         toolkit
           .handle("amicited_cloud_call", { tool, arguments: {} })
           .pipe(Stream.unwrap, Stream.runCollect);
+      pending = undefined;
       yield* call("free_site_health_get");
       allowChecks = true;
       yield* call("free_site_health_start");
@@ -351,6 +330,18 @@ it.effect("uses the user’s AmICited confirmations for daily audits", () =>
       yield* call("paid_write");
       expect(pending).toMatchObject({ tool: "paid_write" });
       expect(calls).toEqual(["free_site_health_get", "free_site_health_start"]);
+
+      fullAccess = true;
+      allowChecks = false;
+      pending = undefined;
+      calls.length = 0;
+      for (const tool of ["paid_read", "paid_write", "free_site_health_start"]) yield* call(tool);
+      expect(pending).toBeUndefined();
+      for (const tool of ["delete_prompt", "platform_upsert_domain_connection"]) {
+        yield* call(tool);
+        expect(pending).toMatchObject({ tool, threadId: "cloud-test" });
+      }
+      expect(calls).toEqual(["paid_read", "paid_write", "free_site_health_start"]);
     }).pipe(
       Effect.provide(
         McpToolAccess.HandlersLayer.layer(layer).pipe(Layer.provideMerge(dependencies)),

@@ -198,11 +198,13 @@ export function FirstCheckReport({
           </Button>
         )}
       <MarketingLink href={`/prompts?site=${encodeURIComponent(domain.projectId)}`}>
-        All prompts
+        Local prompts
       </MarketingLink>
       {run.answers.some((a) => a.status === "needs_sign_in" || a.status === "blocked") && (
-        <MarketingLink href={`/visibility?site=${encodeURIComponent(domain.projectId)}&tab=apps`}>
-          Verify AI apps
+        <MarketingLink
+          href={`/visibility?site=${encodeURIComponent(domain.projectId)}&tab=dashboard`}
+        >
+          Review AI apps
         </MarketingLink>
       )}
     </section>

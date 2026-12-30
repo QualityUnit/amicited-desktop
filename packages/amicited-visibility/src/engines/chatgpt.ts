@@ -88,7 +88,6 @@ export class ChatGptEngine extends VisibilityEngine {
   readonly id = "chatgpt";
   readonly label = "ChatGPT";
   readonly site = "chatgpt";
-  override readonly requiresLogin = false;
   // Reasoning models think before they write, and searching adds more.
   override readonly timing = {
     ...defaultTiming,

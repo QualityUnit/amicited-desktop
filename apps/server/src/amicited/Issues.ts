@@ -696,9 +696,11 @@ const make = Effect.gen(function* () {
       strongest.find((selection) => AUDIT_MODELS.claudeAgent?.includes(selection.model)) ??
       strongest[0] ??
       preferred.find((selection) => usable.has(selection.instanceId));
-    return model
-      ? { model, runnable: true }
-      : { model: preferred[0] ?? effective.textGenerationModelSelection, runnable: false };
+    return {
+      model: model ?? preferred[0] ?? effective.textGenerationModelSelection,
+      runnable: model !== undefined,
+      runtimeMode: effective.defaultRuntimeMode,
+    };
   });
 
   const saveAuditModel = Effect.fn("AmicitedIssues.saveAuditModel")(function* (
@@ -780,7 +782,7 @@ const make = Effect.gen(function* () {
               threadMode: "fresh_session",
               workspaceStrategy: { type: "root" },
               modelSelection,
-              runtimeMode: "approval-required",
+              runtimeMode: task?.runtimeMode ?? audit.runtimeMode,
               interactionMode: "default",
             })
             .pipe(Effect.mapError((error) => new IssueFailure({ message: error.message })));

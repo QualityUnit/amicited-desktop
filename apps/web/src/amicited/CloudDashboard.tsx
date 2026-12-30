@@ -23,13 +23,6 @@ export function CloudDashboard({
   /** Optional link to a specific result. */
   status?: ReactNode;
 }) {
-  const [failed, setFailed] = useState(false);
-  const open = () => {
-    setFailed(false);
-    createLocalApi()
-      .shell.openExternal(url)
-      .catch(() => setFailed(true));
-  };
   return (
     <section
       aria-label="AmICited dashboard"
@@ -43,17 +36,38 @@ export function CloudDashboard({
         <div className="text-sm text-muted-foreground">{description}</div>
         {status && <div className="text-xs text-muted-foreground">{status}</div>}
       </div>
-      <div className="flex flex-col items-start gap-1">
-        <Button size="sm" onClick={open}>
-          {action}
-          <ArrowUpRightIcon />
-        </Button>
-        {failed && (
-          <span role="alert" className="text-xs text-destructive-foreground">
-            Could not open your browser
-          </span>
-        )}
-      </div>
+      <DashboardButton url={url} action={action} />
     </section>
+  );
+}
+
+export function DashboardButton({
+  url,
+  action,
+  prominent = false,
+}: {
+  url: string;
+  action: string;
+  prominent?: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  const open = () => {
+    setFailed(false);
+    createLocalApi()
+      .shell.openExternal(url)
+      .catch(() => setFailed(true));
+  };
+  return (
+    <div className={prominent ? "flex flex-col gap-1" : "flex flex-col items-start gap-1"}>
+      <Button size={prominent ? "xl" : "default"} onClick={open}>
+        {action}
+        <ArrowUpRightIcon />
+      </Button>
+      {failed && (
+        <span role="alert" className="text-xs text-destructive-foreground">
+          Could not open your browser
+        </span>
+      )}
+    </div>
   );
 }

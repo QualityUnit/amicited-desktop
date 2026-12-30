@@ -27,6 +27,7 @@ const fakeFlowHunt = Effect.acquireRelease(
     const tools: string[] = [];
     let reply: Reply = (s) => ({ outcomes: s.results.map(() => ({ outcome: "created" })) });
     let passRefusals = 0;
+    let passUnavailable = false;
     let visible = false;
     let cloudPrompts: { prompt_id: string; content: string; country: string }[] = [];
     const server = NodeHttp.createServer(async (req, res) => {
@@ -69,6 +70,8 @@ const fakeFlowHunt = Effect.acquireRelease(
               p.content.toLowerCase().includes(String(args.search).toLowerCase()),
             ),
           });
+        else if (name === "issue_local_results_pass" && passUnavailable)
+          result = refuse("No active subscription plan");
         else if (name === "issue_local_results_pass")
           result = text({
             day_pass: `pass-${args.day}`,
@@ -149,6 +152,9 @@ const fakeFlowHunt = Effect.acquireRelease(
       },
       reply: (next: Reply) => {
         reply = next;
+      },
+      denyPass: () => {
+        passUnavailable = true;
       },
       refusePass: () => {
         passRefusals++;
@@ -361,6 +367,25 @@ it.effect("sends a refused batch one by one and drops only the answer refused al
     assert.deepEqual(
       fake.uploads.map((u) => u.results.map((r) => r.prompt)),
       [["bad", "good"], ["bad"], ["good"]],
+    );
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
+it.effect("retries the workspace upload after both it and the free pass were refused", () =>
+  Effect.gen(function* () {
+    const { fake, sync } = yield* setup;
+    fake.reply(() => ({ error: "No active subscription plan" }));
+    fake.denyPass();
+    yield* sync.enqueue("site", items(answered("a")));
+    yield* sync.drain();
+    assert.equal((yield* sync.status())[0]?.state, "no_plan");
+    fake.reply((s) => ({ outcomes: s.results.map(() => ({ outcome: "created" })) }));
+    yield* TestClock.adjust("6 hours");
+    yield* sync.drain();
+    assert.equal((yield* sync.status())[0]?.state, "synced");
+    assert.deepEqual(
+      fake.uploads.at(-1)?.results.map((r) => r.prompt),
+      ["a"],
     );
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );

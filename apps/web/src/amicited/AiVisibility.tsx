@@ -1,6 +1,6 @@
 import { DomainName } from "~/amicited/DomainLogo";
 import { useState, type ReactNode } from "react";
-import { ArrowUpRight, ChevronDown, CircleHelp, ScanEye } from "lucide-react";
+import { ChevronDown, CircleHelp, ScanEye, TriangleAlert } from "lucide-react";
 import { Tabs } from "@base-ui/react/tabs";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -25,9 +25,10 @@ import { Spinner } from "../components/ui/spinner";
 import { toastManager } from "../components/ui/toast";
 import { SyncStatus, useTracking } from "./amicitedTracking";
 import { CountryMenu, useWorkspacePlan } from "./amicitedPlan";
-import { useConnections } from "./amicitedConnections";
-import { AiAppsWorkbench, aiAppsAttention, useAiAppsFinished } from "./AiAppsWorkbench";
-import { CloudAiApps } from "./CloudAiApps";
+import { ConnectionSignIn, useConnections } from "./amicitedConnections";
+import { AiAppsWorkbench } from "./AiAppsWorkbench";
+import { aiAppIcons } from "./aiAppIcons";
+import { DashboardButton } from "./CloudDashboard";
 import { AiVisibilityDashboard } from "./AiVisibilityDashboard";
 import { AiVisibilityPrompts } from "./AiVisibilityPrompts";
 import { RunCheckButton } from "./RunCheckDialog";
@@ -38,7 +39,7 @@ import { useThreadRouteRef, useThreadRouteTarget } from "../hooks/useThreadRoute
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useThreadShell } from "../state/entities";
 import { lastDomains } from "../marketingDomainStore";
-import { engineLevel, sidebarWebsiteVisibility, visibilityAttention } from "./visibilitySummary";
+import { engineLevel, sidebarWebsiteVisibility, visibilityAppStatus } from "./visibilitySummary";
 
 const configured = (tracking: ReturnType<typeof useTracking>, projectId: string) =>
   tracking.snapshot.configs.some(
@@ -47,7 +48,7 @@ const configured = (tracking: ReturnType<typeof useTracking>, projectId: string)
 const latestCheckRun = (runs: readonly TrackingRun[], projectId: string) =>
   runs.find((run) => run.projectId === projectId && run.status !== "missed");
 
-const tabs = ["dashboard", "prompts", "apps"] as const;
+const tabs = ["dashboard", "prompts"] as const;
 type VisibilityTab = (typeof tabs)[number];
 interface VisibilitySearch {
   site?: string | undefined;
@@ -63,8 +64,10 @@ interface VisibilitySearch {
 export function parseVisibilitySearch(search: Record<string, unknown>): VisibilitySearch {
   const text = (value: unknown) =>
     typeof value === "string" || typeof value === "number" ? String(value) : undefined;
-  const tab = tabs.find((t) => t === search.tab);
-  const engine = supportedEngines.find((id) => id === search.engine);
+  const tab = search.tab === "apps" ? "dashboard" : tabs.find((t) => t === search.tab);
+  const engine =
+    supportedEngines.find((id) => id === search.engine) ??
+    (search.tab === "apps" ? supportedEngines[0] : undefined);
   const site = text(search.site);
   const run = text(search.run);
   const issue = text(search.issue);
@@ -90,7 +93,16 @@ export function AiVisibilitySidebarRow({
   const tracking = useTracking(environmentId ?? undefined);
   const domains = useDomains(environmentId);
   const connections = useConnections(environmentId ?? undefined);
-  const attention = aiAppsAttention(connections.snapshot.connections);
+  const website = defaultDomain(
+    domains.rows,
+    environmentId ? lastDomains.get(environmentId) : undefined,
+  );
+  const apps = visibilityAppStatus(
+    tracking.snapshot,
+    connections.snapshot.connections,
+    website?.projectId,
+  );
+  const attention = apps.problems.length > 0 ? "Needs you" : apps.checking ? "Checking" : null;
   const routeRef = useThreadRouteRef();
   const routeThread = useThreadShell(routeRef);
   const routeTarget = useThreadRouteTarget();
@@ -133,11 +145,7 @@ export function AiVisibilitySidebarRow({
         {attention ? (
           <span
             className={`text-xs ${
-              attention === "Needs you"
-                ? "text-warning-foreground"
-                : attention === "Failed"
-                  ? "text-destructive"
-                  : "text-info-foreground"
+              attention === "Needs you" ? "text-warning-foreground" : "text-info-foreground"
             }`}
           >
             {attention}
@@ -191,7 +199,6 @@ export function AiVisibilityPage() {
   const domains = useDomains(environmentId);
   const tracking = useTracking(environmentId ?? undefined);
   const connections = useConnections(environmentId ?? undefined);
-  const appsFinished = useAiAppsFinished(connections.snapshot.connections);
   const location = useLocation();
   const navigate = useNavigate();
   const search = parseVisibilitySearch(location.search as Record<string, unknown>);
@@ -249,26 +256,17 @@ export function AiVisibilityPage() {
   const tracked = config?.prompts.length ?? 0;
   const ready = configured(tracking, domain.projectId);
   const tab: VisibilityTab =
-    search.tab ??
-    (location.pathname.startsWith("/prompts")
-      ? "prompts"
-      : !appsFinished && !ready
-        ? "apps"
-        : tracked === 0
-          ? "prompts"
-          : "dashboard");
+    search.tab ?? (location.pathname.startsWith("/prompts") ? "prompts" : "dashboard");
   const go = (next: VisibilitySearch) =>
     void navigate({ to: "/visibility", search: { site: domain.projectId, ...next } });
   const latest = latestCheckRun(tracking.snapshot.runs, domain.projectId);
   const watching = ready && watchedProjectId === domain.projectId;
-  const rows = connections.snapshot.connections;
-  const needsHelp = visibilityAttention(tracking.snapshot, rows, domain.projectId);
-  const verified = supportedEngines.filter(
-    (id) =>
-      !needsHelp.some((item) => item.engine === id) &&
-      rows.find((r) => r.id === engineConnection(id))?.verifications?.[id]?.status === "passed",
-  ).length;
-  const attention = needsHelp.length ? "Needs you" : aiAppsAttention(rows);
+  const { needsHelp, problems, checking } = visibilityAppStatus(
+    tracking.snapshot,
+    connections.snapshot.connections,
+    domain.projectId,
+  );
+  const selected = search.engine;
   const toDashboard = () => go({ tab: "dashboard" });
   const cloudDashboard = domain.domainId ? cloudPageUrl("dashboard", domain) : null;
   const sync = tracking.snapshot.sync?.find((s) => s.projectId === domain.projectId);
@@ -317,6 +315,7 @@ export function AiVisibilityPage() {
   ) : null;
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-5">
+      <ConnectionSignIn state={connections} />
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
           {heading}
@@ -373,7 +372,12 @@ export function AiVisibilityPage() {
             />
           </div>
         </div>
-        <div className="flex items-center gap-2">{runButton}</div>
+        <div className="flex flex-wrap items-center gap-2">
+          {runButton}
+          {tab === "prompts" && cloudDashboard && (
+            <DashboardButton url={cloudDashboard} action="View in AmICited dashboard" />
+          )}
+        </div>
       </header>
       <Tabs.Root
         value={tab}
@@ -385,69 +389,118 @@ export function AiVisibilityPage() {
       >
         <div className="flex flex-wrap items-center justify-between gap-x-3 border-b">
           <Tabs.List aria-label="AI Visibility" className="flex flex-wrap gap-1">
-            <PageTab value="dashboard">Dashboard</PageTab>
-            <PageTab value="prompts">
-              Prompts
-              {tracked > 0 && <Badge variant="secondary">{tracked}</Badge>}
+            <PageTab value="dashboard">
+              Dashboard
+              {problems.length > 0 && <Badge variant="warning">Needs attention</Badge>}
             </PageTab>
-            <PageTab value="apps">
-              AI apps
-              {attention ? (
-                <Badge
-                  variant={
-                    attention === "Needs you"
-                      ? "warning"
-                      : attention === "Failed"
-                        ? "error"
-                        : "info"
-                  }
-                >
-                  {attention}
-                </Badge>
-              ) : verified > 0 ? (
-                <Badge variant="success">{verified} verified</Badge>
-              ) : null}
+            <PageTab value="prompts">
+              Local prompts
+              {tracked > 0 && <Badge variant="secondary">{tracked}</Badge>}
             </PageTab>
           </Tabs.List>
           {monitoringHelp}
         </div>
-        {needsHelp.length > 0 && tab !== "apps" && (
-          <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
-            {needsHelp.map(({ engine, blocked }) => (
-              <Button
-                key={engine}
-                size="sm"
-                variant="outline"
-                onClick={() => go({ tab: "apps", engine })}
-              >
-                {blocked ? `Verify ${engineLabel(engine)}` : `Sign in to ${engineLabel(engine)}`}
-              </Button>
-            ))}
-            <span className="text-muted-foreground">Resume missing checks</span>
-          </div>
-        )}
         {!cloudDashboard && (
           <p className="text-sm text-muted-foreground">
             Checks stay on this computer until you link this website in AmICited.
           </p>
         )}
-        {tab !== "dashboard" && cloudDashboard && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <MarketingLink
-              href={cloudDashboard}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline"
+        <Tabs.Panel value="dashboard" className="flex flex-col gap-4">
+          {problems.length > 0 && !selected && (
+            <section
+              aria-label="AI apps that need attention"
+              className="rounded-xl border border-warning/40 bg-warning/5 px-4 py-3 text-sm"
             >
-              View in AmICited dashboard <ArrowUpRight aria-hidden className="size-4" />
-            </MarketingLink>
-            {sync && (sync.state !== "synced" || sync.skipped > 0 || sync.overLimit) ? (
-              <SyncStatus sync={sync} upgradeUrl={plan.subscriptionUrl} />
-            ) : null}
-          </div>
-        )}
-        <Tabs.Panel value="dashboard">
+              <h2 className="flex items-center gap-2 font-medium">
+                <TriangleAlert aria-hidden className="size-4 text-warning" />
+                Resume missing checks
+              </h2>
+              {problems.map(({ engine, signIn, signingIn, challenge }) => {
+                const Icon = aiAppIcons[engine];
+                const label = engineLabel(engine);
+                return (
+                  <div key={engine} className="mt-2 flex flex-wrap items-center gap-2">
+                    <Icon aria-hidden className="size-4" />
+                    <strong className="font-medium">{label}</strong>
+                    <span className="mr-auto text-muted-foreground">
+                      {signIn
+                        ? "Sign in again. Desktop retries missed checks automatically."
+                        : challenge
+                          ? "Complete a browser check."
+                          : "Check the connection and try again."}
+                    </span>
+                    <Button
+                      size="sm"
+                      disabled={signIn && (!connections.allowed || signingIn)}
+                      onClick={() =>
+                        signIn
+                          ? void connections.act("connect", engineConnection(engine))
+                          : go({ tab: "dashboard", engine })
+                      }
+                    >
+                      {signIn ? "Sign in to" : "Verify"} {label}
+                    </Button>
+                  </div>
+                );
+              })}
+            </section>
+          )}
+          {selected && (
+            <div className="flex flex-col gap-2">
+              <AiAppsWorkbench
+                key={domain.projectId + selected}
+                initialEngine={selected}
+                onClose={toDashboard}
+                needsHelp={needsHelp}
+                environmentId={environmentId}
+                connections={connections}
+                projectId={domain.projectId}
+              />
+            </div>
+          )}
           <AiVisibilityDashboard
+            apps={
+              !selected && (
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <span className="font-medium">
+                    {checking ? `Checking ${engineLabel(checking)}` : "Local AI apps"}
+                  </span>
+                  <div className="mr-auto flex flex-wrap gap-1">
+                    {supportedEngines.map((engine) => {
+                      const Icon = aiAppIcons[engine];
+                      return (
+                        <Button
+                          key={engine}
+                          variant={config?.engines.includes(engine) ? "outline" : "ghost-muted"}
+                          size="icon-sm"
+                          title={
+                            config?.engines.includes(engine)
+                              ? `${engineLabel(engine)} · In daily checks`
+                              : engineLabel(engine)
+                          }
+                          aria-label={`Manage ${engineLabel(engine)}`}
+                          onClick={() => go({ tab: "dashboard", engine })}
+                        >
+                          <Icon />
+                        </Button>
+                      );
+                    })}
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      go({
+                        tab: "dashboard",
+                        engine: checking ?? problems[0]?.engine ?? supportedEngines[0],
+                      })
+                    }
+                  >
+                    Manage AI apps
+                  </Button>
+                </div>
+              )
+            }
             environmentId={environmentId}
             projectId={domain.projectId}
             hostname={domain.hostname}
@@ -468,6 +521,8 @@ export function AiVisibilityPage() {
                 />
               )
             }
+            usage={tracking.snapshot.usage}
+            onManagePrompts={() => go({ tab: "prompts" })}
             onAddPrompts={() => go({ tab: "prompts", add: true })}
             onOpenRun={(run) => go({ tab: "prompts", run })}
             cloud={
@@ -499,17 +554,6 @@ export function AiVisibilityPage() {
             evidenceIssueId={search.issue}
             onCloseEvidence={() => go({ tab: "prompts" })}
           />
-        </Tabs.Panel>
-        <Tabs.Panel value="apps" className="space-y-4">
-          <AiAppsWorkbench
-            key={search.engine}
-            initialEngine={search.engine}
-            needsHelp={needsHelp}
-            environmentId={environmentId}
-            connections={connections}
-            projectId={domain.projectId}
-          />
-          <CloudAiApps plan={plan} workspaceId={domain.workspaceId} domainId={domain.domainId} />
         </Tabs.Panel>
       </Tabs.Root>
     </div>

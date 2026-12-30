@@ -413,6 +413,8 @@ export const makeTrackingSync = Effect.fn("TrackingSync.make")(function* (
                 rows,
                 known,
               );
+        // A refused pass must not pin a workspace to free uploads after its plan recovers.
+        if (problem === "no_plan" || problem === "no_credits") free.delete(workspaceId);
         if (problem === "pass_invalid" && !renewed) {
           passes.delete(`${workspaceId}|${day}`);
           renewed = true;

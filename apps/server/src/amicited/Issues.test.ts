@@ -380,6 +380,7 @@ it.effect("starts one audit for a connected domain and leaves a turned-off audit
     assert.strictEqual(tasks.length, 1);
     assert.strictEqual(runs, 1);
     assert.isTrue(tasks[0]!.enabled);
+    assert.strictEqual(tasks[0]!.runtimeMode, "full-access");
     assert.include(tasks[0]!.prompt, "this is the first audit");
     assert.include(tasks[0]!.prompt, "confirmation settings");
     assert.isTrue(yield* issues.isAuditRun(tasks[0]!.id));
@@ -490,6 +491,7 @@ it.effect.each([
       Effect.provide(Issues.layer.pipe(Layer.provideMerge(deps))),
     );
     assert.deepStrictEqual(moved.modelSelection, expected);
+    assert.strictEqual(moved.runtimeMode, "approval-required");
     assert.include(moved.prompt, "confirmation settings");
     assert.include(moved.prompt, "Keep my custom instructions.");
     assert.notInclude(moved.prompt, "pre-approved");
@@ -558,10 +560,14 @@ it.effect.each([
             ...DEFAULT_SERVER_SETTINGS,
             defaultModelSelection:
               state.assistant === null ? null : { instanceId: state.assistant, model: "default" },
-            projectSettingsOverrides:
-              state.codexForDomain === undefined
-                ? {}
-                : { domain: { providerInstances: { codex: { enabled: state.codexForDomain } } } },
+            projectSettingsOverrides: {
+              domain: {
+                defaultRuntimeMode: "approval-required",
+                ...(state.codexForDomain === undefined
+                  ? {}
+                  : { providerInstances: { codex: { enabled: state.codexForDomain } } }),
+              },
+            },
           }) as never,
       ),
       streamChanges: Stream.empty,
@@ -579,6 +585,7 @@ it.effect.each([
     const issues = yield* Issues.AmicitedIssues;
     yield* issues.configureAudit({ projectId: "domain", enabled: true });
     assert.strictEqual(runs[0]?.instanceId, ProviderInstanceId.make("codex"));
+    assert.strictEqual(tasks[0]?.runtimeMode, "approval-required");
 
     state = { ...state, ...row };
     yield* issues.runAudit("domain");

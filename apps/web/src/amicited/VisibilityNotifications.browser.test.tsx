@@ -87,7 +87,7 @@ it("sends a single private notification per sign-in, opens the right app and cle
   await vi.waitFor(() =>
     expect(screen.router?.state.location).toMatchObject({
       pathname: "/visibility",
-      search: { site: "one", tab: "apps", engine: "chatgpt" },
+      search: { site: "one", tab: "dashboard", engine: "chatgpt" },
     }),
   );
   expect(sent).toHaveLength(3);

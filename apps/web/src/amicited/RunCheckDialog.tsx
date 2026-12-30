@@ -6,7 +6,7 @@ import {
   createEnvironmentRpcCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { engineLabel } from "@amicited/cloud-client/tracking";
+import { engineConnection, engineLabel, recoveryToken } from "@amicited/cloud-client/tracking";
 import type { Domain } from "@amicited/cloud-client/domains";
 import { MarketingLink } from "@amicited/ui-marketing";
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -173,11 +173,15 @@ export function RunCheckButton({
   const finished = !!shown && !shownRunning;
   const paused = new Map(
     shown?.answers
-      .filter((a) => a.status === "needs_sign_in" || a.status === "blocked")
+      .filter(
+        (a) =>
+          (a.status === "needs_sign_in" || a.status === "blocked") &&
+          !recoveryToken(a, connections.snapshot.connections),
+      )
       .map((a) => [a.engine, a.status]),
   );
-  const needsRecovery = finished && paused.size > 0;
-  const onlyRecovery = needsRecovery && !shown.answers.some((a) => a.status === "failed");
+  const needsRecovery = paused.size > 0;
+  const onlyRecovery = needsRecovery && !shown?.answers.some((a) => a.status === "failed");
   const liveShown = open && settled;
   // Everything above the live page; its slot re-measures when any of it changes.
   const layoutVersion = [
@@ -185,6 +189,7 @@ export function RunCheckButton({
     shown?.status,
     shown?.current?.promptId,
     shown?.current?.step,
+    ...paused.keys(),
     waiting,
     alreadyChecked,
   ].join("|");
@@ -255,22 +260,36 @@ export function RunCheckButton({
             </div>
             {needsRecovery && (
               <div className="mx-6 mb-4 flex flex-wrap items-center gap-2 text-sm">
-                {[...paused].map(([engine, status]) => (
-                  <Button
-                    key={engine}
-                    size="sm"
-                    render={
-                      <MarketingLink
-                        href={`/visibility?site=${encodeURIComponent(projectId)}&tab=apps&engine=${engine}`}
-                        onClick={() => setOpen(false)}
-                      />
-                    }
-                  >
-                    {status === "blocked" ? "Verify" : "Sign in to"} {engineLabel(engine)}
-                  </Button>
-                ))}
+                {[...paused].map(([engine, status]) =>
+                  status === "needs_sign_in" ? (
+                    <Button
+                      key={engine}
+                      size="sm"
+                      disabled={!connections.allowed}
+                      onClick={() => {
+                        setOpen(false);
+                        void connections.act("connect", engineConnection(engine));
+                      }}
+                    >
+                      Sign in to {engineLabel(engine)}
+                    </Button>
+                  ) : (
+                    <Button
+                      key={engine}
+                      size="sm"
+                      render={
+                        <MarketingLink
+                          href={`/visibility?site=${encodeURIComponent(projectId)}&tab=dashboard&engine=${engine}`}
+                          onClick={() => setOpen(false)}
+                        />
+                      }
+                    >
+                      Verify {engineLabel(engine)}
+                    </Button>
+                  ),
+                )}
                 <span className="text-muted-foreground">
-                  Desktop retries missing checks after verification.
+                  Desktop retries missing checks after you reconnect.
                 </span>
               </div>
             )}

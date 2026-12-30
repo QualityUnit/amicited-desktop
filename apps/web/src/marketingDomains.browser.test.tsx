@@ -3,15 +3,15 @@ vi.mock("./components/settings/useSettingsProjectGroups", () => ({
 }));
 vi.mock("./amicited/SetupTrackingPrompts", () => ({
   SetupTrackingPrompts: ({
-    initialPrompts,
+    cloudPrompts,
     onComplete,
   }: {
-    initialPrompts: readonly string[];
+    cloudPrompts: readonly string[];
     onComplete(config: object): Promise<void>;
   }) => (
     <>
-      <ul aria-label="Initial prompts">
-        {initialPrompts.map((prompt) => (
+      <ul aria-label="Excluded cloud prompts">
+        {cloudPrompts.map((prompt) => (
           <li key={prompt}>{prompt}</li>
         ))}
       </ul>
@@ -26,8 +26,12 @@ vi.mock("./amicited/siteAuditState", async (original) => ({
   useIssues: () => ({ issues: [], audits: [] }),
 }));
 vi.mock("./amicited/amicitedTracking", () => ({
-  useTracking: () => ({ loaded: true, snapshot: { country: "SK", usage: { used: 0, limit: 20 } } }),
-  countryName: () => "Slovakia",
+  useTracking: () => ({
+    environmentId: "local",
+    loaded: true,
+    snapshot: { configs: [], country: "SK", usage: { used: 0, limit: 20 } },
+  }),
+  countryName: (code: string) => new Intl.DisplayNames(["en"], { type: "region" }).of(code),
   useFirstCheckChat: () => async () => {
     state.firstCheckCalls.push("create");
     return "first-check";
@@ -35,7 +39,7 @@ vi.mock("./amicited/amicitedTracking", () => ({
 }));
 vi.mock("./amicited/amicitedConnections", () => ({
   ConnectAiAppsGrid: () => <section aria-label="AI apps">Connect your AI apps</section>,
-  useConnections: () => ({ snapshot: { connections: [] } }),
+  useConnections: () => ({ loaded: true, snapshot: { connections: [] } }),
 }));
 import { useState } from "react";
 import { useLocation } from "@tanstack/react-router";
@@ -68,6 +72,7 @@ const state = vi.hoisted(() => ({
   firstCheckCalls: [] as string[],
   submitted: [] as unknown[],
   auditFailure: false,
+  assistantReady: false,
   folderPath: "/fixture/site",
   inspectPath: null as
     | null
@@ -120,7 +125,25 @@ vi.mock("./state/environments", async (original) => ({
   usePrimaryEnvironmentId: () => "local",
   usePrimaryEnvironment: () => null,
   useEnvironment: () => ({ connection: { phase: state.connected ? "connected" : "connecting" } }),
-  useEnvironmentProviders: () => new Map(),
+  useEnvironmentProviders: () =>
+    new Map([
+      [
+        "local",
+        state.assistantReady
+          ? [
+              {
+                instanceId: "codex",
+                driver: "codex",
+                enabled: true,
+                installed: true,
+                status: "ready",
+                auth: { status: "authenticated" },
+                models: [],
+              },
+            ]
+          : [],
+      ],
+    ]),
 }));
 vi.mock("./state/projectClones", async (original) => ({
   ...(await original<typeof import("./state/projectClones")>()),
@@ -167,7 +190,16 @@ vi.mock("./amicited/amicitedAccount", async (original) => {
   };
 });
 vi.mock("./marketing", () => ({
-  MarketingSubscriptions: () => <section aria-label="Assistant setup">Assistant</section>,
+  MarketingSubscriptions: ({ onSelected }: { onSelected: () => void }) => (
+    <button
+      onClick={() => {
+        state.assistantReady = true;
+        onSelected();
+      }}
+    >
+      Use ChatGPT
+    </button>
+  ),
 }));
 vi.mock("./hooks/useThreadRouteTarget", async (original) => ({
   ...(await original<typeof import("./hooks/useThreadRouteTarget")>()),
@@ -724,7 +756,15 @@ it.each(["new", "existing"])(
       const next = screen.getByRole("button", { name: "Continue", exact: true });
       await expect.element(next).toBeDisabled();
       if (website === "new") {
-        await screen.getByRole("textbox", { name: "Website", exact: true }).fill("flowhunt.io");
+        const country = screen.getByLabelText("Target country");
+        const site = screen.getByRole("textbox", { name: "Website", exact: true });
+        await site.fill("flowhunt.sk");
+        await expect.element(country).toHaveTextContent("🇸🇰Slovakia");
+        await country.click();
+        await page.getByLabelText("Search countries").fill("canad");
+        await userEvent.keyboard("{Enter}");
+        await site.fill("flowhunt.io");
+        await expect.element(country).toHaveTextContent("🇨🇦Canada");
         await expect.element(screen.getByText("Platform not detected")).toBeVisible();
         await screen.getByRole("button", { name: /^Choose folder/ }).click();
         await expect.element(screen.getByLabelText("Folder path")).toHaveValue("/fixture/site");
@@ -771,10 +811,17 @@ it.each(["new", "existing"])(
         await expect
           .element(screen.getByRole("heading", { name: "Review your prompts" }))
           .toBeVisible();
-        await screen.getByRole("button", { name: "Use free local tracking" }).click();
+        await expect.element(screen.getByText(/· Canada/)).toBeVisible();
+        await expect
+          .element(screen.getByRole("button", { name: "Use free local tracking" }))
+          .not.toBeInTheDocument();
+        await expect
+          .element(screen.getByRole("button", { name: "Start cloud checks" }))
+          .toBeVisible();
+        return;
       }
       await expect.element(screen.getByRole("region", { name: "AI apps" })).toBeVisible();
-      await expect.element(screen.getByText("3 of 5 available", { exact: true })).toBeVisible();
+      await expect.element(screen.getByText("2 of 5 selected", { exact: true })).toBeVisible();
       await expect
         .element(screen.getByRole("button", { name: "Continue", exact: true }))
         .toBeEnabled();
@@ -832,9 +879,11 @@ it("starts selected cloud checks before the agent and retries the audit without 
     await screen.getByRole("checkbox", { name: "Track Alternatives?" }).click();
     await screen.getByRole("button", { name: "Continue", exact: true }).click();
     await expect.element(screen.getByRole("heading", { name: "A bit about you" })).toBeVisible();
-    const start = screen.getByRole("button", { name: "Start checks and audit" });
-    await expect.element(start).toBeDisabled();
+    await expect.element(screen.getByRole("button", { name: "Start cloud checks" })).toBeDisabled();
     await screen.getByRole("radio", { name: "Google" }).click();
+    await screen.getByRole("button", { name: "Choose assistant" }).click();
+    await page.getByRole("button", { name: "Use ChatGPT" }).click();
+    const start = screen.getByRole("button", { name: "Start checks and audit" });
     expect(state.submitted).toEqual([]);
     await start.click();
     await expect.element(screen.getByRole("button", { name: "Retry audit" })).toBeVisible();
@@ -853,6 +902,7 @@ it("starts selected cloud checks before the agent and retries the audit without 
   } finally {
     state.access = "free";
     state.auditFailure = false;
+    state.assistantReady = false;
     cache.clear();
   }
 });
@@ -1279,7 +1329,7 @@ it.each([false, true])(
       _tag: "Success",
       value: id === "side" ? [otherWebsite] : [],
     });
-    state.cloudPrompts = ["Which products should I compare?"];
+    state.cloudPrompts = ["Which products should I compare?", "Another question?"];
     state.detectedCms = "webflow";
     await using screen = await render(
       <MarketingSetupHost>
@@ -1316,16 +1366,44 @@ it.each([false, true])(
       },
       { label: "setup:prepare", projectId: "created-domain" },
     ]);
+    await expect.element(screen.getByRole("button", { name: "Start cloud checks" })).toBeVisible();
+    await screen.getByRole("checkbox", { name: "Track Another question?" }).click();
+    await screen.getByRole("button", { name: "Start cloud checks" }).click();
+    await expect.element(page.getByText(/one-time cloud check/)).toBeVisible();
+    expect(state.requests.some(({ label }) => label === "setup:audit")).toBe(false);
+    await expect.element(page.getByText(/from Slovakia/)).toBeVisible();
     await expect
-      .element(screen.getByRole("button", { name: "Start checks and audit" }))
-      .toBeVisible();
-    await screen.getByRole("button", { name: "Use free local tracking" }).click();
-    await screen.getByRole("button", { name: "Continue", exact: true }).click();
-    await expect
-      .element(screen.getByRole("list", { name: "Initial prompts" }))
-      .toHaveTextContent("Which products should I compare?");
-    await screen.getByRole("button", { name: "Run first check" }).click();
-    await expect.element(screen.getByTestId("destination")).toHaveTextContent("/local/first-check");
+      .element(page.getByRole("link", { name: "View results in AmICited" }))
+      .toHaveAttribute(
+        "href",
+        "https://app.flowhunt.io/amicited/dashboard?ws=side&domainId=side-domain",
+      );
+    await expect.element(screen.getByRole("region", { name: "AI apps" })).not.toBeInTheDocument();
+    const setup = page.getByRole("button", { name: "Set up free monitoring" });
+    if (!connectFolder) {
+      await page.getByRole("button", { name: "Maybe later" }).click();
+      await expect.element(setup).not.toBeInTheDocument();
+      await expect.element(screen.getByTestId("destination")).toHaveTextContent("/home");
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await expect.element(setup).toBeVisible();
+      await page.getByRole("button", { name: "Maybe later" }).click();
+    } else {
+      await setup.click();
+      await screen.getByRole("button", { name: "Continue", exact: true }).click();
+      await expect
+        .element(screen.getByRole("list", { name: "Excluded cloud prompts" }))
+        .toHaveTextContent("Which products should I compare?");
+      await screen.getByRole("button", { name: "Run first check" }).click();
+      await expect
+        .element(screen.getByTestId("destination"))
+        .toHaveTextContent("/local/first-check");
+      await expect.element(page.getByText(/one-time cloud check/)).not.toBeInTheDocument();
+    }
+    await expect.element(page.getByText("2 of 3")).toBeVisible();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect.element(page.getByText("3 of 3")).toBeVisible();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    expect(state.requests.filter((r) => r.label === "setup:start")).toHaveLength(1);
   },
 );
 

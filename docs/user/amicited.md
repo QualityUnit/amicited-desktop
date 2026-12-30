@@ -15,20 +15,42 @@ domain from this computer is added to AmICited the next time you save it in
 Chats under a domain use its website for checks. Chats without a domain stay in
 **No domain**. You can dismiss cloud connection prompts and keep chatting.
 
+New chats, scheduled agents and website audits use the project's default
+[permission mode](./permission-modes.md). The initial default is **Full access**.
+Agents can run commands, edit files and use AmICited credits without asking.
+Choose **Ask before acting** under **Permissions** in the model picker to
+supervise a chat. Existing chats and schedules keep their saved permissions.
+
 ## Run your first checks
 
 During setup, choose a website and review the prompts you want to check. You
 can edit suggestions or add your own. If AmICited asks how you found us,
 choose an answer. Your phone number is optional.
 
-**Start checks and audit** runs the selected prompts once in the cloud. Cloud
-checks can use workspace credits. Once AmICited accepts the checks, Desktop
-starts an agent audit and schedules daily audits for a new website. Manage the
-schedule in **Issues → Audits**. If the agent can't start, **Retry audit** keeps
-the cloud checks you already started.
+Under **Default assistant**, choose ChatGPT or Claude for chats and website
+audits. You can change it later in **Settings → AI assistant**. This choice
+doesn't affect which AI apps you monitor.
 
-Choose **Use free local tracking** to check prompts on this computer instead.
-Select the AI apps you want to use, then choose when to run the first check.
+**Start checks and audit** runs your prompts once in the cloud, then starts
+a website audit and schedules daily audits for a new website. If you haven't
+connected an assistant, **Start cloud checks** runs just the prompts. Both
+options can use workspace credits for the cloud checks.
+
+Manage the audit schedule in **Issues → Audits**. If the agent can't start,
+you can change assistants and **Retry audit** without repeating the cloud checks.
+
+After the one-time cloud check is scheduled, the AI Visibility tour offers
+**Set up free monitoring**. Sign in to ChatGPT, Perplexity or Claude to
+include them. Monitoring uses each app’s website, so even if ChatGPT is your
+default assistant, you need to sign in to its website separately. Gemini and
+Google AI Overviews can run as guests or share one Google sign-in.
+If a session expires, choose **Sign in** on the AI Visibility dashboard.
+Desktop retries the missing checks after you reconnect.
+
+Review the apps and prompts you want to monitor daily. Desktop uses this
+computer’s location, which can differ from your cloud target country. Keep Desktop open to run checks and upload
+answers to the same AmICited dashboard. You can also set this up later from
+**AI Visibility → Local prompts**.
 
 ## Check MCP connections
 
@@ -73,7 +95,7 @@ connected computer from the browser, or copy a repository from a Git URL.
 Folders without Git history are supported. You can keep working without site
 files.
 
-Connected site chats run in that folder and ask for your OK before edits.
+Connected site chats run in that folder using the chat’s permission mode.
 **Changed files → Review** opens the diff after a turn. You choose when to
 commit, push, and publish. If you close **Edit domain** after copying a
 repository, reopen it to reuse that copy. Without connected files, the assistant
@@ -88,7 +110,9 @@ directories and history. **Settings → Domains** shows the folder for new chats
 Issues lists what to fix on your websites, most important first. Open it from
 the top of the sidebar or with Open issues in the command palette.
 
-After setup, choose **Continue the workspace tour** to see Issues, website audits and your chats.
+After you set up daily AI checks or choose **Maybe later**, the tour shows you
+where to run a website audit. Choose **Open Issues** to see the audit controls
+or **Next** to find the **New chat** button beside your website.
 
 Use **Switch domain** to see a single website or all domains. Open **Audits**
 to manage daily checks. If there are no issues yet, the audit controls appear
@@ -96,9 +120,11 @@ directly on the page.
 
 An agent audits your website, reads the connected reports and adds what it finds.
 Use Run audit now to start one right away, and Watch the audit to follow it
-while it runs. Cloud checks can use workspace credits. Audits follow your AmICited
-confirmation settings. If a request needs approval, open the audit chat to
-review it. Unanswered requests expire after ten minutes. Turn off the daily audit
+while it runs. Cloud checks can use workspace credits. Even in **Full access**,
+deleting AmICited data requires confirmation and platform connection changes
+ask by default. If a request needs approval, open the audit chat and
+review the action above the message box. Choose **Allow** or **Don’t allow**.
+Unanswered requests expire after ten minutes. Turn off the daily audit
 or change its time in the audit's Settings.
 
 Select an issue title to review the finding in the right drawer. In list view,
@@ -144,14 +170,16 @@ the app catches up on the most recent one when you return. You can leave
 Choose the website and local check time under the title. Each enabled prompt
 runs in the available AI apps from this computer's country.
 
-During setup, select the AI apps you want to use, choose your prompts and
+During free monitoring setup, select the AI apps you want to use, choose your prompts and
 select **Run first check**. Follow progress in the first-check chat. If you
-skipped setup, open **AI Visibility → Prompts** and select **Add prompts**, then
+skipped setup, open **AI Visibility → Local prompts** and select **Add prompts**, then
 **Add and run now**. You can also wait for the scheduled check.
 
-If you already track prompts in the cloud, use spare slots on this computer
-for other questions. Generating suggestions can use workspace credits.
-Adding Desktop prompts leaves your cloud schedule unchanged.
+The one-time cloud check during setup doesn't add prompts to your computer.
+Choose **Add a prompt** to write a question or **Suggest new prompts** to get
+ideas. Generating suggestions can use workspace credits. Only the prompts
+you select are added to daily monitoring. Adding Desktop prompts leaves
+your cloud schedule unchanged.
 
 For a website already in your workspace, choose **View in AmICited dashboard**
 to open its results in your browser. The report can take a few minutes to
@@ -163,13 +191,13 @@ Review mentions in Desktop. To sync results, add the same hostname in that
 workspace when your plan allows it. Desktop can then link the matching site
 and upload recent eligible results. Older checks can expire before linking.
 
-- **AI apps** lets you test each app and sign in if prompted.
-- **Prompts** lists the tracked prompts. Choose Add prompts to paste them,
+- **Local prompts** lists only the prompts saved on this computer. Choose Add prompts to paste them,
   upload a CSV, or generate them from a web page. This computer checks up to 20
   prompts a day across all workspaces.
-- **Dashboard** opens the website's AmICited dashboard in your browser, with
-  share of voice over time, competitors and cited domains. It also lists the
-  checks this computer ran. Once there are answers, Analyze with agent opens a
+- **Dashboard** shows which apps need attention and the checks this computer
+  ran. Select **Manage AI apps** to test a connection. Open the AmICited
+  dashboard to see uploaded and cloud results together, including share of
+  voice over time, competitors and cited domains. Once there are answers, Analyze with agent opens a
   chat where the agent reads them and files Issues for what to change on the
   website.
 
@@ -187,7 +215,7 @@ or open its history in AmICited to read uploaded answers and sources.
 **Run and watch** shows today's check as it runs. You can hide the window
 and keep working. If you retry the same check, Desktop keeps successful
 answers and retries missing ones. If an app asks you to sign in, follow the
-link to **AI apps** and verify the connection. For technical failures,
+link to **Dashboard** and choose **Sign in** for that app. For technical failures,
 **Report on GitHub** opens a draft with the apps and errors for you to review.
 Your website and prompts are excluded.
 
@@ -200,15 +228,15 @@ Overviews passes even when Google shows no overview for the question.
 Choose **Skip** to skip an app's test or **Finish** to skip the remaining
 tests. You can verify a skipped app later.
 
-Google AI Mode runs only in the AmICited cloud. In **AI apps**, use
-**Cloud only** to manage prompts in AmICited or view plan options.
+Google AI Mode runs only in the AmICited cloud. Use the AmICited dashboard
+to manage cloud prompts or check another country.
 Your local Google sign-in covers Gemini and Google AI Overviews.
 
 Open **How it works → Manage sign-in alerts** to set up notifications on
 this computer. When a check needs a sign-in or a browser challenge, open
-the alert and choose **Verify**. After you finish, Desktop retries the
-missing checks for that app. Other apps can keep running. If alerts are off, open **AI apps**
-to see which checks need help.
+the alert and sign in or choose **Verify**. After you finish, Desktop retries
+the missing checks for that app. Other apps can keep running. If alerts are
+off, open **AI Visibility → Dashboard** to see which checks need help.
 
 If the app asks you to sign in or solve a CAPTCHA, do it in the browser that
 opens below. The check continues by itself once you are through; Continue

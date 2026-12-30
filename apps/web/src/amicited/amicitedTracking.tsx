@@ -28,7 +28,8 @@ import {
 } from "@amicited/cloud-client/tracking";
 import { useRelativeTimeState } from "../hooks/useRelativeTimeState";
 import type { Domain } from "@amicited/cloud-client/domains";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, type ServerSettings } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -147,7 +148,7 @@ export function AnswerDialog({
           )}
           {(answer?.status === "needs_sign_in" || answer?.status === "blocked") && (
             <MarketingLink
-              href={`/visibility?site=${encodeURIComponent(projectId)}&tab=apps&engine=${answer.engine}`}
+              href={`/visibility?site=${encodeURIComponent(projectId)}&tab=dashboard&engine=${answer.engine}`}
             >
               Verify {engineLabel(answer.engine)}
             </MarketingLink>
@@ -279,7 +280,7 @@ export function TrackingThreadCard({
   ) : null;
 }
 
-export function useFirstCheckChat() {
+export function useFirstCheckChat(settings: ServerSettings) {
   const environmentId = usePrimaryEnvironmentId();
   const create = useOrchestrationCommand(threadEnvironment.create);
   const run = useAtomCommand(runCommand);
@@ -290,14 +291,17 @@ export function useFirstCheckChat() {
   ) => {
     if (!environmentId) return null;
     const threadId = newThreadId();
+    const chatProjectId = ProjectId.make(
+      readDomain(environmentId, projectId)?.chatProjectId ?? projectId,
+    );
     const result = await create({
       environmentId,
       input: {
         threadId,
-        projectId: ProjectId.make(readDomain(environmentId, projectId)?.chatProjectId ?? projectId),
+        projectId: chatProjectId,
         title: "First AI visibility check",
         modelSelection,
-        runtimeMode: "approval-required",
+        runtimeMode: resolveProjectSettings(settings, chatProjectId).settings.defaultRuntimeMode,
         interactionMode: "default",
         branch: null,
         worktreePath: null,

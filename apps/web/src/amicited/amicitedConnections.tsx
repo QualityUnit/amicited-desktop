@@ -12,14 +12,10 @@ import { useLocation } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
+import { connectionCatalogue, signInIsOptional } from "@amicited/cloud-client/connections";
 import {
-  cloudApps,
-  connectionCatalogue,
-  signInIsOptional,
-} from "@amicited/cloud-client/connections";
-import {
+  availableEngines,
   engineConnection,
-  engineNeedsConnect,
   supportedEngines,
   type TrackingEngine,
 } from "@amicited/cloud-client/tracking";
@@ -184,62 +180,70 @@ export function useConnections(destination?: EnvironmentId) {
 export function ConnectAiAppsGrid({
   excluded,
   onToggle,
-  workspaceId,
 }: {
   excluded: readonly string[];
   onToggle(engine: string): void;
-  workspaceId?: string | undefined;
 }) {
   const state = useConnections();
-  const plan = useWorkspacePlan(workspaceId, state.environmentId);
+  const available = availableEngines(state.snapshot.connections);
+  if (!state.loaded) return <p role="status">Checking your AI apps…</p>;
   return (
     <section>
       <div className="am-engine-grid">
         {supportedEngines.map((engine) => {
           const id = engineConnection(engine);
           const row = state.snapshot.connections.find((r) => r.id === id);
-          const signInFree = !engineNeedsConnect(engine);
-          const connected = signInFree || row?.status === "connected";
+          const ready = available.includes(engine);
+          const guest = ready && row?.status !== "connected" && signInIsOptional(id);
+          const name = engineLabel(engine);
           const AppIcon = aiAppIcons[engine];
           return (
             <article className="am-engine-tile" key={engine}>
               <span className="am-engine-logo">
                 <AppIcon />
               </span>
-              <strong>{engineLabel(engine)}</strong>
-              {connected ? (
-                <label>
-                  <Checkbox
-                    aria-label={`Track ${engineLabel(engine)}`}
-                    checked={!excluded.includes(engine)}
-                    onCheckedChange={() => onToggle(engine)}
-                  />{" "}
-                  Track
-                </label>
-              ) : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!state.allowed}
-                  onClick={() => void state.act("connect", id as ConnectionId)}
-                >
-                  Connect
-                </Button>
-              )}
+              <div>
+                <strong>{name}</strong>
+                <p className="text-xs text-muted-foreground">
+                  {guest
+                    ? "Guest access"
+                    : row?.status === "connected"
+                      ? "Connected"
+                      : ready
+                        ? "Verified"
+                        : "Sign-in required"}
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                {(!ready || guest) && (
+                  <Button
+                    variant={guest ? "ghost" : "outline"}
+                    size="sm"
+                    aria-label={guest ? `Sign in to Google for ${name}` : `Sign in to ${name}`}
+                    disabled={!state.allowed || row?.signingIn}
+                    onClick={() => void state.act("connect", id)}
+                  >
+                    Sign in
+                  </Button>
+                )}
+                {ready && (
+                  <label>
+                    <Checkbox
+                      aria-label={`Track ${name}`}
+                      checked={!excluded.includes(engine)}
+                      onCheckedChange={() => onToggle(engine)}
+                    />{" "}
+                    Track
+                  </label>
+                )}
+              </div>
             </article>
           );
         })}
       </div>
       <p className="am-muted">
-        Some apps may ask you to sign in. You can connect them later in AI Visibility.
+        Your sign-ins stay on this computer. You can add apps later in AI Visibility.
       </p>
-      {(!plan.offersHidden || plan.tier === "paid") && (
-        <p className="am-muted">
-          {new Intl.ListFormat("en").format(cloudApps.map((app) => app.label))}{" "}
-          {plan.tier === "paid" ? `are included in ${plan.name}.` : "require cloud tracking."}{" "}
-          <AmicitedPlanLink plan={plan} />
-        </p>
-      )}
       <ConnectionSignIn state={state} />
     </section>
   );
@@ -551,21 +555,39 @@ export function ConnectionBrowserPage({
     />
   );
 }
-function ConnectionSignIn({ state }: { state: ReturnType<typeof useConnections> }) {
-  const [checking, setChecking] = useState(false);
-  const [checkedFor, setCheckedFor] = useState<string | null>(null);
+export function ConnectionSignIn({ state }: { state: ReturnType<typeof useConnections> }) {
   const pending = state.snapshot.connections.find((r) => r.signingIn);
-  if (!pending || !state.environmentId) return null;
+  return pending && state.environmentId ? (
+    <PendingSignIn
+      key={pending.id}
+      pending={pending}
+      state={state}
+      environmentId={state.environmentId}
+    />
+  ) : null;
+}
+
+function PendingSignIn({
+  state,
+  pending,
+  environmentId,
+}: {
+  state: ReturnType<typeof useConnections>;
+  pending: ConnectionsSnapshot["connections"][number];
+  environmentId: EnvironmentId;
+}) {
+  const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState(false);
   const label = connectionCatalogue.find((c) => c.id === pending.id)?.label;
   const cancel = () => void state.act("cancel", pending.id);
   const finish = async () => {
     setChecking(true);
     await state.act("finish", pending.id);
     setChecking(false);
-    setCheckedFor(pending.id);
+    setChecked(true);
   };
   // Finish keeps the sign-in open when the page still looks signed out; say so instead of nothing.
-  const notYet = !checking && checkedFor === pending.id && pending.status !== "connected";
+  const notYet = !checking && checked && pending.status !== "connected";
   // Above the app shell: out of the window's drag strip, clear of its controls, over every container.
   if (pending.tabId && pending.threadId)
     return createPortal(
@@ -591,10 +613,8 @@ function ConnectionSignIn({ state }: { state: ReturnType<typeof useConnections> 
               </p>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Sign in to {label} below. This window closes automatically when you’re connected.
-                Your sign-in stays on this computer.
-                {signInIsOptional(pending.id) &&
-                  ` If ${label} allows guest access, choose Finish connecting to continue signed out.`}
+                Sign in below. This window closes automatically when you’re connected.
+                {signInIsOptional(pending.id) && " To keep using guest access, choose Cancel."}
               </p>
             )}
           </div>
@@ -607,7 +627,7 @@ function ConnectionSignIn({ state }: { state: ReturnType<typeof useConnections> 
         </header>
         <div className="min-h-0 flex-1">
           <ConnectionBrowserPage
-            environmentId={state.environmentId}
+            environmentId={environmentId}
             threadId={pending.threadId}
             tabId={pending.tabId}
             zIndex={70}
@@ -626,11 +646,17 @@ function ConnectionSignIn({ state }: { state: ReturnType<typeof useConnections> 
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <p>Waiting for you to sign in…</p>
+          {notYet ? (
+            <p role="alert">You’re not signed in to {label} yet.</p>
+          ) : (
+            <p>Waiting for you to sign in…</p>
+          )}
           <Button variant="outline" onClick={cancel}>
             Cancel
           </Button>
-          <Button onClick={() => void finish()}>Finish connecting</Button>
+          <Button disabled={checking} onClick={() => void finish()}>
+            {checking ? "Checking…" : "Finish connecting"}
+          </Button>
         </DialogPanel>
       </DialogPopup>
     </Dialog>

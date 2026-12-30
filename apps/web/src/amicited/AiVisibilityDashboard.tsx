@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ChevronRightIcon, SparklesIcon } from "lucide-react";
+import { ChevronRightIcon, Cloud, Monitor, SparklesIcon } from "lucide-react";
 import { ProjectId, type EnvironmentId } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { TrackingRun } from "@amicited/cloud-client/tracking";
@@ -7,11 +7,15 @@ import { answerNamesBrand } from "@amicited/cloud-client/visibility";
 import { analyzeVisibilityPrompt } from "@amicited/cloud-client/issues";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { Button } from "../components/ui/button";
-import { CloudDashboard } from "./CloudDashboard";
+import { DashboardButton } from "./CloudDashboard";
+import { SetupMascot } from "./SetupMascot";
 
 export function AiVisibilityDashboard({
   cloud,
+  apps,
   progress,
+  usage,
+  onManagePrompts,
   ...local
 }: {
   environmentId: EnvironmentId;
@@ -21,23 +25,87 @@ export function AiVisibilityDashboard({
   runs: readonly TrackingRun[];
   trackedPromptIds: readonly string[];
   running: boolean;
+  usage: { used: number; limit: number };
+  onManagePrompts(): void;
   onAddPrompts(): void;
   onOpenRun(runId: string): void;
   /** The website's AmICited dashboard; missing until the website is in a workspace. */
   cloud?: { url: string; status?: ReactNode } | undefined;
+  apps?: ReactNode;
   progress?: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-5">
-      {progress}
       {cloud && (
-        <CloudDashboard
-          url={cloud.url}
-          title="AI answers and sources"
-          description={cloud.status ?? "Desktop uploads results here after each check."}
-          action="View in AmICited dashboard"
-        />
+        <section
+          aria-label="AmICited dashboard"
+          className="@container overflow-hidden rounded-xl border bg-card"
+        >
+          <div className="grid items-center gap-4 p-4 @2xl:grid-cols-[0.9fr_10%_1.1fr] @2xl:gap-0 @2xl:p-5">
+            <div className="flex flex-col gap-3 rounded-xl border border-primary/25 bg-linear-to-br from-primary/15 to-info/5 p-4 @2xl:order-last">
+              <div className="flex items-center gap-3">
+                <SetupMascot pose="chart" />
+                <div>
+                  <h2 className="text-lg font-semibold">Local and cloud results</h2>
+                  <p className="text-sm text-muted-foreground">
+                    See mentions, trends and sources in one place.
+                  </p>
+                </div>
+              </div>
+              <DashboardButton url={cloud.url} action="Open AmICited dashboard" prominent />
+            </div>
+            <div className="grid gap-4 text-sm">
+              <div className="flex items-start gap-3">
+                <span className="rounded-lg bg-primary/10 p-2 text-primary">
+                  <Monitor aria-hidden className="size-5" />
+                </span>
+                <div>
+                  <h3 className="font-medium">
+                    This computer · {usage.used} of {usage.limit} free prompts
+                  </h3>
+                  <p className="text-muted-foreground">
+                    Keep Desktop open for daily checks and uploads.
+                  </p>
+                  <Button
+                    variant="link"
+                    size="sm"
+                    onClick={local.trackedPromptIds.length ? onManagePrompts : local.onAddPrompts}
+                  >
+                    {local.trackedPromptIds.length ? "Manage local prompts" : "Add prompts"}
+                  </Button>
+                </div>
+              </div>
+              <div className="flex items-start gap-3">
+                <span className="rounded-lg bg-info/10 p-2 text-info">
+                  <Cloud aria-hidden className="size-5" />
+                </span>
+                <div>
+                  <h3 className="font-medium">AmICited Cloud</h3>
+                  <p className="text-muted-foreground">
+                    Checks other prompts and countries while you’re offline.
+                  </p>
+                </div>
+              </div>
+            </div>
+            <svg
+              aria-hidden
+              viewBox="0 0 100 120"
+              preserveAspectRatio="none"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              className="hidden h-28 w-full text-primary/60 @2xl:block"
+            >
+              <path d="M5 8H23C57 8 38 60 68 60H95M5 112H23C57 112 38 60 68 60M87 52L95 60L87 68" />
+              <circle cx="5" cy="8" r="3" fill="currentColor" />
+              <circle cx="5" cy="112" r="3" fill="currentColor" />
+            </svg>
+          </div>
+          {cloud.status && <div className="border-t px-5 py-3 text-sm">{cloud.status}</div>}
+        </section>
       )}
+      {apps}
+      {progress}
       {(!local.running || local.runs.some((r) => r.status !== "running")) && (
         <LocalSummary {...local} linked={!!cloud} />
       )}
@@ -55,11 +123,14 @@ function LocalSummary({
   trackedPromptIds,
   onAddPrompts,
   onOpenRun,
-}: Omit<Parameters<typeof AiVisibilityDashboard>[0], "cloud" | "progress" | "running"> & {
+}: Omit<
+  Parameters<typeof AiVisibilityDashboard>[0],
+  "cloud" | "apps" | "progress" | "running" | "usage" | "onManagePrompts"
+> & {
   linked: boolean;
 }) {
   if (trackedPromptIds.length === 0)
-    return (
+    return linked ? null : (
       <EmptyState>
         <span>No prompts yet</span>
         <Button size="sm" onClick={onAddPrompts}>

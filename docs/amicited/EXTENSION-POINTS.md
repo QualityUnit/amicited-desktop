@@ -254,9 +254,10 @@ and a quiet connection link after a persisted first win otherwise.
 Issues replace the Tools page. Each connected domain gets one upstream scheduled
 task, the daily audit, that walks every AmICited report and keeps that domain's
 issues current through three MCP tools. Its first run, recognised by an empty
-issue list, also starts the free checks and up to five tracked prompts. Nobody
-watches the audit thread, so `CloudToolkit` runs every AmICited call it makes,
-deletes included, without approval. The built-in MCP server defaults to Allow.
+issue list, also starts the free checks and up to five tracked prompts. New
+audits and agents inherit the project’s default permission mode. `CloudToolkit`
+uses the calling thread’s mode for scheduled and interactive work alike.
+Destructive AmICited calls still require confirmation. The built-in MCP server defaults to Allow.
 Choosing Ask can pause unattended runs on Claude and on Codex threads that permit
 approval requests. Codex Full access skips the provider prompt. An issue links
 to at most one thread;
@@ -397,7 +398,8 @@ This supersedes the earlier dashboard landing and website-first flow above.
 assistant identity bridge records driver identity separately from instance IDs;
 the offer compares friendly assistant names against the measured scope.
 
-- `apps/web/src/components/chat/MessagesTimeline.tsx`: opts marketer mode into keeping marketing-result turns unfolded and shows unclaimed cloud approvals at the timeline end in both modes; developer mode retains upstream folding.
+- `apps/web/src/components/chat/MessagesTimeline.tsx`: opts marketer mode into keeping marketing-result turns unfolded and shows cloud approval history without a matching tool row at the timeline end. Developer mode retains upstream folding.
+- `apps/web/src/components/ChatView.tsx`: pins pending cloud approvals beside child thread approvals above the composer in both modes so folding or virtualizing tool rows cannot hide a decision.
 - `apps/web/src/components/chat/useComposerSend.ts`: preserves user text and adds website context separately on the first message.
 - `apps/web/src/components/chat/MessagesTimeline.logic.test.ts`: covers keeping results visible and refreshing completed folded entries.
 - `apps/web/src/components/ChatView.browser.test.tsx`: extends the existing draft fixture with marketer mode while retaining developer assertions.

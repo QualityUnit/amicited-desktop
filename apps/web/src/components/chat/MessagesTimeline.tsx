@@ -3,7 +3,7 @@ import { useResolvedToolApprovals } from "../../amicited/useToolApprovalState";
 import { AgentDraftCard } from "../../amicited/AgentsPage";
 import { TrackingThreadCard, useThreadTrackingRun } from "../../amicited/amicitedTracking";
 import { ConnectionChatCards } from "../../amicited/amicitedConnections";
-import { CloudUnclaimedApprovals } from "../../rpc/amicitedCloud";
+import { CloudApprovalHistory } from "../../rpc/amicitedCloud";
 import { useWorkspaceMode } from "@amicited/ui-marketing";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -1268,7 +1268,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       onGrow={onFooterGrow}
     >
       {footer}
-      <CloudUnclaimedApprovals threadRef={citationThreadRef} />
+      <CloudApprovalHistory threadRef={citationThreadRef} />
       <ConnectionChatCards threadRef={citationThreadRef} />
       {marketer && (
         <div className="messages-timeline-row-frame">

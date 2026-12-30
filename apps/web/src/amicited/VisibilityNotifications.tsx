@@ -91,7 +91,7 @@ function VisibilityNotice({
       void navigate({
         to: "/visibility",
         search: engine
-          ? { site: projectId, tab: "apps", engine }
+          ? { site: projectId, tab: "dashboard", engine }
           : { site: projectId, tab: "dashboard" },
       });
     };
@@ -104,7 +104,7 @@ function VisibilityNotice({
         title,
         description: body,
         actionProps: {
-          children: engine ? "Open AI apps" : "View results",
+          children: engine ? "Review connection" : "View results",
           onClick: () => {
             toastManager.close(id);
             open();
@@ -133,7 +133,7 @@ function VisibilityNotice({
       };
       return () => notice.close();
     } catch {
-      // The AI apps tab still offers recovery when the OS rejects notifications.
+      // The dashboard still offers recovery when the OS rejects notifications.
     }
   }, [engine, projectId, blocked, mode, inApp, navigate]);
   return null;

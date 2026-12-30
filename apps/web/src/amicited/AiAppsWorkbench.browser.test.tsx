@@ -186,7 +186,8 @@ it("steps through the apps, and Finish skips the rest", async () => {
       projectId="project"
     />,
   );
-  const step = (name: string) => screen.getByRole("button", { name, exact: false });
+  const apps = screen.getByRole("list", { name: "AI apps" });
+  const step = (name: string) => apps.getByRole("button", { name, exact: false });
   await expect.element(step("ChatGPT").getByText("Connected")).toBeVisible();
   await screen.rerender(
     <AiAppsWorkbench

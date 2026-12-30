@@ -18,6 +18,7 @@ const domain = {
 const state = vi.hoisted(() => ({
   runs: [] as unknown[],
   connector: false,
+  connect: vi.fn(),
   listeners: new Set<() => void>(),
   run: (async () => ({})) as (...args: unknown[]) => Promise<unknown>,
   reportIssue: (async () => ({})) as (...args: unknown[]) => Promise<unknown>,
@@ -57,6 +58,8 @@ vi.mock("./amicitedTracking", async () => {
 vi.mock("./amicitedConnections", () => ({
   ConnectionBrowserPage: () => <div data-testid="live-page" />,
   useConnections: () => ({
+    allowed: true,
+    act: state.connect,
     snapshot: { connections: [], browser: state.connector ? { use: "connector" } : undefined },
   }),
 }));
@@ -74,6 +77,7 @@ vi.mock("@effect/atom-react", async (original) => ({
 function setup(runs: TrackingRun[] = [], connector = false) {
   state.runs = runs;
   state.connector = connector;
+  state.connect.mockReset();
   state.listeners = new Set();
   state.run = vi.fn(async (...args: unknown[]) => {
     const input = (args[0] as { input: { stop?: boolean } }).input;
@@ -178,10 +182,10 @@ const cases: {
   },
   {
     name: "running in the background",
-    runs: [{ ...ask("read"), watched: false }],
-    label: "Checking 1 of 4",
+    runs: [{ ...ask("read"), watched: false, answers: [all[0]!, all[3]!] }],
+    label: "Checking 2 of 4",
     starts: false,
-    shows: ["Running in the background", "Cheapest help desk", "#2"],
+    shows: ["Running in the background", "Sign in to Perplexity", "#2"],
     steps: ["done", "done", "current"],
     live: false,
     buttons: ["Stop check", "Hide"],
@@ -297,6 +301,15 @@ it.each(cases)("shows the check when $name", async (row) => {
       input: { projectId: "project", watch: true },
     });
   else expect(state.run).not.toHaveBeenCalled();
+  if (
+    row.runs[0]?.status === "running" &&
+    row.runs[0].answers.some((a) => a.status === "needs_sign_in")
+  ) {
+    await dialog.getByRole("button", { name: "Sign in to Perplexity" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(state.connect).toHaveBeenCalledExactlyOnceWith("connect", "perplexity");
+    expect(state.run).not.toHaveBeenCalled();
+  }
 });
 
 it("starts once, keeps running when hidden, and a second button only reopens it", async () => {

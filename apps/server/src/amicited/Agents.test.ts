@@ -70,7 +70,7 @@ const makeFixture = Effect.fn("AgentsTest.fixture")(function* (settings = DEFAUL
   const launches: unknown[] = [];
   const launch = Layer.mock(ThreadLaunchService.ThreadLaunchService)({
     launch: (input) => {
-      launches.push(input.modelSelection);
+      launches.push({ modelSelection: input.modelSelection, runtimeMode: input.runtimeMode });
       return input.title === "Dispatch failed"
         ? Effect.die("Synthetic dispatch failure")
         : Effect.succeed({ threadId, resumed: false } as never);
@@ -211,6 +211,10 @@ it.effect("lists domain agents from chat and hides audits and other projects", (
       expect(yield* roster()).toMatchObject(expected);
       expect(yield* sql`SELECT task_id FROM amicited_agents`).toEqual([]);
       const agents = yield* Agents.AmicitedAgents;
+      yield* agents.save({ ...agentInput, id: chat.task.id });
+      expect(
+        (yield* scheduled.list()).tasks.find((task) => task.id === chat.task.id)?.runtimeMode,
+      ).toBe("approval-required");
       expect((yield* agents.delete({ id: audit.task.id }).pipe(Effect.flip)).message).toContain(
         "unavailable",
       );
@@ -275,7 +279,7 @@ it.effect("stores a draft through MCP and keeps metadata in sync on save, edit a
         id,
         modelSelection: selection,
         threadMode: "new_thread",
-        runtimeMode: "approval-required",
+        runtimeMode: "full-access",
       });
       yield* agents.save({
         ...agentInput,
@@ -323,7 +327,7 @@ it.effect("runs template agents with the chosen provider and preserves it across
       yield* agents.save({ ...agentInput, id, description: "Edited" });
       expect(yield* roster()).toMatchObject([{ id, modelSelection }]);
       yield* agents.runNow({ id });
-      expect(launches).toEqual([modelSelection]);
+      expect(launches).toEqual([{ modelSelection, runtimeMode: "full-access" }]);
       yield* agents.save({ ...agentInput, id, modelSelection: null });
       expect(yield* roster()).toMatchObject([{ id, modelSelection: selection }]);
     }).pipe(Effect.provide(layer));
@@ -457,14 +461,20 @@ it.effect(
       const { layer } = yield* makeFixture({
         ...DEFAULT_SERVER_SETTINGS,
         projectSettingsFolded: true,
-        projectSettingsOverrides: { [projectId]: { defaultModelSelection: claude } },
+        projectSettingsOverrides: {
+          [projectId]: { defaultModelSelection: claude, defaultRuntimeMode: "approval-required" },
+        },
       });
       yield* Effect.gen(function* () {
         yield* prepareIssuesTable();
         const agents = yield* Agents.AmicitedAgents;
         const scheduled = yield* ScheduledTasks.ScheduledTaskService;
         const { id } = yield* agents.save(agentInput);
-        expect((yield* scheduled.list()).tasks[0]).toMatchObject({ id, modelSelection: claude });
+        expect((yield* scheduled.list()).tasks[0]).toMatchObject({
+          id,
+          modelSelection: claude,
+          runtimeMode: "approval-required",
+        });
       }).pipe(Effect.provide(layer));
     }),
 );

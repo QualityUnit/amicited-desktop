@@ -3,7 +3,7 @@ import { domainByProject } from "@amicited/cloud-client/domainModel";
 import { NewDomainDialog, useDomains, useDomainConnection } from "../marketingDomains";
 import { useThreadRouteRef } from "../hooks/useThreadRouteTarget";
 import { useThreadShell } from "../state/entities";
-export { CloudPendingApprovals, CloudUnclaimedApprovals } from "./amicitedApprovals";
+export { CloudApprovalHistory } from "./amicitedApprovals";
 import { CloudDisclosure } from "./amicitedApprovals";
 
 import { Switch } from "../components/ui/switch";

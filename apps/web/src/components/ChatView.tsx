@@ -6,6 +6,7 @@ import { Button } from "./ui/button";
 import { useDomains } from "../marketingDomains";
 import { domainForChatProject, useLocalProject } from "../marketingDomainStore";
 import { useWorkspaceMode } from "@amicited/ui-marketing";
+import { CloudPendingApprovals } from "../rpc/amicitedApprovals";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -3574,6 +3575,7 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    <CloudPendingApprovals threadRef={activeThreadRef} />
                     <ComposerSurface.Shell contextRow={!developerMode || showComposerContextStrip}>
                       <ComposerSurface.Host
                         inert={queuedRunEdit.isSaving}

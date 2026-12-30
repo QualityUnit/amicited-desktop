@@ -1,4 +1,6 @@
-[data-am="am-setup"][data-setup-step] {
+[data-am="am-setup"][data-setup-step],
+[data-am="am-setup-assistant"],
+[data-slot="combobox-positioner"]:has([data-am="am-country-options"]) {
   --background: #fff;
   --foreground: #142448;
   --muted-foreground: #52627d;
@@ -26,6 +28,26 @@
   --contrast-card-foreground: var(--foreground);
   --contrast-popover-foreground: var(--foreground);
   --contrast-icon-muted: var(--muted-foreground);
+  color-scheme: light;
+}
+[data-am="am-setup-assistant"],
+[data-slot="combobox-positioner"]:has([data-am="am-country-options"]) {
+  --glass-opacity: 100%;
+}
+[data-am="am-setup-assistant"] .am-assistant-switch > button {
+  display: flex;
+  gap: 8px;
+  width: auto;
+  padding-inline: 16px;
+  border-radius: 999px;
+  font-weight: 500;
+  opacity: 1;
+  &[aria-checked="true"] {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+}
+[data-am="am-setup"][data-setup-step] {
   --gutter: clamp(16px, 3.2vw, 45px);
   --rings: transparent 0 20px, #497eff2b 21px, transparent 22px;
   --portrait:
@@ -35,7 +57,6 @@
     repeating-radial-gradient(circle at -7% -6%, var(--rings)) top left / 60% 60% no-repeat,
     repeating-radial-gradient(circle at 110% 110%, var(--rings)) bottom right / 60% 60% no-repeat,
     linear-gradient(165deg, #edf4ff, #dce9ff);
-  color-scheme: light;
   overflow-wrap: anywhere;
   padding: 0;
 }
@@ -413,13 +434,7 @@
     padding-top: 44px;
   }
 }
-[data-am="am-website-country"] select {
-  width: 100%;
-  border: 1px solid var(--input);
-  background: white;
-  padding-inline: 12px;
-  height: 42px;
-  border-radius: 10px;
-  font-size: 14px;
-  font-weight: 400;
+
+.am-prompt-setup [data-am="am-prompt-review"] .am-prompt-list {
+  max-height: clamp(150px, 100svh - 510px, 400px);
 }

@@ -102,7 +102,14 @@ const fixture = (recorded = false, blockAnswer = false, generation = false) => {
           cloudCalls.push({ tool, args });
           return {
             structuredContent: {
-              prompts: ["Cloud question one", " ", "Cloud question one", "Cloud question two"],
+              prompts: [
+                "Cloud question one",
+                " ",
+                "Cloud question one",
+                "Cloud question two",
+                "EU analytics software",
+                "EU ANALYTICS software",
+              ],
             },
           };
         },
@@ -201,7 +208,7 @@ const fixture = (recorded = false, blockAnswer = false, generation = false) => {
                     Effect.succeed({
                       text: prompt.includes("three concrete")
                         ? '["Fix A","Fix B","Fix C"]'
-                        : '["Buyer question one", "Buyer question two"]',
+                        : '["Which analytics tool works for a small team?", "How much does hosting cost?", "Can I export reports?", "one.example pricing", "team analytics", "EU analytics software", "EU analytics software!"]',
                     }),
                 },
               } as unknown as import("@t3tools/provider-core/server/driver").ProviderInstance)
@@ -748,7 +755,7 @@ it.effect("groups engine findings and maps every Google engine to its connection
       "claude",
       "google_overviews",
     ]);
-    assert.deepEqual(availableEngines([]), ["chatgpt", "gemini", "google_overviews"]);
+    assert.deepEqual(availableEngines([]), ["gemini", "google_overviews"]);
     assert.deepEqual(
       availableEngines([
         { id: "perplexity", status: "connected" },
@@ -756,11 +763,12 @@ it.effect("groups engine findings and maps every Google engine to its connection
         { id: "chatgpt", status: "signed_out" },
         { id: "claude", status: "signed_out", verifications: { claude: { status: "passed" } } },
       ]),
-      ["chatgpt", "perplexity", "gemini", "google_overviews"],
+      ["perplexity", "gemini", "google_overviews"],
     );
     // A passed check counts too, though the older Connect flow never set the row up.
     assert.deepEqual(
       availableEngines([
+        { id: "chatgpt", status: "connected" },
         {
           id: "perplexity",
           status: "not_set_up",
@@ -907,7 +915,10 @@ it.effect("generates website suggestions and persists assistant-written fixes", 
     const t = yield* Tracking.Tracking;
     const country = (yield* t.snapshot()).country;
     // A workspace with cloud access gets FlowHunt's suggestions; free ones use the local model.
-    assert.deepEqual(yield* t.suggest({ projectId: "paid" }), ["Cloud question two"]);
+    assert.deepEqual(yield* t.suggest({ projectId: "paid" }), [
+      "Cloud question two",
+      "EU analytics software",
+    ]);
     assert.deepEqual(f.cloudCalls, [
       {
         tool: "generate_prompts_from_url",
@@ -916,14 +927,18 @@ it.effect("generates website suggestions and persists assistant-written fixes", 
             url: "https://paid.example",
             brand_name: "paid",
             max_suggestions: 10,
+            include_preview: false,
             country,
           },
         },
       },
     ]);
     assert.deepEqual(yield* t.suggest({ projectId: "one", category: "analytics" }), [
-      "Buyer question one",
-      "Buyer question two",
+      "Which analytics tool works for a small team?",
+      "team analytics",
+      "How much does hosting cost?",
+      "EU analytics software",
+      "Can I export reports?",
     ]);
     // Generate from URL reads the given page and leaves out prompts the user already has.
     assert.deepEqual(
@@ -932,7 +947,7 @@ it.effect("generates website suggestions and persists assistant-written fixes", 
         url: "paid.example/pricing",
         avoid: [" cloud  QUESTION one"],
       }),
-      ["Cloud question two"],
+      ["Cloud question two", "EU analytics software"],
     );
     assert.deepInclude(f.cloudCalls.at(-1)?.args.generate_request, {
       url: "https://paid.example/pricing",
@@ -941,9 +956,9 @@ it.effect("generates website suggestions and persists assistant-written fixes", 
       yield* t.suggest({
         projectId: "one",
         url: "https://one.example/features",
-        avoid: ["Buyer question one"],
+        avoid: ["Which analytics tool works for a small team?", "TEAM analytics"],
       }),
-      ["Buyer question two"],
+      ["How much does hosting cost?", "EU analytics software", "Can I export reports?"],
     );
     assert.equal(String(_fetch.mock.calls.at(-1)?.[0]), "https://one.example/features");
     assert.equal(
