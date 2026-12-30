@@ -18,7 +18,7 @@ import { SetupLayout } from "./SetupLayout";
 
 function WebsiteCountry({ workspaceId }: { workspaceId: string | undefined }) {
   const { snapshot, loaded } = useTracking();
-  const plan = useWorkspacePlan(workspaceId);
+  const plan = useWorkspacePlan({ workspaceId });
   if (!loaded) return null;
   const { country, usage } = snapshot;
   const name = countryName(country);

@@ -88,17 +88,17 @@ function usePromptEdits(environmentId: EnvironmentId, domain: Domain) {
 
 function PromptNotice({
   notice,
-  workspaceId,
+  domain,
   environmentId,
 }: {
   notice: Notice;
-  workspaceId: string | undefined;
+  domain: Domain;
   environmentId: EnvironmentId;
 }) {
   return notice.status === "limit_reached" ? (
     <LimitNotice
       fit={Math.max(0, notice.usage.limit - notice.usage.used)}
-      workspaceId={workspaceId}
+      domain={domain}
       environmentId={environmentId}
     />
   ) : (
@@ -189,7 +189,7 @@ export function AiVisibilityPrompts({
   evidenceIssueId?: string | undefined;
   onCloseEvidence(): void;
 }) {
-  const plan = useWorkspacePlan(domain.workspaceId, environmentId);
+  const plan = useWorkspacePlan(domain, environmentId);
   const { tracking, config, notice, setNotice, update, rename } = usePromptEdits(
     environmentId,
     domain,
@@ -275,11 +275,7 @@ export function AiVisibilityPrompts({
           </div>
           {notice && (
             <div className="border-b px-3 py-2 text-sm">
-              <PromptNotice
-                notice={notice}
-                workspaceId={domain.workspaceId}
-                environmentId={environmentId}
-              />
+              <PromptNotice notice={notice} domain={domain} environmentId={environmentId} />
             </div>
           )}
           <Table size="lg">

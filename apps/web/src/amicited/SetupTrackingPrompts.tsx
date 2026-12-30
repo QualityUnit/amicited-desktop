@@ -40,7 +40,7 @@ function TrackingPromptsSetupForm({
   onComplete,
   state,
 }: SetupTrackingProps & { state: ReturnType<typeof useTracking> }) {
-  const plan = useWorkspacePlan(domain.workspaceId, destination);
+  const plan = useWorkspacePlan(domain, destination);
   const saved = state.snapshot.configs.find((c) => c.projectId === domain.projectId);
   const [prompts, setPrompts] = useState<TrackingConfig["prompts"]>(saved?.prompts ?? []);
   const { limit } = state.snapshot.usage;
