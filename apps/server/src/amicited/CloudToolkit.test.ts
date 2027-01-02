@@ -194,7 +194,17 @@ it.effect("encodes cloud data, refusals and unreadable results at the MCP bounda
         details: { description: "Upgrade", extra: undefined },
       },
     };
-    for (const response of [data, refusal, { content: [], structuredContent: circular }]) {
+    const note = { type: "text" as const, text: "Read with care" };
+    const repeated = {
+      content: [{ type: "text" as const, text: '{"sections":[{"slug":"voice"}]}' }, note],
+      structuredContent: { sections: [{ slug: "voice" }] },
+    };
+    for (const response of [
+      data,
+      refusal,
+      repeated,
+      { content: [], structuredContent: circular },
+    ]) {
       cloud.call = async () => response;
       cloud.requestCall = async () => response;
       cloud.toolPolicy = async () => ({ needsApproval: false });
@@ -224,10 +234,15 @@ it.effect("encodes cloud data, refusals and unreadable results at the MCP bounda
               },
             },
           });
+        else if (response === repeated)
+          expect(json).toMatchObject({
+            result: { content: [note], structuredContent: repeated.structuredContent },
+          });
         else if (response === refusal)
           expect(json).toMatchObject({
             result: {
               isError: true,
+              content: refusal.content,
               structuredContent: { code: "plan_required", details: { description: "Upgrade" } },
             },
           });

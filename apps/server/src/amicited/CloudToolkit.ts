@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeUtil from "node:util";
 import { Connections } from "./Connections.ts";
 import { ConnectionId } from "@amicited/cloud-client/connectionsRpc";
 import { jsonToolResult } from "./toolResult.ts";
@@ -51,6 +53,21 @@ export const CloudToolkit = Toolkit.make(
     }),
   }),
 );
+/** AmICited repeats structured data as JSON text. Two copies can push a result past the agent's size limit. */
+function withoutTextCopy(result: object) {
+  if (!("structuredContent" in result && "content" in result && Array.isArray(result.content)))
+    return result;
+  const { structuredContent } = result;
+  const isCopy = (part: { text?: unknown }) => {
+    if (typeof part.text !== "string") return false;
+    try {
+      return NodeUtil.isDeepStrictEqual(JSON.parse(part.text), structuredContent);
+    } catch {
+      return false;
+    }
+  };
+  return { ...result, content: result.content.filter((part) => !isCopy(part)) };
+}
 const call = Effect.fn("AmicitedCloud.proxy")(function* (
   tool: string,
   args: Record<string, unknown>,
@@ -67,7 +84,7 @@ const call = Effect.fn("AmicitedCloud.proxy")(function* (
         message: "Could not use AmICited. Check the connection in Settings and try again.",
       }),
   });
-  return { kind: "amicited-cloud-result", tool, result };
+  return { kind: "amicited-cloud-result", tool, result: withoutTextCopy(result) };
 });
 const guardedCall = Effect.fn("AmicitedCloud.guardedCall")(function* (params: {
   tool: string;
@@ -124,7 +141,7 @@ const guardedCall = Effect.fn("AmicitedCloud.guardedCall")(function* (params: {
     tool: params.tool,
     arguments: params.arguments,
     target: cloud.target(caller.scope.thread.threadId, params.tool, params.arguments),
-    result,
+    result: withoutTextCopy(result),
   };
 });
 export const layer = McpToolAccess.toLayer(CloudToolkit, {
